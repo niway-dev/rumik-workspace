@@ -370,7 +370,7 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
   return (
     <div {...stylex.props(styles.page, styles.home)}>
       <div {...stylex.props(styles.create)}>
-        <h1 {...stylex.props(styles.title)}>What are you writing today?</h1>
+        <h1 {...stylex.props(styles.title)}>{copy.prompt}</h1>
         <button
           type="button"
           aria-label={copy.newDoc}
@@ -379,7 +379,7 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
           onClick={props.onNewDoc}
           {...stylex.props(styles.button, styles.hero)}
         >
-          <span {...stylex.props(styles.heroTitle)}>Untitled</span>
+          <span {...stylex.props(styles.heroTitle)}>{copy.untitled}</span>
           {badge === null ? null : (
             <span
               id={badgeId}

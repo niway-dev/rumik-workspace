@@ -1,12 +1,23 @@
-import { useCallback } from "react";
-import { useLocale, useTranslations } from "use-intl";
+import { useCallback, useMemo } from "react";
+import { createTranslator } from "use-intl";
+import { useUiLocale } from "@rumik/web-ui";
 import {
+  errorCopy,
   errorData,
   errorMessage,
   sprintErrorMessage,
+  uploadErrorMessage,
   type ErrorData,
 } from "@rumik/convex-api/convex/lib/errors";
+import {
+  MAX_ATTACHMENTS_PER_ROOT,
+  maxBytesFor,
+  maxUploadBytes,
+  type AttachmentType,
+} from "@rumik/convex-api/convex/lib/attachmentFiles";
 import { MAX_SPRINT_NAME_LENGTH } from "@rumik/domain/sprints";
+import { messages } from "..";
+import type { Locale } from "../config";
 
 /**
  * The words for refused writes. In English each hook is the function of `convex-api`'s
@@ -18,6 +29,23 @@ type Translate = {
   (key: string, values?: Record<string, string | number>): string;
   has(key: string): boolean;
 };
+
+/**
+ * The `errors` messages of the app's language, or `null` in English. It reads the language of the
+ * shared components, so these hooks also work where no intl provider is mounted.
+ */
+function useErrorWords(): { locale: string; t: Translate } | null {
+  const locale = useUiLocale();
+  return useMemo(() => {
+    if (locale === undefined) return null;
+    const t = createTranslator({
+      locale: locale as Locale,
+      messages: messages[locale as Locale],
+      namespace: "errors",
+    }) as unknown as Translate;
+    return { locale, t };
+  }, [locale]);
+}
 
 /** The catalog's words for an error that carries only codes, or its server message. */
 function codeWords(t: Translate, data: ErrorData): string {
@@ -42,15 +70,15 @@ function codeWords(t: Translate, data: ErrorData): string {
 
 /** `errorMessage` in the app's language. */
 export function useErrorMessage(): (error: unknown) => string {
-  const t = useTranslations("errors") as unknown as Translate;
-  const locale = useLocale();
+  const words = useErrorWords();
   return useCallback(
     (error: unknown) => {
-      if (locale === "en") return errorMessage(error);
+      if (words === null) return errorMessage(error);
+      const { t } = words;
       const data = errorData(error);
       return data === null ? t("fallback") : codeWords(t, data);
     },
-    [t, locale],
+    [words],
   );
 }
 
@@ -80,11 +108,11 @@ function sprintKey(data: ErrorData, error: unknown): string | null {
  * nothing to tell it apart (an archived sprint, a reused operation) keeps the server's sentence.
  */
 export function useSprintErrorMessage(): (error: unknown) => string {
-  const t = useTranslations("errors") as unknown as Translate;
-  const locale = useLocale();
+  const words = useErrorWords();
   return useCallback(
     (error: unknown) => {
-      if (locale === "en") return sprintErrorMessage(error);
+      if (words === null) return sprintErrorMessage(error);
+      const { t } = words;
       const data = errorData(error);
       if (data === null) return t("fallback");
       const key = sprintKey(data, error);
@@ -93,6 +121,76 @@ export function useSprintErrorMessage(): (error: unknown) => string {
         ? data.message
         : codeWords(t, data);
     },
-    [t, locale],
+    [words],
+  );
+}
+
+/** `errorCopy` in the app's language, for a refusal that was stored as its code and message. */
+export function useErrorCopy(): (code: string, message: string) => string {
+  const words = useErrorWords();
+  return useCallback(
+    (code: string, message: string) => {
+      if (words === null) return errorCopy(code, message);
+      return codeWords(words.t, { code, message } as ErrorData);
+    },
+    [words],
+  );
+}
+
+/** The refusals of `attachments.finalize` whose sentence needs no figure. */
+const UPLOAD_REASONS = new Set(["missing", "duplicate", "unreserved", "mismatch", "type"]);
+
+const MiB = 1024 * 1024;
+
+const decimal = (bytes: number, locale: string): string => {
+  const [size, unit] =
+    bytes >= 1e9 ? [1e9, "GB"] : bytes >= 1e6 ? [1e6, "MB"] : bytes >= 1e3 ? [1e3, "kB"] : [1, "B"];
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(bytes / size)} ${unit}`;
+};
+
+/** The size limit of a refused file: its kind names it, and the field names the store. */
+function tooLarge(t: Translate, field: string | undefined, type: string | undefined): string {
+  const store = field === "attachmentId" ? "r2" : "convex";
+  if (type === undefined || type === "") {
+    return t("upload.tooLargeFile", { max: maxUploadBytes(store) / MiB });
+  }
+  const kind = type.startsWith("image/") ? "Image" : type === "application/pdf" ? "Pdf" : "Video";
+  return t(`upload.tooLarge${kind}`, { max: maxBytesFor(type as AttachmentType, store) / MiB });
+}
+
+/**
+ * `uploadErrorMessage` in the app's language. `file` is the one that was sent: its type says which
+ * size limit a `tooLarge` refusal is about.
+ */
+export function useUploadErrorMessage(): (error: unknown, file?: { type: string }) => string {
+  const words = useErrorWords();
+  return useCallback(
+    (error: unknown, file?: { type: string }) => {
+      if (words === null) return uploadErrorMessage(error);
+      const { t, locale } = words;
+      const data = errorData(error);
+      if (data === null) {
+        return error instanceof Error && error.name === "ImageUploadError"
+          ? error.message
+          : t("fallback");
+      }
+      const { reason } = data;
+      if (reason === "storage") {
+        const { limitBytes, usedBytes } = (error as { data: Record<string, unknown> }).data;
+        if (typeof limitBytes === "number" && typeof usedBytes === "number") {
+          return t("upload.storage", {
+            limit: decimal(limitBytes, locale),
+            left: decimal(Math.max(0, limitBytes - usedBytes), locale),
+          });
+        }
+      }
+      if (data.code === "VALIDATION" && reason !== undefined) {
+        if (reason === "tooLarge") return tooLarge(t, data.field, file?.type);
+        if (reason === "full") return t("upload.full", { max: MAX_ATTACHMENTS_PER_ROOT });
+        if (UPLOAD_REASONS.has(reason)) return t(`upload.${reason}`);
+      }
+      return codeWords(t, data);
+    },
+    [words],
   );
 }

@@ -44,8 +44,11 @@ export type DocStatusChipProps = {
 export function DocStatusChip({ status, onChange, disabled = false }: DocStatusChipProps) {
   const copy = useUiCopy().docs.status;
   const names = copy as Partial<Record<string, unknown>>;
-  const named = names[status];
-  const label = typeof named === "string" ? named : docStatusLabel(status);
+  const nameOf = (value: string) => {
+    const named = names[value];
+    return typeof named === "string" ? named : docStatusLabel(value);
+  };
+  const label = nameOf(status);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -71,7 +74,7 @@ export function DocStatusChip({ status, onChange, disabled = false }: DocStatusC
                 {...stylex.props(propStyles.dot)}
                 style={{ backgroundColor: docStatusColor(entry) }}
               />
-              {docStatusLabel(entry)}
+              {nameOf(entry)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

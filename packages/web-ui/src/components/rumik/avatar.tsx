@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   avatar: {
@@ -42,9 +43,14 @@ export type AvatarProps = {
 
 /** A 20px circle with initials; a dashed circle with a `+` when `name` is `null` (unassigned). */
 export function Avatar({ name, blank, size }: AvatarProps) {
+  const words = useUiCopy().feedback.common;
   if (name === null) {
     return (
-      <span role="img" aria-label="Unassigned" {...stylex.props(styles.avatar, styles.unassigned)}>
+      <span
+        role="img"
+        aria-label={words.unassigned}
+        {...stylex.props(styles.avatar, styles.unassigned)}
+      >
         <svg width={9} height={9} viewBox="0 0 16 16" aria-hidden fill="none">
           <path
             d="M8 3.5v9 M3.5 8h9"

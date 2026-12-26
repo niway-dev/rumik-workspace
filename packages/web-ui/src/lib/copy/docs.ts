@@ -46,6 +46,13 @@ export const DOCS_COPY = {
     tagBoth: msg("#{tag} (in properties and text)"),
     tagText: msg("#{tag} (from text)"),
     group: "Properties",
+    statusName: "Status",
+    ownerName: "Owner",
+    linkedTicket: "Linked ticket",
+    none: "None",
+    scopeName: "Scope",
+    tagsName: "Tags",
+    inText: "In text",
   },
   share: {
     revoke: msg("Revoke {name}"),
@@ -57,6 +64,7 @@ export const DOCS_COPY = {
     view: "View",
     edit: "Edit",
     whoSees: "Who can see this",
+    notShared: "Not shared with any other team.",
   },
   header: {
     editor: "Editor",
@@ -157,6 +165,7 @@ export const DOCS_COPY = {
     intro: "Specs, decisions, the things worth keeping.",
     startFrom: "Start from",
     orStartFrom: "Or start from",
+    prompt: "What are you writing today?",
   },
   tour: {
     heroTitle: "Start with a doc that shows you around",
@@ -177,6 +186,8 @@ export const DOCS_COPY = {
     newTag: "New tag",
     placeholder: "tag, tag",
     addTag: "Add tag",
+    group: "Tags",
+    none: "None",
   },
   size: {
     nearLimit: msg(
@@ -264,6 +275,7 @@ export const DOCS_COPY = {
     updated: "Updated",
     untitled: "Untitled",
     region: "Knowledge bank",
+    noMatch: "No docs match.",
   },
   choice: {
     pick: "More than one doc you can read has this title. Choose the one to link.",
@@ -295,6 +307,7 @@ export const DOCS_COPY = {
     splitting: "Splitting…",
     splitInto: plural("Split into {count} document", "Split into {count} documents"),
     newDocs: "New documents",
+    unchecked: "Unchecked sections stay in the original.",
   },
   import: {
     frontmatter: "Title from the frontmatter",
@@ -325,6 +338,8 @@ export const DOCS_COPY = {
     skippedType: msg("Skipped {name}: only .md files can be imported"),
     failed: "Could not import this file",
     files: "Files",
+    imported: "Imported",
+    importing: "Importing…",
   },
   links: {
     linkFailed: msg("Created {key} “{title}”, but the link could not be added."),
@@ -354,6 +369,7 @@ export const DOCS_COPY = {
     close: "Close",
     review: "Review",
     hideToday: "Hide for today",
+    onlyYou: "Only you can see these changes",
   },
   reminder: {
     syncingRetry: "Still syncing. Try again in a moment.",

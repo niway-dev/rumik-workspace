@@ -603,7 +603,7 @@ export function UnpublishedStrip({
         >
           {trayOpen ? (
             <section ref={trayRef} aria-label={copy.listRegion} {...stylex.props(styles.tray)}>
-              <header {...stylex.props(styles.trayHead)}>Only you can see these changes</header>
+              <header {...stylex.props(styles.trayHead)}>{ui.docs.unpublished.onlyYou}</header>
               <UnpublishedDocRows
                 items={list}
                 online={online}

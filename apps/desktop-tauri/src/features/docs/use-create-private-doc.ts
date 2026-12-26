@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState } from "react";
-import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { useTranslations } from "@rumik/i18n";
 import { useSyncEngine } from "@rumik/sync-react";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { useDocsActions } from "./use-docs-actions";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 /**
  * The command menu's create row: a doc with the typed title in the member's private drafts, opened
@@ -12,6 +12,7 @@ import { useDocsActions } from "./use-docs-actions";
  * toast host, so a failure is kept for the shell to show.
  */
 export function useCreatePrivateDoc(workspaceId: string) {
+  const errorMessage = useErrorMessage();
   const t = useTranslations("docsScreen");
   const actions = useDocsActions(workspaceId);
   const { store } = useSyncEngine();

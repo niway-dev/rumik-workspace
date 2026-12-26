@@ -515,10 +515,10 @@ export function MarkdownImportDialog({
                       </div>
                     ) : null}
                     {entry.state === "done" ? (
-                      <span {...stylex.props(styles.ok)}>Imported</span>
+                      <span {...stylex.props(styles.ok)}>{copy.imported}</span>
                     ) : null}
                     {entry.state === "importing" ? (
-                      <span {...stylex.props(styles.source)}>Importing…</span>
+                      <span {...stylex.props(styles.source)}>{copy.importing}</span>
                     ) : null}
                     {entry.state === "failed" ? (
                       <span role="alert" {...stylex.props(styles.error)}>

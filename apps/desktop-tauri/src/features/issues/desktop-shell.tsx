@@ -1,6 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
-import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useTranslations } from "@rumik/i18n";
 import {
   useOpenChangeset,
@@ -101,11 +100,13 @@ import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { warmTeamsOf } from "./replica-view";
 import { useOpenIssueCounts } from "./use-open-issue-counts";
+import { useErrorCopy } from "@rumik/i18n/ui";
 
 /** The sync state in the sidebar; with rejected changes it opens the shared rejected drawer. */
 function DesktopSyncFooter() {
   const status = useSyncStatus();
   const { items, dismiss } = useRejected();
+  const errorCopy = useErrorCopy();
   return (
     <SyncFooter
       status={status}

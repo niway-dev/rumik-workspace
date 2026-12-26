@@ -2,7 +2,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useQuery } from "convex/react";
 import { useMemo, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useFormatter, useTranslations } from "@rumik/i18n";
 import { useIsSyncOffline } from "@rumik/sync-react";
@@ -10,6 +9,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { CommentsView } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 const styles = stylex.create({
   error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
@@ -41,6 +41,7 @@ export function CommentsSection({
   /** The signed-in member: Edit and Delete show on their comments. `null` until the replica knows it. */
   memberId: string | null;
 }) {
+  const errorMessage = useErrorMessage();
   const t = useTranslations("comments");
   const format = useFormatter();
   const client = useConvexClient();

@@ -9,9 +9,10 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { OnboardingFlowView, type StepId } from "@rumik/web-ui";
 import { buildJoinLink, ByocError } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { errorData } from "@rumik/convex-api/convex/lib/errors";
 
 import styles from "./account.module.css";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 const toast = stylex.create({
   notice: {
@@ -98,6 +99,7 @@ export function DesktopOnboarding({
   onBack,
   onComplete,
 }: DesktopOnboardingProps) {
+  const errorMessage = useErrorMessage();
   const createWorkspaceMutation = useMutation(api.workspaces.createWorkspace);
   const createTeamMutation = useMutation(api.teams.createTeam);
   const createInvitationMutation = useMutation(api.invitations.createInvitation);

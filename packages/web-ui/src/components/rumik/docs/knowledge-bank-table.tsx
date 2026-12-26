@@ -105,7 +105,7 @@ export function KnowledgeBankTable({
         </NativeSelect>
       </div>
       {rows.length === 0 ? (
-        <p {...stylex.props(styles.empty)}>No docs match.</p>
+        <p {...stylex.props(styles.empty)}>{copy.noMatch}</p>
       ) : (
         <table {...stylex.props(styles.table)}>
           <thead>

@@ -122,23 +122,27 @@ export function DocPropertiesStrip({
   return (
     <div role="group" aria-label={copy.group} {...stylex.props(styles.strip)}>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Status</span>
+        <span {...stylex.props(styles.name)}>{copy.statusName}</span>
         <DocStatusChip status={status} onChange={onStatusChange} disabled={readOnly} />
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Owner</span>
+        <span {...stylex.props(styles.name)}>{copy.ownerName}</span>
         <span
           aria-label={copy.owner({ name: ownerName === "" ? copy.unknown : ownerName })}
           {...stylex.props(propStyles.chip, propStyles.chipStatic)}
         >
           <Avatar name={ownerName === "" ? null : ownerName} />
-          {ownerName === "" ? <span {...stylex.props(propStyles.muted)}>Unknown</span> : ownerName}
+          {ownerName === "" ? (
+            <span {...stylex.props(propStyles.muted)}>{copy.unknown}</span>
+          ) : (
+            ownerName
+          )}
         </span>
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Linked ticket</span>
+        <span {...stylex.props(styles.name)}>{copy.linkedTicket}</span>
         {linkedTicket === null ? (
-          <span {...stylex.props(styles.muted)}>None</span>
+          <span {...stylex.props(styles.muted)}>{copy.none}</span>
         ) : onOpenLinkedTicket === undefined ? (
           <span
             title={linkedTicket.title}
@@ -159,7 +163,7 @@ export function DocPropertiesStrip({
         )}
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Scope</span>
+        <span {...stylex.props(styles.name)}>{copy.scopeName}</span>
         <DocScopeChip
           scopeKey={scopeKey ?? ""}
           label={scopeLabel}
@@ -170,12 +174,12 @@ export function DocPropertiesStrip({
         />
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Tags</span>
+        <span {...stylex.props(styles.name)}>{copy.tagsName}</span>
         <DocTagChips tags={tags} onTagsChange={onTagsChange} readOnly={readOnly} />
       </div>
       {derivedTags.length > 0 ? (
         <div {...stylex.props(styles.field)} data-testid="derived-inline-tags">
-          <span {...stylex.props(styles.name)}>In text</span>
+          <span {...stylex.props(styles.name)}>{copy.inText}</span>
           <div {...stylex.props(styles.derivedList)}>
             {derivedTags.map((entry) =>
               onInlineTagClick !== undefined ? (

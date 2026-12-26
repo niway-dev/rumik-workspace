@@ -178,9 +178,7 @@ export function DocSplitDialog({
             })}
           </ul>
         )}
-        {sections === undefined ? null : (
-          <p {...stylex.props(styles.note)}>Unchecked sections stay in the original.</p>
-        )}
+        {sections === undefined ? null : <p {...stylex.props(styles.note)}>{copy.unchecked}</p>}
         {problem === undefined ? null : (
           <p role="alert" {...stylex.props(styles.problem)}>
             {problem}

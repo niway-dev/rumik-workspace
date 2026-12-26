@@ -1,12 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { useSyncStatus, type AgentsSource, type SharedOutGrant } from "@rumik/sync-react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useLiveQuery } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
+import { useErrorMessage } from "@rumik/i18n/ui";
+import { useUiCopy } from "@rumik/web-ui";
 
 const styles = stylex.create({
   actionError: { color: v5.danger, fontSize: typeScale.ui, margin: "8px 16px 0" },
@@ -34,13 +35,15 @@ export function useWorkspaceAgents(workspaceId: string): AgentsSource {
  * words for the two refusals; the default is the English copy.
  */
 export function useAction(words?: { offline: string; failure(error: unknown): string }) {
+  const errorMessage = useErrorMessage();
+  const needsConnection = useUiCopy().feedback.app.needsConnection;
   const online = useIsOnline();
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(
     async (action: () => Promise<unknown>): Promise<boolean> => {
       setError(null);
       if (!online) {
-        setError(words?.offline ?? "This needs a connection.");
+        setError(words?.offline ?? needsConnection);
         return false;
       }
       try {
@@ -51,7 +54,7 @@ export function useAction(words?: { offline: string; failure(error: unknown): st
         return false;
       }
     },
-    [online, words],
+    [online, words, errorMessage, needsConnection],
   );
   return { error, run, clear: () => setError(null) };
 }

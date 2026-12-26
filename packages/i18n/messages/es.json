@@ -1903,7 +1903,9 @@
       "retry": "Reintentar",
       "loading": "Cargando…",
       "untitled": "Sin título",
-      "workspace": "Espacio de trabajo"
+      "workspace": "Espacio de trabajo",
+      "clear": "Borrar",
+      "showOptions": "Mostrar opciones"
     },
     "nav": {
       "rail": {
@@ -2395,7 +2397,14 @@
         "openTicket": "Abrir {key}: {title}",
         "tagBoth": "#{tag} (en propiedades y texto)",
         "tagText": "#{tag} (del texto)",
-        "group": "Propiedades"
+        "group": "Propiedades",
+        "statusName": "Estado",
+        "ownerName": "Responsable",
+        "linkedTicket": "Ticket vinculado",
+        "none": "Ninguno",
+        "scopeName": "Alcance",
+        "tagsName": "Etiquetas",
+        "inText": "En el texto"
       },
       "share": {
         "revoke": "Revocar {name}",
@@ -2406,7 +2415,8 @@
         "access": "Acceso",
         "view": "Ver",
         "edit": "Editar",
-        "whoSees": "Quién puede ver esto"
+        "whoSees": "Quién puede ver esto",
+        "notShared": "No se comparte con ningún otro equipo."
       },
       "header": {
         "editor": "Editor",
@@ -2506,7 +2516,8 @@
         "writeFirst": "Escribe el primero.",
         "intro": "Specs, decisiones, lo que vale la pena guardar.",
         "startFrom": "Empieza con",
-        "orStartFrom": "O empieza con"
+        "orStartFrom": "O empieza con",
+        "prompt": "¿Qué vas a escribir hoy?"
       },
       "tour": {
         "heroTitle": "Empieza con un documento que te guía",
@@ -2526,7 +2537,9 @@
         "remove": "Quitar la etiqueta {tag}",
         "newTag": "Nueva etiqueta",
         "placeholder": "etiqueta, etiqueta",
-        "addTag": "Añadir etiqueta"
+        "addTag": "Añadir etiqueta",
+        "group": "Etiquetas",
+        "none": "Ninguna"
       },
       "size": {
         "nearLimit": "Este documento está al {percent}% de su límite de tamaño. Considera dividirlo en documentos más pequeños.",
@@ -2604,7 +2617,8 @@
         "tags": "Etiquetas",
         "updated": "Actualizado",
         "untitled": "Sin título",
-        "region": "Base de conocimiento"
+        "region": "Base de conocimiento",
+        "noMatch": "Ningún doc coincide."
       },
       "choice": {
         "pick": "Más de un documento que puedes leer tiene este título. Elige cuál enlazar.",
@@ -2635,7 +2649,8 @@
         "cancel": "Cancelar",
         "splitting": "Dividiendo…",
         "splitInto": "{count, plural, one {Dividir en {count} documento} other {Dividir en {count} documentos}}",
-        "newDocs": "Documentos nuevos"
+        "newDocs": "Documentos nuevos",
+        "unchecked": "Las secciones sin marcar se quedan en el original."
       },
       "import": {
         "frontmatter": "Título del frontmatter",
@@ -2664,7 +2679,9 @@
         "skippedMany": "Se omitió {name}: demasiados archivos",
         "skippedType": "Se omitió {name}: solo se pueden importar archivos .md",
         "failed": "No se pudo importar este archivo",
-        "files": "Archivos"
+        "files": "Archivos",
+        "imported": "Importado",
+        "importing": "Importando…"
       },
       "links": {
         "linkFailed": "Se creó {key} “{title}”, pero no se pudo añadir el enlace.",
@@ -2693,7 +2710,8 @@
         "unpublishedCount": "{count} sin publicar",
         "close": "Cerrar",
         "review": "Revisar",
-        "hideToday": "Ocultar por hoy"
+        "hideToday": "Ocultar por hoy",
+        "onlyYou": "Solo tú puedes ver estos cambios"
       },
       "reminder": {
         "syncingRetry": "Aún se está sincronizando. Inténtalo de nuevo en un momento.",
@@ -3185,6 +3203,38 @@
         "youAreMember": "Eres miembro",
         "roleCapabilities": "Qué puede hacer cada rol"
       }
+    },
+    "feedback": {
+      "rejected": {
+        "editIssue": "Editar issue",
+        "createIssue": "Crear issue",
+        "archiveIssue": "Archivar issue",
+        "startDraft": "Empezar borrador privado",
+        "addToDraft": "Añadir al borrador privado",
+        "title": "Cambios que necesitan atención",
+        "description": "Estos cambios no llegaron al servidor. Copia lo que escribiste antes de descartarlos.",
+        "empty": "Nada requiere atención.",
+        "copyFailed": "No se pudo copiar. Selecciona el texto.",
+        "copied": "Copiado",
+        "copy": "Copiar",
+        "dismiss": "Descartar"
+      },
+      "common": {
+        "unassigned": "Sin asignar"
+      },
+      "app": {
+        "localData": "No se pudieron abrir tus datos locales",
+        "signOut": "Cerrar sesión",
+        "openingWorkspace": "Abriendo tu espacio de trabajo…",
+        "newerSchema": "Una versión más nueva de Rumik escribió estos datos locales. Actualiza la app para abrirlos.",
+        "busy": "Otro proceso está usando los datos locales. Cierra las demás ventanas de Rumik e inténtalo de nuevo.",
+        "full": "El disco está lleno. Libera espacio e inténtalo de nuevo.",
+        "corrupt": "El archivo de datos locales parece dañado y no se pudo abrir. Los cambios ya sincronizados están a salvo en el espacio de trabajo. Inténtalo de nuevo o borra la carpeta de la réplica local en la carpeta de datos de la app.",
+        "retryOrSwitch": "Inténtalo de nuevo. Si sigue fallando, cierra sesión para cambiar de cuenta o borra la carpeta de la réplica local en la carpeta de datos de la app.",
+        "unsavedDescription": "Cambios sin guardar en la descripción",
+        "needsConnection": "Esto necesita conexión.",
+        "unknownError": "Error desconocido"
+      }
     }
   },
   "shellNav": {
@@ -3433,6 +3483,19 @@
       "upcoming": "No se puede cerrar un sprint que no ha empezado",
       "closingNone": "El sprint ya se está cerrando y sus issues sin terminar quedan sin sprint",
       "closingNext": "El sprint ya se está cerrando y sus issues sin terminar pasan al siguiente sprint"
+    },
+    "upload": {
+      "missing": "No se encontró el archivo subido",
+      "duplicate": "Ese archivo ya está adjunto",
+      "unreserved": "Esta subida no estaba reservada o caducó. Inténtalo de nuevo",
+      "mismatch": "El archivo subido no coincide con el declarado",
+      "type": "Solo se aceptan imágenes PNG, JPEG, GIF y WebP, video MP4, MOV y WebM, y archivos PDF",
+      "full": "Aquí caben como máximo {max} imágenes",
+      "tooLargeImage": "Una imagen pesa como máximo {max} MB",
+      "tooLargeVideo": "Un video pesa como máximo {max} MB",
+      "tooLargePdf": "Un PDF pesa como máximo {max} MB",
+      "tooLargeFile": "Un archivo pesa como máximo {max} MB",
+      "storage": "El plan de este espacio de trabajo admite {limit} de archivos y quedan {left}"
     }
   }
 }

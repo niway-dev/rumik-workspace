@@ -14,6 +14,7 @@ import { customClassName } from "@/lib/utils.stylex";
 import { fieldStyles, isAriaInvalid } from "@/components/ui/field-control";
 import { overlayMotion } from "@/components/ui/motion";
 import { popupStyles, usePopupLayer } from "@/components/ui/popup";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   chip: {
@@ -212,6 +213,7 @@ const ComboboxInput = ({
   showClear?: boolean;
 }) => {
   const wrap = stylex.props(styles.inputWrap);
+  const words = useUiCopy().common;
   return (
     <div className={wrap.className} style={wrap.style}>
       <ComboboxPrimitive.Input
@@ -227,8 +229,8 @@ const ComboboxInput = ({
         {...props}
       />
       {children}
-      {showClear ? <ComboboxClear aria-label="Clear" /> : null}
-      {showTrigger && !showClear ? <ComboboxTrigger aria-label="Show options" /> : null}
+      {showClear ? <ComboboxClear aria-label={words.clear} /> : null}
+      {showTrigger && !showClear ? <ComboboxTrigger aria-label={words.showOptions} /> : null}
     </div>
   );
 };

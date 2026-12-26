@@ -5,6 +5,9 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
+import { useUiCopy } from "../../lib/copy/context";
+import { FEEDBACK_COPY } from "../../lib/copy/feedback";
+import type { Localized } from "../../lib/copy/messages";
 
 const styles = stylex.create({
   list: {
@@ -55,16 +58,21 @@ export type RejectedEntry = {
   message: string;
 };
 
-const NAMES: Record<string, string> = {
-  "issues:updateIssue": "Edit issue",
-  "issues:createIssue": "Create issue",
-  "issues:archiveIssue": "Archive issue",
-  "changesets:createChangeset": "Start private draft",
-  "changesets:appendChangesetOp": "Add to private draft",
-};
+type Words = Localized<typeof FEEDBACK_COPY.rejected>;
+
+const NAMES = {
+  "issues:updateIssue": "editIssue",
+  "issues:createIssue": "createIssue",
+  "issues:archiveIssue": "archiveIssue",
+  "changesets:createChangeset": "startDraft",
+  "changesets:appendChangesetOp": "addToDraft",
+} as const satisfies Record<string, keyof Words>;
 
 /** The plain name of a queued function; an unknown one shows its `fn` string. */
-export const functionName = (fn: string): string => NAMES[fn] ?? fn;
+export const functionName = (fn: string, words: Words = FEEDBACK_COPY.rejected): string => {
+  const key = (NAMES as Partial<Record<string, (typeof NAMES)[keyof typeof NAMES]>>)[fn];
+  return key === undefined ? fn : words[key];
+};
 
 const MAX_TYPED_DESCRIPTION = 600;
 
@@ -147,6 +155,7 @@ export function RejectedDrawer({
   onCopy,
   onDismiss,
 }: RejectedDrawerProps) {
+  const words = useUiCopy().feedback.rejected;
   const [copyFailed, setCopyFailed] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (operationId: string, text: string) => {
@@ -163,25 +172,23 @@ export function RejectedDrawer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right">
         <SheetHeader>
-          <SheetTitle>Changes that need attention</SheetTitle>
-          <SheetDescription>
-            These changes did not reach the server. Copy what you typed before dismissing them.
-          </SheetDescription>
+          <SheetTitle>{words.title}</SheetTitle>
+          <SheetDescription>{words.description}</SheetDescription>
         </SheetHeader>
         {items.length === 0 ? (
-          <p {...stylex.props(styles.empty)}>Nothing needs attention.</p>
+          <p {...stylex.props(styles.empty)}>{words.empty}</p>
         ) : (
           <ul {...stylex.props(styles.list)}>
             {items.map((item) => {
               const typed = typedText(item);
               return (
                 <li key={item.operationId} {...stylex.props(styles.item)}>
-                  <p {...stylex.props(styles.name)}>{functionName(item.fn)}</p>
+                  <p {...stylex.props(styles.name)}>{functionName(item.fn, words)}</p>
                   <p {...stylex.props(styles.reason)}>{reasonOf(item)}</p>
                   {typed === "" ? null : <pre {...stylex.props(styles.typed)}>{typed}</pre>}
                   {copyFailed === item.operationId ? (
                     <p role="alert" {...stylex.props(styles.copyError)}>
-                      Could not copy. Select the text instead.
+                      {words.copyFailed}
                     </p>
                   ) : null}
                   <div {...stylex.props(styles.actions)}>
@@ -191,7 +198,7 @@ export function RejectedDrawer({
                         variant="outline"
                         onClick={() => void copy(item.operationId, typed)}
                       >
-                        {copied === item.operationId ? "Copied" : "Copy"}
+                        {copied === item.operationId ? words.copied : words.copy}
                       </Button>
                     )}
                     <Button
@@ -199,7 +206,7 @@ export function RejectedDrawer({
                       variant="ghost"
                       onClick={() => void onDismiss(item.operationId)}
                     >
-                      Dismiss
+                      {words.dismiss}
                     </Button>
                   </div>
                 </li>

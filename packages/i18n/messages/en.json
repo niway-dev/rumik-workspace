@@ -1900,6 +1900,8 @@
     "common": {
       "cancel": "Cancel",
       "close": "Close",
+      "clear": "Clear",
+      "showOptions": "Show options",
       "retry": "Retry",
       "loading": "Loading…",
       "untitled": "Untitled",
@@ -2355,6 +2357,38 @@
         "noDueDate": "No due date"
       }
     },
+    "feedback": {
+      "rejected": {
+        "editIssue": "Edit issue",
+        "createIssue": "Create issue",
+        "archiveIssue": "Archive issue",
+        "startDraft": "Start private draft",
+        "addToDraft": "Add to private draft",
+        "title": "Changes that need attention",
+        "description": "These changes did not reach the server. Copy what you typed before dismissing them.",
+        "empty": "Nothing needs attention.",
+        "copyFailed": "Could not copy. Select the text instead.",
+        "copied": "Copied",
+        "copy": "Copy",
+        "dismiss": "Dismiss"
+      },
+      "common": {
+        "unassigned": "Unassigned"
+      },
+      "app": {
+        "localData": "Could not open your local data",
+        "signOut": "Sign out",
+        "openingWorkspace": "Opening your workspace…",
+        "newerSchema": "This local data was written by a newer version of Rumik. Update the app to open it.",
+        "busy": "The local data is in use by another process. Close other Rumik windows, then try again.",
+        "full": "The disk is full. Free some space, then try again.",
+        "corrupt": "The local data file looks damaged and could not be opened. Changes already synced are safe in the workspace. Try again, or remove the local replica folder from the app data folder.",
+        "retryOrSwitch": "Try again. If it keeps failing, sign out to switch accounts, or remove the local replica folder from the app data folder.",
+        "unsavedDescription": "Unsaved description changes",
+        "needsConnection": "This needs a connection.",
+        "unknownError": "Unknown error"
+      }
+    },
     "editor": {
       "commands": {
         "voice-recording": {
@@ -2709,7 +2743,14 @@
         "openTicket": "Open {key}: {title}",
         "tagBoth": "#{tag} (in properties and text)",
         "tagText": "#{tag} (from text)",
-        "group": "Properties"
+        "group": "Properties",
+        "statusName": "Status",
+        "ownerName": "Owner",
+        "linkedTicket": "Linked ticket",
+        "none": "None",
+        "scopeName": "Scope",
+        "tagsName": "Tags",
+        "inText": "In text"
       },
       "share": {
         "revoke": "Revoke {name}",
@@ -2720,7 +2761,8 @@
         "access": "Access",
         "view": "View",
         "edit": "Edit",
-        "whoSees": "Who can see this"
+        "whoSees": "Who can see this",
+        "notShared": "Not shared with any other team."
       },
       "header": {
         "editor": "Editor",
@@ -2820,7 +2862,8 @@
         "writeFirst": "Write the first one.",
         "intro": "Specs, decisions, the things worth keeping.",
         "startFrom": "Start from",
-        "orStartFrom": "Or start from"
+        "orStartFrom": "Or start from",
+        "prompt": "What are you writing today?"
       },
       "tour": {
         "heroTitle": "Start with a doc that shows you around",
@@ -2840,7 +2883,9 @@
         "remove": "Remove tag {tag}",
         "newTag": "New tag",
         "placeholder": "tag, tag",
-        "addTag": "Add tag"
+        "addTag": "Add tag",
+        "group": "Tags",
+        "none": "None"
       },
       "size": {
         "nearLimit": "This document is at {percent}% of its size limit. Consider splitting it into smaller documents.",
@@ -2918,7 +2963,8 @@
         "tags": "Tags",
         "updated": "Updated",
         "untitled": "Untitled",
-        "region": "Knowledge bank"
+        "region": "Knowledge bank",
+        "noMatch": "No docs match."
       },
       "choice": {
         "pick": "More than one doc you can read has this title. Choose the one to link.",
@@ -2949,7 +2995,8 @@
         "cancel": "Cancel",
         "splitting": "Splitting…",
         "splitInto": "{count, plural, one {Split into {count} document} other {Split into {count} documents}}",
-        "newDocs": "New documents"
+        "newDocs": "New documents",
+        "unchecked": "Unchecked sections stay in the original."
       },
       "import": {
         "frontmatter": "Title from the frontmatter",
@@ -2978,7 +3025,9 @@
         "skippedMany": "Skipped {name}: too many files",
         "skippedType": "Skipped {name}: only .md files can be imported",
         "failed": "Could not import this file",
-        "files": "Files"
+        "files": "Files",
+        "imported": "Imported",
+        "importing": "Importing…"
       },
       "links": {
         "linkFailed": "Created {key} “{title}”, but the link could not be added.",
@@ -3007,7 +3056,8 @@
         "unpublishedCount": "{count} unpublished",
         "close": "Close",
         "review": "Review",
-        "hideToday": "Hide for today"
+        "hideToday": "Hide for today",
+        "onlyYou": "Only you can see these changes"
       },
       "reminder": {
         "syncingRetry": "Still syncing. Try again in a moment.",
@@ -3433,6 +3483,19 @@
       "upcoming": "A sprint that has not started cannot be closed",
       "closingNone": "The sprint is already closing, and its unfinished issues go to no sprint",
       "closingNext": "The sprint is already closing, and its unfinished issues go to the next sprint"
+    },
+    "upload": {
+      "missing": "The uploaded file was not found",
+      "duplicate": "That file is already attached",
+      "unreserved": "This upload was not reserved or has expired. Try again",
+      "mismatch": "The uploaded file does not match the one that was declared",
+      "type": "Only PNG, JPEG, GIF and WebP images, MP4, MOV and WebM video, and PDF files are accepted",
+      "full": "At most {max} images fit here",
+      "tooLargeImage": "An image is at most {max} MB",
+      "tooLargeVideo": "A video is at most {max} MB",
+      "tooLargePdf": "A PDF is at most {max} MB",
+      "tooLargeFile": "A file is at most {max} MB",
+      "storage": "This workspace's plan holds {limit} of files and {left} is left"
     }
   }
 }

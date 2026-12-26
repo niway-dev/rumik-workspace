@@ -120,8 +120,15 @@ export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChip
     close();
   };
   return (
-    <span role="group" aria-label="Tags" data-testid="doc-tags" {...stylex.props(styles.list)}>
-      {tags.length === 0 && readOnly ? <span {...stylex.props(styles.none)}>None</span> : null}
+    <span
+      role="group"
+      aria-label={copy.group}
+      data-testid="doc-tags"
+      {...stylex.props(styles.list)}
+    >
+      {tags.length === 0 && readOnly ? (
+        <span {...stylex.props(styles.none)}>{copy.none}</span>
+      ) : null}
       {tags.map((tag) => (
         <span key={tag} {...stylex.props(styles.chip, readOnly && styles.chipReadOnly)}>
           {tag}

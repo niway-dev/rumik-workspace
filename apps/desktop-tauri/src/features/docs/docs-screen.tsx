@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import {
   buildImportDestinations,
   canCompactTree,
@@ -121,6 +121,7 @@ import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
 import { useTranslations } from "@rumik/i18n";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 /** Blocks <-> Markdown for the conflict view: the editor's own dialect. */
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -197,6 +198,7 @@ export function DesktopDocsScreen({
   onOpenAgents,
   panelHost,
 }: Props) {
+  const errorMessage = useErrorMessage();
   const { compact, setCompact, sort, setSort } = useDocsTreePreferences();
   const explorer = useDocsExplorer(teamId === undefined ? { sort } : { teamId, sort });
   const actions = useDocsActions(workspaceId);
@@ -698,6 +700,7 @@ function Landing({
   workspaceId: string;
   explorer: ReturnType<typeof useDocsExplorer>;
 }) {
+  const errorMessage = useErrorMessage();
   const memberNames = useDocOwnerNames(props.explorer);
   const now = useMinuteNow();
   const actions = useDocsActions(workspaceId);
@@ -729,6 +732,7 @@ function ShareHost(props: {
   teamNames: Record<string, string>;
   onClose(): void;
 }) {
+  const errorMessage = useErrorMessage();
   const { workspaceId, docId, sourceScopeKey } = props;
   const actions = useDocsActions(workspaceId);
   const online = useSyncStatus().state !== "offline";
@@ -909,6 +913,7 @@ function DocEditor({
   unpublishedBanner?: ReactNode;
   split: DocSplitControl;
 }) {
+  const errorMessage = useErrorMessage();
   const actions = useDocsActions(workspaceId);
   const client = useConvexClient();
   const body = useLiveQuery(api.bodies.getBody, { workspaceId, rootKind: "doc", rootId: doc.id });

@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { useTranslations } from "@rumik/i18n";
@@ -15,6 +15,7 @@ import {
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { useImageUpload, useIssueImageUrls } from "./use-issue-images";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 const styles = stylex.create({
   muted: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
@@ -86,6 +87,7 @@ export function DescriptionSection({
    */
   onLeave?: (text: string | null) => void;
 }) {
+  const errorMessage = useErrorMessage();
   const t = useTranslations("issuePeek");
   const client = useConvexClient();
   const { engine, store } = useSyncEngine();

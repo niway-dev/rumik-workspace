@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import { useLocale, useTranslations } from "@rumik/i18n";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
@@ -58,7 +58,12 @@ import { useLiveRecording } from "./dictation/use-live-recording";
 import { useRecordingNoteId } from "./dictation/use-active-recording";
 import { NoteAudioParts, useNoteAudio } from "./note-audio";
 import { recordingAudioOf } from "./note-recording";
-import { useEmptyNoteLabels, useNoteToolbarLabels, useRecordingLabels } from "@rumik/i18n/ui";
+import {
+  useEmptyNoteLabels,
+  useNoteToolbarLabels,
+  useRecordingLabels,
+  useErrorMessage,
+} from "@rumik/i18n/ui";
 import { useNoteRecording } from "./use-note-recording";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
@@ -260,6 +265,7 @@ export function DesktopNotesScreen({
   onOpenSettings,
   panelHost,
 }: Props) {
+  const errorMessage = useErrorMessage();
   const locale = useLocale();
   const t = useTranslations("notes");
   const notes = useNotes();
@@ -501,6 +507,7 @@ function NoteView({
   onOpenTeam(teamId: string): void;
   onOpenSettings?(): void;
 }) {
+  const errorMessage = useErrorMessage();
   const t = useTranslations("notes");
   const client = useConvexClient();
   const replicaKey = useReplicaKey();

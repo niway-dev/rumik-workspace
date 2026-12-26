@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEven
 import { matchSingleKeyShortcut } from "@rumik/domain/shortcuts";
 import { compareSortKeys } from "@rumik/domain/sync";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
 import { isTeamOnlyFilter } from "@rumik/domain/views";
@@ -107,6 +107,7 @@ import {
   withDraftedPatch,
   type ItemView,
 } from "./replica-view";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 /** What a card or a row shows: an issue of the replica, or a card of the draft overlay. */
 type CardItem = Pick<
@@ -323,6 +324,7 @@ export function TeamIssuesScreen({
   focusSearch?: boolean;
   onSearchFocused?: () => void;
 }) {
+  const errorMessage = useErrorMessage();
   const { mode: draftMode, busy: draftBusy, message: draftMessage } = draftState;
   const {
     setMode: onDraftModeChange,

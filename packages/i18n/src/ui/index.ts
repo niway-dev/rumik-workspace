@@ -7,7 +7,12 @@ export { useHomeCopy } from "./home-copy";
 export { useInboxCopy } from "./inbox-copy";
 export { useSprintsPanelCopy } from "./sprints-copy";
 export { useSprintCalendarCopy } from "./calendar-copy";
-export { useErrorMessage, useSprintErrorMessage } from "./error-copy";
+export {
+  useErrorCopy,
+  useErrorMessage,
+  useSprintErrorMessage,
+  useUploadErrorMessage,
+} from "./error-copy";
 export { useEmptyNoteLabels, useNoteToolbarLabels, useRecordingLabels } from "./notes-copy";
 export {
   globalShortcutSettingId,

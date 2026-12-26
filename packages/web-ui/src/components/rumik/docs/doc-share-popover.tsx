@@ -123,7 +123,7 @@ export function DocSharePopover({
       {unavailableReason === undefined ? (
         <>
           {grants.length === 0 ? (
-            <p {...stylex.props(styles.note)}>Not shared with any other team.</p>
+            <p {...stylex.props(styles.note)}>{copy.notShared}</p>
           ) : (
             <ul {...stylex.props(styles.list)}>
               {grants.map((grant) => (
