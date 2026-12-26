@@ -208,7 +208,7 @@ export type DraftState = {
 const styles = stylex.create({
   frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
   search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
-  scroll: { flex: "1 1 0", minHeight: 0, overflowY: "auto" },
+  scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflowY: "auto" },
   calendarHost: {
     display: "flex",
     flex: "1 1 0",

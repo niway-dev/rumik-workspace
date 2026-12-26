@@ -10,7 +10,8 @@ import type { StatusCategory } from "./status-glyph";
 import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
-  body: { display: "flex", flexDirection: "column", gap: "16px", padding: "12px 0" },
+  body: { display: "flex", flexDirection: "column", gap: "16px", minWidth: 0, padding: "12px 0" },
+  section: { minWidth: 0 },
   heading: {
     color: v5.ink2,
     fontSize: typeScale.small,
@@ -56,7 +57,7 @@ export function DayView({ groups, syncing = false, emptyMessage, notice }: DayVi
       {notice ? <div {...stylex.props(styles.notice)}>{notice}</div> : null}
       {shown.length === 0 ? <p {...stylex.props(styles.message)}>{emptyMessage}</p> : null}
       {shown.map((group) => (
-        <section key={group.id} aria-label={group.heading}>
+        <section key={group.id} aria-label={group.heading} {...stylex.props(styles.section)}>
           <h2 {...stylex.props(styles.heading)}>
             {group.heading}
             <span {...stylex.props(styles.count)}>{group.items.length}</span>
