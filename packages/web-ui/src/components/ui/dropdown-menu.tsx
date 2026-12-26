@@ -103,6 +103,7 @@ const DropdownMenuContent = ({
   side = "bottom",
   alignOffset,
   collisionPadding,
+  anchor,
   children,
   ...props
 }: Omit<React.ComponentProps<typeof MenuPrimitive.Popup>, "className"> & {
@@ -112,6 +113,8 @@ const DropdownMenuContent = ({
   alignOffset?: number;
   sideOffset?: number;
   collisionPadding?: number;
+  /** The element the menu positions against when no trigger is rendered. */
+  anchor?: React.ComponentProps<typeof MenuPrimitive.Positioner>["anchor"];
 }) => {
   const layer = usePopupLayer();
   return (
@@ -120,6 +123,7 @@ const DropdownMenuContent = ({
           stacks above the page (the issue peek) covers the open menu. */}
       <MenuPrimitive.Positioner
         align={align}
+        anchor={anchor}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
         side={side}

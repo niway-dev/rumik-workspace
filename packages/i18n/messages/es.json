@@ -704,6 +704,18 @@
         "label": "Seleccionar todas las incidencias (en las incidencias de un equipo)",
         "description": "Seleccionar todas las incidencias que muestran la vista y los filtros"
       },
+      "setStatus": {
+        "label": "Estado (en las incidencias de un equipo)",
+        "description": "Abre el menú de estado para las incidencias enfocadas o seleccionadas"
+      },
+      "setPriority": {
+        "label": "Prioridad (en las incidencias de un equipo)",
+        "description": "Abre el menú de prioridad para las incidencias enfocadas o seleccionadas"
+      },
+      "setAssignee": {
+        "label": "Responsable (en las incidencias de un equipo)",
+        "description": "Abre el menú de responsable para las incidencias enfocadas o seleccionadas"
+      },
       "submit": {
         "label": "Enviar la nueva incidencia",
         "description": "Envía el diálogo de nueva incidencia"

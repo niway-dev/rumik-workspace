@@ -704,6 +704,18 @@
         "label": "Select all issues (on a team's issues)",
         "description": "Select every issue the view and filters show"
       },
+      "setStatus": {
+        "label": "Status (on a team's issues)",
+        "description": "Open the status menu for the focused or selected issues"
+      },
+      "setPriority": {
+        "label": "Priority (on a team's issues)",
+        "description": "Open the priority menu for the focused or selected issues"
+      },
+      "setAssignee": {
+        "label": "Assignee (on a team's issues)",
+        "description": "Open the assignee menu for the focused or selected issues"
+      },
       "submit": {
         "label": "Submit the new issue",
         "description": "Submit the New issue composer"

@@ -1,6 +1,14 @@
 import * as stylex from "@stylexjs/stylex";
 import { Minus, MoreHorizontal } from "lucide-react";
-import { useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
@@ -99,6 +107,7 @@ export type MenuChoiceEntry = {
   id: string;
   label: string;
   icon?: ReactNode;
+  shortcut?: string;
   hint?: string;
   trailing?: string;
   title?: string;
@@ -413,6 +422,7 @@ function OptionMenu({
       label={entry.label}
       hint={entry.hint}
       trailing={entry.trailing}
+      shortcut={entry.kind === "choice" ? entry.shortcut : undefined}
       hasIcons={hasIcons}
       hintId={idFor(entry.hint, row.hintId)}
       trailingId={idFor(entry.trailing, row.trailingId)}
@@ -593,6 +603,98 @@ export function RowMenuButton({
   );
 }
 
+/** How long a closed menu keeps returning focus to a row or card a move remounted. */
+const FOCUS_RETURN_WINDOW_MS = 2000;
+
+/**
+ * Returns focus to the element the resolver names, also after a row or card remounts in another
+ * group: it waits for a later mutation while focus is on the page, and never takes focus from
+ * another control. See docs/features/issues.md (Property shortcuts).
+ */
+function restoreFocusTo(find: () => HTMLElement | null): void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const focusIfFree = () => {
+    if (stopped) return;
+    const target = find();
+    if (target === null || !target.isConnected) return;
+    const active = document.activeElement;
+    if (active === target || target.contains(active)) return;
+    if (active === null || active === document.body || !active.isConnected) {
+      target.focus({ preventScroll: true });
+    }
+  };
+  focusIfFree();
+  const observer = new MutationObserver(focusIfFree);
+  observer.observe(document.body, { childList: true, subtree: true });
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    observer.disconnect();
+    if (timer !== undefined) clearTimeout(timer);
+    window.removeEventListener("pointerdown", stop, true);
+  };
+  timer = setTimeout(stop, FOCUS_RETURN_WINDOW_MS);
+  window.addEventListener("pointerdown", stop, true);
+}
+
+/**
+ * One controlled menu opened without a trigger, positioned against the element the resolver reads
+ * from the live DOM. It closes when that element leaves the screen and returns focus to it on
+ * close. See docs/features/issues.md (Property shortcuts).
+ */
+export function RowAnchoredMenu({
+  label,
+  entry,
+  anchor,
+  onClose,
+}: {
+  label: string;
+  entry: MenuChoiceEntry;
+  anchor: () => HTMLElement | null;
+  onClose(): void;
+}) {
+  const anchorRef = useRef(anchor);
+  anchorRef.current = anchor;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useLayoutEffect(() => {
+    if (anchorRef.current() === null) closeRef.current();
+  }, []);
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      if (anchorRef.current() === null) closeRef.current();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      restoreFocusTo(() => anchorRef.current());
+    };
+  }, []);
+
+  return (
+    <DropdownMenu
+      open
+      onOpenChange={(open) => {
+        if (!open) closeRef.current();
+      }}
+    >
+      <DropdownMenuContent
+        anchor={anchor}
+        aria-label={label}
+        align="start"
+        side="bottom"
+        finalFocus={() => false}
+        {...stylex.props(styles.menu)}
+      >
+        <LazyProperty entry={() => entry} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function RowPropertyMenuButton({
   label,
   entry,
@@ -601,6 +703,7 @@ export function RowPropertyMenuButton({
   tabIndex,
   size = "sm",
   onOpenChange,
+  dataBulkProperty,
   children,
 }: {
   label: string;
@@ -611,6 +714,7 @@ export function RowPropertyMenuButton({
   size?: "icon-xs" | "icon-sm" | "sm";
   children?: ReactNode;
   onOpenChange?: (open: boolean) => void;
+  dataBulkProperty?: string;
 }) {
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
@@ -623,6 +727,7 @@ export function RowPropertyMenuButton({
             title={title}
             disabled={disabled}
             tabIndex={tabIndex}
+            {...(dataBulkProperty === undefined ? {} : { "data-bulk-property": dataBulkProperty })}
           />
         }
       >

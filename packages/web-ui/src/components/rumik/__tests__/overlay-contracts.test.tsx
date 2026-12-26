@@ -40,7 +40,7 @@ import { TimeZoneField } from "../onboarding/time-zone-field";
 import { TrashView } from "../trash/trash-view";
 import { Rail } from "../rail";
 import { RejectedDrawer } from "../rejected-drawer";
-import { RowContextMenu, RowPropertyMenuButton } from "../row-menu";
+import { RowAnchoredMenu, RowContextMenu, RowPropertyMenuButton } from "../row-menu";
 import { RumikSidebarSwitcher } from "../sidebar";
 import { SprintCloseDialog } from "../sprint-close-dialog";
 import { WorkspaceSwitcher } from "../workspace-switcher";
@@ -72,6 +72,35 @@ function Opener({
         Opener
       </button>
       {children(open, setOpen)}
+    </>
+  );
+}
+
+function AnchoredMenuOpener() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button id="anchored-menu-anchor" type="button" onClick={() => setOpen(true)}>
+        Opener
+      </button>
+      {open ? (
+        <RowAnchoredMenu
+          label="Priority"
+          anchor={() => document.getElementById("anchored-menu-anchor")}
+          entry={{
+            kind: "choice",
+            id: "priority",
+            label: "Priority",
+            value: "2",
+            options: [
+              { value: "1", label: "Urgent" },
+              { value: "2", label: "High" },
+            ],
+            onPick: noop,
+          }}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -732,6 +761,12 @@ const rows: Row[] = [
       overlay: menu,
       open: (user) => user.keyboard("{Shift>}{F10}{/Shift}"),
     },
+    "packages/web-ui/src/components/rumik/row-menu.tsx",
+  ],
+  [
+    "anchored property menu",
+    <AnchoredMenuOpener />,
+    { trigger: opener, overlay: menu },
     "packages/web-ui/src/components/rumik/row-menu.tsx",
   ],
   [

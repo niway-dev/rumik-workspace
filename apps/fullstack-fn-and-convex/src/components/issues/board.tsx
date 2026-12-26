@@ -33,6 +33,8 @@ type Props = {
   /** Cards whose move waits in the outbox (offline). */
   queuedIds?: ReadonlySet<string>;
   selection?: IssueSelection | undefined;
+  /** S, P and A stand down while the peek is open. */
+  shortcutsBlocked?: boolean;
 };
 
 const NO_QUEUE: ReadonlySet<string> = new Set();
@@ -53,6 +55,7 @@ export function Board({
   onReleaseLease,
   queuedIds = NO_QUEUE,
   selection,
+  shortcutsBlocked,
 }: Props) {
   const byId = useMemo(
     () => new Map(columns.flatMap((column) => column.items).map((item) => [item.id, item])),
@@ -107,6 +110,8 @@ export function Board({
           : { ids: selection.ids, toggle: (id) => selection.check(id, false) }
       }
       onVisibleChange={selection?.setOrder}
+      shortcutApp="web"
+      shortcutsBlocked={shortcutsBlocked}
     />
   );
 }

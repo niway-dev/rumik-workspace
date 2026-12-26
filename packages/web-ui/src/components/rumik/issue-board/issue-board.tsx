@@ -47,6 +47,8 @@ import { useVisibleIds } from "../../../lib/selection/use-visible-ids";
 import { LeaseConfirm } from "./lease-confirm";
 import { MoveMenu, type MenuChoice } from "./move-menu";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { currentOs, type ShortcutApp, type ShortcutOs } from "../../../lib/shortcuts";
+import { useIssuePropertyShortcuts } from "../issue-property-shortcuts";
 
 const styles = stylex.create({
   // Only the columns' card stacks scroll vertically (see `BoardColumn`), so the host must give the
@@ -122,6 +124,10 @@ export type IssueBoardProps = {
   initialScrollLeft?: number;
   /** Told the board's horizontal scroll position, so the host can remember it. */
   onScrollLeft?: (left: number) => void;
+  /** S, P and A stand down while this is true, for example while the peek is open. */
+  shortcutsBlocked?: boolean;
+  shortcutApp?: ShortcutApp;
+  shortcutOs?: ShortcutOs;
 };
 
 type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
@@ -187,6 +193,9 @@ export function IssueBoard({
   onAdd,
   initialScrollLeft,
   onScrollLeft,
+  shortcutsBlocked = false,
+  shortcutApp,
+  shortcutOs,
 }: IssueBoardProps) {
   const manual = ordering === "manual";
   const ui = useUiCopy().issues;
@@ -681,6 +690,35 @@ export function IssueBoard({
     } else request(move);
   };
 
+  const shortcutMenu = useIssuePropertyShortcuts({
+    ...(shortcutApp === undefined ? {} : { app: shortcutApp }),
+    os: shortcutOs ?? currentOs(),
+    enabled: !shortcutsBlocked && cardActions !== undefined,
+    selectedCount: selection?.ids.size ?? 0,
+    selectionProperties: () => null,
+    focusedKinds: ["card"],
+    actionsOf: (issueId) => {
+      if (cardActions === undefined) return null;
+      const item = allItems.find((entry) => entry.id === issueId);
+      if (item === undefined) return null;
+      const actions = cardActions(item);
+      const status = actions.properties?.status;
+      if (status === undefined) return actions;
+      return {
+        ...actions,
+        properties: {
+          ...actions.properties,
+          status: {
+            ...status,
+            block: moveBlock?.(item) ?? status.block ?? null,
+            // Board Status goes through the card move so a manual view keeps a fresh rank.
+            onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
+          },
+        },
+      };
+    },
+  });
+
   const choose = (choice: MenuChoice) => {
     if (menu === null) return;
     setMenu(null);
@@ -936,6 +974,7 @@ export function IssueBoard({
           setConfirm(null);
         }}
       />
+      {shortcutMenu}
       <p id={helpId} {...stylex.props(styles.hidden)}>
         {copy.help}
       </p>

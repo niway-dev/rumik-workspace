@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardCardItem, BoardColumnData, BoardMove } from "./board-model";
+import type { IssueActionsMenuProps } from "../issue-actions-menu";
 import { IssueBoard, type IssueBoardProps } from "./issue-board";
 
 const card = (id: string, statusId: string, sortKey: string, over: Partial<BoardCardItem> = {}) =>
@@ -816,9 +817,9 @@ describe("IssueBoard card context menu", () => {
     fireEvent.contextMenu(cardEl("a"));
     await screen.findByRole("menu", { name: "Issue actions" });
     expect(labels()).toEqual([
-      "Status",
-      "Priority",
-      "Assignee",
+      "StatusS",
+      "PriorityP",
+      "AssigneeA",
       "Labels",
       "Copy",
       "Move to team",
@@ -960,5 +961,104 @@ describe("IssueBoard card context menu", () => {
     expect(onMove).toHaveBeenCalledTimes(1);
     expect(onMove.mock.calls[0]![0]).toMatchObject({ statusId: "todo" });
     expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe("IssueBoard property shortcuts", () => {
+  function propertyActions() {
+    const status = vi.fn();
+    const priority = vi.fn();
+    const assignee = vi.fn();
+    const actions: IssueActionsMenuProps = {
+      moveTargets: [],
+      onArchive: vi.fn(),
+      onMove: vi.fn(),
+      properties: {
+        status: {
+          options: [
+            { value: "backlog", label: "Backlog" },
+            { value: "todo", label: "Todo" },
+            { value: "done", label: "Done" },
+          ],
+          value: "backlog",
+          onChange: status,
+        },
+        priority: {
+          options: [
+            { value: "0", label: "No priority" },
+            { value: "2", label: "High" },
+          ],
+          value: "2",
+          onChange: priority,
+        },
+        assignee: {
+          options: [
+            { value: "", label: "Unassigned" },
+            { value: "m1", label: "Ada" },
+          ],
+          value: "m1",
+          onChange: assignee,
+        },
+      },
+    };
+    return { actions, status, priority, assignee };
+  }
+
+  it("opens Priority and Assignee for the focused card, and returns focus on Escape", async () => {
+    const user = userEvent.setup();
+    const { actions, priority, assignee } = propertyActions();
+    setup({ cardActions: () => actions });
+    cardEl("a").focus();
+    await user.keyboard("p");
+    expect(await screen.findByRole("menu", { name: "Priority" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "High" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.queryByRole("menuitemradio", { name: "Done" })).toBeNull();
+    expect(priority).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(cardEl("a")).toHaveFocus());
+
+    await user.keyboard("a");
+    expect(await screen.findByRole("menu", { name: "Assignee" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(assignee).not.toHaveBeenCalled();
+    expect(cardEl("a")).toHaveFocus();
+  });
+
+  it("moves Status through the card move, keeps a rank, and focuses the moved card", async () => {
+    const user = userEvent.setup();
+    const { actions, status } = propertyActions();
+    const { onMove } = setup({ cardActions: () => actions });
+    cardEl("a").focus();
+    await user.keyboard("s");
+    await screen.findByRole("menu", { name: "Status" });
+    await user.click(screen.getByRole("menuitemradio", { name: "Todo" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
+    expect(onMove.mock.calls[0]![0]).toMatchObject({ statusId: "todo" });
+    expect(typeof onMove.mock.calls[0]![0].sortKey).toBe("string");
+    expect(status).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(cardEl("a").closest("[data-board-column]")).toHaveAttribute(
+        "data-board-column",
+        "todo",
+      ),
+    );
+    await waitFor(() => expect(cardEl("a")).toHaveFocus());
+  });
+
+  it("does nothing for a card whose properties are blocked", async () => {
+    const user = userEvent.setup();
+    const { actions } = propertyActions();
+    setup({
+      cardActions: () => ({ ...actions, propertiesBlock: "You are not in this team." }),
+    });
+    cardEl("a").focus();
+    await user.keyboard("s");
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });

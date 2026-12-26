@@ -94,6 +94,7 @@ import {
   useUiCopy,
   useUiLocale,
   useBulkIssues,
+  useIssuePropertyShortcuts,
   useIssueSelection,
   type IssueSelection,
 } from "@rumik/web-ui";
@@ -1164,6 +1165,22 @@ export function TeamIssuesScreen({
     };
   };
 
+  const propertyShortcutMenu = useIssuePropertyShortcuts({
+    app: "desktop",
+    os: isMac() ? "mac" : "other",
+    enabled:
+      canSelectHere &&
+      !searching &&
+      ready === true &&
+      rows.status !== "syncing" &&
+      (effectiveLayout === "list" || effectiveLayout === "board"),
+    blocked: peekId !== null,
+    selectedCount: selection.ids.size,
+    selectionProperties: () => bulk.properties(),
+    actionsOf: (issueId) => rowActionsOf(issueId),
+    focusedKinds: ["row"],
+  });
+
   const team = teamRow;
   const teamName = typeof team?.data.name === "string" ? team.data.name : t("team");
 
@@ -1491,6 +1508,9 @@ export function TeamIssuesScreen({
         <IssueBoard
           columns={boardData}
           ordering={boardOrdering}
+          shortcutApp="desktop"
+          shortcutOs={isMac() ? "mac" : "other"}
+          shortcutsBlocked={peekId !== null}
           selectedId={peekId ?? undefined}
           moveBlock={(item) => boardMoveBlock({ canWrite: boardCanWrite, draftMode }, item, words)}
           onMove={moveCard}
@@ -1745,6 +1765,7 @@ export function TeamIssuesScreen({
           />
         );
       })()}
+      {propertyShortcutMenu}
     </div>
   );
 }
