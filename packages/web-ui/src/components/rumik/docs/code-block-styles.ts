@@ -59,7 +59,7 @@ export const codeBlockStyles = stylex.create({
       ":focus-visible": v5.ink,
       ":hover": v5.ink,
     },
-    columnGap: "4px",
+    columnGap: "6px",
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: v5.fontUi,

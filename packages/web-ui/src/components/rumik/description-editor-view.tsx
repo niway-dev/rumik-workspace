@@ -33,7 +33,7 @@ import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import { BlockControls } from "./docs/block-controls";
 import { TableControls } from "./docs/table-controls";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
-import { CodeBlockSnippet } from "./docs/editor-code-block";
+import { codeBlockNodeView } from "./docs/editor-code-block";
 import { CodeBlockHighlight } from "./docs/editor-code-highlight";
 import {
   activeOutlineIndex,
@@ -108,7 +108,6 @@ import {
 } from "./description-images";
 import {
   blockControlsLabelsFrom,
-  codeBlockLabelsFrom,
   commandLabelsFrom,
   pickerMessagesFrom,
   referenceLabelsFrom,
@@ -530,12 +529,14 @@ export type DescriptionSizeLimit = {
  * link, so a document's `<img>` never makes the webview fetch a third-party host.
  */
 const linkImageExtensions = createEditorExtensions({
+  codeBlockView: codeBlockNodeView,
   imageView: attachmentImageView,
   fileBlockView,
   recordingBlockView,
 });
 /** A Docs page: the page's own image view (web images stay pictures), with or without uploads. */
 const pageImageExtensions = createEditorExtensions({
+  codeBlockView: codeBlockNodeView,
   imageView: docImageView,
   fileBlockView,
   recordingBlockView,
@@ -698,10 +699,6 @@ export function DescriptionEditorView({
   const onTagClickRef = useRef(onTagClick);
   onTagClickRef.current = onTagClick;
   const editorCopy = useUiCopy().editor;
-  const codeBlock = useMemo(
-    () => CodeBlockSnippet.configure({ labels: codeBlockLabelsFrom(editorCopy) }),
-    [editorCopy],
-  );
   // Counts the times the whole document was replaced (load, reload): an anchor older than that
   // points into text that is gone.
   const epoch = useRef(0);
@@ -753,14 +750,14 @@ export function DescriptionEditorView({
   const fieldExtensions = useMemo(
     () =>
       images === undefined
-        ? [...linkImageExtensions, codeBlock, CodeBlockHighlight]
+        ? [...linkImageExtensions, CodeBlockHighlight]
         : [
             ...createEditorExtensions({
+              codeBlockView: codeBlockNodeView,
               imageView: attachmentImageView,
               fileBlockView,
               recordingBlockView,
             }),
-            codeBlock,
             CodeBlockHighlight,
             createImageUploadExtension(() => controllerRef.current),
           ],
@@ -774,6 +771,7 @@ export function DescriptionEditorView({
         ? pageImageExtensions
         : [
             ...createEditorExtensions({
+              codeBlockView: codeBlockNodeView,
               imageView: docImageView,
               fileBlockView,
               recordingBlockView,
@@ -791,7 +789,6 @@ export function DescriptionEditorView({
     extensions: page
       ? [
           ...pageExtensions,
-          codeBlock,
           CodeBlockHighlight,
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.

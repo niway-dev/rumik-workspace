@@ -1,11 +1,13 @@
-import { editorExtensions, prosemirrorToMarkdown } from "@rumik/markdown";
+import { createEditorExtensions, prosemirrorToMarkdown } from "@rumik/markdown";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DescriptionEditorView } from "../description-editor-view";
+import { UI_COPY } from "../../../lib/copy/ui-copy";
+import { UiCopyProvider, type UiCopy } from "../../../lib/copy/context";
 import { DocBlocksView } from "./doc-blocks-view";
-import { CODE_LANGUAGES, CodeBlockSnippet } from "./editor-code-block";
+import { CODE_LANGUAGES, codeBlockNodeView } from "./editor-code-block";
 import { CODE_LANGUAGE_CATALOG } from "./editor-code-highlight";
 import { buildCommandItems, filterCommands, runEditorCommand } from "./editor-commands";
 import { mockLayout } from "./editor-test-helpers";
@@ -29,10 +31,11 @@ const codeDoc = (language: string | null, code = "bun run verify") => ({
 });
 
 let editorRef: Editor | null = null;
+const codeBlockExtensions = createEditorExtensions({ codeBlockView: codeBlockNodeView });
 
 function Harness({ content, editable = true }: { content: object; editable?: boolean }) {
   const editor = useEditor({
-    extensions: [...editorExtensions, CodeBlockSnippet],
+    extensions: codeBlockExtensions,
     content,
     editable,
     immediatelyRender: true,
@@ -144,6 +147,114 @@ describe("the code block header", () => {
     editor.destroy();
   });
 
+  it("follows setEditable both ways while mounted", async () => {
+    const user = userEvent.setup();
+    const { editor, element } = await make(codeDoc("bash", "echo hi"), true);
+    expect(triggerIn(element)).toBeEnabled();
+
+    await act(async () => {
+      editor.setEditable(false);
+    });
+    await waitFor(() => expect(triggerIn(element)).toBeDisabled());
+    await user.click(triggerIn(element));
+    expect(screen.queryByRole("option")).toBeNull();
+
+    await act(async () => {
+      editor.setEditable(true);
+    });
+    await waitFor(() => expect(triggerIn(element)).toBeEnabled());
+    await user.click(triggerIn(element));
+    await user.click(await screen.findByRole("option", { name: "TypeScript" }));
+    await waitFor(() => expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: "ts" }));
+    editor.destroy();
+  });
+
+  it("reads the header words live when the language changes while mounted", async () => {
+    const user = userEvent.setup();
+    const spanish: UiCopy = {
+      ...UI_COPY,
+      editor: {
+        ...UI_COPY.editor,
+        codeBlock: {
+          ...UI_COPY.editor.codeBlock,
+          language: "Lenguaje del código",
+          copied: "Copiado",
+          copyFailed: "No se pudo copiar",
+          copyAria: "Copiar código",
+          plain: "Texto plano",
+          search: "Buscar un lenguaje",
+        },
+      },
+    };
+    const content = codeDoc("bash");
+    const view = render(
+      <UiCopyProvider copy={UI_COPY} locale="en">
+        <Harness content={content} />
+      </UiCopyProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const trigger = triggerIn(view.container);
+    expect(trigger).toHaveAccessibleName("Code language: Bash");
+    expect(copyButtonIn(view.container)).toHaveAccessibleName("Copy code");
+
+    view.rerender(
+      <UiCopyProvider copy={spanish} locale="es">
+        <Harness content={content} />
+      </UiCopyProvider>,
+    );
+    await waitFor(() =>
+      expect(within(view.container).getByRole("button", { name: "Copiar código" })).toBeVisible(),
+    );
+    const spanishTrigger = within(view.container).getByRole("combobox", {
+      name: "Lenguaje del código: Bash",
+    });
+    await user.click(spanishTrigger);
+    await waitFor(() => expect(screen.getByPlaceholderText("Buscar un lenguaje")).toBeTruthy());
+    expect(await screen.findByRole("option", { name: "Texto plano" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Plain text" })).toBeNull();
+    await user.keyboard("{Escape}");
+    editorRef?.destroy();
+  });
+
+  it("does nothing when picking the language already stored", async () => {
+    for (const stored of [null, "", "plain", "bash"] as const) {
+      const user = userEvent.setup();
+      const { editor, element } = await make(codeDoc(stored, "echo hi"));
+      const steps: unknown[] = [];
+      const listener = ({ transaction }: { transaction: { steps: unknown[] } }) => {
+        if (transaction.steps.length > 0) steps.push(transaction);
+      };
+      editor.on("transaction", listener);
+      const before = JSON.stringify(editor.getJSON().content?.[0]);
+      const option = stored === "bash" ? "Bash" : "Plain text";
+      await user.click(triggerIn(element));
+      await user.click(await screen.findByRole("option", { name: option }));
+      expect(steps, String(stored)).toHaveLength(0);
+      expect(JSON.stringify(editor.getJSON().content?.[0])).toBe(before);
+      expect(editor.getJSON().content?.[0]?.attrs, String(stored)).toEqual({ language: stored });
+      editor.off("transaction", listener);
+      editor.destroy();
+    }
+  });
+
+  it("keeps undo history unchanged when picking the language already set", async () => {
+    const user = userEvent.setup();
+    const { editor, element } = await make(codeDoc("bash", "echo hi"));
+    act(() => {
+      editor.view.dispatch(
+        editor.state.tr.insertText("x", 1 + editor.state.doc.firstChild!.content.size),
+      );
+    });
+    expect(editor.state.doc.textContent).toBe("echo hix");
+    await user.click(triggerIn(element));
+    await user.click(await screen.findByRole("option", { name: "Bash" }));
+    editor.commands.undo();
+    expect(editor.state.doc.textContent).toBe("echo hi");
+    editor.destroy();
+  });
+
   it("copies the code, shows a check and Copied for two seconds, and announces it", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -242,6 +353,74 @@ describe("the code block keyboard and editing behavior", () => {
     expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: "bash" });
     await waitFor(() => expect(editor.view.dom.contains(document.activeElement)).toBe(true));
     expect(editor.state.selection.from).toBe(3);
+    editor.destroy();
+  });
+
+  it("returns the caret to the end of this block after a pick when it was in another block", async () => {
+    const user = userEvent.setup();
+    const { editor, element } = await make({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "intro" }] },
+        {
+          type: "codeBlock",
+          attrs: { language: "bash" },
+          content: [{ type: "text", text: "echo hi" }],
+        },
+        {
+          type: "codeBlock",
+          attrs: { language: "ts" },
+          content: [{ type: "text", text: "const a = 1;" }],
+        },
+      ],
+    });
+    const firstPos = editor.state.doc.child(0).nodeSize;
+    const firstEnd = firstPos + editor.state.doc.nodeAt(firstPos)!.nodeSize - 1;
+    const secondPos = firstPos + editor.state.doc.nodeAt(firstPos)!.nodeSize;
+    editor.commands.setTextSelection(secondPos + 3);
+    const triggers = within(element).getAllByRole("combobox", { name: /^Code language:/ });
+    await user.click(triggers[0]!);
+    await user.click(await screen.findByRole("option", { name: "TypeScript" }));
+    await waitFor(() => expect(editor.getJSON().content?.[1]?.attrs).toEqual({ language: "ts" }));
+    await waitFor(() => expect(editor.view.dom.contains(document.activeElement)).toBe(true));
+    expect(editor.state.selection.from).toBe(firstEnd);
+    expect(editor.state.selection.$from.parent.type.name).toBe("codeBlock");
+    expect(editor.state.selection.$from.parentOffset).toBe(7);
+    editor.destroy();
+  });
+
+  it("returns the caret to the end of this block after Escape when it was in another block", async () => {
+    const user = userEvent.setup();
+    const { editor, element } = await make({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "intro" }] },
+        {
+          type: "codeBlock",
+          attrs: { language: "bash" },
+          content: [{ type: "text", text: "echo hi" }],
+        },
+        {
+          type: "codeBlock",
+          attrs: { language: "ts" },
+          content: [{ type: "text", text: "const a = 1;" }],
+        },
+      ],
+    });
+    const firstPos = editor.state.doc.child(0).nodeSize;
+    const firstEnd = firstPos + editor.state.doc.nodeAt(firstPos)!.nodeSize - 1;
+    const secondPos = firstPos + editor.state.doc.nodeAt(firstPos)!.nodeSize;
+    editor.commands.setTextSelection(secondPos + 3);
+    const triggers = within(element).getAllByRole("combobox", { name: /^Code language:/ });
+    await user.click(triggers[0]!);
+    await waitFor(() => expect(searchInput()).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("combobox", { name: /Search code language/i })).toBeNull(),
+    );
+    await waitFor(() => expect(editor.view.dom.contains(document.activeElement)).toBe(true));
+    expect(editor.state.selection.from).toBe(firstEnd);
+    expect(editor.state.selection.$from.parentOffset).toBe(7);
     editor.destroy();
   });
 
@@ -416,5 +595,60 @@ describe("the code block picker in the description editor", () => {
     expect(onSave).not.toHaveBeenCalled();
     await act(async () => root.blur());
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  });
+
+  it("enables the code block selector when the body arrives late", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => ({ status: "saved" as const, rev: 8 }));
+    const common = {
+      presentation: "page" as const,
+      heading: null,
+      ariaLabel: "Doc body",
+      onSave,
+      onReload: async () => undefined,
+      onNotify: () => {},
+    };
+    const view = render(<DescriptionEditorView {...common} body={undefined} />);
+    const root = await screen.findByRole("textbox", { name: "Doc body" });
+    expect(root).toHaveAttribute("contenteditable", "false");
+
+    view.rerender(
+      <DescriptionEditorView {...common} body={{ rev: 7, content: codeDoc("bash", "echo hi") }} />,
+    );
+    await waitFor(() => expect(root).toHaveAttribute("contenteditable", "true"));
+    const trigger = await screen.findByRole("combobox", { name: /^Code language:/ });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: "TypeScript" }));
+    await waitFor(() => expect(root.querySelector("pre code")?.className).toContain("language-ts"));
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing on blur when Plain text is picked for an empty stored language", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => ({ status: "saved" as const, rev: 8 }));
+    render(
+      <DescriptionEditorView
+        presentation="page"
+        heading={null}
+        ariaLabel="Doc body"
+        body={{ rev: 7, content: codeDoc("", "echo hi") }}
+        onSave={onSave}
+        onReload={async () => undefined}
+        onNotify={() => {}}
+      />,
+    );
+    const root = await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(root).toHaveAttribute("contenteditable", "true"));
+    const trigger = await screen.findByRole("combobox", { name: /^Code language:/ });
+    expect(trigger).toHaveTextContent("Plain text");
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: "Plain text" }));
+    await waitFor(() => expect(document.activeElement).toBe(root));
+    await act(async () => root.blur());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onSave).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { editorExtensions, prosemirrorToMarkdown } from "@rumik/markdown";
+import { createEditorExtensions, prosemirrorToMarkdown } from "@rumik/markdown";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import bash from "highlight.js/lib/languages/bash";
@@ -18,7 +18,7 @@ import yaml from "highlight.js/lib/languages/yaml";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CODE_LANGUAGES, CodeBlockSnippet } from "./editor-code-block";
+import { CODE_LANGUAGES, codeBlockNodeView } from "./editor-code-block";
 import {
   CODE_LANGUAGE_CATALOG,
   CodeBlockHighlight,
@@ -68,11 +68,11 @@ const codeDoc = (language: string | null, code: string) => ({
 
 let editorRef: Editor | null = null;
 
+const codeBlockExtensions = createEditorExtensions({ codeBlockView: codeBlockNodeView });
+
 function HighlightHarness({ content, highlight }: { content: object; highlight: boolean }) {
   const editor = useEditor({
-    extensions: highlight
-      ? [...editorExtensions, CodeBlockSnippet, CodeBlockHighlight]
-      : [...editorExtensions, CodeBlockSnippet],
+    extensions: highlight ? [...codeBlockExtensions, CodeBlockHighlight] : codeBlockExtensions,
     content,
     immediatelyRender: true,
   });

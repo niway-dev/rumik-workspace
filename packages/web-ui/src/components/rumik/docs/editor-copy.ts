@@ -6,7 +6,6 @@
 import { EDITOR_COPY } from "../../../lib/copy/editor";
 import type { Localized } from "../../../lib/copy/messages";
 import type { BlockControlsLabels } from "./block-controls-model";
-import type { CodeBlockLabels } from "./editor-code-block";
 import type { EditorCommandId, EditorCommandLabels } from "./editor-commands";
 import type { PickerMessages } from "./editor-picker";
 import type { ReferenceMenuLabels } from "./editor-reference-menu";
@@ -87,10 +86,6 @@ export function tableControlsLabelsFrom(copy: EditorCopy = EDITOR_COPY): TableCo
     refused: words.refused,
   };
 }
-
-export const codeBlockLabelsFrom = (copy: EditorCopy = EDITOR_COPY): CodeBlockLabels => ({
-  ...copy.codeBlock,
-});
 
 export function referenceLabelsFrom(copy: EditorCopy = EDITOR_COPY): ReferenceMenuLabels {
   return { ...copy.reference, create: (title) => copy.reference.create({ title }) };

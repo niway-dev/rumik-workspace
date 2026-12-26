@@ -78,7 +78,8 @@ const styles = stylex.create({
     fontSize: typeScale.caption,
     gap: "4px",
     height: "24px",
-    paddingInline: "6px",
+    paddingInlineEnd: "6px",
+    paddingInlineStart: "3px",
   },
   chevron: { color: v5.ink3, flexShrink: 0 },
   triggerDisabled: { cursor: "default", opacity: 0.6 },
@@ -133,11 +134,9 @@ type Common = {
   /**
    * `chip` (default) is the bordered chip of the New issue modal; `property` is the bordered pill
    * of the peek's property column (priority, project, labels); `plain` is the borderless button of
-   * the peek's other values (status, assignee, estimate); `code` is the muted mono label of a code
-   * block header, with a chevron.
+   * the peek's other values (status, assignee, estimate).
    */
   variant?: "chip" | "property" | "plain" | "code";
-  /** Called whenever the popup opens or closes, with Base UI's reason, after state changes. */
   onOpenChange?: (open: boolean, reason: string) => void;
   disabled?: boolean;
   /**
