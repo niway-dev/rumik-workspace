@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   type CreatableProjectAndLabel,
@@ -23,10 +24,11 @@ export function useDesktopCreatableProjectAndLabel(options: {
 }): CreatableProjectAndLabel {
   const { workspaceId, teamId, labelCount, onCreated } = options;
   const client = useConvexClient();
+  const t = useTranslations("issuePeek");
 
   const create = useCallback<CreateAdapter>(
     async (kind, input) => {
-      if (workspaceId === null) throw new Error("The workspace is not on this device yet.");
+      if (workspaceId === null) throw new Error(t("workspaceNotOnDevice"));
       if (kind === "project") {
         const { projectId } = await client.mutation(api.projects.createProject, {
           operationId: input.operationId,
@@ -45,7 +47,7 @@ export function useDesktopCreatableProjectAndLabel(options: {
       });
       return labelId;
     },
-    [client, workspaceId],
+    [client, workspaceId, t],
   );
 
   // The same key the screen reads its team with (`team:<id>`).

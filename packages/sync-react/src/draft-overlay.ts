@@ -423,14 +423,21 @@ export type PublishFailure = { code: string; reason?: string; opSeq?: number } |
  * caller's copy for the error (`errorMessage`), kept out of this package so it does not depend on
  * Convex.
  */
-export function publishFailureCopy(failure: PublishFailure, generic: string): string {
+export function publishFailureCopy(
+  failure: PublishFailure,
+  generic: string,
+  words: { reasons: Record<string, string>; change(seq: number): string } = {
+    reasons: PUBLISH_COPY,
+    change: (seq) => `Change ${seq}`,
+  },
+): string {
   const copy =
     failure?.code === "CONFLICT" &&
     failure.reason !== undefined &&
-    Object.keys(PUBLISH_COPY).includes(failure.reason)
-      ? PUBLISH_COPY[failure.reason]!
+    Object.keys(words.reasons).includes(failure.reason)
+      ? words.reasons[failure.reason]!
       : generic;
-  return failure?.opSeq === undefined ? copy : `${copy} Change ${failure.opSeq}`;
+  return failure?.opSeq === undefined ? copy : `${copy} ${words.change(failure.opSeq)}`;
 }
 
 /** A member's open changeset as the replica holds it. */

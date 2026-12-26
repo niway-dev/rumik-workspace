@@ -6,8 +6,10 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
+import { useUiCopy } from "../../../lib/copy/context";
 import { filterGroupIcon } from "./field-icons";
 import { FilterOptionItems, moveFocus } from "./filter-option-list";
+import { useLocalizedFilterGroups } from "./localize";
 import type { FilterMenuGroup } from "./types";
 
 const styles = stylex.create({
@@ -100,7 +102,9 @@ export type FilterMenuProps = {
  * draws for that value. Arrow keys move through a pane, Space or Enter checks an option, Escape
  * closes.
  */
-export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
+export function FilterMenu({ groups: given, onChange, onClear }: FilterMenuProps) {
+  const copy = useUiCopy().issues.toolbar;
+  const groups = useLocalizedFilterGroups(given);
   const [open, setOpen] = useState(false);
   const [activeField, setActiveField] = useState<string | null>(null);
   const active = groups.find((group) => group.field === activeField) ?? groups[0];
@@ -109,19 +113,24 @@ export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label="Filter"
+        aria-label={copy.filter}
         {...stylex.props(styles.trigger, open && styles.triggerOpen)}
       >
         <Filter size={14} aria-hidden />
-        <span>Filter</span>
+        <span>{copy.filter}</span>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} aria-label="Filter issues" style={styles.popup}>
+      <PopoverContent
+        align="start"
+        sideOffset={8}
+        aria-label={copy.filterIssues}
+        style={styles.popup}
+      >
         <div {...stylex.props(styles.body)}>
           <div {...stylex.props(styles.panes)}>
             <div
               role="tablist"
               aria-orientation="vertical"
-              aria-label="Filter fields"
+              aria-label={copy.filterFieldsLabel}
               onKeyDown={(event) => moveFocus(event, '[role="tab"]')}
               {...stylex.props(styles.fields)}
             >
@@ -154,12 +163,12 @@ export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
             </div>
             <div
               role="group"
-              aria-label={active ? `${active.label} values` : "Values"}
+              aria-label={active ? copy.values({ label: active.label }) : copy.valuesLabel}
               onKeyDown={(event) => moveFocus(event, '[role="checkbox"]')}
               {...stylex.props(styles.values)}
             >
               {active === undefined || active.options.length === 0 ? (
-                <span {...stylex.props(styles.empty)}>Nothing to filter by yet</span>
+                <span {...stylex.props(styles.empty)}>{copy.nothingToFilter}</span>
               ) : (
                 <FilterOptionItems group={active} options={active.options} onChange={onChange} />
               )}
@@ -168,7 +177,7 @@ export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
           {anySelected ? (
             <div {...stylex.props(styles.footer)}>
               <Button size="sm" variant="ghost" onClick={onClear}>
-                Clear filters
+                {copy.clearFilters}
               </Button>
             </div>
           ) : null}

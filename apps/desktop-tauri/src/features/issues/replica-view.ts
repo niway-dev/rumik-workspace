@@ -55,7 +55,13 @@ export type Lookups = {
   labelsById: Map<string, { name: string; color: string }>;
   membersById: Map<string, string>;
   projectsById: Map<string, string>;
+  words?: ReplicaWords;
 };
+
+/** The words shown for a row the replica cannot join. */
+export type ReplicaWords = { unknownStatus: string; formerMember: string };
+
+const ENGLISH_WORDS: ReplicaWords = { unknownStatus: "Unknown", formerMember: "Former member" };
 
 /** Started first: the work in flight is what the list is opened for. */
 const CATEGORY_ORDER: StatusCategory[] = [
@@ -93,8 +99,7 @@ export function toStatusView(row: LocalRow): StatusView {
   return { id: row.id, name: str(row.data.name), category, position: num(row.data.position) };
 }
 
-const UNKNOWN_STATUS: Omit<StatusView, "id"> = {
-  name: "Unknown",
+const UNKNOWN_STATUS: Omit<StatusView, "id" | "name"> = {
   category: "backlog",
   position: Number.MAX_SAFE_INTEGER,
 };
@@ -108,8 +113,10 @@ export function lookups(rows: {
   labels: LocalRow[];
   members: LocalRow[];
   projects?: LocalRow[];
+  words?: ReplicaWords;
 }): Lookups {
   return {
+    words: rows.words ?? ENGLISH_WORDS,
     statusesById: new Map(rows.statuses.filter(isLive).map((row) => [row.id, toStatusView(row)])),
     labelsById: new Map(
       rows.labels
@@ -130,7 +137,12 @@ export function toItemView(
 ): ItemView {
   const { data } = row;
   const statusId = str(data.statusId);
-  const status = ctx.statusesById.get(statusId) ?? { id: statusId, ...UNKNOWN_STATUS };
+  const words = ctx.words ?? ENGLISH_WORDS;
+  const status = ctx.statusesById.get(statusId) ?? {
+    id: statusId,
+    name: words.unknownStatus,
+    ...UNKNOWN_STATUS,
+  };
   const labelIds = Array.isArray(data.labelIds)
     ? data.labelIds.filter((id): id is string => typeof id === "string")
     : [];
@@ -155,7 +167,9 @@ export function toItemView(
     }),
     assigneeMemberId,
     assigneeName:
-      assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+      assigneeMemberId === null
+        ? null
+        : (ctx.membersById.get(assigneeMemberId) ?? words.formerMember),
     projectId,
     projectName: projectId === null ? null : (ctx.projectsById.get(projectId) ?? null),
     ...(typeof data.createdAt === "number" ? { createdAt: data.createdAt } : {}),
@@ -320,7 +334,9 @@ export function withDraftedPatch(
     }),
     assigneeMemberId,
     assigneeName:
-      assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+      assigneeMemberId === null
+        ? null
+        : (ctx.membersById.get(assigneeMemberId) ?? (ctx.words ?? ENGLISH_WORDS).formerMember),
     projectId,
     projectName: projectId === null ? null : (ctx.projectsById.get(projectId) ?? null),
     startDate: "startDate" in patch ? dateOf(patch.startDate) : item.startDate,

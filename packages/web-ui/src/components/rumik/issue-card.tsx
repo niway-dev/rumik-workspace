@@ -6,6 +6,8 @@ import type { MouseEvent } from "react";
 import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
+import { useUiCopy } from "../../lib/copy/context";
+import { ISSUES_COPY } from "../../lib/copy/issues";
 import { DraftBadge } from "./draft-badge";
 import { LeaseChip, type LeaseChipProps } from "./lease-chip";
 import { ProjectChip, SubIssuesChip } from "./issue-meta-chips";
@@ -58,11 +60,12 @@ export type IssueItemProps = {
 
 /**
  * What an unsynced create shows where its key will be. It is not `DRAFT`: a draft is private until
- * its owner publishes it, while this one is on its way to the team.
+ * its owner publishes it, while this one is on its way to the team. In English; a screen that
+ * follows the app's language reads `useUiCopy().issues.card.unsynced`.
  */
-export const UNSYNCED_LABEL = "Not synced yet";
+export const UNSYNCED_LABEL: string = ISSUES_COPY.card.unsynced;
 /** The tooltip of `UNSYNCED_LABEL`. */
-export const UNSYNCED_TITLE = "Waiting to sync. It gets its number when the server accepts it.";
+export const UNSYNCED_TITLE: string = ISSUES_COPY.card.unsyncedTitle;
 
 const styles = stylex.create({
   card: {
@@ -174,6 +177,7 @@ export function IssueCard({
   onAuxClick,
 }: IssueItemProps) {
   const entering = useEnterOnMount(createdAt);
+  const copy = useUiCopy().issues.card;
   return (
     <div
       onAuxClick={onAuxClick}
@@ -193,18 +197,15 @@ export function IssueCard({
       <div {...stylex.props(styles.head)}>
         <span {...stylex.props(styles.meta)}>
           <span
-            title={unsynced ? UNSYNCED_TITLE : undefined}
+            title={unsynced ? copy.unsyncedTitle : undefined}
             {...stylex.props(styles.key, unsynced && styles.keyUnsynced)}
           >
-            {issueKey ?? (unsynced ? UNSYNCED_LABEL : "DRAFT")}
+            {issueKey ?? (unsynced ? copy.unsynced : "DRAFT")}
           </span>
           {parentName ? <span {...stylex.props(styles.parent)}>› {parentName}</span> : null}
           {queued ? (
-            <span
-              title="Waiting to be sent. It goes out when you are back online."
-              {...stylex.props(styles.queued)}
-            >
-              queued
+            <span title={copy.queuedTitle} {...stylex.props(styles.queued)}>
+              {copy.queued}
             </span>
           ) : null}
         </span>

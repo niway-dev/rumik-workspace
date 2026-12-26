@@ -2,10 +2,10 @@ import { dayGroupHeading, useMyDay, type MyDayView } from "@rumik/sync-react";
 import { DayView, PageHeader, toDayViewGroups } from "@rumik/web-ui";
 import { useTranslations } from "@rumik/i18n";
 
-const EMPTY: Record<MyDayView, string> = {
-  today: "Nothing is due today or tomorrow.",
-  "this-week": "Nothing is planned for this week.",
-};
+const EMPTY = {
+  today: "myDay.emptyToday",
+  "this-week": "myDay.emptyThisWeek",
+} as const satisfies Record<MyDayView, string>;
 
 /** Today and This week on the desktop: the viewer's own issues by day, opened in a team peek. */
 export function MyDayScreen({
@@ -32,7 +32,7 @@ export function MyDayScreen({
               (item) => onOpenIssue(item.teamId, item.id),
               "text",
             )}
-            emptyMessage={EMPTY[view]}
+            emptyMessage={t(EMPTY[view])}
             notice={day.zoneNotice}
           />
         )}

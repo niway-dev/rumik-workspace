@@ -3,6 +3,7 @@ import { Lock, Pencil } from "lucide-react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   badge: {
@@ -33,10 +34,11 @@ export type DraftBadgeProps = { kind: "draft" | "edited" };
 /** The `Draft` or `Edited` pill; the draft bar draws its own `Private draft` label. */
 export function DraftBadge({ kind }: DraftBadgeProps) {
   const Icon = kind === "draft" ? Lock : Pencil;
+  const copy = useUiCopy().issues.card;
   return (
-    <span title="Only you can see this until you publish" {...stylex.props(styles.badge)}>
+    <span title={copy.privateUntilPublished} {...stylex.props(styles.badge)}>
       <Icon size={10} aria-hidden />
-      {kind === "draft" ? "Draft" : "Edited"}
+      {kind === "draft" ? copy.draft : copy.edited}
     </span>
   );
 }

@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Chip } from "./chip";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -88,19 +89,6 @@ export type PullRequestLinksLabelOverrides = Partial<
   review?: Partial<PullRequestLinksLabels["review"]>;
 };
 
-const DEFAULT_LABELS: PullRequestLinksLabels = {
-  title: "Pull requests",
-  empty: "No linked pull requests.",
-  offline: "Pull requests need a connection.",
-  external: "External fork",
-  state: { draft: "Draft", open: "Open", merged: "Merged", closed: "Closed" },
-  review: {
-    requested: "Review requested",
-    changes_requested: "Changes requested",
-    approved: "Approved",
-  },
-};
-
 /**
  * A pull request link comes from GitHub's payload, so only a plain `https://github.com/...` URL
  * becomes an anchor: anything else (a `javascript:` URL, credentials in the authority, another
@@ -149,11 +137,12 @@ export function PullRequestLinksSection({
   hideWhenEmpty = false,
   labels,
 }: PullRequestLinksSectionProps) {
+  const copy = useUiCopy().issues.pullRequests;
   const text = {
-    ...DEFAULT_LABELS,
+    ...copy,
     ...labels,
-    state: { ...DEFAULT_LABELS.state, ...labels?.state },
-    review: { ...DEFAULT_LABELS.review, ...labels?.review },
+    state: { ...copy.state, ...labels?.state },
+    review: { ...copy.review, ...labels?.review },
   };
   if (offline && (links === undefined || links.length === 0)) {
     return (

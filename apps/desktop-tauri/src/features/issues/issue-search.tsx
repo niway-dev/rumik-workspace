@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { Input, isPlainEscape } from "@rumik/web-ui";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { useReplicaRows, useSyncEngine } from "@rumik/sync-react";
@@ -95,6 +96,7 @@ export function SearchField({
   autoFocus?: boolean;
   onAutoFocused?: () => void;
 }) {
+  const t = useTranslations("issuesScreen");
   const input = useRef<HTMLInputElement>(null);
   const reported = useRef(onAutoFocused);
   reported.current = onAutoFocused;
@@ -107,8 +109,8 @@ export function SearchField({
     <Input
       ref={input}
       type="search"
-      aria-label="Search issues"
-      placeholder="Search issues"
+      aria-label={t("search")}
+      placeholder={t("search")}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {

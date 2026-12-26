@@ -30,6 +30,7 @@ const styles = stylex.create({
   },
   on: { backgroundColor: v5Accent.accSoft, color: v5Accent.acc, fontWeight: 500 },
 });
+import { useUiCopy } from "../../../lib/copy/context";
 
 export type ViewVisibility = "personal" | "team";
 
@@ -40,27 +41,28 @@ export type ViewVisibilityChoiceProps = {
 
 /** Save-as-view visibility: Personal (`user:<me>`) or Shared with team (`team:<teamId>`). */
 export function ViewVisibilityChoice({ value, onChange }: ViewVisibilityChoiceProps) {
+  const copy = useUiCopy().issues.toolbar;
   return (
-    <div role="radiogroup" aria-label="Visibility" {...stylex.props(styles.group)}>
+    <div role="radiogroup" aria-label={copy.visibility} {...stylex.props(styles.group)}>
       <button
         type="button"
         role="radio"
         aria-checked={value === "personal"}
-        title="Only you"
+        title={copy.onlyYou}
         onClick={() => onChange("personal")}
         {...stylex.props(styles.option, value === "personal" && styles.on)}
       >
-        Personal
+        {copy.personal}
       </button>
       <button
         type="button"
         role="radio"
         aria-checked={value === "team"}
-        title="Everyone in this team"
+        title={copy.everyoneInTeam}
         onClick={() => onChange("team")}
         {...stylex.props(styles.option, value === "team" && styles.on)}
       >
-        Shared with team
+        {copy.sharedWithTeam}
       </button>
     </div>
   );

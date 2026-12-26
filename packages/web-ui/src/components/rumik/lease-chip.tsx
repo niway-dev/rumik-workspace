@@ -4,6 +4,9 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useEffect, useState, type MouseEvent } from "react";
 import { Chip } from "./chip";
+import { useUiCopy } from "../../lib/copy/context";
+import { ISSUES_COPY } from "../../lib/copy/issues";
+import type { Localized } from "../../lib/copy/messages";
 
 /** The server's `validateRunUrl` limits (`convex/model/leases.ts`): the client applies them again. */
 const MAX_RUN_URL_LENGTH = 2048;
@@ -28,15 +31,19 @@ export function isSafeRunUrl(value: string | undefined): value is string {
 }
 
 /** "12m left", "<1m left", "1h 5m left"; `null` once the lease has ended. */
-export function formatLeaseTimeLeft(expiresAt: number, now: number): string | null {
+export function formatLeaseTimeLeft(
+  expiresAt: number,
+  now: number,
+  copy: Localized<typeof ISSUES_COPY.lease> = ISSUES_COPY.lease,
+): string | null {
   const ms = expiresAt - now;
   if (!Number.isFinite(ms) || ms <= 0) return null;
-  if (ms < 60_000) return "<1m left";
+  if (ms < 60_000) return copy.minutesLeft({ minutes: "<1" });
   const minutes = Math.ceil(ms / 60_000);
-  if (minutes < 60) return `${minutes}m left`;
+  if (minutes < 60) return copy.minutesLeft({ minutes });
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return rest === 0 ? `${hours}h left` : `${hours}h ${rest}m left`;
+  return rest === 0 ? copy.hoursLeft({ hours }) : copy.hoursMinutesLeft({ hours, minutes: rest });
 }
 
 const TICK_MS = 15_000;
@@ -116,7 +123,8 @@ export function LeaseChip({
   now,
 }: LeaseChipProps) {
   const current = useNow(now);
-  const timeLeft = formatLeaseTimeLeft(expiresAt, current);
+  const copy = useUiCopy().issues.lease;
+  const timeLeft = formatLeaseTimeLeft(expiresAt, current, copy);
   if (timeLeft === null) return null;
   const safe = isSafeRunUrl(runUrl) ? runUrl : undefined;
   const stop = (event: MouseEvent) => event.stopPropagation();
@@ -124,7 +132,7 @@ export function LeaseChip({
   return (
     <span {...stylex.props(styles.wrap)}>
       <Chip tone="agent" icon={<Bot size={12} aria-hidden />}>
-        <span title={`Leased by ${agentName}`} {...stylex.props(styles.name)}>
+        <span title={copy.leasedBy({ agent: agentName })} {...stylex.props(styles.name)}>
           {agentName}
         </span>
         <span {...stylex.props(styles.time)}>{timeLeft}</span>
@@ -136,7 +144,7 @@ export function LeaseChip({
             onClick={stop}
             {...stylex.props(styles.link)}
           >
-            run
+            {copy.run}
           </a>
         ) : null}
         {safe !== undefined && runUrlMode === "text" ? (
@@ -149,7 +157,7 @@ export function LeaseChip({
             }}
             {...stylex.props(styles.copy)}
           >
-            Copy run URL
+            {copy.copyRunUrl}
           </button>
         ) : null}
       </Chip>

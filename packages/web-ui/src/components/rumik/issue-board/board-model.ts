@@ -2,6 +2,8 @@ import type { LeaseChipProps } from "../lease-chip";
 import type { IssueItemProps } from "../issue-card";
 import type { StatusCategory } from "../status-glyph";
 import { sortKeyForSlot } from "./rank";
+import { ISSUES_COPY } from "../../../lib/copy/issues";
+import type { Localized } from "../../../lib/copy/messages";
 
 /** Pixels the pointer must travel before a press becomes a drag; below it, it is a click. */
 export const DRAG_THRESHOLD = 4;
@@ -289,8 +291,7 @@ export function autoScrollDelta(
   return 0;
 }
 
-export const HELP_TEXT =
-  "Press Space to lift. Arrow keys move it, Space or Enter drops it, Escape cancels. Press M to move to a column.";
+export const HELP_TEXT: string = ISSUES_COPY.board.help;
 
 /** The sentence a screen reader hears when a card is lifted or its slot changes. */
 export function slotText(
@@ -298,20 +299,30 @@ export function slotText(
   lift: Lift,
   manual: boolean,
   verb: "Picked up" | "Moved to",
+  copy: Localized<typeof ISSUES_COPY.board> = ISSUES_COPY.board,
 ): string {
   const column = columns.find((c) => c.status.id === lift.statusId);
   const item = findCard(columns, lift.id)?.item;
   if (column === undefined || item === undefined) return "";
   const total = withoutCard(column.items, lift.id).length + 1;
   const where = manual
-    ? `${column.status.name}, position ${lift.index + 1} of ${total}`
+    ? copy.position({ column: column.status.name, position: lift.index + 1, total })
     : column.status.name;
   return verb === "Picked up"
-    ? `Picked up ${labelOf(item)}. ${where}. ${HELP_TEXT}`
-    : `${manual ? "" : "Moved to "}${where}.`;
+    ? copy.pickedUp({ item: labelOf(item), where, help: copy.help })
+    : manual
+      ? `${where}.`
+      : copy.movedTo({ where });
 }
 
-export const droppedText = (move: BoardMove, status: BoardStatus, manual: boolean) =>
-  manual
-    ? `${labelOf(move.item)} moved to ${status.name}, position ${move.position} of ${move.total}.`
-    : `${labelOf(move.item)} moved to ${status.name}.`;
+export const droppedText = (
+  move: BoardMove,
+  status: BoardStatus,
+  manual: boolean,
+  copy: Localized<typeof ISSUES_COPY.board> = ISSUES_COPY.board,
+) => {
+  const moved = { item: labelOf(move.item), status: status.name };
+  return manual
+    ? copy.droppedAt({ ...moved, position: move.position, total: move.total })
+    : copy.dropped(moved);
+};

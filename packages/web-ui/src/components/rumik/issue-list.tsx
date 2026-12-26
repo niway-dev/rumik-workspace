@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { type UiCopy, useUiCopy } from "../../lib/copy/context";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -95,6 +96,23 @@ type SectionProps = {
 };
 
 /**
+ * The header of a group the app words itself, in the UI language. A status, member or project name
+ * is data and stays as it is.
+ */
+function groupLabel(key: string, label: string, copy: UiCopy["issues"]): string {
+  if (key === "all") return copy.groups.allIssues;
+  if (key === "assignee:none") return copy.groups.unassigned;
+  if (key === "project:none") return copy.groups.noProject;
+  if (key.startsWith("priority:")) {
+    return copy.priorities[key.slice("priority:".length) as keyof typeof copy.priorities] ?? label;
+  }
+  if (key.startsWith("assignee:") && label === "Former member") return copy.groups.formerMember;
+  if (key.startsWith("project:") && label === "Unknown project") return copy.groups.unknownProject;
+  if (key.startsWith("status:") && label === "Unknown") return copy.groups.unknown;
+  return label;
+}
+
+/**
  * One collapsible section: a glyph, the name and the count in its header, then its rows. An expanded
  * header shows only the `+`; a collapsed one is a single button with a `›`, and a click on it expands.
  */
@@ -108,6 +126,7 @@ function IssueListSection({
   onAdd,
   children,
 }: SectionProps) {
+  const copy = useUiCopy().issues.list;
   return (
     <section aria-label={label} {...stylex.props(styles.group)}>
       <div {...stylex.props(styles.header)}>
@@ -122,7 +141,9 @@ function IssueListSection({
           )}
           <span {...stylex.props(styles.name)}>{label}</span>
           <span {...stylex.props(styles.count)}>{count}</span>
-          {drafts > 0 ? <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span> : null}
+          {drafts > 0 ? (
+            <span {...stylex.props(styles.draftCount)}>{copy.draftCount({ count: drafts })}</span>
+          ) : null}
           {collapsed ? (
             <ChevronRight size={12} aria-hidden {...stylex.props(styles.chevron)} />
           ) : null}
@@ -130,7 +151,7 @@ function IssueListSection({
         {onAdd === undefined || collapsed ? null : (
           <button
             type="button"
-            aria-label={`Add issue to ${label}`}
+            aria-label={copy.addTo({ name: label })}
             onClick={onAdd}
             {...stylex.props(styles.add)}
           >
@@ -166,6 +187,7 @@ function startsCollapsed<T extends IssueListItem>(group: IssueListGroup<T>): boo
  * a group that loads later still gets its default.
  */
 function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, emptyText }: Props<T>) {
+  const copy = useUiCopy().issues;
   const shown = groups.filter((group) => group.items.length > 0);
   // Groups whose state the member flipped from their default.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set());
@@ -191,7 +213,7 @@ function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, empt
         return (
           <IssueListSection
             key={group.key}
-            label={group.label}
+            label={groupLabel(group.key, group.label, copy)}
             category={group.category}
             count={group.items.length - drafts}
             drafts={drafts}

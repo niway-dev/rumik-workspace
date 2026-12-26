@@ -109,7 +109,7 @@ export function CommentsSection({
         people={people}
         documents={documents.map((doc) => ({
           id: doc.id,
-          label: doc.title === "" ? "Untitled" : doc.title,
+          label: doc.title === "" ? t("untitled") : doc.title,
         }))}
         tags={labels.map((label) => ({ id: label.id, label: label.name }))}
         disabledReason={offline ? t("offline") : workspaceId === null ? t("noWorkspace") : null}

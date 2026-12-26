@@ -11,6 +11,7 @@ import {
 } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../lib/copy/context";
 import { currentOs, matchesShortcut, shortcutKeys } from "../../lib/shortcuts";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
@@ -272,6 +273,7 @@ function writeCreateMore(on: boolean): void {
 
 /** The dialog mounts only while open, so ids are generated once per open and a double click reuses them. */
 export function NewIssueDialog(props: NewIssueDialogProps) {
+  const copy = useUiCopy().issues.newIssue;
   // A title or description the person wrote. Escape, the X and a press outside then ask first.
   const typed = useRef(false);
   const [confirming, setConfirming] = useState(false);
@@ -290,10 +292,10 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
       {props.open ? <NewIssueContent {...props} typedRef={typed} /> : null}
       <DiscardConfirm
         open={props.open && confirming}
-        title="Discard this issue?"
-        description="What you wrote is not saved."
-        keepLabel="Keep editing"
-        discardLabel="Discard"
+        title={copy.discardTitle}
+        description={copy.discardBody}
+        keepLabel={copy.keepEditing}
+        discardLabel={copy.discard}
         onKeep={() => setConfirming(false)}
         onDiscard={() => {
           setConfirming(false);
@@ -327,6 +329,8 @@ function NewIssueContent({
   initialValues,
   typedRef,
 }: NewIssueDialogProps & { typedRef: RefObject<boolean> }) {
+  const uiCopy = useUiCopy().issues;
+  const copy = uiCopy.newIssue;
   const [ids, setIds] = useState(() => ({ operationId: newId(), issueId: newId() }));
   const firstIssueId = useRef(ids.issueId);
   const [title, setTitle] = useState(initialValues?.title ?? "");
@@ -379,11 +383,7 @@ function NewIssueContent({
 
   const offline = imageUploads?.offline === true;
   // Images need a connection and a live create (a draft would outlive the upload's 24 hours).
-  const imagesUnavailable = offline
-    ? "You're offline. Images need a connection."
-    : asDraft
-      ? "Images can't be added to a private draft. Turn off Save to private draft first."
-      : null;
+  const imagesUnavailable = offline ? copy.imagesOffline : asDraft ? copy.imagesNotInDraft : null;
   const images: DescriptionImages | undefined =
     imageUploads === undefined
       ? undefined
@@ -402,11 +402,7 @@ function NewIssueContent({
   const submit = async () => {
     if (title.trim() === "" || draftTooLong || submitting.current || uploading) return;
     if (hasImage && imagesUnavailable !== null) {
-      setImageNotice(
-        offline
-          ? "You're offline. Reconnect to create an issue with images."
-          : "A description with images can't go to a private draft.",
-      );
+      setImageNotice(offline ? copy.reconnectForImages : copy.draftWithImages);
       return;
     }
     submitting.current = true;
@@ -499,11 +495,11 @@ function NewIssueContent({
   }));
   const priorityOptions: ChipOption[] = PRIORITIES.map((value) => ({
     value: String(value),
-    label: priorityName(value),
+    label: priorityName(value, uiCopy.priorities),
     icon: <PriorityIcon priority={value} />,
   }));
   const memberOptions: ChipOption[] = [
-    { value: "", label: "No assignee", icon: <Avatar name={null} /> },
+    { value: "", label: copy.noAssignee, icon: <Avatar name={null} /> },
     ...members
       .filter((member) => member.status === "active")
       .map((member) => ({
@@ -513,14 +509,14 @@ function NewIssueContent({
       })),
   ];
   const projectOptions: ChipOption[] = [
-    { value: "", label: "No project" },
+    { value: "", label: copy.noProject },
     ...(projects ?? []).map((project) => ({ value: project.id, label: project.name })),
   ];
   const sprintOptions: ChipOption[] =
     sprint === undefined
       ? []
       : [
-          { value: "", label: "No sprint" },
+          { value: "", label: copy.noSprint },
           { value: sprint.id, label: sprint.label },
         ];
   const labelOptions: ChipOption[] = labels.map((label) => ({
@@ -541,14 +537,14 @@ function NewIssueContent({
         <DialogTitle style={styles.crumbs}>
           <span {...stylex.props(styles.teamKey)}>{teamKey ?? teamName}</span>
           <ChevronRight aria-hidden size={14} {...stylex.props(styles.crumbIcon)} />
-          New issue
+          {copy.heading}
         </DialogTitle>
         <div {...stylex.props(styles.headerActions)}>
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Expand"
+            aria-label={copy.expandAria}
             aria-pressed={expanded}
             onClick={() => setExpanded((value) => !value)}
           >
@@ -556,7 +552,7 @@ function NewIssueContent({
           </Button>
           <DialogClose
             render={
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="Close">
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={copy.close}>
                 <X size={15} />
               </Button>
             }
@@ -573,9 +569,9 @@ function NewIssueContent({
         <div {...stylex.props(styles.fields)}>
           <input
             ref={titleRef}
-            aria-label="Title"
+            aria-label={copy.titleLabel}
             autoFocus
-            placeholder="Issue title"
+            placeholder={copy.titlePlaceholder}
             value={title}
             maxLength={500}
             onChange={(event) => setTitle(event.target.value)}
@@ -601,23 +597,23 @@ function NewIssueContent({
             />
           </div>
         </div>
-        <div role="group" aria-label="Issue properties" {...stylex.props(styles.chips)}>
+        <div role="group" aria-label={copy.properties} {...stylex.props(styles.chips)}>
           <ChipPicker
-            label="Status"
+            label={copy.status}
             options={statusOptions}
             value={statusId}
             onChange={setStatusId}
             searchPlaceholder="Change status…"
           />
           <ChipPicker
-            label="Priority"
+            label={copy.priority}
             options={priorityOptions}
             value={String(priority)}
             onChange={(value) => setPriority(Number(value) as Priority)}
             searchPlaceholder="Set priority…"
           />
           <ChipPicker
-            label="Assignee"
+            label={copy.assignee}
             options={memberOptions}
             value={assignee}
             onChange={setAssignee}
@@ -625,38 +621,38 @@ function NewIssueContent({
           />
           {(projects !== undefined && projects.length > 0) || onCreateProject !== undefined ? (
             <ChipPicker
-              label="Project"
+              label={copy.project}
               options={projectOptions}
               value={projectId}
               onChange={setProjectId}
-              searchPlaceholder="Add to project…"
+              searchPlaceholder={copy.projectSearch}
               onCreate={onCreateProject}
-              createLabel={(name) => `+ Create project "${name}"`}
+              createLabel={(name) => copy.createProject({ name })}
             />
           ) : null}
           {sprint === undefined ? null : (
             <ChipPicker
-              label="Sprint"
+              label={copy.sprint}
               options={sprintOptions}
               value={sprintId}
               onChange={(next) => {
                 sprintTouched.current = true;
                 setSprintId(next);
               }}
-              searchPlaceholder="Set sprint…"
+              searchPlaceholder={copy.sprintSearch}
             />
           )}
           {labels.length > 0 || onCreateLabel !== undefined ? (
             <ChipPicker
               multiple
-              label="Labels"
-              emptyText="Labels"
+              label={copy.labels}
+              emptyText={copy.labels}
               options={labelOptions}
               value={labelIds}
               onChange={setLabelIds}
-              searchPlaceholder="Add labels…"
+              searchPlaceholder={copy.labelsSearch}
               onCreate={onCreateLabel}
-              createLabel={(name) => `+ Create label "${name}"`}
+              createLabel={(name) => copy.createLabel({ name })}
             />
           ) : null}
           <DropdownMenu>
@@ -664,7 +660,7 @@ function NewIssueContent({
               render={
                 <button
                   type="button"
-                  aria-label="More options"
+                  aria-label={copy.moreOptions}
                   {...stylex.props(styles.overflow)}
                 />
               }
@@ -673,7 +669,7 @@ function NewIssueContent({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               <DropdownMenuItem onClick={() => setExpanded((value) => !value)}>
-                {expanded ? "Collapse" : "Expand"}
+                {expanded ? copy.collapse : copy.expand}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
@@ -684,7 +680,7 @@ function NewIssueContent({
                   setLabelIds([]);
                 }}
               >
-                Reset properties
+                {copy.reset}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -696,8 +692,7 @@ function NewIssueContent({
         ) : null}
         {draftTooLong ? (
           <p role="alert" {...stylex.props(styles.error)}>
-            This description is too long for a private draft (64 KB). Shorten it, or turn off Save
-            to private draft to create the issue now.
+            {copy.descriptionTooLong}
           </p>
         ) : error ? (
           <p role="alert" {...stylex.props(styles.error)}>
@@ -717,25 +712,23 @@ function NewIssueContent({
               <label htmlFor="new-issue-as-draft" {...stylex.props(styles.toggle)}>
                 <Switch
                   id="new-issue-as-draft"
-                  aria-label="Save to private draft"
+                  aria-label={copy.saveToDraft}
                   nativeButton
                   render={<button type="button" />}
                   checked={asDraft}
                   disabled={hasImage || uploading}
-                  title={
-                    hasImage ? "A description with images can't go to a private draft." : undefined
-                  }
+                  title={hasImage ? copy.draftWithImages : undefined}
                   onCheckedChange={(checked) => setAsDraft(checked)}
                   style={styles.switch}
                 />
-                Save to private draft
+                {copy.saveToDraft}
               </label>
             )}
           </div>
           <label htmlFor="new-issue-create-more" {...stylex.props(styles.toggle)}>
             <Switch
               id="new-issue-create-more"
-              aria-label="Create more"
+              aria-label={copy.createMore}
               nativeButton
               render={<button type="button" />}
               checked={createMore}
@@ -745,10 +738,10 @@ function NewIssueContent({
               }}
               style={styles.switch}
             />
-            Create more
+            {copy.createMore}
           </label>
           <Button type="submit" disabled={busy || uploading || title.trim() === "" || draftTooLong}>
-            {asDraft ? "Add to draft" : "Create issue"}
+            {asDraft ? copy.addToDraft : copy.create}
             <span aria-hidden {...stylex.props(styles.submitKeys)}>
               <Keys keys={shortcutKeys("submit", "web", currentOs()) ?? []} />
             </span>

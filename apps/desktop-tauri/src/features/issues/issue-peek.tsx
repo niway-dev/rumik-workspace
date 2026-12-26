@@ -2,7 +2,6 @@ import { useTranslations } from "@rumik/i18n";
 import { useDocsExplorer, useSyncStatus } from "@rumik/sync-react";
 import { specDocCandidates } from "@rumik/domain/docs";
 import {
-  DEFAULT_PEEK_COPY,
   DraftBadge,
   IssueActionsMenu,
   IssuePeek as IssuePeekRoot,
@@ -27,7 +26,7 @@ import {
   type IssuePeekCopy,
   type LeaseChipProps,
   type SubIssue,
-  UNSYNCED_LABEL,
+  useUiCopy,
 } from "@rumik/web-ui";
 import { CommentsSection } from "./comments-section";
 import { DescriptionSection } from "./description-section";
@@ -164,9 +163,9 @@ export function IssuePeek({
       ? specDocCandidates({ docs: docs.docs, grants: docs.grants, teamId: item.teamId })
       : [];
   const save = (patch: IssuePatch) => void onChange(patch);
-  // The labels the peek shows come from the desktop's translations; the rest stays English.
+  const ui = useUiCopy().issues;
   const words: IssuePeekCopy = {
-    ...DEFAULT_PEEK_COPY,
+    ...ui.peek,
     title: t("title"),
     assignee: t("assignee"),
     labels: t("labels"),
@@ -209,13 +208,13 @@ export function IssuePeek({
       </IssuePeekHeader>
       <IssuePeekBody>
         <IssuePeekTitle
-          identifier={item.issueKey ?? UNSYNCED_LABEL}
+          identifier={item.issueKey ?? ui.card.unsynced}
           title={item.title}
           label={words.title}
           onCommit={(next) => onChange({ title: next })}
         />
         {edited ? <DraftBadge kind="edited" /> : null}
-        {draftMode ? <IssuePeekNote>Edits go to your private draft.</IssuePeekNote> : null}
+        {draftMode ? <IssuePeekNote>{t("draftEdits")}</IssuePeekNote> : null}
         {error === null ? null : (
           <IssuePeekNote tone="error" role="alert">
             {error}
@@ -232,7 +231,7 @@ export function IssuePeek({
           }}
           priority={{
             value: String(item.priority),
-            options: peekPriorityOptions(),
+            options: peekPriorityOptions(ui.priorities),
             onChange: (next) => save({ priority: Number(next) }),
           }}
           assignee={{
@@ -281,7 +280,7 @@ export function IssuePeek({
           // A create the server has not accepted has no body to download or save: the typed
           // description rides the create and appears once the issue syncs.
           <IssuePeekDescription>
-            <IssuePeekNote>Description saves when the issue syncs.</IssuePeekNote>
+            <IssuePeekNote>{t("descriptionOnSync")}</IssuePeekNote>
           </IssuePeekDescription>
         ) : (
           <>

@@ -5,6 +5,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { useUiCopy } from "../../../lib/copy/context";
 import { isPlainEnter, useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
@@ -84,6 +85,7 @@ export function ViewActions({
   onShareWithTeam,
   onMakePersonal,
 }: ViewActionsProps) {
+  const copy = useUiCopy().issues.toolbar;
   const [mode, setMode] = useState<Mode>({ kind: "idle" });
   const [name, setName] = useState("");
   const [visibility, setVisibility] = useState<ViewVisibility>("personal");
@@ -112,7 +114,7 @@ export function ViewActions({
       await action();
       close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Something went wrong.");
+      setError(failure instanceof Error ? failure.message : copy.failed);
     }
   };
   const runInline = async (action: () => Promise<void>) => {
@@ -120,13 +122,13 @@ export function ViewActions({
       setError(null);
       await action();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Something went wrong.");
+      setError(failure instanceof Error ? failure.message : copy.failed);
     }
   };
   const submitName = () => {
     const cleaned = name.trim();
     if (cleaned === "") {
-      setError("Give the view a name.");
+      setError(copy.nameRequired);
       return;
     }
     setError(null);
@@ -141,16 +143,16 @@ export function ViewActions({
     return (
       <div
         role="group"
-        aria-label={mode.kind === "save" ? "Save view" : "Rename view"}
+        aria-label={mode.kind === "save" ? copy.saveView : copy.renameView}
         {...layer}
         {...stylex.props(styles.row)}
       >
         <Input
-          aria-label="View name"
+          aria-label={copy.viewName}
           maxLength={80}
           value={name}
           autoFocus
-          placeholder="View name"
+          placeholder={copy.viewName}
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
             if (isPlainEnter(event)) submitName();
@@ -160,10 +162,10 @@ export function ViewActions({
           <ViewVisibilityChoice value={visibility} onChange={setVisibility} />
         ) : null}
         <Button size="sm" onClick={submitName}>
-          Save
+          {copy.save}
         </Button>
         <Button size="sm" variant="outline" onClick={close}>
-          Cancel
+          {copy.cancel}
         </Button>
         {error ? (
           <p role="alert" {...stylex.props(styles.error)}>
@@ -176,17 +178,19 @@ export function ViewActions({
 
   if (mode.kind === "archive" && selectedView) {
     return (
-      <div role="group" aria-label="Archive view" {...layer} {...stylex.props(styles.row)}>
-        <span {...stylex.props(styles.notice)}>Archive “{selectedView.label}”?</span>
+      <div role="group" aria-label={copy.archiveView} {...layer} {...stylex.props(styles.row)}>
+        <span {...stylex.props(styles.notice)}>
+          {copy.archiveAsk({ name: selectedView.label })}
+        </span>
         <Button
           size="sm"
           variant="destructive"
           onClick={() => void run(() => onArchive(selectedView.id))}
         >
-          Confirm archive
+          {copy.confirmArchive}
         </Button>
         <Button size="sm" variant="outline" data-layer-focus onClick={close}>
-          Cancel
+          {copy.cancel}
         </Button>
         {error ? (
           <p role="alert" {...stylex.props(styles.error)}>
@@ -213,7 +217,7 @@ export function ViewActions({
     <div ref={actions} {...stylex.props(styles.row)}>
       {selectedView?.newer ? (
         <p role="status" {...stylex.props(styles.notice)}>
-          Made by a newer version of Rumik: no issues, read-only. You can archive it.
+          {copy.newerView}
         </p>
       ) : null}
       {onTogglePin ? (
@@ -222,16 +226,16 @@ export function ViewActions({
           variant="ghost"
           disabled={!ready}
           aria-pressed={pinned}
-          title={pinned ? "Unpin from Home" : "Pin to Home"}
+          title={pinned ? copy.unpinFromHome : copy.pinToHome}
           onClick={() => void runInline(onTogglePin)}
         >
           <Pin size={12} aria-hidden {...stylex.props(pinned && styles.pinOn)} />
-          {pinned ? "Unpin" : "Pin"}
+          {pinned ? copy.unpin : copy.pin}
         </Button>
       ) : null}
       {dirty ? (
         <Button size="sm" variant="ghost" onClick={onReset}>
-          Reset
+          {copy.reset}
         </Button>
       ) : null}
       {canSave && !selectedView?.newer ? (
@@ -247,7 +251,7 @@ export function ViewActions({
             setMode({ kind: "save" });
           }}
         >
-          Save as view
+          {copy.saveAsView}
         </Button>
       ) : null}
       {canShareWithTeam ? (
@@ -261,7 +265,7 @@ export function ViewActions({
             }
           }}
         >
-          Share with team
+          {copy.shareWithTeam}
         </Button>
       ) : null}
       {canMakePersonal ? (
@@ -275,7 +279,7 @@ export function ViewActions({
             }
           }}
         >
-          Make personal
+          {copy.makePersonal}
         </Button>
       ) : null}
       {editable && !selectedView.newer ? (
@@ -290,7 +294,7 @@ export function ViewActions({
             setMode({ kind: "rename", id: selectedView.id });
           }}
         >
-          Rename
+          {copy.rename}
         </Button>
       ) : null}
       {editable ? (
@@ -301,7 +305,7 @@ export function ViewActions({
           data-view-action="archive"
           onClick={() => setMode({ kind: "archive" })}
         >
-          Archive
+          {copy.archive}
         </Button>
       ) : null}
       {error ? (

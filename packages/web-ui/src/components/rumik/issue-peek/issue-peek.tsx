@@ -13,7 +13,8 @@ import { isPlainEnter, isPlainEscape } from "../../../hooks/use-keyboard-layer";
 import { matchesShortcut } from "../../../lib/shortcuts/matcher";
 import { currentOs } from "../../../lib/shortcuts/registry";
 import { usePeekLayout } from "../../../lib/peek-layout-preference";
-import { DEFAULT_PEEK_COPY, type IssuePeekCopy } from "./peek-options";
+import { type IssuePeekCopy } from "./peek-options";
+import { useUiCopy } from "../../../lib/copy/context";
 
 /*
  * The presentational parts of the issue peek (v5/v7 `Main`). The web and the desktop app compose
@@ -204,9 +205,10 @@ export function IssuePeek({
   onEscape?(): void;
 }) {
   const [layout] = usePeekLayout();
+  const copy = useUiCopy().issues.peekUi;
   return (
     <aside
-      aria-label="Issue peek"
+      aria-label={copy.region}
       // While it leaves the drawer is inert: it takes no focus and no pointer, and a screen reader
       // does not land in a panel that is going away (`aria-hidden` over a focused button is invalid).
       inert={leaving}
@@ -271,7 +273,7 @@ export function IssuePeekTitle({
   identifier,
   title,
   readOnly = false,
-  label = DEFAULT_PEEK_COPY.title,
+  label: givenLabel,
   onCommit,
 }: {
   identifier: string;
@@ -281,6 +283,8 @@ export function IssuePeekTitle({
   label?: string;
   onCommit(next: string): Promise<boolean | void> | boolean | void;
 }) {
+  const words = useUiCopy().issues.peek;
+  const label = givenLabel ?? words.title;
   const [draft, setDraft] = useState(title);
   const [synced, setSynced] = useState(title);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -365,8 +369,9 @@ export function IssuePeekSection({ title, children }: { title: string; children:
 
 /** The description section; the app puts its editor (or its unsynced note) inside. */
 export function IssuePeekDescription({ children }: { children: ReactNode }) {
+  const copy = useUiCopy().issues.peekUi;
   return (
-    <IssuePeekSection title="Description">
+    <IssuePeekSection title={copy.description}>
       <div {...stylex.props(styles.descriptionBody)}>{children}</div>
     </IssuePeekSection>
   );
@@ -381,6 +386,7 @@ export function IssuePeekAutoStart({
   onChange(value: boolean): void;
 }) {
   const id = useId();
+  const copy = useUiCopy().issues.peekUi;
   return (
     <label htmlFor={id} {...stylex.props(styles.autoStart)}>
       <Checkbox
@@ -390,7 +396,7 @@ export function IssuePeekAutoStart({
         checked={checked}
         onCheckedChange={(value) => onChange(value)}
       />
-      Start the issue when I copy its branch name
+      {copy.autoStart}
     </label>
   );
 }
@@ -467,7 +473,9 @@ export function IssuePeekProperties({
   dates,
   spec,
 }: IssuePeekPropertiesProps) {
-  const copy = { ...DEFAULT_PEEK_COPY, ...words };
+  const ui = useUiCopy().issues;
+  const copy = { ...ui.peek, ...words };
+  const prompts = ui.peekUi;
   const [addingDates, setAddingDates] = useState(false);
   const hasDates = dates.startDate !== null || dates.dueDate !== null;
   const hasLease = lease !== undefined && lease !== null && lease !== false;
@@ -493,24 +501,24 @@ export function IssuePeekProperties({
     <dl {...stylex.props(styles.props)}>
       <dt {...stylex.props(styles.label)}>{copy.status}</dt>
       <dd {...stylex.props(styles.value)}>
-        {single(copy.status, "Change status to…", status, "plain")}
+        {single(copy.status, prompts.changeStatus, status, "plain")}
       </dd>
 
       <dt {...stylex.props(styles.label)}>{copy.priority}</dt>
       <dd {...stylex.props(styles.value)}>
-        {single(copy.priority, "Change priority to…", priority, "property")}
+        {single(copy.priority, prompts.changePriority, priority, "property")}
       </dd>
 
       <dt {...stylex.props(styles.label)}>{copy.project}</dt>
       <dd {...stylex.props(styles.value)}>
-        {single(copy.project, "Change project…", project, "property")}
+        {single(copy.project, prompts.changeProject, project, "property")}
       </dd>
 
       {sprint === undefined ? null : (
         <>
           <dt {...stylex.props(styles.label)}>{copy.sprint}</dt>
           <dd {...stylex.props(styles.value)}>
-            {single(copy.sprint ?? "Sprint", "Change sprint…", sprint, "property")}
+            {single(copy.sprint, prompts.changeSprint, sprint, "property")}
           </dd>
         </>
       )}
@@ -520,7 +528,7 @@ export function IssuePeekProperties({
         {/* A lease with nobody assigned shows only the agent: no "Unassigned" beside it. */}
         {hasLease && assignee.value === ""
           ? null
-          : single(copy.assignee, "Assign to…", assignee, "plain")}
+          : single(copy.assignee, prompts.assignTo, assignee, "plain")}
         {hasLease ? (
           <>
             {lease}
@@ -541,7 +549,7 @@ export function IssuePeekProperties({
           variant="property"
           label={copy.labels}
           emptyText={copy.noLabels}
-          searchPlaceholder="Change or add labels…"
+          searchPlaceholder={prompts.changeLabels}
           options={labels.options}
           value={labels.value}
           disabled={readOnly}
@@ -587,7 +595,7 @@ export function IssuePeekProperties({
         <>
           <dt {...stylex.props(styles.label)}>{copy.estimate}</dt>
           <dd {...stylex.props(styles.value)}>
-            {single(copy.estimate, "Set estimate…", estimate, "plain")}
+            {single(copy.estimate, prompts.setEstimate, estimate, "plain")}
           </dd>
         </>
       )}
@@ -616,8 +624,9 @@ export type IssuePeekActivityRow = {
 
 /** The activity list: one row per change, with the time right-aligned in mono. */
 export function IssuePeekActivity({ rows }: { rows: IssuePeekActivityRow[] }) {
+  const copy = useUiCopy().issues.peekUi;
   return (
-    <IssuePeekSection title="Activity">
+    <IssuePeekSection title={copy.activity}>
       <ul {...stylex.props(styles.activity)}>
         {rows.map((row) => (
           <li key={row.id} {...stylex.props(styles.activityRow)}>

@@ -26,10 +26,14 @@ export const CALENDAR_REFUSALS = {
 export function calendarMoveBlock(
   state: { canWrite: boolean; draftMode: boolean },
   item: MoveGuardItem,
+  refusals: { readOnly: string; draftMode: string; draftCreate: string } = {
+    ...CALENDAR_REFUSALS,
+    draftCreate: MOVE_REFUSALS.draftCreate,
+  },
 ): string | null {
-  if (!state.canWrite) return CALENDAR_REFUSALS.readOnly;
-  if (state.draftMode) return CALENDAR_REFUSALS.draftMode;
-  if (item.draft) return MOVE_REFUSALS.draftCreate;
+  if (!state.canWrite) return refusals.readOnly;
+  if (state.draftMode) return refusals.draftMode;
+  if (item.draft) return refusals.draftCreate;
   return null;
 }
 

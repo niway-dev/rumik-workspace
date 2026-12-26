@@ -6,7 +6,6 @@ import {
   resolveSelection,
 } from "@rumik/domain/views";
 import { issueKeyOf } from "@rumik/sync-react";
-import { UNSYNCED_LABEL } from "@rumik/web-ui";
 import type { DesktopLocation } from "./desktop-location";
 
 /** What a tab title is read from: the replica rows only, never a copy kept in the tab. */
@@ -42,6 +41,8 @@ export type TabWords = {
   untitled: string;
   docs: string;
   sprints: string;
+  /** Stands in for the key of an issue the server has not accepted yet. */
+  unsynced: string;
   presets: Readonly<Record<PresetId, string>>;
 };
 
@@ -61,6 +62,7 @@ export const ENGLISH_TAB_WORDS: TabWords = {
   untitled: "Untitled",
   docs: "Docs",
   sprints: "Sprints",
+  unsynced: "Not synced yet",
   presets: PRESET_LABELS,
 };
 
@@ -139,7 +141,7 @@ export function tabTitleState(
   if (issue === undefined || issue.data.archivedAt !== undefined || !isWarm(rows, issue.scopeKey)) {
     return shown(teamName);
   }
-  return shown(`${teamName} · ${issueKeyOf(issue, rows.workspace) ?? UNSYNCED_LABEL}`);
+  return shown(`${teamName} · ${issueKeyOf(issue, rows.workspace) ?? words.unsynced}`);
 }
 
 /** The tab's title text alone. */

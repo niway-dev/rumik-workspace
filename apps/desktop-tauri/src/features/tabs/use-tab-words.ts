@@ -8,7 +8,7 @@ export function useTabWords(): TabWords {
   const tSettings = useTranslations("settingsPanel");
   const tSidebar = useTranslations("sidebar");
   const tShell = useTranslations("shellNav");
-  const { presets } = useUiCopy().issues;
+  const { card, presets } = useUiCopy().issues;
   return useMemo(
     () => ({
       settings: tSettings("title"),
@@ -26,8 +26,9 @@ export function useTabWords(): TabWords {
       untitled: tShell("untitled"),
       docs: tSidebar("docs"),
       sprints: tSidebar("sprints"),
+      unsynced: card.unsynced,
       presets,
     }),
-    [tSettings, tSidebar, tShell, presets],
+    [tSettings, tSidebar, tShell, card, presets],
   );
 }

@@ -3,6 +3,7 @@ import { Avatar } from "../avatar";
 import type { ChipOption } from "../chip-picker";
 import { PriorityIcon, priorityName, type Priority } from "../priority-icon";
 import { StatusGlyph, type StatusCategory } from "../status-glyph";
+import { ISSUES_COPY } from "../../../lib/copy/issues";
 
 /*
  * The option lists of the peek's property pickers, shared by the web and the desktop app. They
@@ -16,8 +17,8 @@ const styles = stylex.create({
 });
 
 /**
- * The words the peek shows. The web keeps these English; the desktop passes its translations. A
- * caller that translates passes the whole object, so a missing word never shows a blank chip.
+ * The words the peek shows. The defaults are English; an app passes the object of its language
+ * (`useUiCopy().issues.peek`), whole, so a missing word never shows a blank chip.
  */
 export type IssuePeekCopy = {
   title: string;
@@ -48,29 +49,7 @@ export type IssuePeekCopy = {
   releaseLease?: string;
 };
 
-export const DEFAULT_PEEK_COPY: IssuePeekCopy = {
-  title: "Title",
-  status: "Status",
-  priority: "Priority",
-  assignee: "Assignee",
-  labels: "Labels",
-  project: "Project",
-  dates: "Dates",
-  estimate: "Estimate",
-  spec: "Spec",
-  noLabels: "No labels",
-  unassigned: "Unassigned",
-  formerMember: "Former member",
-  noProject: "No project",
-  archivedProject: "Archived project",
-  noEstimate: "No estimate",
-  sprint: "Sprint",
-  noSprint: "No sprint",
-  archivedSprint: "Archived sprint",
-  addDates: "Add dates",
-  renewsOnHeartbeat: "renews on heartbeat",
-  releaseLease: "Release",
-};
+export const DEFAULT_PEEK_COPY: IssuePeekCopy = ISSUES_COPY.peek;
 
 export const PEEK_PRIORITIES: readonly Priority[] = [0, 1, 2, 3, 4];
 /** The points an estimate offers; an estimate outside it (set by an agent or an import) is kept and shown. */
@@ -96,10 +75,12 @@ export function peekStatusOptions(statuses: PeekStatusRow[]): ChipOption[] {
   }));
 }
 
-export function peekPriorityOptions(): ChipOption[] {
+export function peekPriorityOptions(
+  names: typeof ISSUES_COPY.priorities = ISSUES_COPY.priorities,
+): ChipOption[] {
   return PEEK_PRIORITIES.map((value) => ({
     value: String(value),
-    label: priorityName(value),
+    label: priorityName(value, names),
     icon: <PriorityIcon priority={value} />,
   }));
 }

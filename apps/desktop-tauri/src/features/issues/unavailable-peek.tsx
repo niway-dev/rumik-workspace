@@ -3,7 +3,7 @@ import { matchesShortcut } from "@rumik/domain/shortcuts";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { Button } from "@rumik/web-ui";
+import { Button, useUiCopy } from "@rumik/web-ui";
 
 const styles = stylex.create({
   // It floats over the board or list like the issue peek, so it paints its own background.
@@ -55,9 +55,10 @@ const styles = stylex.create({
  */
 export function UnavailablePeek({ text, onClose }: { text: string; onClose(): void }) {
   const t = useTranslations("issuePeek");
+  const ui = useUiCopy();
   return (
     <aside
-      aria-label="Issue peek"
+      aria-label={ui.issues.peekUi.region}
       onKeyDown={(event) => {
         if (
           matchesShortcut(

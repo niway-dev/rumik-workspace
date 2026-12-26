@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { uploadErrorMessage } from "@rumik/convex-api/convex/lib/errors";
-import { ImageUploadError, uploadAttachmentFile, useHourWindow } from "@rumik/web-ui";
+import { ImageUploadError, uploadAttachmentFile, useHourWindow, useUiCopy } from "@rumik/web-ui";
 import { useLiveQuery } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
@@ -12,10 +12,10 @@ import { useConvexClient } from "@/features/sync/desktop-sync-provider";
  */
 export function useImageUpload(workspaceId: string | null, teamId: string) {
   const client = useConvexClient();
+  const unavailable = useUiCopy().issues.writes.workspaceUnavailable;
   return useCallback(
     async (file: File, issueId: string, onProgress?: (fraction: number) => void) => {
-      if (workspaceId === null)
-        throw new ImageUploadError("The workspace is not available right now.");
+      if (workspaceId === null) throw new ImageUploadError(unavailable);
       const target = { workspaceId, teamId, rootKind: "issue" as const, rootId: issueId };
       try {
         return await uploadAttachmentFile(
@@ -35,7 +35,7 @@ export function useImageUpload(workspaceId: string | null, teamId: string) {
         throw new Error(uploadErrorMessage(error));
       }
     },
-    [client, workspaceId, teamId],
+    [client, workspaceId, teamId, unavailable],
   );
 }
 

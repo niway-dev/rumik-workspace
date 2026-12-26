@@ -3,6 +3,7 @@ import { useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { DatePicker } from "./date-picker";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: "6px" },
@@ -34,8 +35,6 @@ export type IssueDateFieldsProps = {
 
 type Field = "startDate" | "dueDate";
 
-const ERROR = "Start date must be on or before the due date.";
-
 /**
  * Start and due date fields, each a `DatePicker` (presets and Clear live in its popup). They refuse
  * a start after the due date: the rejected day stays on its trigger next to an error until the
@@ -50,6 +49,7 @@ export function IssueDateFields({
 }: IssueDateFieldsProps) {
   // The rejected value stays visible next to its error until the member fixes it.
   const [rejected, setRejected] = useState<{ field: Field; value: string } | null>(null);
+  const copy = useUiCopy().issues.dates;
 
   const commit = (field: Field, next: string | null) => {
     const start = field === "startDate" ? next : startDate;
@@ -79,7 +79,7 @@ export function IssueDateFields({
       <DatePicker
         label={label}
         variant={chip ? "chip" : "field"}
-        placeholder={chip ? "None" : undefined}
+        placeholder={chip ? copy.none : undefined}
         value={shown(field, stored)}
         disabled={disabled}
         onChange={(next) => commit(field, next)}
@@ -89,11 +89,11 @@ export function IssueDateFields({
 
   return (
     <div {...stylex.props(chip ? styles.chips : styles.root, chip && styles.pulled)}>
-      {row("startDate", "Start date", "Start", startDate)}
-      {row("dueDate", "Due date", "Due", dueDate)}
+      {row("startDate", copy.startDate, copy.start, startDate)}
+      {row("dueDate", copy.dueDate, copy.due, dueDate)}
       {rejected ? (
         <p role="alert" {...stylex.props(styles.error, chip && styles.errorRow)}>
-          {ERROR}
+          {copy.order}
         </p>
       ) : null}
     </div>

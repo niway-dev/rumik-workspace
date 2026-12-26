@@ -11,6 +11,9 @@ export const MOVE_REFUSALS = {
   syncing: "This issue is still syncing. Try again shortly.",
 } as const;
 
+/** The words of a refusal; the default is English, an app passes its language's. */
+export type MoveRefusals = Record<keyof typeof MOVE_REFUSALS, string>;
+
 /**
  * Why a board card cannot be moved right now, or `null`. A read-only member moves nothing; a card
  * created in the current draft has no row to patch; in Draft mode a card the server has not
@@ -19,10 +22,11 @@ export const MOVE_REFUSALS = {
 export function boardMoveBlock(
   state: { canWrite: boolean; draftMode: boolean },
   item: MoveGuardItem,
+  refusals: MoveRefusals = MOVE_REFUSALS,
 ): string | null {
-  if (!state.canWrite) return MOVE_REFUSALS.readOnly;
-  if (item.draft) return MOVE_REFUSALS.draftCreate;
-  if (state.draftMode && item.unsynced) return MOVE_REFUSALS.syncing;
+  if (!state.canWrite) return refusals.readOnly;
+  if (item.draft) return refusals.draftCreate;
+  if (state.draftMode && item.unsynced) return refusals.syncing;
   return null;
 }
 

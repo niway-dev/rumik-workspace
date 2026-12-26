@@ -8,8 +8,6 @@ import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
 import { isTeamOnlyFilter } from "@rumik/domain/views";
 import {
-  AGENT_LEASES_EMPTY,
-  ISSUE_WRITE_REASON_COPY,
   buildBoard,
   copyIssueBranch,
   createIssueWrites,
@@ -74,8 +72,9 @@ import {
   type BoardMove,
   type NewIssueValues,
   type SubIssue,
-  UNSYNCED_LABEL,
+  useUiCopy,
 } from "@rumik/web-ui";
+import { useTranslations } from "@rumik/i18n";
 import { isMac } from "@/features/tabs/native-window";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useImageUpload } from "./use-issue-images";
@@ -428,15 +427,33 @@ export function TeamIssuesScreen({
     return () => document.removeEventListener("keydown", onEscape);
   }, []);
 
+  const t = useTranslations("issuesScreen");
+  const tComments = useTranslations("comments");
+  const { card: cardCopy, writes: words } = useUiCopy().issues;
+  const writeRefusals = {
+    "no-workspace": words.noWorkspace,
+    "no-member": words.noMember,
+    "missing-issue": words.missingIssue,
+    unsynced: words.syncing,
+  };
+  const draftErrorText = (error: DraftActionError) =>
+    error.reason === undefined
+      ? error.message
+      : { noDraft: words.noDraft, offline: words.draftOffline, syncing: words.draftSyncing }[
+          error.reason
+        ];
+  const unknownStatus = t("unknownStatus");
+  const formerMember = tComments("formerMember");
   const ctx = useMemo(
     () =>
       lookups({
+        words: { unknownStatus, formerMember },
         statuses: statusRows ?? [],
         labels: labels ?? [],
         members: members ?? [],
         projects: projectRows ?? [],
       }),
-    [statusRows, labels, members, projectRows],
+    [statusRows, labels, members, projectRows, unknownStatus, formerMember],
   );
   const teamStatuses = useMemo(
     () =>
@@ -532,12 +549,12 @@ export function TeamIssuesScreen({
     views.selection.kind === "preset" &&
     views.selection.id === "agent-leases" &&
     views.filters.lease?.includes("active") === true
-      ? AGENT_LEASES_EMPTY
+      ? words.leasesEmpty
       : views.newer
-        ? "This view shows no issues."
+        ? t("emptyNewer")
         : isTeamOnlyFilter(views.filters)
-          ? "No issues in this team yet."
-          : "No issues match these filters.";
+          ? t("emptyTeam")
+          : t("emptyFilters");
 
   const teamKeyOf = useMemo(
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
@@ -682,7 +699,7 @@ export function TeamIssuesScreen({
             return {
               id: child.id,
               token: openTokenOf(child),
-              key: child.unsynced || child.issueKey === null ? UNSYNCED_LABEL : child.issueKey,
+              key: child.unsynced || child.issueKey === null ? cardCopy.unsynced : child.issueKey,
               title: child.title,
               statusName: status?.name ?? "",
               statusCategory: status?.category ?? "unstarted",
@@ -703,9 +720,9 @@ export function TeamIssuesScreen({
     if (peekLink === null) return;
     try {
       await navigator.clipboard.writeText(peekLink);
-      setNotice("Link copied");
+      setNotice(t("linkCopied"));
     } catch {
-      setNotice("Could not copy the link.");
+      setNotice(t("linkCopyFailed"));
     }
   };
 
@@ -736,12 +753,10 @@ export function TeamIssuesScreen({
     if (result.ok) return true;
     if (result.reason === "failed") {
       setWriteError(
-        result.error instanceof DraftActionError
-          ? result.error.message
-          : "Could not save the change.",
+        result.error instanceof DraftActionError ? draftErrorText(result.error) : t("saveFailed"),
       );
     } else if (result.reason === "missing-issue" || result.reason === "unsynced") {
-      setWriteError(ISSUE_WRITE_REASON_COPY[result.reason]);
+      setWriteError(writeRefusals[result.reason]);
     }
     return false;
   };
@@ -768,19 +783,19 @@ export function TeamIssuesScreen({
           if (!result.ok) {
             throw result.reason === "failed"
               ? result.error
-              : new Error(ISSUE_WRITE_REASON_COPY[result.reason]);
+              : new Error(writeRefusals[result.reason]);
           }
         },
       });
       setNotice(
         result.startError !== undefined
-          ? `Copied ${result.name}, but could not start the issue.`
+          ? t("copiedStartFailed", { name: result.name })
           : result.started
-            ? `Copied ${result.name} and started the issue.`
-            : `Copied ${result.name}`,
+            ? t("copiedStarted", { name: result.name })
+            : t("copied", { name: result.name }),
       );
     } catch {
-      setNotice("Could not copy the branch name.");
+      setNotice(t("branchCopyFailed"));
     }
   };
   // `Cmd/Ctrl+Shift+.`; the listener lives for the screen's life and reads the latest closure.
@@ -821,8 +836,7 @@ export function TeamIssuesScreen({
     const result = await writes.archive(peekItem);
     if (!result.ok) {
       if (result.reason === "failed") setWriteError(errorMessage(result.error));
-      else if (result.reason === "missing-issue")
-        setWriteError(ISSUE_WRITE_REASON_COPY[result.reason]);
+      else if (result.reason === "missing-issue") setWriteError(writeRefusals[result.reason]);
       return;
     }
     onPeekChange(null);
@@ -839,12 +853,23 @@ export function TeamIssuesScreen({
   };
 
   const team = teamRow;
-  const teamName = typeof team?.data.name === "string" ? team.data.name : "Team";
+  const teamName = typeof team?.data.name === "string" ? team.data.name : t("team");
 
   // A create needs the workspace id, the team's statuses and a warm scope: the server would
   // reject a blank status, and a team the member lost has no scope to write to.
   const newIssueStatuses = useMemo(() => orderStatuses(teamStatuses), [teamStatuses]);
   const canCreate = workspace !== null && warm !== false && newIssueStatuses.length > 0;
+  const draftSummaryOf = (list: typeof ops) => {
+    const summary = draftSummary(list);
+    return {
+      ...summary,
+      text: words.draftSummary({
+        changes: words.draftChanges({ count: summary.total }),
+        created: summary.created,
+        edited: summary.edited,
+      }),
+    };
+  };
   const openNewIssue = (statusId?: string) => {
     if (!canCreate) return;
     setNewIssueStatusId(statusId ?? null);
@@ -900,9 +925,7 @@ export function TeamIssuesScreen({
     setNewIssue((prev) => ({ ...prev, error: null }));
     const result = asDraft ? await writes.createDraft(values) : await writes.create(values);
     if (!result.ok) {
-      const message = asDraft
-        ? "Could not add to your draft. Try again."
-        : "Could not create the issue. Try again.";
+      const message = asDraft ? t("draftAddFailed") : t("createFailed");
       setNewIssue((prev) => ({ ...prev, error: message }));
       throw result.reason === "failed" ? result.error : new Error(message);
     }
@@ -921,9 +944,9 @@ export function TeamIssuesScreen({
   // Publish and Discard are live mutations: the server re-checks every op, so they never queue.
   const pendingSyncs = useSyncPendingCount();
   const draftBlockedReason = !online
-    ? "You're offline. Publish and Discard need a connection."
+    ? words.draftOffline
     : pendingSyncs > 0
-      ? "Your changes are still syncing. Try again in a moment."
+      ? t("changesSyncing")
       : null;
   const runDraftAction = async (action: () => Promise<unknown>, done: string) => {
     setDraftBusy(true);
@@ -935,7 +958,18 @@ export function TeamIssuesScreen({
       setDraftMessage({
         text: publishFailureCopy(
           errorData(error),
-          error instanceof DraftActionError ? error.message : errorMessage(error),
+          error instanceof DraftActionError ? draftErrorText(error) : errorMessage(error),
+          {
+            reasons: {
+              stale: words.publishStale,
+              unknownBase: words.publishStale,
+              exists: words.publishExists,
+              empty: words.publishEmpty,
+              discarded: words.publishDiscarded,
+              published: words.publishPublished,
+            },
+            change: (seq) => words.publishChange({ seq }),
+          },
         ),
         kind: "error",
       });
@@ -992,10 +1026,10 @@ export function TeamIssuesScreen({
     if (!result.ok) {
       const text =
         result.reason === "unsynced"
-          ? ISSUE_WRITE_REASON_COPY[result.reason]
+          ? writeRefusals[result.reason]
           : result.reason === "failed" && result.error instanceof DraftActionError
-            ? result.error.message
-            : "Could not move the issue. Try again.";
+            ? draftErrorText(result.error)
+            : t("moveFailed");
       setMoveError(text);
       throw result.reason === "failed" ? result.error : new Error(text);
     }
@@ -1067,7 +1101,7 @@ export function TeamIssuesScreen({
 
   let body;
   if (warm === false) {
-    body = <p {...stylex.props(styles.message)}>You no longer have access to this team.</p>;
+    body = <p {...stylex.props(styles.message)}>{t("noAccess")}</p>;
   } else if (found !== null || text.trim() !== "") {
     body = (
       <SearchResults
@@ -1084,7 +1118,7 @@ export function TeamIssuesScreen({
     );
   } else if (ready !== true || teamIssues === undefined) {
     body = (
-      <div aria-label="Loading issues" role="status" {...stylex.props(styles.skeletons)}>
+      <div aria-label={t("loading")} role="status" {...stylex.props(styles.skeletons)}>
         {[0, 1, 2, 3, 4].map((index) => (
           <Skeleton key={index} {...stylex.props(styles.skeleton)} />
         ))}
@@ -1093,7 +1127,7 @@ export function TeamIssuesScreen({
   } else if (rows.status === "syncing") {
     body = (
       <p role="status" {...stylex.props(styles.message)}>
-        Syncing your workspace
+        {t("syncing")}
       </p>
     );
   } else if (effectiveLayout === "calendar") {
@@ -1109,7 +1143,13 @@ export function TeamIssuesScreen({
           sprints={teamSprints.calendarSprints}
           onOpenSprint={onOpenSprint}
           selectedId={peekId ?? undefined}
-          moveBlock={(item) => calendarMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
+          moveBlock={(item) =>
+            calendarMoveBlock({ canWrite: boardCanWrite, draftMode }, item, {
+              readOnly: words.calendarReadOnly,
+              draftMode: words.calendarDraftMode,
+              draftCreate: words.draftCreate,
+            })
+          }
           onOpen={(item, event) => {
             if (item.draft) return;
             if (event !== undefined && (event.metaKey || event.ctrlKey))
@@ -1136,7 +1176,7 @@ export function TeamIssuesScreen({
           columns={boardData}
           ordering={boardOrdering}
           selectedId={peekId ?? undefined}
-          moveBlock={(item) => boardMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
+          moveBlock={(item) => boardMoveBlock({ canWrite: boardCanWrite, draftMode }, item, words)}
           onMove={moveCard}
           onRefuse={setMoveError}
           onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
@@ -1163,7 +1203,7 @@ export function TeamIssuesScreen({
       <div
         ref={listRef}
         role="region"
-        aria-label="Issue list"
+        aria-label={t("issueList")}
         onScroll={(event) => scroll.set(tabId, teamId, { top: event.currentTarget.scrollTop })}
         {...stylex.props(styles.scroll)}
       >
@@ -1199,7 +1239,7 @@ export function TeamIssuesScreen({
                 <DraftsToggle checked={draftMode} onChange={onDraftModeChange} />
               ) : null}
               <Button size="sm" disabled={!canCreate} onClick={() => openNewIssue()}>
-                New issue
+                {t("newIssue")}
               </Button>
             </>
           }
@@ -1300,12 +1340,12 @@ export function TeamIssuesScreen({
           {draftAvailable ? (
             <DraftBar
               name={draft.changeset?.name ?? null}
-              summary={ops.length > 0 ? draftSummary(ops) : null}
+              summary={ops.length > 0 ? draftSummaryOf(ops) : null}
               busy={draftBusy}
               disabledReason={draftBlockedReason}
               message={draftMessage}
-              onDiscard={() => void runDraftAction(() => draft.discard(), "Draft discarded")}
-              onPublish={() => void runDraftAction(() => draft.publish(), "Draft published")}
+              onDiscard={() => void runDraftAction(() => draft.discard(), t("draftDiscarded"))}
+              onPublish={() => void runDraftAction(() => draft.publish(), t("draftPublished"))}
             />
           ) : null}
         </IssuesScreenLayout.Content>
@@ -1391,16 +1431,17 @@ function SearchResults({
   openId(id: string): void;
   openInNewTab(id: string): void;
 }) {
+  const t = useTranslations("issuesScreen");
   if (!ready.some((scope) => scope.startsWith("team:"))) {
-    return <p {...stylex.props(styles.message)}>Still downloading your issues…</p>;
+    return <p {...stylex.props(styles.message)}>{t("stillDownloading")}</p>;
   }
-  if (found === null) return <p {...stylex.props(styles.message)}>Searching…</p>;
+  if (found === null) return <p {...stylex.props(styles.message)}>{t("searching")}</p>;
   const results = found
     .filter((row) => isLive(row) && ready.includes(row.scopeKey))
     .map((row) => ({ row, item: toItemView(row, workspace, ctx) }));
-  if (results.length === 0) return <p {...stylex.props(styles.message)}>No issues match.</p>;
+  if (results.length === 0) return <p {...stylex.props(styles.message)}>{t("noMatch")}</p>;
   return (
-    <ul aria-label="Search results" {...stylex.props(styles.plain, styles.scroll)}>
+    <ul aria-label={t("searchResults")} {...stylex.props(styles.plain, styles.scroll)}>
       {results.map(({ row, item }) => (
         <li key={row.id} {...stylex.props(styles.result)}>
           <span {...stylex.props(styles.resultKey)}>

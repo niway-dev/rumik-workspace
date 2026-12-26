@@ -7,6 +7,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
+import { useUiCopy } from "../../../lib/copy/context";
 import { isPlainEnter, useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
@@ -132,6 +133,9 @@ export function DisplayMenu({
   canShare = false,
   onSaveAsNew,
 }: DisplayMenuProps) {
+  const copy = useUiCopy().issues.toolbar;
+  const groupLabels: Record<string, string> = copy.groupBy;
+  const orderLabels: Record<string, string> = copy.orderBy;
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"idle" | "save">("idle");
   const [busy, setBusy] = useState(false);
@@ -152,7 +156,7 @@ export function DisplayMenu({
       setError(null);
       await action();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Something went wrong.");
+      setError(failure instanceof Error ? failure.message : copy.failed);
     } finally {
       setBusy(false);
     }
@@ -172,7 +176,7 @@ export function DisplayMenu({
     if (busy) return;
     const cleaned = name.trim();
     if (cleaned === "") {
-      setError("Give the view a name.");
+      setError(copy.nameRequired);
       return;
     }
     if (!onSaveAsNew) return;
@@ -198,18 +202,23 @@ export function DisplayMenu({
       }}
     >
       <PopoverTrigger
-        aria-label="Display"
-        title="View settings"
+        aria-label={copy.display}
+        title={copy.viewSettings}
         {...stylex.props(styles.trigger, open && styles.triggerOpen)}
       >
         <SlidersHorizontal size={12} aria-hidden />
-        <span>Display</span>
+        <span>{copy.display}</span>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} aria-label="View settings" style={styles.popup}>
+      <PopoverContent
+        align="end"
+        sideOffset={8}
+        aria-label={copy.viewSettings}
+        style={styles.popup}
+      >
         <div ref={body} {...stylex.props(styles.body)}>
           <div {...stylex.props(styles.section)}>
-            <span {...stylex.props(styles.sectionLabel)}>Grouping</span>
-            <div role="radiogroup" aria-label="Grouping">
+            <span {...stylex.props(styles.sectionLabel)}>{copy.grouping}</span>
+            <div role="radiogroup" aria-label={copy.grouping}>
               {Object.entries(GROUP_BY_LABELS).map(([value, label]) => {
                 const on = groupBy === value;
                 return (
@@ -221,7 +230,7 @@ export function DisplayMenu({
                     onClick={() => onChange({ groupBy: value })}
                     {...stylex.props(styles.option, on && styles.optionOn)}
                   >
-                    <span>{label}</span>
+                    <span>{groupLabels[value] ?? label}</span>
                     {on ? <span {...stylex.props(styles.check)}>✓</span> : null}
                   </button>
                 );
@@ -230,8 +239,8 @@ export function DisplayMenu({
           </div>
           <div {...stylex.props(styles.separator)} />
           <div {...stylex.props(styles.section)}>
-            <span {...stylex.props(styles.sectionLabel)}>Ordering</span>
-            <div role="radiogroup" aria-label="Ordering">
+            <span {...stylex.props(styles.sectionLabel)}>{copy.ordering}</span>
+            <div role="radiogroup" aria-label={copy.ordering}>
               {Object.entries(ORDER_BY_LABELS).map(([value, label]) => {
                 const on = orderBy === value;
                 return (
@@ -243,7 +252,7 @@ export function DisplayMenu({
                     onClick={() => onChange({ orderBy: value })}
                     {...stylex.props(styles.option, on && styles.optionOn)}
                   >
-                    <span>{label}</span>
+                    <span>{orderLabels[value] ?? label}</span>
                     {on ? <span {...stylex.props(styles.check)}>✓</span> : null}
                   </button>
                 );
@@ -262,7 +271,7 @@ export function DisplayMenu({
                     onClick={() => void run(onClearDefault)}
                     style={styles.full}
                   >
-                    Clear default view
+                    {copy.clearDefault}
                   </Button>
                 ) : onSetDefault ? (
                   <Button
@@ -272,7 +281,7 @@ export function DisplayMenu({
                     onClick={() => void run(onSetDefault)}
                     style={styles.full}
                   >
-                    Set as default view
+                    {copy.setDefault}
                   </Button>
                 ) : null}
               </div>
@@ -290,7 +299,7 @@ export function DisplayMenu({
                     onClick={() => void run(onSaveChanges)}
                     style={styles.full}
                   >
-                    Save changes
+                    {copy.saveChanges}
                   </Button>
                 ) : null}
                 {canSaveAsNew && onSaveAsNew && mode === "idle" ? (
@@ -307,21 +316,21 @@ export function DisplayMenu({
                     style={styles.full}
                     data-save-as-new=""
                   >
-                    Save as new view
+                    {copy.saveAsNew}
                   </Button>
                 ) : null}
                 {mode === "save" && canSaveAsNew && onSaveAsNew ? (
                   <div
                     role="group"
-                    aria-label="Save as new view"
+                    aria-label={copy.saveAsNew}
                     {...saveLayer}
                     {...stylex.props(styles.saveForm)}
                   >
                     <Input
-                      aria-label="New view name"
+                      aria-label={copy.newViewName}
                       maxLength={80}
                       autoFocus
-                      placeholder="View name"
+                      placeholder={copy.viewName}
                       value={name}
                       onChange={(event) => setName(event.target.value)}
                       onKeyDown={(event) => {
@@ -333,10 +342,10 @@ export function DisplayMenu({
                     ) : null}
                     <div {...stylex.props(styles.row)}>
                       <Button size="sm" disabled={busy} onClick={submitName}>
-                        Save
+                        {copy.save}
                       </Button>
                       <Button size="sm" variant="outline" disabled={busy} onClick={cancelSave}>
-                        Cancel
+                        {copy.cancel}
                       </Button>
                     </div>
                   </div>
