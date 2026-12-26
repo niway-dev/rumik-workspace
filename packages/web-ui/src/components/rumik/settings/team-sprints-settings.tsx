@@ -7,8 +7,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { ReactNode } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 
 const styles = stylex.create({
   note: { color: v5.ink2, fontSize: typeScale.ui, margin: 0 },
@@ -39,24 +38,20 @@ export type TeamSprintsSettingsProps = {
 };
 
 export function TeamSprintsSettings(props: TeamSprintsSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_SPRINTS_COPY, ...props.copy };
   return (
     <>
       <SettingsGroup title={copy.schedule} scope="team">
         <SettingsRow
           settingId="sprint-close"
-          label={settingDefaults("sprint-close").label}
+          label={setting("sprint-close").label}
           hint={copy.zoneHint(props.zone)}
         >
           {props.zoneAction}
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup
-        title={settingDefaults("sprint-list").label}
-        scope="team"
-        settingId="sprint-list"
-        bare
-      >
+      <SettingsGroup title={setting("sprint-list").label} scope="team" settingId="sprint-list" bare>
         {props.isMember ? (
           props.children
         ) : (

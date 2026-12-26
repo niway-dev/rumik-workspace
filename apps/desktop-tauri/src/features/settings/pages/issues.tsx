@@ -1,24 +1,45 @@
 import * as stylex from "@stylexjs/stylex";
-import { DEFAULT_BRANCH_TEMPLATE } from "@rumik/domain/git";
+import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useTranslations } from "@rumik/i18n";
 import { useAutoStartOnBranchCopy } from "@rumik/sync-react";
-import { typeScale } from "@rumik/tokens/type.stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Button,
+  IssuesWorkspaceSettings,
   SettingsGroup,
   SettingsRow,
   Switch,
   type VisibleSettings,
   type VisibleSettingsPage,
+  type IssuesWorkspaceSettingsProps,
 } from "@rumik/web-ui";
+import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { rowOf } from "./row";
+import { useSettingsWrites } from "./team-frame";
+import { useTeamSettingsCopy } from "./team-settings-copy";
 
 const styles = stylex.create({
-  fixed: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: typeScale.label },
   teams: { display: "flex", flexWrap: "wrap", gap: "6px", justifyContent: "flex-end" },
 });
+
+/** The Issues page with its workspace fields saved to the server. */
+export function DesktopIssuesSettings({
+  workspaceId,
+  ...props
+}: Omit<Parameters<typeof IssuesSettings>[0], "onSaveTemplate"> & { workspaceId: string }) {
+  const client = useConvexClient();
+  const { save } = useSettingsWrites();
+  return (
+    <IssuesSettings
+      {...props}
+      onSaveTemplate={(branchNameTemplate) =>
+        save(() =>
+          client.mutation(api.workspaces.updateWorkspace, { workspaceId, branchNameTemplate }),
+        )
+      }
+    />
+  );
+}
 
 export function IssuesSettings({
   page,
@@ -26,6 +47,8 @@ export function IssuesSettings({
   template,
   prefix,
   syncing,
+  canEdit,
+  onSaveTemplate,
   open,
 }: {
   page: VisibleSettingsPage;
@@ -33,9 +56,13 @@ export function IssuesSettings({
   template: string | undefined;
   prefix: string | undefined;
   syncing: boolean;
+  /** Only an admin changes the branch name template. */
+  canEdit: boolean;
+  onSaveTemplate: IssuesWorkspaceSettingsProps["onSaveTemplate"];
   open(location: DesktopLocation): void;
 }) {
   const t = useTranslations("settingsDesktop");
+  const copy = useTeamSettingsCopy();
   const row = rowOf(page);
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const start = row("start-on-branch-copy");
@@ -51,24 +78,18 @@ export function IssuesSettings({
           />
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title={t("groups.forWorkspace")} scope="workspace">
-        <SettingsRow {...row("branch-template")}>
-          {syncing ? (
-            waiting
-          ) : (
-            <code {...stylex.props(styles.fixed)}>{template ?? DEFAULT_BRANCH_TEMPLATE}</code>
-          )}
-        </SettingsRow>
-        <SettingsRow {...row("issue-prefix")}>
-          {syncing ? (
-            waiting
-          ) : prefix === undefined ? (
-            t("notSet")
-          ) : (
-            <code {...stylex.props(styles.fixed)}>{prefix}</code>
-          )}
-        </SettingsRow>
-      </SettingsGroup>
+      <IssuesWorkspaceSettings
+        details={
+          syncing || prefix === undefined
+            ? undefined
+            : { issuePrefix: prefix, branchNameTemplate: template ?? null }
+        }
+        // The values come from the replica: there is no failed read to retry.
+        onRetry={() => {}}
+        canEdit={canEdit}
+        onSaveTemplate={onSaveTemplate}
+        copy={{ ...copy.issues, group: t("groups.forWorkspace") }}
+      />
       <SettingsGroup title={t("groups.setByTeam")} scope="workspace">
         <SettingsRow {...row("team-workflow-links")}>
           <span {...stylex.props(styles.teams)}>

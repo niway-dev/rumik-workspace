@@ -7,9 +7,8 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useRef, useState } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
-import { TimeZoneField } from "../onboarding/time-zone-field";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { TimeZoneField, type TimeZoneFieldCopy } from "../onboarding/time-zone-field";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 import { TextSetting, useDraft, type FieldSaveResult } from "./text-setting";
 
 const MAX_NAME_LENGTH = 80;
@@ -33,6 +32,7 @@ export type WorkspaceGeneralSettingsCopy = {
   nameTooLong(max: number): string;
   save: string;
   saving: string;
+  zoneField?: Partial<TimeZoneFieldCopy>;
 };
 
 export const DEFAULT_WORKSPACE_GENERAL_COPY: WorkspaceGeneralSettingsCopy = {
@@ -55,6 +55,7 @@ export type WorkspaceGeneralSettingsProps = {
 };
 
 export function WorkspaceGeneralSettings(props: WorkspaceGeneralSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_WORKSPACE_GENERAL_COPY, ...props.copy };
   const { canEdit } = props;
   const name = useDraft(props.name);
@@ -97,7 +98,7 @@ export function WorkspaceGeneralSettings(props: WorkspaceGeneralSettingsProps) {
     <SettingsGroup title={copy.group} scope="workspace">
       <SettingsRow
         settingId="workspace-name"
-        {...settingDefaults("workspace-name")}
+        {...setting("workspace-name")}
         {...(canEdit ? { htmlFor: "general-workspace-name" } : {})}
       >
         {canEdit ? (
@@ -115,12 +116,12 @@ export function WorkspaceGeneralSettings(props: WorkspaceGeneralSettingsProps) {
           <span {...stylex.props(styles.value)}>{props.name}</span>
         )}
       </SettingsRow>
-      <SettingsRow settingId="workspace-url" {...settingDefaults("workspace-url")}>
+      <SettingsRow settingId="workspace-url" {...setting("workspace-url")}>
         <span {...stylex.props(styles.mono)}>/w/{props.slug}</span>
       </SettingsRow>
       <SettingsRow
         settingId="workspace-time-zone"
-        {...settingDefaults("workspace-time-zone")}
+        {...setting("workspace-time-zone")}
         {...(canEdit ? { htmlFor: "general-workspace-timezone" } : {})}
       >
         {canEdit ? (
@@ -130,6 +131,7 @@ export function WorkspaceGeneralSettings(props: WorkspaceGeneralSettingsProps) {
                 id="general-workspace-timezone"
                 value={sentZone ?? props.timezone}
                 deviceZone={props.deviceZone}
+                copy={copy.zoneField}
                 onValueChange={(zone) => void saveZone(zone)}
               />
             </span>

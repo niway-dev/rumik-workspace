@@ -8,7 +8,6 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import {
   DEFAULT_LABEL_COLOR_COPY,
@@ -19,7 +18,7 @@ import {
 import { NameField } from "./name-field";
 import { RowMenu } from "./row-menu";
 import { SettingsDialog, type SettingsDialogCopy } from "./settings-dialog";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 import { SettingsLine, SettingsNote } from "./settings-states";
 
 const styles = stylex.create({
@@ -115,6 +114,7 @@ function LabelDialog({
 }
 
 export function TeamLabelsSettings(props: TeamLabelsSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_LABELS_COPY, ...props.copy };
   const [open, setOpen] = useState<"new" | TeamLabelRow | null>(null);
   if (!props.canRead) return <SettingsNote>{copy.join(props.teamName)}</SettingsNote>;
@@ -123,7 +123,7 @@ export function TeamLabelsSettings(props: TeamLabelsSettingsProps) {
   return (
     <>
       <SettingsGroup
-        title={settingDefaults("label-list").label}
+        title={setting("label-list").label}
         scope="team"
         settingId="label-list"
         {...(canManage

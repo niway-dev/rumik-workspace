@@ -8,7 +8,6 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import { useState } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import { Field, FieldTitle } from "../../ui/field";
 import { ChoiceMenu } from "../choice-menu";
@@ -16,7 +15,7 @@ import { StatusGlyph, type StatusCategory } from "../status-glyph";
 import { NameField } from "./name-field";
 import { RowMenu } from "./row-menu";
 import { SettingsDialog, type SettingsDialogCopy } from "./settings-dialog";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 import { SettingsLine, SettingsNote } from "./settings-states";
 
 const styles = stylex.create({
@@ -157,6 +156,7 @@ function RenameStatusDialog({
 }
 
 export function TeamStatusesSettings(props: TeamStatusesSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_STATUSES_COPY, ...props.copy };
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<TeamStatusRow | null>(null);
@@ -183,7 +183,7 @@ export function TeamStatusesSettings(props: TeamStatusesSettingsProps) {
   return (
     <>
       <SettingsGroup
-        title={settingDefaults("status-workflow").label}
+        title={setting("status-workflow").label}
         scope="team"
         settingId="status-workflow"
         {...(canManage

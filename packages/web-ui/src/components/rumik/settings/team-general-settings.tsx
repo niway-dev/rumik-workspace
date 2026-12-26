@@ -7,10 +7,9 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useState } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
-import { TimeZoneField } from "../onboarding/time-zone-field";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { TimeZoneField, type TimeZoneFieldCopy } from "../onboarding/time-zone-field";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 import { TextSetting, useDraft, type FieldSaveResult } from "./text-setting";
 
 const styles = stylex.create({
@@ -33,6 +32,7 @@ export type TeamGeneralSettingsCopy = {
   useWorkspaceZone: string;
   save: string;
   saving: string;
+  zoneField?: Partial<TimeZoneFieldCopy>;
 };
 
 export const DEFAULT_TEAM_GENERAL_COPY: TeamGeneralSettingsCopy = {
@@ -80,6 +80,7 @@ function TextRow({
   maxLength?: number;
   width?: string;
 }) {
+  const setting = useSettingText();
   const draft = useDraft(stored);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +95,7 @@ function TextRow({
   };
   const id = `${settingId}-field`;
   return (
-    <SettingsRow settingId={settingId} htmlFor={id} {...settingDefaults(settingId)}>
+    <SettingsRow settingId={settingId} htmlFor={id} {...setting(settingId)}>
       <TextSetting
         {...field}
         id={id}
@@ -115,6 +116,7 @@ function TextRow({
 }
 
 export function TeamGeneralSettings(props: TeamGeneralSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_GENERAL_COPY, ...props.copy };
   if (!props.canRead) return <p {...stylex.props(styles.note)}>{copy.join(props.teamName)}</p>;
   const { canManage, timezone, workspaceTimezone } = props;
@@ -150,13 +152,14 @@ export function TeamGeneralSettings(props: TeamGeneralSettingsProps) {
           <SettingsRow
             settingId="team-time-zone"
             htmlFor="team-time-zone-field"
-            {...settingDefaults("team-time-zone")}
+            {...setting("team-time-zone")}
           >
             <div {...stylex.props(styles.zone)}>
               <TimeZoneField
                 id="team-time-zone-field"
                 value={timezone ?? workspaceTimezone}
                 deviceZone={props.deviceZone}
+                copy={copy.zoneField}
                 onValueChange={props.onZoneChange}
               />
               {timezone === null ? (
@@ -179,16 +182,16 @@ export function TeamGeneralSettings(props: TeamGeneralSettingsProps) {
         </>
       ) : (
         <>
-          <SettingsRow settingId="team-name" {...settingDefaults("team-name")}>
+          <SettingsRow settingId="team-name" {...setting("team-name")}>
             <span {...stylex.props(styles.value)}>{props.teamName}</span>
           </SettingsRow>
-          <SettingsRow settingId="team-key" {...settingDefaults("team-key")}>
+          <SettingsRow settingId="team-key" {...setting("team-key")}>
             <span {...stylex.props(styles.value, styles.mono)}>{props.teamKey}</span>
           </SettingsRow>
-          <SettingsRow settingId="team-description" {...settingDefaults("team-description")}>
+          <SettingsRow settingId="team-description" {...setting("team-description")}>
             <span {...stylex.props(styles.value)}>{props.description || copy.noDescription}</span>
           </SettingsRow>
-          <SettingsRow settingId="team-time-zone" {...settingDefaults("team-time-zone")}>
+          <SettingsRow settingId="team-time-zone" {...setting("team-time-zone")}>
             <span {...stylex.props(styles.value)}>
               {timezone ?? copy.inherited(workspaceTimezone)}
             </span>

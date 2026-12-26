@@ -45,6 +45,8 @@ export type GitRuleCopy = {
   anyRepository: string;
   branch: string;
   branchExample: string;
+  /** Why a typed pattern cannot be used, from the validator's English message. */
+  branchProblem?(message: string): string;
   thenLabel: string;
   setStatus: string;
   noAction: string;
@@ -176,7 +178,9 @@ export function GitRuleDialog({
           aria-invalid={globProblem !== null || undefined}
           onChange={(event) => setGlob(event.target.value)}
         />
-        {globProblem === null ? null : <FieldError>{globProblem}</FieldError>}
+        {globProblem === null ? null : (
+          <FieldError>{copy.branchProblem?.(globProblem) ?? globProblem}</FieldError>
+        )}
       </Field>
       <Field>
         <FieldTitle>{copy.thenLabel}</FieldTitle>

@@ -29,7 +29,7 @@ export function useSignedOutSettings(): VisibleSettings {
  */
 export function useSignedInSettings(): {
   visible: VisibleSettings;
-  data: Pick<SettingsShell, "syncing" | "workspaceId" | "workspace" | "teams">;
+  data: Pick<SettingsShell, "syncing" | "workspaceId" | "isAdmin" | "workspace">;
 } {
   const { registry } = useSettingsCopy();
   const directory = useWorkspaceDirectory({ agents: undefined });
@@ -57,6 +57,7 @@ export function useSignedInSettings(): {
     data: {
       syncing: ready === null,
       workspaceId: row?.id ?? null,
+      isAdmin: ready?.viewer.isAdmin ?? false,
       workspace: {
         name: text(row?.data.name),
         slug: text(row?.data.slug),
@@ -64,16 +65,6 @@ export function useSignedInSettings(): {
         issuePrefix: text(row?.data.issuePrefix),
         branchNameTemplate: text(row?.data.branchNameTemplate),
       },
-      teams:
-        ready?.teams.map((team) => ({
-          id: team.id,
-          key: team.key,
-          name: team.name,
-          ...(typeof team.description === "string" && team.description !== ""
-            ? { description: team.description }
-            : {}),
-          memberCount: team.memberCount,
-        })) ?? [],
     },
   };
 }

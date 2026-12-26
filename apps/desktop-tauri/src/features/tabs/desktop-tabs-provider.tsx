@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
+import { useTranslations } from "@rumik/i18n";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
 import { KeepReplicaWarm } from "@/features/sync/keep-replica-warm";
 import type { DesktopLocation } from "./desktop-location";
@@ -319,6 +320,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   }, [state]);
 
   const { issues, docs, notes } = useTabTitleRows(state);
+  const settingsTitle = useTranslations("settingsPanel")("title");
   const warm = useMemo(() => (scopes === undefined ? undefined : new Set(scopes.warm)), [scopes]);
   const { titles, lostTabs } = useMemo(() => {
     const rows = {
@@ -331,13 +333,14 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       warm,
     };
     const states = (state?.tabs ?? []).map(
-      (tab) => [tab.id, tabTitleState(currentLocation(tab), rows)] as const,
+      (tab) =>
+        [tab.id, tabTitleState(currentLocation(tab), rows, { settings: settingsTitle })] as const,
     );
     return {
       titles: new Map(states.map(([id, entry]) => [id, entry.title] as const)),
       lostTabs: new Set(states.filter(([, entry]) => entry.lost).map(([id]) => id)),
     };
-  }, [state, workspaces, teams, issues, views, docs, notes, warm]);
+  }, [state, workspaces, teams, issues, views, docs, notes, warm, settingsTitle]);
 
   const api = useMemo<DesktopTabsApi>(
     () => ({

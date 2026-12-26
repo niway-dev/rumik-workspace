@@ -13,9 +13,8 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useState } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 import { SettingsLine } from "./settings-states";
 import { TextSetting, useDraft, type FieldSaveResult } from "./text-setting";
 
@@ -46,6 +45,8 @@ export type IssuesWorkspaceSettingsCopy = {
   reset: string;
   save: string;
   saving: string;
+  /** Why a typed template cannot be used, from the validator's English reason. */
+  templateProblem?(reason: string): string;
 };
 
 export const DEFAULT_ISSUES_WORKSPACE_COPY: IssuesWorkspaceSettingsCopy = {
@@ -111,13 +112,15 @@ function TemplateEditor({
   onSaveTemplate: IssuesWorkspaceSettingsProps["onSaveTemplate"];
   copy: IssuesWorkspaceSettingsCopy;
 }) {
+  const setting = useSettingText();
   const draft = useDraft(stored);
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const typed = draft.value.trim();
   const check = typed === "" ? null : validateBranchTemplate(typed);
-  const invalid = check === null || check.ok ? null : check.reason;
+  const invalid =
+    check === null || check.ok ? null : (copy.templateProblem?.(check.reason) ?? check.reason);
 
   const save = async () => {
     if (invalid !== null) return;
@@ -133,7 +136,7 @@ function TemplateEditor({
   return (
     <SettingsRow
       settingId="branch-template"
-      label={settingDefaults("branch-template").label}
+      label={setting("branch-template").label}
       htmlFor="settings-branch-template"
       hint={<TemplateHint template={draft.value} issuePrefix={issuePrefix} copy={copy} />}
     >
@@ -171,6 +174,7 @@ function TemplateEditor({
 }
 
 export function IssuesWorkspaceSettings(props: IssuesWorkspaceSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_ISSUES_WORKSPACE_COPY, ...props.copy };
   const { details, canEdit } = props;
   return (
@@ -198,7 +202,7 @@ export function IssuesWorkspaceSettings(props: IssuesWorkspaceSettingsProps) {
           ) : (
             <SettingsRow
               settingId="branch-template"
-              label={settingDefaults("branch-template").label}
+              label={setting("branch-template").label}
               hint={
                 <TemplateHint
                   template={details.branchNameTemplate ?? ""}
@@ -212,7 +216,7 @@ export function IssuesWorkspaceSettings(props: IssuesWorkspaceSettingsProps) {
               </span>
             </SettingsRow>
           )}
-          <SettingsRow settingId="issue-prefix" {...settingDefaults("issue-prefix")}>
+          <SettingsRow settingId="issue-prefix" {...setting("issue-prefix")}>
             <span {...stylex.props(styles.value)}>{details.issuePrefix}</span>
           </SettingsRow>
         </>

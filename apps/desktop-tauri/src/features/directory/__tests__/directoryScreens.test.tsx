@@ -115,7 +115,7 @@ async function teamEntry(team: RegExp, entry: RegExp): Promise<HTMLElement> {
 
 async function openWorkspacePage() {
   await openSettingsPage("Teams");
-  await userEvent.click(await screen.findByRole("button", { name: "Open Workspace overview" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Workspace page" }));
   await screen.findByText("Where Acme builds.");
 }
 
@@ -265,15 +265,18 @@ describe("a team's overview tab", () => {
     );
   });
 
-  it("opens the team's settings on the web for a lead", async () => {
-    await open({ role: "member" });
+  it("opens the team's General page in Settings for a lead", async () => {
+    const view = await open({ role: "member" });
     await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
     // The sidebar has a Settings entry too; the page's button is the later one.
     await screen.findByText("Ships the product.");
     await userEvent.click(screen.getAllByRole("button", { name: "Settings" }).at(-1)!);
-    expect(external.open).toHaveBeenCalledWith(
-      expect.stringMatching(/\/w\/acme\/team\/ENG\/settings$/),
-    );
+    expect(view.tabs().active?.location).toEqual({
+      kind: "settings",
+      page: "team-general",
+      teamId: "t1",
+    });
+    expect(external.open).not.toHaveBeenCalled();
   });
 });
 

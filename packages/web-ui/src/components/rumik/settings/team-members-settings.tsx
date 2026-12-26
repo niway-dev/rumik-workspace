@@ -7,7 +7,6 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { MoreHorizontal, Plus } from "lucide-react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import {
   DropdownMenu,
@@ -16,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
 import { ChoiceMenu } from "../choice-menu";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 
 const styles = stylex.create({
   note: { color: v5.ink2, fontSize: typeScale.ui, margin: 0 },
@@ -89,6 +88,7 @@ export type TeamMembersSettingsProps = {
 };
 
 export function TeamMembersSettings(props: TeamMembersSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_MEMBERS_COPY, ...props.copy };
   if (!props.canRead) return <p {...stylex.props(styles.note)}>{copy.join(props.teamName)}</p>;
   const { canManage, members, requests, candidates } = props;
@@ -117,7 +117,7 @@ export function TeamMembersSettings(props: TeamMembersSettingsProps) {
   return (
     <>
       <SettingsGroup
-        title={settingDefaults("team-people").label}
+        title={setting("team-people").label}
         scope="team"
         settingId="team-people"
         action={addButton}
@@ -164,7 +164,7 @@ export function TeamMembersSettings(props: TeamMembersSettingsProps) {
       </SettingsGroup>
       {canManage ? (
         <SettingsGroup
-          title={settingDefaults("team-join-requests").label}
+          title={setting("team-join-requests").label}
           scope="team"
           settingId="team-join-requests"
         >

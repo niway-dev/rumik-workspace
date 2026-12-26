@@ -7,12 +7,11 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useState, type ComponentPropsWithRef, type ReactElement, type ReactNode } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import { Field, FieldError, FieldLabel } from "../../ui/field";
 import { Input } from "../../ui/input";
 import { SettingsDialog, type SettingsDialogCopy } from "./settings-dialog";
-import { SettingsTable } from "./settings-page";
+import { SettingsTable, useSettingText } from "./settings-page";
 import { SettingsLine } from "./settings-states";
 
 const styles = stylex.create({
@@ -90,6 +89,7 @@ export type TeamsSettingsProps = {
 };
 
 export function TeamsSettings(props: TeamsSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAMS_COPY, ...props.copy };
   const { teams, renderTeamLink } = props;
   return (
@@ -99,7 +99,7 @@ export function TeamsSettings(props: TeamsSettingsProps) {
       ) : (
         <SettingsTable
           settingId="team-list"
-          label={settingDefaults("team-list").label}
+          label={setting("team-list").label}
           columns={[
             { key: "name", header: copy.team, width: "34%" },
             { key: "key", header: copy.key, width: "14%" },

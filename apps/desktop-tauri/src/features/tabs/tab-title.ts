@@ -44,10 +44,15 @@ export type TabTitle = { title: string; lost: boolean };
  * once and nothing persisted can go stale. An issue that was rejected, moved to a scope the member
  * cannot read, or never existed only drops the key; a team the member lost reads "Unavailable".
  */
-export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTitle {
+export function tabTitleState(
+  location: DesktopLocation,
+  rows: TitleRows,
+  /** The words for the places that have no name of their own, in the app's language. */
+  words: { settings: string } = { settings: "Settings" },
+): TabTitle {
   const lost: TabTitle = { title: UNAVAILABLE, lost: true };
   const shown = (title: string): TabTitle => ({ title, lost: false });
-  if (location.kind === "settings") return shown("Settings");
+  if (location.kind === "settings") return shown(words.settings);
   if (location.kind === "issues-empty") return shown("Issues");
   if (location.kind === "inbox") return shown("Inbox");
   if (location.kind === "home") return shown("Home");
