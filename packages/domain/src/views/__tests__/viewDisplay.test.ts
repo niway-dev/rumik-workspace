@@ -57,6 +57,7 @@ describe("groupViewItems", () => {
       names,
     );
     expect(groups.map((group) => group.label)).toEqual(["Todo", "Unknown"]);
+    expect(groups.map((group) => group.missing)).toEqual([undefined, true]);
   });
 
   it("groups by priority, urgent first and no priority last", () => {

@@ -856,6 +856,12 @@ function OrphanedDrafts() {
 
 type DocViewData = NonNullable<FunctionReturnType<typeof api.docs.getDoc>>;
 
+/** A doc status in the UI language; a status the app does not know is shown as stored. */
+function docStatusName(names: object, status: string): string {
+  const named = (names as Record<string, unknown>)[status];
+  return typeof named === "string" ? named : status;
+}
+
 function DocEditor({
   workspaceId,
   doc,
@@ -1454,10 +1460,7 @@ function DocEditor({
           }}
           properties={{
             status: {
-              label:
-                copy.docs.status[
-                  docStatus.status as "draft" | "in_review" | "published" | "deprecated"
-                ],
+              label: docStatusName(copy.docs.status, docStatus.status),
               published: docStatus.status === "published",
             },
             owner: String(ownerName),

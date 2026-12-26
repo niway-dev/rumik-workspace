@@ -142,6 +142,24 @@ describe("DescriptionEditorView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("names a note a note when someone else changed it and its reload fails", async () => {
+    const user = userEvent.setup();
+    const { onSave, onReload, onNotify } = setup({ noun: "note" });
+    onSave.mockResolvedValue({ status: "conflict" });
+    onReload.mockResolvedValue(undefined);
+    await user.click(await editable());
+    await user.keyboard("typed ");
+    await user.tab();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Someone changed this note. Reload it to see their version.",
+    );
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() =>
+      expect(onNotify).toHaveBeenCalledWith("Could not reload the note. Try again.", "error"),
+    );
+  });
+
   it("keeps the typed text when the reload fails", async () => {
     const user = userEvent.setup();
     const { onSave, onReload, onNotify } = setup();

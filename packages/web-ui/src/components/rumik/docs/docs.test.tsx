@@ -441,7 +441,7 @@ describe("DocsExplorerSidebar", () => {
 
   it("creates a folder inside a folder, and counts the docs under each folder", () => {
     const props = sidebar();
-    expect(screen.getByLabelText("1 docs")).toBeInTheDocument();
+    expect(screen.getByLabelText("1 doc")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "New folder in Handbook" }));
     fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Legal" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));

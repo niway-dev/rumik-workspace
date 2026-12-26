@@ -44,13 +44,13 @@ export type DocEditModeControl = {
 };
 
 export type DocSplitControl = {
-  /** Opens copy.split. */
+  /** Opens "Split into documents". */
   onSplit(): void;
   /** Why this person cannot split it now; the action is then disabled. */
   disabledReason?: string;
 };
 
-/** The Doc options menu: how edits are shared (a shared doc) and splitting the doc. */
+/** The "Document options" menu: how edits are shared (a shared doc) and splitting the doc. */
 export function DocEditModeMenu({
   editMode,
   split,

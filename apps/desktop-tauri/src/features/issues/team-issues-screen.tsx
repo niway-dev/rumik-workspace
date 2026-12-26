@@ -495,6 +495,7 @@ export function TeamIssuesScreen({
         members: toMemberRows(members ?? []),
         projects,
         ops,
+        formerMember,
       }),
     [
       teamId,
@@ -507,6 +508,7 @@ export function TeamIssuesScreen({
       members,
       projects,
       ops,
+      formerMember,
     ],
   );
   // An issue that did not change keeps its object, so its memoized row or card does not re-render.
@@ -530,6 +532,12 @@ export function TeamIssuesScreen({
     view,
     // All issues is the absence of a view, so one place has one key.
     layout,
+    words: {
+      untitled: t("viewWords.untitled"),
+      shareForbidden: t("viewWords.shareForbidden"),
+      cannotSave: t("viewWords.cannotSave"),
+      accountLoading: t("viewWords.accountLoading"),
+    },
     onSelect: (id, nextLayout) => onViewChange(id === "all-issues" ? undefined : id, nextLayout),
   });
   const viewNames = useMemo(

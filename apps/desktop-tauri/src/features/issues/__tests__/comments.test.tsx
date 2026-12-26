@@ -25,9 +25,13 @@ const comment = (id: string, patch: Partial<FakeComment> = {}): FakeComment => (
   ...patch,
 });
 
-const openPeek = async (user: ReturnType<typeof userEvent.setup>, title = "Fix login redirect") => {
+const openPeek = async (
+  user: ReturnType<typeof userEvent.setup>,
+  title = "Fix login redirect",
+  peekName = "Issue peek",
+) => {
   await user.click(await screen.findByRole("button", { name: title }));
-  return screen.findByRole("complementary", { name: /^(Issue peek|Panel de la incidencia)$/ });
+  return screen.findByRole("complementary", { name: peekName });
 };
 
 describe("comments in the peek (desktop)", () => {
@@ -151,7 +155,7 @@ describe("comments in the peek (desktop)", () => {
         comment("c3", { deletedAt: 1 }),
       ],
     });
-    const peek = await openPeek(user);
+    const peek = await openPeek(user, "Fix login redirect", "Panel de la incidencia");
 
     expect(await within(peek).findByRole("heading", { name: "Comentarios" })).toBeInTheDocument();
     expect(within(peek).getByRole("textbox", { name: "Añade un comentario" })).toBeInTheDocument();

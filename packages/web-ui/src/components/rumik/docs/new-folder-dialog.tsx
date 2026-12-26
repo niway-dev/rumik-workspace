@@ -22,7 +22,7 @@ const styles = stylex.create({
 });
 
 /**
- * The in-app copy.title dialog both Docs clients use (the webview has no `prompt`, and a browser
+ * The in-app "New folder" dialog both Docs clients use (the webview has no `prompt`, and a browser
  * `prompt` is not part of the app). Enter confirms, Esc cancels, and an empty name does nothing.
  */
 export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialogProps) {

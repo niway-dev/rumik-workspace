@@ -279,12 +279,15 @@ export const EDITOR_COPY = {
       "The front matter was not applied: it never changes the doc's title, tags or access.",
     frontmatterDescription:
       "The front matter was not applied: it never changes the description's title, tags or access.",
+    frontmatterNote:
+      "The front matter was not applied: it never changes the note's title, tags or access.",
     unsupported: msg("This Markdown uses {construct} (line {line}), which the editor cannot show."),
     rejected: "The editor could not take this Markdown.",
     tooLarge: "That is too large to paste as Markdown (512 KiB at most).",
     emptyClipboard: "The clipboard has no text to paste.",
     reloadFailedDoc: "Could not reload the doc. Try again.",
     reloadFailedDescription: "Could not reload the description. Try again.",
+    reloadFailedNote: "Could not reload the note. Try again.",
     discarded: "Your edits were discarded.",
     hint: "Type / for commands",
     hintImage: "Type / for commands, or paste an image",
@@ -293,6 +296,7 @@ export const EDITOR_COPY = {
     dismiss: "Dismiss",
     conflictDoc: "Someone changed this doc. Reload it to see their version.",
     conflictDescription: "Someone changed this description. Reload it to see their version.",
+    conflictNote: "Someone changed this note. Reload it to see their version.",
     reload: "Reload",
     saving: "Saving…",
     docFull: "this doc is full",

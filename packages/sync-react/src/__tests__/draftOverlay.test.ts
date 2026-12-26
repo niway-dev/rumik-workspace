@@ -76,6 +76,16 @@ describe("buildBoard", () => {
     expect(board[0]!.items).toEqual([]);
   });
 
+  it("names an assignee who is gone with the word the screen gives", () => {
+    const ops = [op(1, { patch: { assigneeMemberId: "m-gone" } })];
+    const assignee = (input: BoardInput) =>
+      buildBoard(input)
+        .flatMap((column) => column.items)
+        .find((item) => item.id === "i-1")?.assigneeName;
+    expect(assignee(base({ ops }))).toBe("Former member");
+    expect(assignee(base({ ops, formerMember: "Exintegrante" }))).toBe("Exintegrante");
+  });
+
   it("renders a draft create above the live cards, in the default column when the status is unknown", () => {
     const board = buildBoard(
       base({

@@ -61,7 +61,7 @@ export type DocSizeNoticeProps = {
   refused?: boolean;
   onDismissRefusal?: () => void;
   limitBytes?: number;
-  /** copy.split, the way out of a doc that is getting too big. */
+  /** "Split into documents", the way out of a doc that is getting too big. */
   split?: DocSplitControl;
 };
 

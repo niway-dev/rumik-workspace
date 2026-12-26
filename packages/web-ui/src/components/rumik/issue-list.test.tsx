@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { UI_COPY } from "../../lib/copy/ui-copy";
+import { UiCopyProvider } from "../../lib/copy/context";
 import { IssueList, type IssueListGroup } from "./issue-list";
 
 type Item = { id: string; title: string; draft?: boolean };
@@ -100,5 +102,31 @@ describe("IssueList collapsed groups", () => {
     expect(screen.getByRole("button", { name: "Add issue to Todo" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^Done/ }));
     expect(screen.getByRole("button", { name: "Add issue to Done" })).toBeInTheDocument();
+  });
+});
+
+describe("IssueList group names", () => {
+  const spanish = {
+    ...UI_COPY,
+    issues: {
+      ...UI_COPY.issues,
+      groups: { ...UI_COPY.issues.groups, unknownProject: "Proyecto desconocido" },
+    },
+  };
+  const project = (id: string, missing?: true): IssueListGroup<Item> => ({
+    key: `project:${id}`,
+    label: "Unknown project",
+    ...(missing ? { missing } : {}),
+    items: [{ id, title: id }],
+  });
+
+  it("words the group of a project that is gone, and keeps a project a person named so", () => {
+    render(
+      <UiCopyProvider copy={spanish} locale="es">
+        <IssueList groups={[project("gone", true), project("named")]} renderRow={renderRow} />
+      </UiCopyProvider>,
+    );
+    expect(screen.getByRole("region", { name: "Proyecto desconocido" })).toHaveTextContent("gone");
+    expect(screen.getByRole("region", { name: "Unknown project" })).toHaveTextContent("named");
   });
 });

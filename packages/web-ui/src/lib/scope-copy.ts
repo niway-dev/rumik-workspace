@@ -19,7 +19,7 @@ export type ScopeCopyEntry = {
   whoSees: (input?: ScopeCopyInput) => string;
 };
 
-/** The four places in one language; the object is built once per set of words. */
+/** The four places, in the words of one language. */
 export function scopeEntries(
   words: Localized<typeof DIRECTORY_COPY.scopes> = DIRECTORY_COPY.scopes,
 ): Record<ScopeKind, ScopeCopyEntry> {

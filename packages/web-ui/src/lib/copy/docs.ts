@@ -118,7 +118,7 @@ export const DOCS_COPY = {
     oneEmpty: "is empty. It shows up when it has something.",
     manyEmpty: "are empty. They show up when they have something.",
     privateDraft: "private draft",
-    folderCount: msg("{count} docs"),
+    folderCount: plural("{count} doc", "{count} docs"),
     newFolderIn: msg("New folder in {name}"),
     newDocIn: msg("New doc in {name}"),
     privateLabel: "Private",

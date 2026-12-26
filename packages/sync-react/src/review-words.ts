@@ -53,6 +53,7 @@ export const REVIEW_WORDS = {
     originLabel: "Proposed by an agent",
     tab: ({ count }: Count) => `Agent proposal (${count})`,
     tabNone: "Agent proposal",
+    mineTitle: "Agent proposal",
     banner: "An agent proposed changes to this doc.",
     bannerNamed: ({ name }: { name: string }) => `An agent proposed changes to this doc (${name}).`,
     action: "Review proposal",

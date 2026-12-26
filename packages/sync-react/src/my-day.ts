@@ -181,7 +181,7 @@ const MY_DAY_TABLES = [
 ] as const;
 
 /** Today and tomorrow, or This week, for the signed-in member. Waits for the `ws` and `user:` scopes. */
-export function useMyDay(view: MyDayView): MyDay {
+export function useMyDay(view: MyDayView, unknownStatus = "Unknown"): MyDay {
   const snapshot = useReplicaSnapshot("myday", readMyDaySnapshot, MY_DAY_TABLES);
   const ready = snapshot?.state === "ready" ? snapshot : null;
 
@@ -218,7 +218,7 @@ export function useMyDay(view: MyDayView): MyDay {
         ...issue,
         teamKey: teamById.get(issue.teamId)?.key ?? "",
         teamName: teamById.get(issue.teamId)?.name ?? "",
-        statusName: statusById.get(issue.statusId)?.name ?? "Unknown",
+        statusName: statusById.get(issue.statusId)?.name ?? unknownStatus,
         statusCategory: statusById.get(issue.statusId)?.category ?? null,
         lease:
           lease === undefined || minutesLeft === null
@@ -241,7 +241,7 @@ export function useMyDay(view: MyDayView): MyDay {
       zoneNotice: zoneNoticeOf(ready.prefsTimezone, zone),
       leaseCount: leases.size,
     };
-  }, [ready, clock, zone, view]);
+  }, [ready, clock, zone, view, unknownStatus]);
 }
 
 const DAY_FORMAT: Intl.DateTimeFormatOptions = {

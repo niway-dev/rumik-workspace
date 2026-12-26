@@ -52,29 +52,32 @@ export function useSettingsCopy(): SettingsCopy {
   const scope = useTranslations("settingsScope");
   const locale: Locale = isLocale(current) ? current : "en";
   const registry = useMemo(() => settingsRegistryCopy(locale), [locale]);
-  return {
-    registry,
-    panel: {
-      title: panel("title"),
-      search: panel("search"),
-      clearSearch: panel("clearSearch"),
-      results: (count) => panel("results", { count }),
-      noMatch: (query) => panel("noMatch", { query }),
-      noMatchHint: panel("noMatchHint"),
-      showAll: panel("showAll"),
-      opensBrowser: panel("opensBrowser"),
-    },
-    page: {
-      scopeDevice: scope("device"),
-      scopeAccount: scope("account"),
-      scopeWorkspace: scope("workspace"),
-      scopeTeam: (team) => scope("team", { team }),
-      // The rows of the shared views take their words from the registry, like search results.
-      setting: (id) => {
-        const fallback = settingDefaults(id);
-        const words = registry.settings?.[id];
-        return { label: words?.label ?? fallback.label, hint: words?.hint ?? fallback.hint };
+  return useMemo(
+    () => ({
+      registry,
+      panel: {
+        title: panel("title"),
+        search: panel("search"),
+        clearSearch: panel("clearSearch"),
+        results: (count) => panel("results", { count }),
+        noMatch: (query) => panel("noMatch", { query }),
+        noMatchHint: panel("noMatchHint"),
+        showAll: panel("showAll"),
+        opensBrowser: panel("opensBrowser"),
       },
-    },
-  };
+      page: {
+        scopeDevice: scope("device"),
+        scopeAccount: scope("account"),
+        scopeWorkspace: scope("workspace"),
+        scopeTeam: (team) => scope("team", { team }),
+        // The rows of the shared views take their words from the registry, like search results.
+        setting: (id) => {
+          const fallback = settingDefaults(id);
+          const words = registry.settings?.[id];
+          return { label: words?.label ?? fallback.label, hint: words?.hint ?? fallback.hint };
+        },
+      },
+    }),
+    [registry, panel, scope],
+  );
 }

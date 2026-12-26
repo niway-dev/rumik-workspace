@@ -72,7 +72,7 @@ export function DesktopHomeScreen({
 }) {
   const t = useTranslations("home");
   const locale = useLocale();
-  const home = useHome();
+  const home = useHome(useTranslations("issuesScreen")("unknownStatus"));
   const inbox = useInbox();
   const nowMs = useMinuteNow();
   const ago = useLocalizedAgo(formatAgo);

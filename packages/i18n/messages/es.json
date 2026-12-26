@@ -1943,7 +1943,7 @@
         "actions": "Acciones",
         "createPrivateDoc": "Crear “{name}” como nuevo documento privado",
         "createNeedsConnection": "Para crear un documento necesitas conexión.",
-        "noMatch": "No hay documento, issue ni acción llamada “{query}”.",
+        "noMatch": "No hay documento, incidencia ni acción llamada “{query}”.",
         "shortcutsRegion": "Atajos de teclado",
         "shortcuts": "Atajos",
         "move": "mover",
@@ -2482,7 +2482,7 @@
         "oneEmpty": "está vacío. Aparece cuando tiene algo.",
         "manyEmpty": "están vacíos. Aparecen cuando tienen algo.",
         "privateDraft": "borrador privado",
-        "folderCount": "{count} documentos",
+        "folderCount": "{count, plural, one {{count} documento} other {{count} documentos}}",
         "newFolderIn": "Nueva carpeta en {name}",
         "newDocIn": "Nuevo documento en {name}",
         "privateLabel": "Privado",
@@ -3092,12 +3092,14 @@
         "unavailableDoc": "Documento no disponible",
         "frontmatterDoc": "El front matter no se aplicó: nunca cambia el título, las etiquetas ni el acceso del documento.",
         "frontmatterDescription": "El front matter no se aplicó: nunca cambia el título, las etiquetas ni el acceso de la descripción.",
+        "frontmatterNote": "El front matter no se aplicó: nunca cambia el título, las etiquetas ni el acceso de la nota.",
         "unsupported": "Este Markdown usa {construct} (línea {line}), que el editor no puede mostrar.",
         "rejected": "El editor no pudo admitir este Markdown.",
         "tooLarge": "Es demasiado grande para pegarlo como Markdown (512 KiB como máximo).",
         "emptyClipboard": "El portapapeles no tiene texto para pegar.",
         "reloadFailedDoc": "No se pudo recargar el documento. Inténtalo de nuevo.",
         "reloadFailedDescription": "No se pudo recargar la descripción. Inténtalo de nuevo.",
+        "reloadFailedNote": "No se pudo recargar la nota. Inténtalo de nuevo.",
         "discarded": "Se descartaron tus cambios.",
         "hint": "Escribe / para ver los comandos",
         "hintImage": "Escribe / para ver los comandos o pega una imagen",
@@ -3106,6 +3108,7 @@
         "dismiss": "Descartar",
         "conflictDoc": "Alguien cambió este documento. Recárgalo para ver su versión.",
         "conflictDescription": "Alguien cambió esta descripción. Recárgala para ver su versión.",
+        "conflictNote": "Alguien cambió esta nota. Recárgala para ver su versión.",
         "reload": "Recargar",
         "saving": "Guardando…",
         "docFull": "el documento está lleno",
@@ -3155,7 +3158,7 @@
         "inProgress": "En curso"
       },
       "dayView": {
-        "syncing": "Sincronizando tu workspace"
+        "syncing": "Sincronizando tu espacio de trabajo"
       }
     },
     "directory": {
@@ -3167,9 +3170,9 @@
         },
         "team": {
           "name": "Equipo",
-          "meaning": "Las issues y los docs de un equipo.",
-          "whoSees": "Las issues y los docs de {team} pertenecen a sus miembros. Los administradores pueden leer todos los equipos, pero solo escriben después de unirse.",
-          "whoSeesAny": "Las issues y los docs de un equipo pertenecen a sus miembros. Los administradores pueden leer todos los equipos, pero solo escriben después de unirse."
+          "meaning": "Las incidencias y los docs de un equipo.",
+          "whoSees": "Las incidencias y los docs de {team} pertenecen a sus miembros. Los administradores pueden leer todos los equipos, pero solo escriben después de unirse.",
+          "whoSeesAny": "Las incidencias y los docs de un equipo pertenecen a sus miembros. Los administradores pueden leer todos los equipos, pero solo escriben después de unirse."
         },
         "private": {
           "name": "Privado",
@@ -3216,17 +3219,17 @@
         "leave": "Salir",
         "youAreMember": "Eres miembro",
         "joinToSee": "Únete para ver su trabajo",
-        "belongs": "Las issues y los docs son de los miembros del equipo. Puedes ver quién está en él.",
+        "belongs": "Las incidencias y los docs son de los miembros del equipo. Puedes ver quién está en él.",
         "joinToLoad": "Únete para cargar su trabajo aquí",
         "adminsRead": "Los administradores leen todos los equipos, pero este dispositivo guarda el trabajo del equipo solo cuando te unes.",
-        "openIssues": "Abrir sus issues",
+        "openIssues": "Abrir sus incidencias",
         "agentsHere": "Agentes que trabajan aquí",
         "noAgent": "Aún no trabaja ningún agente aquí.",
         "agentFor": "para {name}",
         "work": "Trabajo",
         "loadingWork": "Cargando el trabajo de este equipo…",
         "workUnavailable": "El trabajo no está disponible.",
-        "openIssuesLabel": "issues abiertas",
+        "openIssuesLabel": "incidencias abiertas",
         "docsLabel": "docs",
         "sharedIn": "Compartido con este equipo",
         "noSharedIn": "Ningún otro equipo comparte un doc aquí.",
@@ -3255,9 +3258,9 @@
     },
     "feedback": {
       "rejected": {
-        "editIssue": "Editar issue",
-        "createIssue": "Crear issue",
-        "archiveIssue": "Archivar issue",
+        "editIssue": "Editar incidencia",
+        "createIssue": "Crear incidencia",
+        "archiveIssue": "Archivar incidencia",
         "startDraft": "Empezar borrador privado",
         "addToDraft": "Añadir al borrador privado",
         "title": "Cambios que necesitan atención",
@@ -3329,10 +3332,16 @@
     "recentDocs": "Docs recientes",
     "recentIssues": "Incidencias recientes",
     "close": "Cerrar",
-    "docsUnavailable": "El workspace no está disponible en este momento. Docs lo necesita.",
-    "notesUnavailable": "El workspace no está disponible en este momento. Notas lo necesita."
+    "docsUnavailable": "El espacio de trabajo no está disponible en este momento. Docs lo necesita.",
+    "notesUnavailable": "El espacio de trabajo no está disponible en este momento. Notas lo necesita."
   },
   "issuesScreen": {
+    "viewWords": {
+      "untitled": "Vista sin título",
+      "shareForbidden": "Solo puedes compartir una vista con un equipo que puedas editar.",
+      "cannotSave": "No se puede guardar esta vista.",
+      "accountLoading": "Tu cuenta todavía se está cargando. Inténtalo de nuevo en un momento."
+    },
     "newIssue": "Nueva incidencia",
     "noTeamsTitle": "Aún no hay equipos",
     "noTeamsBody": "Todavía no estás en ningún equipo. Abre Espacio de trabajo y equipos para unirte a uno o crearlo, o administra tus agentes.",
@@ -3411,6 +3420,7 @@
       "originLabel": "Propuesto por un agente",
       "tab": "Propuesta del agente ({count})",
       "tabNone": "Propuesta del agente",
+      "mineTitle": "Propuesta del agente",
       "banner": "Un agente propuso cambios en este doc.",
       "bannerNamed": "Un agente propuso cambios en este doc ({name}).",
       "action": "Revisar propuesta",
@@ -3503,25 +3513,25 @@
     "codes": {
       "INTERNAL": "Algo salió mal. Inténtalo de nuevo.",
       "UNAUTHENTICATED": "Inicia sesión con un correo verificado para continuar.",
-      "MEMBER_REVOKED": "Te quitaron el acceso a este workspace.",
+      "MEMBER_REVOKED": "Te quitaron el acceso a este espacio de trabajo.",
       "FORBIDDEN": "No tienes permiso para hacer eso.",
       "NOT_FOUND": "Este elemento ya no existe.",
       "CONFLICT": "Ese nombre o clave ya está en uso.",
       "ACCESS_LOST": "Perdiste el acceso a este equipo.",
       "VALIDATION": "Revisa el formulario e inténtalo de nuevo.",
-      "LAST_OWNER": "Un workspace necesita al menos un propietario activo.",
+      "LAST_OWNER": "Un espacio de trabajo necesita al menos un propietario activo.",
       "ALREADY_MEMBER": "Ya es miembro.",
-      "TRIAL_LIMIT_REACHED": "Este workspace llegó a un límite de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
+      "TRIAL_LIMIT_REACHED": "Este espacio de trabajo llegó a un límite de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
       "RATE_LIMITED": "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
-      "QUOTA_EXCEEDED": "Este workspace agotó su presupuesto de uso, así que las escrituras de agentes están en pausa. Leer, exportar y administrar claves de agentes sigue funcionando. Revisa Ajustes → Uso y cuotas y pide a quien opera el despliegue que suba el presupuesto, o pásate a tu propio despliegue."
+      "QUOTA_EXCEEDED": "Este espacio de trabajo agotó su presupuesto de uso, así que las escrituras de agentes están en pausa. Leer, exportar y administrar claves de agentes sigue funcionando. Revisa Ajustes → Uso y cuotas y pide a quien opera el despliegue que suba el presupuesto, o pásate a tu propio despliegue."
     },
     "fields": {
       "CONFLICT": {
         "slug": "Esta URL ya está en uso.",
         "key": "Esa clave de equipo ya está en uso.",
         "githubApp": "Este despliegue ya tiene una GitHub App configurada.",
-        "githubInstallation": "Esta instalación de GitHub ya está conectada a otro workspace.",
-        "githubWorkspaceInstallation": "Este workspace ya tiene una instalación de GitHub. Desconéctala primero.",
+        "githubInstallation": "Esta instalación de GitHub ya está conectada a otro espacio de trabajo.",
+        "githubWorkspaceInstallation": "Este espacio de trabajo ya tiene una instalación de GitHub. Desconéctala primero.",
         "githubAccount": "Esta cuenta de GitHub ya está vinculada a otro miembro.",
         "githubRepo": "Este repositorio ya está vinculado al equipo."
       }
@@ -3531,18 +3541,18 @@
         "demoteFirst": "Primero cambia el rol de este propietario y luego quítalo."
       }
     },
-    "trialAgents": "Las claves de agentes no están habilitadas en este workspace en Rumik Cloud Early Access. Contáctanos para pedir acceso anticipado.",
+    "trialAgents": "Las claves de agentes no están habilitadas en este espacio de trabajo en Rumik Cloud Early Access. Contáctanos para pedir acceso anticipado.",
     "trialLimit": {
-      "workspaces": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# workspace} other {# workspaces}} por cuenta. Contáctanos para ampliar el límite.",
-      "members": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# miembro} other {# miembros}} (contando invitaciones pendientes) por workspace. Contáctanos para ampliar el límite.",
-      "issues": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# issue} other {# issues}} por workspace. Contáctanos para ampliar el límite.",
-      "docs": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# doc} other {# docs}} por workspace. Contáctanos para ampliar el límite."
+      "workspaces": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# espacio de trabajo} other {# espacios de trabajo}} por cuenta. Contáctanos para ampliar el límite.",
+      "members": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# miembro} other {# miembros}} (contando invitaciones pendientes) por espacio de trabajo. Contáctanos para ampliar el límite.",
+      "issues": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# incidencia} other {# incidencias}} por espacio de trabajo. Contáctanos para ampliar el límite.",
+      "docs": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# doc} other {# docs}} por espacio de trabajo. Contáctanos para ampliar el límite."
     },
     "trialReached": {
-      "workspaces": "Llegaste al límite de workspaces de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
-      "members": "Este workspace llegó al límite de miembros (contando invitaciones pendientes) de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
-      "issues": "Este workspace llegó al límite de issues de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
-      "docs": "Este workspace llegó al límite de docs de Rumik Cloud Early Access. Contáctanos para ampliarlo."
+      "workspaces": "Llegaste al límite de espacios de trabajo de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
+      "members": "Este espacio de trabajo llegó al límite de miembros (contando invitaciones pendientes) de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
+      "issues": "Este espacio de trabajo llegó al límite de incidencias de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
+      "docs": "Este espacio de trabajo llegó al límite de docs de Rumik Cloud Early Access. Contáctanos para ampliarlo."
     },
     "sprint": {
       "nameTooLong": "El nombre admite hasta {max} caracteres",
@@ -3551,10 +3561,10 @@
       "endBeforeStart": "Un sprint no puede terminar antes de empezar",
       "tooLong": "Un sprint dura como máximo 366 días",
       "closed": "El sprint está cerrado",
-      "notEmpty": "Saca los issues del sprint antes de archivarlo",
+      "notEmpty": "Saca las incidencias del sprint antes de archivarlo",
       "upcoming": "No se puede cerrar un sprint que no ha empezado",
-      "closingNone": "El sprint ya se está cerrando y sus issues sin terminar quedan sin sprint",
-      "closingNext": "El sprint ya se está cerrando y sus issues sin terminar pasan al siguiente sprint"
+      "closingNone": "El sprint ya se está cerrando y sus incidencias sin terminar quedan sin sprint",
+      "closingNext": "El sprint ya se está cerrando y sus incidencias sin terminar pasan al siguiente sprint"
     },
     "upload": {
       "missing": "No se encontró el archivo subido",

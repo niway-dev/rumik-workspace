@@ -888,7 +888,7 @@ export function mergeReviewCopy(
         ? agent.banner
         : agent.bannerNamed({ name: merge.proposalName }),
     action: agent.action,
-    mineTitle: agent.tabNone,
+    mineTitle: agent.mineTitle,
     autoMineLabel: agent.fromAgent,
     deletedMineLabel: agent.deletedByAgent,
     reasonLabels: reasonLabelsOf(words, true),

@@ -17,7 +17,7 @@ export function MyDayScreen({
   onOpenIssue(teamId: string, issueId: string): void;
 }) {
   const t = useTranslations();
-  const day = useMyDay(view);
+  const day = useMyDay(view, t("issuesScreen.unknownStatus"));
   const words = useUiCopy().home.dayGroups;
   const locale = useUiLocale();
   return (

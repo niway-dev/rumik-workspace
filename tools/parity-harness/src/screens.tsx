@@ -523,7 +523,7 @@ export function ReadingDocScreen() {
         presentation="page"
         heading={null}
         ariaLabel="Document"
-        noun="document"
+        noun="doc"
         {...editorProps}
       />
     </div>
@@ -619,7 +619,7 @@ export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
               presentation="page"
               heading={null}
               ariaLabel="Document"
-              noun="document"
+              noun="doc"
               onActiveHeadingChange={setActive}
               {...editorProps}
             />

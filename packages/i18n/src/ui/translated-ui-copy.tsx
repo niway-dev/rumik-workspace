@@ -8,8 +8,8 @@ type Loose = {
 };
 
 /**
- * Gives the shared components their words in the language of the surrounding `I18nProvider`. Both
- * apps mount it once, inside that provider; without it the components stay in English.
+ * Gives the shared components their words in the language of the surrounding `I18nProvider`. An
+ * app mounts it once, inside that provider; without it the components stay in English.
  */
 export function TranslatedUiCopy({ children }: { children: ReactNode }) {
   const t = useTranslations("ui") as unknown as Loose;

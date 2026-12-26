@@ -36,7 +36,7 @@ export type ImportDestination = {
   /** The name in the button and the readers line: `Drafts`, a team name or `Workspace`. */
   label: string;
   folders: { id: string; label: string }[];
-  /** Titles of the documents already there, to offer copy.importAsNew or "Skip" on a match. */
+  /** Titles of the documents already there, to offer "Import as new" or "Skip" on a match. */
   existingTitles: string[];
 };
 
@@ -237,7 +237,7 @@ export function MarkdownImportDialog({
   const [busy, setBusy] = useState(false);
 
   const destination = destinations.find((item) => item.scopeKey === scopeKey) ?? destinations[0];
-  // A folder of another scope, or one that is gone, is never sent: the select shows copy.noFolder.
+  // A folder of another scope, or one that is gone, is never sent: the select shows "No folder".
   const folder = destination?.folders.some((item) => item.id === folderId) ? folderId : "";
 
   // A closed dialog forgets its files and its choices, so it reopens on private drafts.

@@ -57,6 +57,7 @@ export function useDocsReviewWords() {
         originLabel: t("agent.originLabel"),
         tab: count("agent.tab"),
         tabNone: t("agent.tabNone"),
+        mineTitle: t("agent.mineTitle"),
         banner: t("agent.banner"),
         bannerNamed: (values: { name: string }) => t("agent.bannerNamed", values),
         action: t("agent.action"),

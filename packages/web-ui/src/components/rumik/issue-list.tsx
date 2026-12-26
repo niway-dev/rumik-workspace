@@ -80,6 +80,8 @@ export type IssueListGroup<T extends IssueListItem> = {
   category?: StatusCategory;
   /** The status this group is. Only a status group gets a `+`, which adds an issue to it. */
   statusId?: string;
+  /** The group's row is gone, so `label` is a word of the app and not a name a person gave. */
+  missing?: boolean;
   items: T[];
 };
 
@@ -97,18 +99,22 @@ type SectionProps = {
 
 /**
  * The header of a group the app words itself, in the UI language. A status, member or project name
- * is data and stays as it is.
+ * is data and stays as it is, whatever it says.
  */
-function groupLabel(key: string, label: string, copy: UiCopy["issues"]): string {
+function groupLabel(
+  { key, label, missing }: { key: string; label: string; missing?: boolean },
+  copy: UiCopy["issues"],
+): string {
   if (key === "all") return copy.groups.allIssues;
   if (key === "assignee:none") return copy.groups.unassigned;
   if (key === "project:none") return copy.groups.noProject;
   if (key.startsWith("priority:")) {
     return copy.priorities[key.slice("priority:".length) as keyof typeof copy.priorities] ?? label;
   }
-  if (key.startsWith("assignee:") && label === "Former member") return copy.groups.formerMember;
-  if (key.startsWith("project:") && label === "Unknown project") return copy.groups.unknownProject;
-  if (key.startsWith("status:") && label === "Unknown") return copy.groups.unknown;
+  if (!missing) return label;
+  if (key.startsWith("assignee:")) return copy.groups.formerMember;
+  if (key.startsWith("project:")) return copy.groups.unknownProject;
+  if (key.startsWith("status:")) return copy.groups.unknown;
   return label;
 }
 
@@ -213,7 +219,7 @@ function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, empt
         return (
           <IssueListSection
             key={group.key}
-            label={groupLabel(group.key, group.label, copy)}
+            label={groupLabel(group, copy)}
             category={group.category}
             count={group.items.length - drafts}
             drafts={drafts}

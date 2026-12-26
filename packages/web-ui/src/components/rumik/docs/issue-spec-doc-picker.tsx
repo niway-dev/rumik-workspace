@@ -21,7 +21,7 @@ export type IssueSpecDocPickerProps = {
 
 /**
  * The `Spec` field of an issue: a property button that opens a searchable list of the docs the
- * team can read, with copy.none to unlink.
+ * team can read, with "No spec" to unlink.
  */
 export function IssueSpecDocPicker({
   value,

@@ -418,8 +418,8 @@ export type DescriptionEditorViewProps = {
   heading?: string | null;
   /** The accessible name of the editing field. Default `Description`. */
   ariaLabel?: string;
-  /** What the body is called in the member's messages (`description`, `doc`). Default `description`. */
-  noun?: string;
+  /** What the body is, so the member's messages name it. Default `description`. */
+  noun?: "description" | "doc" | "note";
   /** Optional. Hands the host the editor's port once the body is loaded (`null` on unmount). */
   onCollabPort?: (port: DescriptionEditorPort | null) => void;
   /** Optional. The live collaboration state; see {@link DescriptionCollab}. */
@@ -607,6 +607,24 @@ export function DescriptionEditorView({
   sizeLimit,
 }: DescriptionEditorViewProps) {
   const words = useUiCopy().editor.description;
+  // One whole sentence per noun: a language agrees the words around it.
+  const about = {
+    description: {
+      frontmatter: words.frontmatterDescription,
+      reloadFailed: words.reloadFailedDescription,
+      conflict: words.conflictDescription,
+    },
+    doc: {
+      frontmatter: words.frontmatterDoc,
+      reloadFailed: words.reloadFailedDoc,
+      conflict: words.conflictDoc,
+    },
+    note: {
+      frontmatter: words.frontmatterNote,
+      reloadFailed: words.reloadFailedNote,
+      conflict: words.conflictNote,
+    },
+  }[noun];
   const heading = hostHeading === undefined ? words.heading : hostHeading;
   const ariaLabel = hostAriaLabel ?? words.heading;
   const readingAttributes = useReadingAttributes();
@@ -1767,7 +1785,7 @@ export function DescriptionEditorView({
         setPasteIssue(null);
         closePasteTarget(false);
         if (result.ignoredFrontmatter) {
-          onNotify(noun === "doc" ? words.frontmatterDoc : words.frontmatterDescription, "info");
+          onNotify(about.frontmatter, "info");
         }
         return;
       case "unsupported":
@@ -1833,7 +1851,7 @@ export function DescriptionEditorView({
     const fresh = await onReload();
     // A failed reload keeps the typed text: discarding it for nothing would lose the member's work.
     if (fresh === undefined) {
-      onNotify(noun === "doc" ? words.reloadFailedDoc : words.reloadFailedDescription, "error");
+      onNotify(about.reloadFailed, "error");
       return;
     }
     if (fresh === null) setFrom(0, EMPTY_DOC);
@@ -1968,7 +1986,7 @@ export function DescriptionEditorView({
       ) : null}
       {conflict ? (
         <p role="alert" {...stylex.props(styles.notice)}>
-          {noun === "doc" ? words.conflictDoc : words.conflictDescription}
+          {about.conflict}
           <Button size="sm" variant="outline" disabled={saving} onClick={() => void reload()}>
             {words.reload}
           </Button>

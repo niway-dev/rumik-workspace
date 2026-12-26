@@ -81,7 +81,7 @@ export type DocSharePopoverProps = {
   /** Why sharing is unavailable (offline, not a team doc); the panel then only explains it. */
   unavailableReason?: string;
   /**
-   * copy.whoSees: the audience line of the doc (`describeDocAudience`) and, when the
+   * "Who can see this": the audience line of the doc (`describeDocAudience`) and, when the
    * sharing list could not be read, a note saying so. Absent, the block is not drawn.
    */
   audience?: { line: string; note?: string } | null;

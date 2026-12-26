@@ -141,6 +141,7 @@ export type {
 } from "./views";
 export {
   AGENT_LEASES_EMPTY,
+  TEAM_VIEW_WORDS,
   listGroupsOf,
   selectionDefaultRef,
   selectionPinRef,

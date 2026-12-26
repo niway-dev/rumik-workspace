@@ -9,7 +9,7 @@ import type { MembersSettingsCopy, MembersSettingsProps } from "@rumik/web-ui";
 
 /**
  * The domain words a capability's condition in English; this names each one in the catalog.
- * the desktop `members-copy.test.ts` fails when the domain gains one that is not here.
+ * The desktop `members-copy.test.ts` fails when the domain gains one that is not here.
  */
 export const CONDITION_KEYS = {
   "every team": "everyTeam",
@@ -81,81 +81,84 @@ export function useMembersCopy() {
   const t = useTranslations("membersSettings");
   const capabilities = useMembersCapabilities();
 
-  const copy: MembersSettingsCopy = {
-    title: t("title"),
-    description: (people, agents) => t("description", { people, agents: agents ?? 0 }),
-    invite: t("invite"),
-    peopleTitle: t("peopleTitle"),
-    pendingTitle: t("pendingTitle"),
-    scopeWorkspace: t("scopeWorkspace"),
-    nameColumn: t("nameColumn"),
-    roleColumn: t("roleColumn"),
-    teamsColumn: t("teamsColumn"),
-    statusColumn: t("statusColumn"),
-    actionsColumn: t("actionsColumn"),
-    noTeams: t("noTeams"),
-    active: t("active"),
-    suspended: t("suspended"),
-    invitedTeams: (keys) => t("invitedTeams", { teams: keys.join(", ") }),
-    expired: t("expired"),
-    copyLink: t("copyLink"),
-    revoke: t("revoke"),
-    offline: t("offline"),
-    loading: t("loading"),
-    loadError: t("loadError"),
-    none: t("none"),
-    roles: { owner: t("roles.owner"), admin: t("roles.admin"), member: t("roles.member") },
-    you: t("you"),
-    roleOf: (name) => t("roleOf", { name }),
-    actionsFor: (name) => t("actionsFor", { name }),
-    restore: t("restore"),
-    suspend: t("suspend"),
-    remove: t("remove"),
-    removeOwnerFirst: t("removeOwnerFirst"),
-    cancel: t("cancel"),
-    confirm: t("confirm"),
-    removeTitle: (name) => t("removeTitle", { name }),
-    removeBody: t("removeBody"),
-    removeConfirm: t("removeConfirm"),
-    suspendTitle: (name) => t("suspendTitle", { name }),
-    suspendBody: t("suspendBody"),
-    demoteTitle: (name, role) => t("demoteTitle", { name, role }),
-    demoteOwnerBody: t("demoteOwnerBody"),
-    demoteBody: t("demoteBody"),
-    demoteConfirm: t("demoteConfirm"),
-    revocation: (count, adminOnly) => {
-      if (count === undefined) {
-        return t(adminOnly ? "revocationUnknownAdmin" : "revocationUnknown");
+  return useMemo(() => {
+    const copy: MembersSettingsCopy = {
+      title: t("title"),
+      description: (people, agents) => t("description", { people, agents: agents ?? 0 }),
+      invite: t("invite"),
+      peopleTitle: t("peopleTitle"),
+      pendingTitle: t("pendingTitle"),
+      scopeWorkspace: t("scopeWorkspace"),
+      nameColumn: t("nameColumn"),
+      roleColumn: t("roleColumn"),
+      teamsColumn: t("teamsColumn"),
+      statusColumn: t("statusColumn"),
+      actionsColumn: t("actionsColumn"),
+      noTeams: t("noTeams"),
+      active: t("active"),
+      suspended: t("suspended"),
+      invitedTeams: (keys) => t("invitedTeams", { teams: keys.join(", ") }),
+      expired: t("expired"),
+      copyLink: t("copyLink"),
+      revoke: t("revoke"),
+      offline: t("offline"),
+      loading: t("loading"),
+      loadError: t("loadError"),
+      none: t("none"),
+      roles: { owner: t("roles.owner"), admin: t("roles.admin"), member: t("roles.member") },
+      you: t("you"),
+      roleOf: (name) => t("roleOf", { name }),
+      actionsFor: (name) => t("actionsFor", { name }),
+      restore: t("restore"),
+      suspend: t("suspend"),
+      remove: t("remove"),
+      removeOwnerFirst: t("removeOwnerFirst"),
+      cancel: t("cancel"),
+      confirm: t("confirm"),
+      removeTitle: (name) => t("removeTitle", { name }),
+      removeBody: t("removeBody"),
+      removeConfirm: t("removeConfirm"),
+      suspendTitle: (name) => t("suspendTitle", { name }),
+      suspendBody: t("suspendBody"),
+      demoteTitle: (name, role) => t("demoteTitle", { name, role }),
+      demoteOwnerBody: t("demoteOwnerBody"),
+      demoteBody: t("demoteBody"),
+      demoteConfirm: t("demoteConfirm"),
+      revocation: (count, adminOnly) => {
+        if (count === undefined) {
+          return t(adminOnly ? "revocationUnknownAdmin" : "revocationUnknown");
+        }
+        return t(adminOnly ? "revocationAdmin" : "revocation", { count });
+      },
+      inviteTitle: t("inviteTitle"),
+      email: t("email"),
+      teamsToJoin: t("teamsToJoin"),
+      sendInvite: t("sendInvite"),
+      sending: t("sending"),
+      inviteRefused: t("inviteRefused"),
+      close: t("close"),
+    };
+
+    const errorText = (failure: unknown): string => {
+      const data = errorData(failure);
+      if (data === null) return t("errors.generic");
+      if (data.code === "CONFLICT" && data.reason === "demoteFirst") return t("errors.demoteFirst");
+      if (data.code === "TRIAL_LIMIT_REACHED") {
+        return data.limit === undefined
+          ? t("errors.memberLimit")
+          : t("errors.memberLimitCount", { limit: data.limit });
       }
-      return t(adminOnly ? "revocationAdmin" : "revocation", { count });
-    },
-    inviteTitle: t("inviteTitle"),
-    email: t("email"),
-    teamsToJoin: t("teamsToJoin"),
-    sendInvite: t("sendInvite"),
-    sending: t("sending"),
-    inviteRefused: t("inviteRefused"),
-    close: t("close"),
-  };
+      const keys: Partial<Record<string, (typeof ERROR_KEYS)[keyof typeof ERROR_KEYS]>> =
+        ERROR_KEYS;
+      return t(keys[data.code] ?? "errors.generic");
+    };
 
-  const errorText = (failure: unknown): string => {
-    const data = errorData(failure);
-    if (data === null) return t("errors.generic");
-    if (data.code === "CONFLICT" && data.reason === "demoteFirst") return t("errors.demoteFirst");
-    if (data.code === "TRIAL_LIMIT_REACHED") {
-      return data.limit === undefined
-        ? t("errors.memberLimit")
-        : t("errors.memberLimitCount", { limit: data.limit });
-    }
-    const keys: Partial<Record<string, (typeof ERROR_KEYS)[keyof typeof ERROR_KEYS]>> = ERROR_KEYS;
-    return t(keys[data.code] ?? "errors.generic");
-  };
-
-  return {
-    copy,
-    capabilities,
-    errorText,
-    offlineError: t("errors.offline"),
-    expiresIn: (days: number) => t("expiresIn", { days }),
-  };
+    return {
+      copy,
+      capabilities,
+      errorText,
+      offlineError: t("errors.offline"),
+      expiresIn: (days: number) => t("expiresIn", { days }),
+    };
+  }, [t, capabilities]);
 }

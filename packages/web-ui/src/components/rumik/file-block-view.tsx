@@ -123,7 +123,7 @@ export function FileBlockPresentation({
  * A file of a body (`[name](attachment:<id>)` alone in its paragraph). A video that can play shows
  * in a native player; every other file, and a video the browser cannot play, shows as a card with
  * its name, its size, Open and Download. Without a URL the card says why: the device is offline
- * (copy.needsConnection), the links have not arrived, or the file is gone. The size lives in the
+ * ("Needs a connection"), the links have not arrived, or the file is gone. The size lives in the
  * attachment's row, not in the body, so a card without a row shows the name alone.
  */
 function FileBlockView({ node, selected }: NodeViewProps) {
