@@ -4,8 +4,7 @@ import type { TrashItem } from "@rumik/domain/scope";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { createIssueTrashWrites, type CreateIssueTrashWritesInput } from "../issue-writes";
 import {
-  TRASH_OFFLINE_DRAFT_REASON,
-  TRASH_OFFLINE_REASON,
+  DEFAULT_TRASH_MESSAGES,
   createTrashActions,
   readTrash,
   type CreateTrashActionsInput,
@@ -95,8 +94,9 @@ describe("issue trash writes", () => {
       newId: () => `op${++id}`,
       now: () => 500,
     });
-    return { engine, writes };
+    return { store, engine, writes };
   };
+  const idsOf = (call: { args: Record<string, unknown> }) => call.args.issueIds as string[];
 
   it("sends one item per scope and per 50 ids, showing every row at once", async () => {
     const rows = [
@@ -105,7 +105,10 @@ describe("issue trash writes", () => {
     ];
     const { engine, writes } = await harness(rows);
 
-    expect(await writes.deleteIssues([...rows.map((r) => r.id), "a0"])).toEqual({ ok: true });
+    const result = await writes.deleteIssues([...rows.map((r) => r.id), "a0"]);
+
+    expect(result.queued).toHaveLength(52);
+    expect(result.failed).toEqual([]);
 
     const calls = engine.write.mock.calls.map(([call]) => call);
     expect(calls.map((call) => [call.scopeKey, (call.args.issueIds as string[]).length])).toEqual([
@@ -116,9 +119,15 @@ describe("issue trash writes", () => {
     expect(new Set(calls.map((call) => call.operationId)).size).toBe(3);
     expect(calls[0]!.fn).toBe("issues:deleteIssues");
     expect(calls[0]!.optimisticRows).toHaveLength(50);
-    expect(calls[0]!.optimisticRows![0]!.data).toMatchObject({ archivedAt: 500, deletedAt: 500 });
+    expect(calls[0]!.optimisticRows![0]!.data).toMatchObject({
+      archivedAt: 500,
+      deletedAt: 500,
+    });
     // An already archived issue keeps the day it was archived.
-    expect(calls[2]!.optimisticRows![0]!.data).toMatchObject({ archivedAt: 7, deletedAt: 500 });
+    expect(calls[2]!.optimisticRows![0]!.data).toMatchObject({
+      archivedAt: 7,
+      deletedAt: 500,
+    });
   });
 
   it("restores archived and deleted rows and leaves live ones alone", async () => {
@@ -142,8 +151,67 @@ describe("issue trash writes", () => {
   it("says so when none of the issues is on this device", async () => {
     const { engine, writes } = await harness([]);
 
-    expect(await writes.deleteIssues(["nope"])).toEqual({ ok: false, reason: "missing-issue" });
+    expect(await writes.deleteIssues(["nope"])).toEqual({
+      queued: [],
+      skipped: [],
+      failed: [{ id: "nope", ok: false, reason: "missing-issue" }],
+    });
     expect(engine.write).not.toHaveBeenCalled();
+  });
+
+  it("queues a parent before its sub-issues, across items and scopes", async () => {
+    const deleted = { archivedAt: 1, deletedAt: 1 };
+    const { engine, writes } = await harness([
+      ...Array.from({ length: 50 }, (_, index) =>
+        row("issues", `c${index}`, "team:a", { ...deleted, parentIssueId: "parent" }),
+      ),
+      row("issues", "parent", "team:a", { ...deleted, parentIssueId: "root" }),
+      row("issues", "root", "team:b", deleted),
+    ]);
+    const children = Array.from({ length: 50 }, (_, index) => `c${index}`);
+
+    await writes.restoreIssues([...children, "parent", "root"]);
+
+    const sent = engine.write.mock.calls.map(([call]) => idsOf(call));
+    expect(sent.map((ids) => ids.length)).toEqual([1, 50, 1]);
+    expect(sent[0]).toEqual(["root"]);
+    expect(sent[1]![0]).toBe("parent");
+  });
+
+  it("reads each item's rows again right before writing it", async () => {
+    const rows = Array.from({ length: 51 }, (_, index) => row("issues", `a${index}`, "team:a"));
+    const { store, engine, writes } = await harness(rows);
+    engine.write.mockImplementationOnce(async () => {
+      // A local edit at the same rev lands while the first item is being written.
+      await store.applyBatch({
+        upserts: [row("issues", "a50", "team:a", { title: "Edited" })],
+        deletes: [],
+      });
+    });
+
+    await writes.deleteIssues(rows.map((r) => r.id));
+
+    const second = engine.write.mock.calls[1]![0].optimisticRows!;
+    expect(second[0]!.data).toMatchObject({ title: "Edited", deletedAt: 500 });
+  });
+
+  it("reports only what was not queued when a later item fails", async () => {
+    const rows = Array.from({ length: 101 }, (_, index) => row("issues", `a${index}`, "team:a"));
+    const { engine, writes } = await harness(rows);
+    const error = new Error("disk full");
+    engine.write
+      .mockImplementationOnce(async () => {})
+      .mockImplementationOnce(async () => {
+        throw error;
+      });
+
+    const result = await writes.deleteIssues(rows.map((r) => r.id));
+
+    expect(result.queued).toEqual(rows.slice(0, 50).map((r) => r.id));
+    expect(result.failed.map((failure) => failure.id)).toEqual(rows.slice(50).map((r) => r.id));
+    expect(result.failed[0]).toMatchObject({ reason: "failed", error });
+    // Nothing after the failed item is sent.
+    expect(engine.write).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -177,6 +245,7 @@ describe("createTrashActions", () => {
       workspaceId: "w1",
       isOnline: () => true,
       describeError: (error) => (error as Error).message,
+      messages: DEFAULT_TRASH_MESSAGES,
       ...overrides,
     });
     return { store, engine, docs, actions };
@@ -218,7 +287,9 @@ describe("createTrashActions", () => {
     const outcome = await h.actions.delete([item("doc", "d1", "Draft"), item("doc", "d2", "Free")]);
 
     expect(outcome.done).toBe(1);
-    expect(outcome.failures).toMatchObject([{ id: "d1", reason: TRASH_OFFLINE_DRAFT_REASON }]);
+    expect(outcome.failures).toMatchObject([
+      { id: "d1", reason: DEFAULT_TRASH_MESSAGES.offlineDraft },
+    ]);
     expect(h.docs.deleteDoc).toHaveBeenCalledTimes(1);
     expect(h.docs.deleteDoc.mock.calls[0]![0]).toMatchObject({ docId: "d2", workspaceId: "w1" });
   });
@@ -232,9 +303,28 @@ describe("createTrashActions", () => {
     ]);
 
     expect(outcome.done).toBe(1);
-    expect(outcome.failures).toMatchObject([{ id: "d1", reason: TRASH_OFFLINE_REASON }]);
+    expect(outcome.failures).toMatchObject([{ id: "d1", reason: DEFAULT_TRASH_MESSAGES.offline }]);
     expect(h.engine.write).toHaveBeenCalledTimes(1);
     expect(h.docs.restoreDoc).not.toHaveBeenCalled();
     expect(h.engine.syncOnce).not.toHaveBeenCalled();
+  });
+
+  it("fails only the issues that were not queued, in the member's words", async () => {
+    const h = await harness({
+      messages: { ...DEFAULT_TRASH_MESSAGES, missingIssue: "No está aquí.", offline: "Sin red." },
+      isOnline: () => false,
+    });
+
+    const outcome = await h.actions.restore([
+      item("issue", "i1", "Issue"),
+      item("issue", "gone", "Gone"),
+      item("doc", "d1", "Doc"),
+    ]);
+
+    expect(outcome.done).toBe(1);
+    expect(outcome.failures.map((failure) => [failure.id, failure.reason])).toEqual([
+      ["gone", "No está aquí."],
+      ["d1", "Sin red."],
+    ]);
   });
 });

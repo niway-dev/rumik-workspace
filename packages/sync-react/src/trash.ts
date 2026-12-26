@@ -10,6 +10,7 @@ import { docRowOf, folderRowOf } from "./docs";
 import { useReplicaSnapshot, useSyncEngine } from "./hooks";
 import { issueKeyOf } from "./issue-key";
 import { ISSUE_WRITE_REASON_COPY, createIssueTrashWrites } from "./issue-writes";
+import type { IssueTrashFailure } from "./issue-writes";
 
 export type TrashSnapshot =
   | { state: "syncing" }
@@ -127,6 +128,8 @@ export type CreateTrashActionsInput = {
   isOnline(): boolean;
   /** The words of a refused server call. */
   describeError(error: unknown): string;
+  /** The words of the refusals this device decides itself, in the member's language. */
+  messages: TrashMessages;
   newId?: () => string;
   now?: () => number;
 };
@@ -136,14 +139,24 @@ export type TrashActions = {
   delete(items: readonly TrashItem[]): Promise<TrashOutcome>;
 };
 
-export const TRASH_OFFLINE_REASON = "Connect to the internet to restore or delete docs.";
-export const TRASH_OFFLINE_DRAFT_REASON =
-  "This device holds offline edits of it. Publish or discard them first.";
+export type TrashMessages = {
+  offline: string;
+  offlineDraft: string;
+  missingIssue: string;
+  noWorkspace: string;
+  untitled: string;
+};
 
-const labelOf = (item: TrashItem) => [item.key, item.title || "Untitled"].filter(Boolean).join(" ");
+export const DEFAULT_TRASH_MESSAGES: TrashMessages = {
+  offline: "Connect to the internet to restore or delete docs.",
+  offlineDraft: "This device holds offline edits of it. Publish or discard them first.",
+  missingIssue: ISSUE_WRITE_REASON_COPY["missing-issue"],
+  noWorkspace: ISSUE_WRITE_REASON_COPY["no-workspace"],
+  untitled: "Untitled",
+};
 
 export function createTrashActions(input: CreateTrashActionsInput): TrashActions {
-  const { engine, store, docs, workspaceId, isOnline, describeError } = input;
+  const { engine, store, docs, workspaceId, isOnline, describeError, messages } = input;
   const newId = input.newId ?? newLogicalId;
   const issues = createIssueTrashWrites({
     engine,
@@ -153,28 +166,36 @@ export function createTrashActions(input: CreateTrashActionsInput): TrashActions
     ...(input.now === undefined ? {} : { now: input.now }),
   });
 
+  const issueReason = (failure: IssueTrashFailure): string => {
+    if (failure.reason === "failed") return describeError(failure.error);
+    if (failure.reason === "missing-issue") return messages.missingIssue;
+    if (failure.reason === "no-workspace") return messages.noWorkspace;
+    return ISSUE_WRITE_REASON_COPY[failure.reason];
+  };
+
   async function run(
     action: "delete" | "restore",
     items: readonly TrashItem[],
   ): Promise<TrashOutcome> {
     const outcome: TrashOutcome = { done: 0, failures: [] };
     const fail = (item: TrashItem, reason: string) =>
-      outcome.failures.push({ kind: item.kind, id: item.id, label: labelOf(item), reason });
+      outcome.failures.push({
+        kind: item.kind,
+        id: item.id,
+        label: [item.key, item.title || messages.untitled].filter(Boolean).join(" "),
+        reason,
+      });
 
-    const issueItems = items.filter((item) => item.kind === "issue");
-    if (issueItems.length > 0) {
-      const ids = issueItems.map((item) => item.id);
+    const issueItems = new Map(
+      items.filter((item) => item.kind === "issue").map((item) => [item.id, item]),
+    );
+    if (issueItems.size > 0) {
+      const ids = [...issueItems.keys()];
       const result = await (action === "delete"
         ? issues.deleteIssues(ids)
         : issues.restoreIssues(ids));
-      if (result.ok) outcome.done += issueItems.length;
-      else {
-        const reason =
-          result.reason === "failed"
-            ? describeError(result.error)
-            : ISSUE_WRITE_REASON_COPY[result.reason];
-        for (const item of issueItems) fail(item, reason);
-      }
+      outcome.done += result.queued.length + result.skipped.length;
+      for (const failure of result.failed) fail(issueItems.get(failure.id)!, issueReason(failure));
     }
 
     let changedDocs = false;
@@ -183,11 +204,11 @@ export function createTrashActions(input: CreateTrashActionsInput): TrashActions
       try {
         // Deleting a doc with unpublished text would leave that text with nothing to publish to.
         if (action === "delete" && (await store.getOfflineDraft(item.id)) !== null) {
-          fail(item, TRASH_OFFLINE_DRAFT_REASON);
+          fail(item, messages.offlineDraft);
           continue;
         }
         if (!isOnline()) {
-          fail(item, TRASH_OFFLINE_REASON);
+          fail(item, messages.offline);
           continue;
         }
         const call = action === "delete" ? docs.deleteDoc : docs.restoreDoc;
@@ -218,9 +239,10 @@ export function useTrashActions(
   input: Omit<CreateTrashActionsInput, "engine" | "store">,
 ): TrashActions {
   const { engine, store } = useSyncEngine();
-  const { docs, workspaceId, isOnline, describeError } = input;
+  const { docs, workspaceId, isOnline, describeError, messages } = input;
   return useMemo(
-    () => createTrashActions({ engine, store, docs, workspaceId, isOnline, describeError }),
-    [engine, store, docs, workspaceId, isOnline, describeError],
+    () =>
+      createTrashActions({ engine, store, docs, workspaceId, isOnline, describeError, messages }),
+    [engine, store, docs, workspaceId, isOnline, describeError, messages],
   );
 }

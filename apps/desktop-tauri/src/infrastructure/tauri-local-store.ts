@@ -5,11 +5,13 @@ import type {
   LocalRow,
   OfflineDocDraft,
   OfflineNoteDraft,
+  OptimisticRows,
   OutboxItem,
   RejectedItem,
   RowKey,
   RowToken,
 } from "@rumik/domain/repositories";
+import { optimisticRowList } from "@rumik/domain/repositories";
 import { ChangeCoalescer, tablesChangedBy } from "@rumik/infra-sync/web-sqlite";
 import {
   commands,
@@ -350,11 +352,11 @@ export class TauriLocalStore implements ILocalStore {
     return (await this.native.replicaSearchNotes(this.key, text)).map(toRow);
   }
 
-  async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+  async enqueue(item: OutboxItem, optimistic?: OptimisticRows): Promise<void> {
     await this.native.replicaEnqueue(
       this.key,
       toItemDto(item),
-      optimistic === undefined ? null : toRowDto(optimistic),
+      optimisticRowList(optimistic).map(toRowDto),
     );
     this.changed("enqueue", [item, optimistic]);
   }

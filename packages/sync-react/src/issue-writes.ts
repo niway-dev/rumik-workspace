@@ -80,11 +80,23 @@ export type IssueWrites = {
   move(issue: IssueWriteTarget, toTeamId: string): Promise<IssueWriteResult>;
 } & IssueTrashWrites;
 
+export type IssueTrashFailure = { id: string } & Exclude<IssueWriteResult, { ok: true }>;
+
+/** Where each id of a delete or restore ended up. Nothing is all-or-nothing across outbox items. */
+export type IssueTrashResult = {
+  /** An outbox item holds it. */
+  queued: string[];
+  /** It was already where the call would put it. */
+  skipped: string[];
+  /** No outbox item holds it. */
+  failed: IssueTrashFailure[];
+};
+
 export type IssueTrashWrites = {
   /** Moves the issues to the Trash. */
-  deleteIssues(issueIds: readonly string[]): Promise<IssueWriteResult>;
-  /** Brings the issues back from the Trash or the archive. */
-  restoreIssues(issueIds: readonly string[]): Promise<IssueWriteResult>;
+  deleteIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;
+  /** Brings the issues back from the Trash or the archive, parents before their sub-issues. */
+  restoreIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;
 };
 
 export type CreateIssueTrashWritesInput = Pick<
@@ -124,7 +136,26 @@ function toCreateIssueInput(teamId: string, values: IssueCreateValues): CreateIs
 }
 
 /**
- * Delete and restore of any number of issues: one outbox item per scope and per
+ * Parents before their sub-issues, then by scope. The server drops the parent link of an issue
+ * restored while its parent is still in the Trash, so a parent must go in the same or an earlier
+ * outbox item.
+ */
+function parentsFirst(rows: readonly LocalRow[]): LocalRow[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const parentOf = (row: LocalRow) =>
+    typeof row.data.parentIssueId === "string" ? byId.get(row.data.parentIssueId) : undefined;
+  const depthOf = (row: LocalRow) => {
+    const seen = new Set([row.id]);
+    for (let parent = parentOf(row); parent && !seen.has(parent.id); parent = parentOf(parent)) {
+      seen.add(parent.id);
+    }
+    return seen.size;
+  };
+  return [...rows].sort((a, b) => depthOf(a) - depthOf(b) || a.scopeKey.localeCompare(b.scopeKey));
+}
+
+/**
+ * Delete and restore of any number of issues: one outbox item per run of one scope and per
  * `MAX_TRASH_BATCH` issues, each changing all of its rows at once. They need no team context, so
  * the Trash uses them directly.
  */
@@ -134,51 +165,72 @@ export function createIssueTrashWrites(deps: CreateIssueTrashWritesInput): Issue
   async function run(
     fn: "issues:deleteIssues" | "issues:restoreIssues",
     issueIds: readonly string[],
-  ): Promise<IssueWriteResult> {
-    if (workspaceId === null) return { ok: false, reason: "no-workspace" };
-    const deleting = fn === "issues:deleteIssues";
-    try {
-      const read = await Promise.all(
-        [...new Set(issueIds)].map((id) => store.getRow("issues", id)),
-      );
-      const rows = read.filter((row) => row !== null);
-      if (rows.length === 0) return { ok: false, reason: "missing-issue" };
-      const byScope = new Map<string, LocalRow[]>();
-      for (const row of rows) {
-        // Already where the call would put it: queueing it would only change the local clock.
-        const done = deleting
-          ? row.data.deletedAt !== undefined
-          : row.data.deletedAt === undefined && isLive(row);
-        if (done) continue;
-        const scoped = byScope.get(row.scopeKey);
-        if (scoped === undefined) byScope.set(row.scopeKey, [row]);
-        else scoped.push(row);
-      }
-      const timestamp = now();
-      for (const [scopeKey, scoped] of byScope) {
-        for (let start = 0; start < scoped.length; start += MAX_TRASH_BATCH) {
-          const chunk = scoped.slice(start, start + MAX_TRASH_BATCH);
-          await engine.write({
-            fn,
-            args: { workspaceId, issueIds: chunk.map((row) => row.id) },
-            scopeKey,
-            operationId: newId(),
-            optimisticRows: chunk.map((row) =>
-              buildUpdateIssueRow(
-                row,
-                deleting
-                  ? { archivedAt: row.data.archivedAt ?? timestamp, deletedAt: timestamp }
-                  : { archivedAt: null, deletedAt: null },
-                timestamp,
-              ),
-            ),
-          });
-        }
-      }
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, reason: "failed", error };
+  ): Promise<IssueTrashResult> {
+    const ids = [...new Set(issueIds)];
+    const result: IssueTrashResult = { queued: [], skipped: [], failed: [] };
+    if (workspaceId === null) {
+      result.failed = ids.map((id) => ({ id, ok: false, reason: "no-workspace" }));
+      return result;
     }
+    const deleting = fn === "issues:deleteIssues";
+    const readRows = (wanted: readonly string[]) =>
+      Promise.all(wanted.map((id) => store.getRow("issues", id)));
+    const isDone = (row: LocalRow) =>
+      deleting ? row.data.deletedAt !== undefined : row.data.deletedAt === undefined && isLive(row);
+    try {
+      const found = (await readRows(ids)).filter((row) => row !== null);
+      const ordered = deleting
+        ? [...found].sort((a, b) => a.scopeKey.localeCompare(b.scopeKey))
+        : parentsFirst(found);
+      const known = new Set(found.map((row) => row.id));
+      let rest = [...ids.filter((id) => !known.has(id)), ...ordered.map((row) => row.id)];
+      while (rest.length > 0) {
+        // Read again right before each write: the earlier ones awaited, and rows change.
+        const wanted = rest.slice(0, MAX_TRASH_BATCH);
+        const rows = await readRows(wanted);
+        const chunk: LocalRow[] = [];
+        let used = 0;
+        for (const [index, row] of rows.entries()) {
+          const id = wanted[index]!;
+          if (row === null) result.failed.push({ id, ok: false, reason: "missing-issue" });
+          else if (isDone(row)) result.skipped.push(id);
+          else if (chunk.length > 0 && row.scopeKey !== chunk[0]!.scopeKey) break;
+          else chunk.push(row);
+          used += 1;
+        }
+        rest = rest.slice(used);
+        if (chunk.length === 0) continue;
+        const timestamp = now();
+        const chunkIds = chunk.map((row) => row.id);
+        await engine.write({
+          fn,
+          args: { workspaceId, issueIds: chunkIds },
+          scopeKey: chunk[0]!.scopeKey,
+          operationId: newId(),
+          optimisticRows: chunk.map((row) =>
+            buildUpdateIssueRow(
+              row,
+              deleting
+                ? { archivedAt: row.data.archivedAt ?? timestamp, deletedAt: timestamp }
+                : { archivedAt: null, deletedAt: null },
+              timestamp,
+            ),
+          ),
+        });
+        result.queued.push(...chunkIds);
+      }
+    } catch (error) {
+      // Stop at the first failure, so a sub-issue is never queued without its parent.
+      const decided = new Set([
+        ...result.queued,
+        ...result.skipped,
+        ...result.failed.map((failure) => failure.id),
+      ]);
+      for (const id of ids) {
+        if (!decided.has(id)) result.failed.push({ id, ok: false, reason: "failed", error });
+      }
+    }
+    return result;
   }
 
   return {

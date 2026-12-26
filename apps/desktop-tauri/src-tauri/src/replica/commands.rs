@@ -345,10 +345,10 @@ pub async fn replica_enqueue(
     replicas: State<'_, Replicas>,
     profile_key: String,
     item: OutboxItemDto,
-    optimistic: Option<LocalRowDto>,
+    optimistic: Vec<LocalRowDto>,
 ) -> CommandResult<()> {
     let replicas = replicas.inner().clone();
-    blocking(move || replicas.with(&profile_key, |s| s.enqueue(&item, optimistic.as_ref()))).await
+    blocking(move || replicas.with(&profile_key, |s| s.enqueue(&item, &optimistic))).await
 }
 
 #[tauri::command]

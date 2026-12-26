@@ -237,9 +237,11 @@ export function TrashView({
     try {
       const outcome = await (action === "restore" ? onRestore : onDelete)(targets);
       if (outcome.failures.length > 0) setRefused({ action, outcome });
-      // A refused row stays selected, so it can be retried.
+      // Only what succeeded leaves the selection: a refused row stays so it can be retried, and
+      // acting on one row keeps the others.
       const failed = new Set(outcome.failures.map((failure) => `${failure.kind}:${failure.id}`));
-      setSelection((previous) => new Set([...previous].filter((key) => failed.has(key))));
+      const done = new Set(targets.map(keyOf).filter((key) => !failed.has(key)));
+      setSelection((previous) => new Set([...previous].filter((key) => !done.has(key))));
     } finally {
       setBusy(false);
     }

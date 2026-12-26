@@ -1,5 +1,7 @@
 import {
   ACCESS_LOST_MESSAGE,
+  optimisticRowList,
+  type OptimisticRows,
   type AccessState,
   type ILocalStore,
   type LocalBatch,
@@ -561,22 +563,22 @@ export class SqliteReplicaCore implements ILocalStore {
       .map(toRow);
   }
 
-  async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+  async enqueue(item: OutboxItem, optimistic?: OptimisticRows): Promise<void> {
     const createdAt = requireInt(item.createdAt, "createdAt");
     const attempts = requireInt(item.attempts, "attempts");
-    if (optimistic !== undefined) this.validateRow(optimistic);
+    const rows = optimisticRowList(optimistic);
+    for (const row of rows) this.validateRow(row);
     this.writeWithBodyRelief(() => {
       this.db.run(
         `INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [item.operationId, item.fn, JSON.stringify(item.args), item.scopeKey, createdAt, attempts],
       );
-      if (optimistic !== undefined) {
-        this.upsertRow(optimistic);
-        if (optimistic.table === "bodies") this.evictBodies(new Set([optimistic.id]));
-      }
+      for (const row of rows) this.upsertRow(row);
+      const bodies = rows.filter((row) => row.table === "bodies").map((row) => row.id);
+      if (bodies.length > 0) this.evictBodies(new Set(bodies));
     });
-    if (optimistic !== undefined) this.rowVersion += 1;
+    if (rows.length > 0) this.rowVersion += 1;
   }
 
   async listOutbox(): Promise<OutboxItem[]> {

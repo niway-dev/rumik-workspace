@@ -1,4 +1,4 @@
-export { ACCESS_LOST_MESSAGE } from "./local-store.repository";
+export { ACCESS_LOST_MESSAGE, optimisticRowList } from "./local-store.repository";
 export type {
   AccessState,
   ILocalStore,
@@ -6,6 +6,7 @@ export type {
   LocalRow,
   OfflineDocDraft,
   OfflineNoteDraft,
+  OptimisticRows,
   OutboxItem,
   RejectedItem,
   RowKey,
