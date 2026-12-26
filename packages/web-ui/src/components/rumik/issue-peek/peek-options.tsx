@@ -1,9 +1,11 @@
+import { projectAppearance } from "@rumik/domain/constants";
 import * as stylex from "@stylexjs/stylex";
 import { Avatar } from "../avatar";
 import type { ChipOption } from "../chip-picker";
 import { PriorityIcon, priorityName, type Priority } from "../priority-icon";
 import { StatusGlyph, type StatusCategory } from "../status-glyph";
 import { ISSUES_COPY } from "../../../lib/copy/issues";
+import { ProjectGlyph } from "../project-glyph";
 
 /*
  * The option lists of the peek's property pickers, shared by the web and the desktop app. They
@@ -58,8 +60,8 @@ export const PEEK_ESTIMATES: readonly number[] = [1, 2, 3, 5, 8];
 export type PeekStatusRow = { id: string; name: string; category: StatusCategory };
 export type PeekMemberRow = { memberId: string; displayName: string; status?: string };
 export type PeekLabelRow = { id: string; name: string; color: string };
-/** A project row; `color` tints its glyph (the design's per-project colour) when the app has one. */
-export type PeekProjectRow = { id: string; name: string; color?: string };
+/** A project row; without an icon or a color it is drawn with its default. */
+export type PeekProjectRow = { id: string; name: string; icon?: string; color?: string };
 
 export function peekStatusOptions(statuses: PeekStatusRow[]): ChipOption[] {
   return statuses.map((row) => ({
@@ -149,18 +151,13 @@ export function peekLabelChange(
   return [...labelIds.filter((id) => !listed.has(id) && !chosen.has(id)), ...next];
 }
 
-/** The project glyph (the hexagon of the design), tinted by the project's colour when it has one. */
-function ProjectGlyph({ color }: { color?: string }) {
-  return (
-    <svg width={12} height={12} viewBox="0 0 16 16" aria-hidden fill="none">
-      <path
-        d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2"
-        stroke={color ?? "currentColor"}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+/** The picker option of a project: its icon in its color, then its name. */
+export function projectOption(project: PeekProjectRow): ChipOption {
+  return {
+    value: project.id,
+    label: project.name,
+    icon: <ProjectGlyph {...projectAppearance(project)} />,
+  };
 }
 
 /** "No project", the live projects, and an archived project the issue still names. */
@@ -171,11 +168,7 @@ export function peekProjectOptions(
 ): ChipOption[] {
   return [
     { value: "", label: copy.noProject },
-    ...projects.map((row) => ({
-      value: row.id,
-      label: row.name,
-      icon: <ProjectGlyph color={row.color} />,
-    })),
+    ...projects.map(projectOption),
     ...(current == null || projects.some((row) => row.id === current)
       ? []
       : [{ value: current, label: copy.archivedProject }]),

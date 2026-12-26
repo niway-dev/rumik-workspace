@@ -96,13 +96,15 @@ export function TeamProjects({
       canRead={canRead}
       canManage={canManage && isMember}
       projects={projects.data?.filter((row) => row.scopeKey === scope)}
-      onCreate={(name) =>
+      onCreate={(project) =>
         attempt(() =>
-          createProject({ operationId: newLogicalId(), workspaceId, scopeKey: scope, name }),
+          createProject({ operationId: newLogicalId(), workspaceId, scopeKey: scope, ...project }),
         )
       }
-      onRename={(projectId, name) =>
-        attempt(() => updateProject({ operationId: newLogicalId(), workspaceId, projectId, name }))
+      onUpdate={(projectId, patch) =>
+        attempt(() =>
+          updateProject({ operationId: newLogicalId(), workspaceId, projectId, ...patch }),
+        )
       }
     />
   );

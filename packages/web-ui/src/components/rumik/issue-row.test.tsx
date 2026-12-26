@@ -34,7 +34,7 @@ describe("IssueRow (v5 list row)", () => {
         {...props}
         issueKey={null}
         draft
-        project={{ name: "Core Sync", color: "#6E93C4" }}
+        project={{ name: "Core Sync", icon: "cube", color: "#6E93C4" }}
         subIssues={{ done: 2, total: 3 }}
       />,
     );

@@ -28,6 +28,7 @@ import {
   peekLabelValue,
   peekPriorityOptions,
   peekProjectOptions,
+  type PeekProjectRow,
   peekSprintOptions,
   peekStatusOptions,
   priorityName,
@@ -92,7 +93,7 @@ type Props = {
   statuses: StatusRow[];
   labels: LabelRow[];
   members: MemberRow[];
-  projects: { id: string; name: string }[];
+  projects: PeekProjectRow[];
   /**
    * The team's sprints, open first; the Sprint row is shown only when the team has one or the issue
    * is in one. `null` means the sprints are not readable here, so the row is hidden.

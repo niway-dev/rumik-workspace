@@ -173,6 +173,10 @@ export default defineSchema({
     ...rootFields,
     name: v.string(),
     state: projectStateValidator,
+    /** A `PROJECT_ICON_IDS` id. Absent: the cube. */
+    icon: v.optional(v.string()),
+    /** `#rrggbb`. Absent: clients compute one from the id. */
+    color: v.optional(v.string()),
     leadMemberId: v.optional(v.string()),
     startDate: v.optional(v.string()),
     targetDate: v.optional(v.string()),

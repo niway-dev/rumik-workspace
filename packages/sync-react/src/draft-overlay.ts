@@ -4,6 +4,7 @@
  * a store or the network.
  */
 
+import { projectAppearance, type ProjectAppearance } from "@rumik/domain/constants";
 import type { LocalRow } from "@rumik/domain/repositories";
 
 /** The slice of a `listStatuses` row the board reads. */
@@ -57,8 +58,18 @@ export type DraftOp = {
   patch: unknown;
 };
 
-/** The slice of a `projects` row the board reads: its name. The row has no colour of its own. */
-export type ProjectRow = { id: string; name: string };
+/** The slice of a `projects` row the screens read. Without an icon or a color it has the default. */
+export type ProjectRow = { id: string; name: string; icon?: string; color?: string };
+
+export function toProjectRow(row: LocalRow): ProjectRow {
+  const { name, icon, color } = row.data;
+  return {
+    id: row.id,
+    name: typeof name === "string" ? name : row.id,
+    ...(typeof icon === "string" ? { icon } : {}),
+    ...(typeof color === "string" ? { color } : {}),
+  };
+}
 
 export type BoardInput = {
   teamId: string;
@@ -104,8 +115,8 @@ export type BoardItem = {
   labelIds: string[];
   assigneeMemberId: string | null;
   projectId: string | null;
-  /** The project chip: its name and glyph colour. `null` without a project, or one not readable here. */
-  project: { name: string; color: string } | null;
+  /** The project chip: its name, icon and color. `null` without a project, or one not readable here. */
+  project: ({ name: string } & ProjectAppearance) | null;
   /** The parent issue's title, shown as `› Parent`. `null` without a parent, or one not readable here. */
   parentName: string | null;
   /** Done and total sub-issues (a sub-issue is done when its status is in the completed category). */
@@ -226,27 +237,6 @@ function toItem(
   };
 }
 
-const PROJECT_COLOURS = [
-  "#6C8EEF",
-  "#E0AE5B",
-  "#3FB984",
-  "#D4825A",
-  "#B58BE8",
-  "#5BC0DE",
-  "#E07A8A",
-  "#9BC53D",
-];
-
-/**
- * The glyph colour of a project. The `projects` row has no colour field, so the colour is a stable
- * function of the project id: the same project gets the same colour on every device.
- */
-export function projectColourOf(projectId: string): string {
-  let hash = 0;
-  for (const char of projectId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return PROJECT_COLOURS[hash % PROJECT_COLOURS.length]!;
-}
-
 const bySortKey = (a: { sortKey: string; id: string }, b: { sortKey: string; id: string }) =>
   a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
@@ -359,7 +349,7 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
   });
   // The relations are read from the overlaid rows, so a drafted status or parent shows at once.
   const byId = new Map(overlay.map((entry) => [entry.item.id, entry.item]));
-  const projectNames = new Map((input.projects ?? []).map((row) => [row.id, row.name]));
+  const projectsById = new Map((input.projects ?? []).map((row) => [row.id, row]));
   const progress = new Map<string, { done: number; total: number }>();
   for (const { item, parentIssueId } of overlay) {
     if (parentIssueId === null || parentIssueId === item.id) continue;
@@ -369,16 +359,13 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
     progress.set(parentIssueId, count);
   }
   const live = overlay.map(({ item, parentIssueId }) => {
-    const projectName = item.projectId === null ? undefined : projectNames.get(item.projectId);
+    const project = item.projectId === null ? undefined : projectsById.get(item.projectId);
     const parent =
       parentIssueId === null || parentIssueId === item.id ? undefined : byId.get(parentIssueId);
     const subIssues = progress.get(item.id);
     return {
       ...item,
-      project:
-        item.projectId === null || projectName === undefined
-          ? null
-          : { name: projectName, color: projectColourOf(item.projectId) },
+      project: project === undefined ? null : { name: project.name, ...projectAppearance(project) },
       parentName: parent === undefined ? null : parent.title,
       subIssues: subIssues ?? null,
     };

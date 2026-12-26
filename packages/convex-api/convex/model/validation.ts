@@ -1,3 +1,4 @@
+import { isProjectIconId } from "@rumik/domain/constants";
 import { validateBranchTemplate } from "@rumik/domain/git";
 import { appError } from "../lib/errors";
 
@@ -76,10 +77,18 @@ export function validateTimezone(value: string): string {
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** A label color: `#rrggbb`. */
+/** A label or project color: `#rrggbb`. */
 export function validateColor(value: string, field = "color"): string {
   if (!HEX_COLOR.test(value)) {
     throw appError("VALIDATION", `${field} must be a #rrggbb color`, { field });
+  }
+  return value;
+}
+
+/** A project icon: one of `PROJECT_ICON_IDS`. */
+export function validateProjectIcon(value: string, field = "icon"): string {
+  if (!isProjectIconId(value)) {
+    throw appError("VALIDATION", `${field} must be a known project icon`, { field });
   }
   return value;
 }
