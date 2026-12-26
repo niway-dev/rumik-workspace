@@ -292,7 +292,8 @@
     "createdByMe": "Created by me",
     "pins": "Pins",
     "unreadCount": "{count} unread",
-    "unpublishedDocsCount": "{count, plural, one {# document with unpublished changes} other {# documents with unpublished changes}}"
+    "unpublishedDocsCount": "{count, plural, one {# document with unpublished changes} other {# documents with unpublished changes}}",
+    "trash": "Trash"
   },
   "home": {
     "welcomeBack": "Welcome back",
@@ -2374,6 +2375,8 @@
         "editIssue": "Edit issue",
         "createIssue": "Create issue",
         "archiveIssue": "Archive issue",
+        "deleteIssues": "Delete issues",
+        "restoreIssues": "Restore issues",
         "startDraft": "Start private draft",
         "addToDraft": "Add to private draft",
         "title": "Changes that need attention",
@@ -2952,7 +2955,7 @@
         "region": "Offline edits you can no longer publish",
         "export": "Export Markdown",
         "discard": "Discard",
-        "intro": "{count, plural, one {You lost access to a doc you edited offline. The text is kept on this device until you export or discard it.} other {You lost access to some docs you edited offline. The text is kept on this device until you export or discard it.}}",
+        "intro": "{count, plural, one {A doc you edited offline is no longer available to you (archived, deleted or out of reach). The text is kept on this device until you export or discard it.} other {Some docs you edited offline are no longer available to you (archived, deleted or out of reach). The text is kept on this device until you export or discard it.}}",
         "docLabel": "Offline edits of doc {id}"
       },
       "draft": {
@@ -3314,7 +3317,8 @@
     "commands": {
       "newDoc": "Create new doc",
       "newIssue": "Create new issue",
-      "newNote": "Create new note"
+      "newNote": "Create new note",
+      "openTrash": "Open Trash"
     },
     "docNotCreated": "The doc was not created",
     "loadingWorkspace": "Loading workspace",
@@ -3579,5 +3583,41 @@
       "tooLargeFile": "A file is at most {max} MB",
       "storage": "This workspace's plan holds {limit} of files and {left} is left"
     }
+  },
+  "trash": {
+    "title": "Trash",
+    "viewLabel": "Show",
+    "trashTab": "Trash",
+    "archivedTab": "Archived",
+    "typeFilter": "Filter by type",
+    "allTypes": "Issues and docs",
+    "issues": "Issues",
+    "docs": "Docs",
+    "issue": "Issue",
+    "doc": "Doc",
+    "selectAll": "Select all shown",
+    "select": "Select {label}",
+    "selected": "{count} selected",
+    "restore": "Restore",
+    "delete": "Delete",
+    "restoreToOpen": "Restore to open it",
+    "privateMark": "Private",
+    "readOnly": "Read only: you are not in this team.",
+    "draftKey": "DRAFT",
+    "untitled": "Untitled",
+    "deletedAgo": "{days, plural, =0 {Deleted today} one {Deleted # day ago} other {Deleted # days ago}}",
+    "daysLeft": "{days, plural, one {# day left} other {# days left}}",
+    "archivedAgo": "{days, plural, =0 {Archived today} one {Archived # day ago} other {Archived # days ago}}",
+    "noEditorInTrash": "An item in the Trash has no editor.",
+    "noEditorArchived": "An archived item has no editor.",
+    "emptyTrash": "The Trash is empty.",
+    "emptyArchived": "Nothing is archived.",
+    "emptyFiltered": "Nothing of this type here.",
+    "loading": "Loading…",
+    "stillSyncing": "Still downloading. The list may be incomplete.",
+    "restoreFailed": "{count, plural, one {Could not restore # item:} other {Could not restore # items:}}",
+    "deleteFailed": "{count, plural, one {Could not delete # item:} other {Could not delete # items:}}",
+    "dismiss": "Dismiss",
+    "showMore": "Show more"
   }
 }

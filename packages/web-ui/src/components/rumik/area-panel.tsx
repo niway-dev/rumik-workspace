@@ -17,6 +17,7 @@ import {
   Settings,
   Sun,
   Timer,
+  Trash2,
   UserCheck,
   UserPen,
   UserRound,
@@ -119,6 +120,13 @@ const styles = stylex.create({
   chevron: { color: v5.ink3, flexShrink: 0 },
   children: { display: "flex", flexDirection: "column", gap: "1px" },
   slot: { display: "flex", flex: "1 1 auto", flexDirection: "column", minHeight: 0 },
+  foot: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+    paddingBlock: "4px",
+    paddingInline: "8px",
+  },
   pinWrap: { display: "flex", flexDirection: "column", width: "100%" },
   pinRow: { alignItems: "center", display: "flex", position: "relative", width: "100%" },
   pinError: {
@@ -150,6 +158,7 @@ const ICONS: Record<PanelIcon, ReactNode> = {
   today: <Sun size={14} />,
   week: <CalendarRange size={14} />,
   inbox: <Inbox size={14} />,
+  trash: <Trash2 size={14} />,
   assigned: <UserCheck size={14} />,
   created: <UserPen size={14} />,
   pin: <Pin size={14} />,
@@ -361,6 +370,13 @@ export function AreaPanel({
         </div>
       ) : (
         <div {...stylex.props(styles.slot)}>{slots?.[model.slot] ?? null}</div>
+      )}
+      {model.foot.length === 0 ? null : (
+        <div {...stylex.props(styles.foot)}>
+          {model.foot.map((entry) => (
+            <PanelLinkRow key={entry.id} entry={entry} resolve={resolve} />
+          ))}
+        </div>
       )}
       {stackOnPhone ? <div {...stylex.props(styles.wideOnly)}>{trailing}</div> : trailing}
     </aside>

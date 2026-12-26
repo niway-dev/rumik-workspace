@@ -43,6 +43,10 @@ describe("export-before-purge guard for offline doc drafts", () => {
     await warm(store, 1, { ws: 5, "team:B": 4 });
     await store.putOfflineDraft(draft("d1", "team:B"));
     await store.putOfflineDraft(draft("d2", "ws"));
+    await store.applyBatch({
+      upserts: [{ table: "docs", id: "d2", scopeKey: "ws", rev: 1, data: { id: "d2" } }],
+      deletes: [],
+    });
     loseTeamB(transport);
 
     await engine.syncOnce();
@@ -73,6 +77,37 @@ describe("export-before-purge guard for offline doc drafts", () => {
     expect(await store.listRows("issues", { scopeKey: "team:B" })).toEqual([]);
     expect(await store.getOfflineDraft("d1")).not.toBeNull();
     expect((await engine.listOrphanedDrafts()).map((d) => d.docId)).toEqual(["d1"]);
+  });
+
+  it("reports a held scope's draft once its doc is archived, deleted or gone", async () => {
+    const { store, engine } = setup();
+    await warm(store, 1, { ws: 5 });
+    for (const id of ["live", "deleted", "gone"]) await store.putOfflineDraft(draft(id, "ws"));
+    const doc = (id: string, data: Record<string, unknown>) => ({
+      table: "docs",
+      id,
+      scopeKey: "ws",
+      rev: 1,
+      data: { id, ...data },
+    });
+    await store.applyBatch({
+      upserts: [doc("live", {}), doc("deleted", { archivedAt: 9, deletedAt: 9 })],
+      deletes: [],
+    });
+
+    expect((await engine.listOrphanedDrafts()).map((d) => d.docId).sort()).toEqual([
+      "deleted",
+      "gone",
+    ]);
+  });
+
+  it("proves nothing about a doc before its scope has a cursor", async () => {
+    const { store, engine } = setup();
+    await warm(store, 1, { ws: 5 });
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", "team:C"] });
+    await store.putOfflineDraft(draft("d3", "team:C"));
+
+    expect(await engine.listOrphanedDrafts()).toEqual([]);
   });
 
   it("lists no orphan before the first sync wrote the access state", async () => {

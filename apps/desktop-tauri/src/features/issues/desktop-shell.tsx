@@ -79,6 +79,7 @@ import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { DesktopInboxScreen } from "@/features/inbox/desktop-inbox-screen";
 import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
+import { DesktopTrashScreen } from "@/features/trash/desktop-trash-screen";
 import { HomePanelSource, NO_HOME_PANEL } from "@/features/nav/home-panel-source";
 import {
   DesktopUnpublishedStrip,
@@ -155,6 +156,20 @@ const PLUS_GLYPH = (
     strokeLinecap="round"
   >
     <path d="M8 3v10M3 8h10" />
+  </svg>
+);
+
+const TRASH_GLYPH = (
+  <svg
+    width={15}
+    height={15}
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+  >
+    <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1l.5-8" />
   </svg>
 );
 
@@ -505,6 +520,7 @@ function DesktopShellBody() {
       members: tShell("members"),
       integrations: tSidebar("integrations"),
       usageAndQuotas: tSidebar("usageAndQuotas"),
+      trash: tSidebar("trash"),
     },
   });
 
@@ -708,6 +724,12 @@ function DesktopShellBody() {
               icon: PLUS_GLYPH,
               run: createNote,
             },
+            {
+              id: "open-trash",
+              label: tShell("commands.openTrash"),
+              icon: TRASH_GLYPH,
+              run: () => openPlace({ kind: "trash" }),
+            },
           ]}
           shortcuts={desktopShortcuts(tShortcuts)}
           useResults={useDesktopMenuResults}
@@ -827,6 +849,12 @@ function DesktopShellBody() {
                 selectedSprintId={calendarSprintId}
                 onSelect={setCalendarSprintId}
               />
+            )
+          ) : location?.kind === "trash" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+            ) : (
+              <DesktopTrashScreen key={active?.tab.id} workspaceId={workspace.id} />
             )
           ) : shellLoading ? (
             // Settings and Home are checked first on purpose: see "first launch shows skeletons"

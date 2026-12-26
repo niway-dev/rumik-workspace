@@ -17,6 +17,7 @@ export function useTabWords(): TabWords {
       inbox: tSidebar("inbox"),
       home: tSidebar("home"),
       calendar: tSidebar("calendar"),
+      trash: tSidebar("trash"),
       workspace: tSidebar("workspace"),
       overview: tSidebar("overview"),
       today: tSidebar("today"),

@@ -213,8 +213,8 @@ export const DOCS_COPY = {
     export: "Export Markdown",
     discard: "Discard",
     intro: plural(
-      "You lost access to a doc you edited offline. The text is kept on this device until you export or discard it.",
-      "You lost access to some docs you edited offline. The text is kept on this device until you export or discard it.",
+      "A doc you edited offline is no longer available to you (archived, deleted or out of reach). The text is kept on this device until you export or discard it.",
+      "Some docs you edited offline are no longer available to you (archived, deleted or out of reach). The text is kept on this device until you export or discard it.",
     ),
     docLabel: msg("Offline edits of doc {id}"),
   },

@@ -24,7 +24,12 @@ export {
   useReplicaDraft,
 } from "./replica-draft";
 export type { DraftServer, DraftTarget, OpenChangesetView, ReplicaDraft } from "./replica-draft";
-export { ISSUE_WRITE_REASON_COPY, createIssueWrites, isLive } from "./issue-writes";
+export {
+  ISSUE_WRITE_REASON_COPY,
+  createIssueTrashWrites,
+  createIssueWrites,
+  isLive,
+} from "./issue-writes";
 export type {
   CreateIssueWritesInput,
   IssueCreateValues,
@@ -32,9 +37,19 @@ export type {
   IssueWriteNotQueuedReason,
   IssueWriteResult,
   IssueWriteServer,
+  IssueTrashWrites,
   IssueWriteTarget,
   IssueWrites,
 } from "./issue-writes";
+export {
+  TRASH_OFFLINE_DRAFT_REASON,
+  TRASH_OFFLINE_REASON,
+  createTrashActions,
+  readTrash,
+  useTrash,
+  useTrashActions,
+} from "./trash";
+export type { TrashActions, TrashDocServer, TrashSnapshot } from "./trash";
 export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
 export type { MoveGuardItem } from "./board-moves";
 export {

@@ -39,8 +39,9 @@ export type OrphanedDraftsCopy = {
 };
 
 /**
- * Offline edits whose doc the member can no longer reach (they left the scope). The text exists
- * only on this device, so it is kept until the member exports or discards it.
+ * Offline edits the member can no longer publish: they left the scope, or the doc or note was
+ * archived, deleted or never accepted. The text exists only on this device, so it is kept until
+ * the member exports or discards it.
  */
 export function OrphanedDraftsNotice({
   items,

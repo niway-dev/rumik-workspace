@@ -77,6 +77,7 @@ describe("every desktop location kind belongs to an area", () => {
     team: true,
     sprints: true,
     calendar: true,
+    trash: true,
   };
 
   it("maps each kind, with the areas the design names", () => {
@@ -96,6 +97,7 @@ describe("every desktop location kind belongs to an area", () => {
       team: "issues",
       sprints: "issues",
       calendar: "calendar",
+      trash: "issues",
     });
   });
 });

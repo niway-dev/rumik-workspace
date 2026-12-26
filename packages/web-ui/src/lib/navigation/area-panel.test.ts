@@ -107,6 +107,20 @@ describe("buildAreaPanel", () => {
     expect(build({ area: "home" }).slot).toBeNull();
   });
 
+  it.each(["issues", "docs"] as const)("%s has Trash at the foot, in both apps", (area) => {
+    for (const app of ["web", "desktop"] as const) {
+      expect(build({ area, app }).foot).toMatchObject([
+        { label: "Trash", target: { kind: "trash" } },
+      ]);
+    }
+  });
+
+  it("no other area has a foot", () => {
+    for (const area of ["home", "inbox", "notes", "calendar", "settings"] as const) {
+      expect(build({ area }).foot).toEqual([]);
+    }
+  });
+
   it("Calendar lists the member's teams", () => {
     expect(labels(build({ area: "calendar" }))).toEqual(["Teams", "Engineering", "Design"]);
   });

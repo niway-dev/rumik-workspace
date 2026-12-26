@@ -118,6 +118,8 @@ export function panelTargetOfLocation(
       return calendarSprintId === null
         ? null
         : { kind: "calendar-sprint", sprintId: calendarSprintId };
+    case "trash":
+      return { kind: "trash" };
   }
 }
 
@@ -179,6 +181,8 @@ export function placeOfPanelTarget(
       return { kind: "my-day", view: "this-week" };
     case "inbox":
       return { kind: "inbox" };
+    case "trash":
+      return { kind: "trash" };
     case "workspace-docs":
       return { kind: "docs", docId: null, tab: "editor" };
     case "team-docs":

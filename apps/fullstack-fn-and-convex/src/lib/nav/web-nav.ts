@@ -35,6 +35,7 @@ export function panelTargetOfPath(
     [`${base}/today`]: { kind: "today" },
     [`${base}/this-week`]: { kind: "this-week" },
     [`${base}/inbox`]: { kind: "inbox" },
+    [`${base}/trash`]: { kind: "trash" },
     [`${base}/docs`]: { kind: "workspace-docs" },
     [`${base}/workspace`]: { kind: "workspace" },
     [`${base}/teams`]: { kind: "teams" },

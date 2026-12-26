@@ -64,6 +64,8 @@ const NAMES = {
   "issues:updateIssue": "editIssue",
   "issues:createIssue": "createIssue",
   "issues:archiveIssue": "archiveIssue",
+  "issues:deleteIssues": "deleteIssues",
+  "issues:restoreIssues": "restoreIssues",
   "changesets:createChangeset": "startDraft",
   "changesets:appendChangesetOp": "addToDraft",
 } as const satisfies Record<string, keyof Words>;

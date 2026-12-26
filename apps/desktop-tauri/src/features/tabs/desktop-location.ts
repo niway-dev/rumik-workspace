@@ -49,7 +49,9 @@ export type DesktopLocation =
   /** A team's sprints: create, edit, close and archive them. */
   | { kind: "sprints"; teamId: string }
   /** Calendar: every team's sprints on shared dates. One place per window, so it holds no fields. */
-  | { kind: "calendar" };
+  | { kind: "calendar" }
+  /** Trash: the deleted and archived issues and docs. One place per window, so it holds no fields. */
+  | { kind: "trash" };
 
 /**
  * What identifies a place for the entry points that deduplicate (sidebar, search, Settings): an
@@ -63,6 +65,7 @@ export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "home")
     return location.filter === undefined ? "home" : `home:${location.filter}`;
   if (location.kind === "calendar") return "calendar";
+  if (location.kind === "trash") return "trash";
   if (location.kind === "workspace") return "workspace";
   if (location.kind === "team") return `overview:${location.teamId}`;
   if (location.kind === "sprints") return `sprints:${location.teamId}`;
@@ -92,6 +95,7 @@ export function rootKey(location: DesktopLocation): string {
   if (location.kind === "inbox") return "inbox";
   if (location.kind === "home") return "home";
   if (location.kind === "calendar") return "calendar";
+  if (location.kind === "trash") return "trash";
   if (location.kind === "workspace") return "workspace";
   if (location.kind === "team") return `overview:${location.teamId}`;
   if (location.kind === "sprints") return `sprints:${location.teamId}`;
@@ -116,6 +120,7 @@ export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
     return a.kind === "home" && b.kind === "home" && a.filter === b.filter;
   }
   if (a.kind === "calendar" || b.kind === "calendar") return a.kind === b.kind;
+  if (a.kind === "trash" || b.kind === "trash") return a.kind === b.kind;
   if (a.kind === "workspace" || b.kind === "workspace") return a.kind === b.kind;
   if (a.kind === "sprints" || b.kind === "sprints") {
     return a.kind === "sprints" && b.kind === "sprints" && a.teamId === b.teamId;
@@ -167,6 +172,7 @@ export function parseLocation(value: unknown): DesktopLocation | null {
       : { kind: "home" };
   }
   if (record.kind === "calendar") return { kind: "calendar" };
+  if (record.kind === "trash") return { kind: "trash" };
   if (record.kind === "workspace") return { kind: "workspace" };
   if (record.kind === "team") {
     return typeof record.teamId === "string" && record.teamId !== ""

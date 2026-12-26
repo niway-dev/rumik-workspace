@@ -22,6 +22,7 @@ import {
   Settings,
   Sun,
   Timer,
+  Trash2,
   UserCheck,
   UserPen,
   UserRound,
@@ -940,6 +941,7 @@ const PANEL_ICONS: Record<PanelIcon, ReactNode> = {
   members: <Users size={13} />,
   integrations: <Plug size={13} />,
   usage: <Gauge size={13} />,
+  trash: <Trash2 size={13} />,
 };
 
 function PreviewRail({ area, app }: { area: AreaId; app: AppId }) {

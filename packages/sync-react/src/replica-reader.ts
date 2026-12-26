@@ -36,7 +36,7 @@ function tablesOfKey(key: string): readonly string[] | undefined {
     case "drafts":
       return [OFFLINE_DRAFTS_TABLE];
     case "orphans":
-      return [ACCESS_TABLE, OFFLINE_DRAFTS_TABLE];
+      return [ACCESS_TABLE, CURSORS_TABLE, OFFLINE_DRAFTS_TABLE, "docs"];
     case "noteDrafts":
       return [OFFLINE_NOTE_DRAFTS_TABLE];
     case "noteOrphans":

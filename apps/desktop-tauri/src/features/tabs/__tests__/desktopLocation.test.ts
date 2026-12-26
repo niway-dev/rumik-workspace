@@ -326,6 +326,24 @@ describe("the calendar location", () => {
   });
 });
 
+describe("the trash location", () => {
+  const trash: DesktopLocation = { kind: "trash" };
+
+  it("is one place per window, apart from every other kind", () => {
+    expect(dedupKey(trash)).toBe("trash");
+    expect(rootKey(trash)).toBe("trash");
+    expect(sameLocation(trash, { kind: "trash" })).toBe(true);
+    expect(sameLocation(trash, { kind: "calendar" })).toBe(false);
+    expect(sameLocation({ kind: "home" }, trash)).toBe(false);
+    expect(sameLocation(trash, team("t1"))).toBe(false);
+  });
+
+  it("round-trips through parseLocation and drops unknown fields", () => {
+    expect(parseLocation({ kind: "trash" })).toEqual(trash);
+    expect(parseLocation({ kind: "trash", teamId: "t1", extra: 1 })).toEqual(trash);
+  });
+});
+
 describe("Home's filter", () => {
   const home = (filter?: "assigned" | "created"): DesktopLocation =>
     filter === undefined ? { kind: "home" } : { kind: "home", filter };

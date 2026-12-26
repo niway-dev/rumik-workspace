@@ -11,6 +11,8 @@ export type OutboxFn =
   | "issues:createIssue"
   | "issues:updateIssue"
   | "issues:archiveIssue"
+  | "issues:deleteIssues"
+  | "issues:restoreIssues"
   | "views:createView"
   | "views:updateView"
   | "views:moveView"
@@ -31,6 +33,8 @@ const KNOWN: Record<OutboxFn, true> = {
   "issues:createIssue": true,
   "issues:updateIssue": true,
   "issues:archiveIssue": true,
+  "issues:deleteIssues": true,
+  "issues:restoreIssues": true,
   "views:createView": true,
   "views:updateView": true,
   "views:moveView": true,
@@ -84,6 +88,9 @@ export function deriveTargets(
     case "issues:updateIssue":
     case "issues:archiveIssue":
       return root("issue", args.issueId);
+    case "issues:deleteIssues":
+    case "issues:restoreIssues":
+      return Array.isArray(args.issueIds) ? args.issueIds.flatMap((id) => root("issue", id)) : [];
     case "views:createView":
     case "views:updateView":
     case "views:moveView":

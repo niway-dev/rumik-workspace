@@ -1,6 +1,6 @@
 import type { SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
-import { newLogicalId } from "@rumik/domain/scope";
+import { MAX_TRASH_BATCH, newLogicalId } from "@rumik/domain/scope";
 import { STATUS_CATEGORIES, type StatusCategory } from "@rumik/domain/views";
 import {
   buildCreateIssueRow,
@@ -78,7 +78,19 @@ export type IssueWrites = {
   updateDraft(issue: IssueWriteTarget, patch: Record<string, unknown>): Promise<IssueWriteResult>;
   archive(issue: IssueWriteTarget): Promise<IssueWriteResult>;
   move(issue: IssueWriteTarget, toTeamId: string): Promise<IssueWriteResult>;
+} & IssueTrashWrites;
+
+export type IssueTrashWrites = {
+  /** Moves the issues to the Trash. */
+  deleteIssues(issueIds: readonly string[]): Promise<IssueWriteResult>;
+  /** Brings the issues back from the Trash or the archive. */
+  restoreIssues(issueIds: readonly string[]): Promise<IssueWriteResult>;
 };
+
+export type CreateIssueTrashWritesInput = Pick<
+  CreateIssueWritesInput,
+  "engine" | "workspaceId" | "newId" | "now"
+> & { store: Pick<ILocalStore, "getRow"> };
 
 const isStatusCategory = (value: unknown): value is StatusCategory =>
   (STATUS_CATEGORIES as readonly unknown[]).includes(value);
@@ -111,6 +123,70 @@ function toCreateIssueInput(teamId: string, values: IssueCreateValues): CreateIs
   };
 }
 
+/**
+ * Delete and restore of any number of issues: one outbox item per scope and per
+ * `MAX_TRASH_BATCH` issues, each changing all of its rows at once. They need no team context, so
+ * the Trash uses them directly.
+ */
+export function createIssueTrashWrites(deps: CreateIssueTrashWritesInput): IssueTrashWrites {
+  const { engine, store, workspaceId, newId = newLogicalId, now = Date.now } = deps;
+
+  async function run(
+    fn: "issues:deleteIssues" | "issues:restoreIssues",
+    issueIds: readonly string[],
+  ): Promise<IssueWriteResult> {
+    if (workspaceId === null) return { ok: false, reason: "no-workspace" };
+    const deleting = fn === "issues:deleteIssues";
+    try {
+      const read = await Promise.all(
+        [...new Set(issueIds)].map((id) => store.getRow("issues", id)),
+      );
+      const rows = read.filter((row) => row !== null);
+      if (rows.length === 0) return { ok: false, reason: "missing-issue" };
+      const byScope = new Map<string, LocalRow[]>();
+      for (const row of rows) {
+        // Already where the call would put it: queueing it would only change the local clock.
+        const done = deleting
+          ? row.data.deletedAt !== undefined
+          : row.data.deletedAt === undefined && isLive(row);
+        if (done) continue;
+        const scoped = byScope.get(row.scopeKey);
+        if (scoped === undefined) byScope.set(row.scopeKey, [row]);
+        else scoped.push(row);
+      }
+      const timestamp = now();
+      for (const [scopeKey, scoped] of byScope) {
+        for (let start = 0; start < scoped.length; start += MAX_TRASH_BATCH) {
+          const chunk = scoped.slice(start, start + MAX_TRASH_BATCH);
+          await engine.write({
+            fn,
+            args: { workspaceId, issueIds: chunk.map((row) => row.id) },
+            scopeKey,
+            operationId: newId(),
+            optimisticRows: chunk.map((row) =>
+              buildUpdateIssueRow(
+                row,
+                deleting
+                  ? { archivedAt: row.data.archivedAt ?? timestamp, deletedAt: timestamp }
+                  : { archivedAt: null, deletedAt: null },
+                timestamp,
+              ),
+            ),
+          });
+        }
+      }
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, reason: "failed", error };
+    }
+  }
+
+  return {
+    deleteIssues: (issueIds) => run("issues:deleteIssues", issueIds),
+    restoreIssues: (issueIds) => run("issues:restoreIssues", issueIds),
+  };
+}
+
 export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
   const {
     engine,
@@ -129,6 +205,8 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
   } = deps;
 
   return {
+    ...createIssueTrashWrites({ engine, store, workspaceId, newId, now }),
+
     async create(values) {
       if (workspaceId === null) return { ok: false, reason: "no-workspace" };
       if (requireMemberId && memberId === "") return { ok: false, reason: "no-member" };

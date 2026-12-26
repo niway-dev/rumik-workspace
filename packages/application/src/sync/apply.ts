@@ -190,7 +190,8 @@ type HeadEntry = NonNullable<LocalBatch["childHeads"]>[number];
  * - cursors: the last operation of each scope;
  * - child heads: stores run `childHeadDeletes` before `childHeads`, so a head set before a delete
  *   of its root is dropped here and one set after it is kept;
- * - hydration: once per root, the last scope wins (`INSERT OR REPLACE`).
+ * - hydration: once per root, the last scope wins (`INSERT OR REPLACE`). A root that then exits
+ *   the scope that queued it is not fetched: it was purged, or moved and re-entered elsewhere.
  */
 export function applyPage(
   scopes: readonly PageScope[],
@@ -228,6 +229,12 @@ export function applyPage(
     for (const head of batch.childHeads ?? []) heads.set(`${head.rootId}:${head.child}`, head);
     for (const entry of batch.hydrate ?? [])
       hydrate.set(`${entry.rootKind}:${entry.rootId}`, entry);
+    if (feedOp.kind === "exit" && isRootEntity(feedOp)) {
+      const key = `${feedOp.rootKind}:${feedOp.rootId}`;
+      if (hydrate.get(key)?.scopeKey === (feedOp.fromScopeKey ?? feedOp.scopeKey)) {
+        hydrate.delete(key);
+      }
+    }
     if (batch.cursor !== undefined) cursors.set(batch.cursor.scopeKey, batch.cursor.seq);
     if (result.unknown) unknown += 1;
   }
