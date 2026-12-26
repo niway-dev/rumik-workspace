@@ -14,6 +14,7 @@ import { popupStyles, usePopupLayer } from "@/components/ui/popup";
 
 const styles = stylex.create({
   icon: {
+    display: "block",
     height: "1rem",
     width: "1rem",
   },
@@ -28,11 +29,8 @@ const styles = stylex.create({
     width: "0.875rem",
   },
   indicatorEnd: {
-    bottom: 0,
-    height: "auto",
     insetInlineEnd: "0.5rem",
     insetInlineStart: "auto",
-    top: 0,
   },
   item: {
     transition: "background-color 0.1s ease, color 0.1s ease",
