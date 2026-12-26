@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import {
   appError,
+  docWriteErrorMessage,
   errorCopy,
   errorData,
   errorMessage,
@@ -152,6 +153,38 @@ describe("uploadErrorMessage", () => {
     });
     expect(uploadErrorMessage(own)).toBe("Only PNG, JPEG, GIF and WebP images can be added.");
     expect(uploadErrorMessage(new TypeError("Failed to fetch"))).toBe(
+      "Something went wrong. Try again.",
+    );
+  });
+});
+
+describe("docWriteErrorMessage", () => {
+  it("shows the message of a refused folder write", () => {
+    expect(
+      docWriteErrorMessage(
+        appError("VALIDATION", "A folder cannot move into itself", { field: "parentFolderId" }),
+      ),
+    ).toBe("A folder cannot move into itself");
+    expect(docWriteErrorMessage(appError("VALIDATION", "Folders nest at most 8 levels"))).toBe(
+      "Folders nest at most 8 levels",
+    );
+    expect(docWriteErrorMessage(appError("CONFLICT", "The folder is archived"))).toBe(
+      "The folder is archived",
+    );
+  });
+
+  it("keeps a mapped reason and the code's copy for other errors", () => {
+    expect(
+      docWriteErrorMessage(
+        appError("CONFLICT", "A folder with this name already exists here", {
+          reason: "folderName",
+        }),
+      ),
+    ).toBe("A folder with this name already exists here.");
+    expect(docWriteErrorMessage(appError("FORBIDDEN", "raw"))).toBe(
+      "You don't have permission to do that.",
+    );
+    expect(docWriteErrorMessage(new TypeError("Failed to fetch"))).toBe(
       "Something went wrong. Try again.",
     );
   });

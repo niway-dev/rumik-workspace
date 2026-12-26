@@ -41,9 +41,10 @@ const ref = {
   moveDoc: makeFunctionReference<"mutation", Write & { docId: string; folderId: string | null }>(
     "docs:moveDoc",
   ),
-  updateFolder: makeFunctionReference<"mutation", Write & { folderId: string; name: string }>(
-    "docFolders:updateDocFolder",
-  ),
+  updateFolder: makeFunctionReference<
+    "mutation",
+    Write & { folderId: string; name?: string; parentFolderId?: string | null }
+  >("docFolders:updateDocFolder"),
   archiveFolder: makeFunctionReference<"mutation", Write & { folderId: string }>(
     "docFolders:archiveDocFolder",
   ),
@@ -82,6 +83,14 @@ export function useDocRowActions(input: UseDocRowActionsInput) {
       onRenameFolder: (folderId: string, name: string) =>
         orThrow(() =>
           latest.current.client.mutation(ref.updateFolder, { ...base(), folderId, name }),
+        ),
+      onMoveFolder: (folderId: string, parentFolderId: string | null) =>
+        orReport(() =>
+          latest.current.client.mutation(ref.updateFolder, {
+            ...base(),
+            folderId,
+            parentFolderId,
+          }),
         ),
       onDeleteFolder: (folderId: string) =>
         orReport(() => latest.current.client.mutation(ref.archiveFolder, { ...base(), folderId })),

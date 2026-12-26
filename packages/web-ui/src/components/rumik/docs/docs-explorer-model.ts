@@ -1,4 +1,8 @@
-import type { DocsExplorerSectionView, DocTreeNodeView } from "./docs-explorer-sidebar";
+import type {
+  DocFolderRef,
+  DocsExplorerSectionView,
+  DocTreeNodeView,
+} from "./docs-explorer-sidebar";
 import { DOCS_COPY } from "../../../lib/copy/docs";
 import type { Localized } from "../../../lib/copy/messages";
 
@@ -60,6 +64,8 @@ export type ExplorerGroup = {
   name: string;
   /** Where its `+` and New folder file. Not used by `shared`, which is read-only. */
   scopeKey: string;
+  /** The scope's live folders as rows, when the host provides them. */
+  folders?: DocFolderRef[];
   /** Who can see its docs. */
   tip: string;
   nodes: DocTreeNodeView[];
@@ -107,6 +113,7 @@ export function arrangeExplorerSections(
         name: words.private,
         scopeKey: section.scopeKey,
         tip: words.onlyYou,
+        ...(section.folders === undefined ? {} : { folders: section.folders }),
         nodes: section.nodes,
       }),
     ),
@@ -118,6 +125,7 @@ export function arrangeExplorerSections(
         name: teamName(section),
         scopeKey: section.scopeKey,
         tip: words.teamTip({ name: teamName(section) }),
+        ...(section.folders === undefined ? {} : { folders: section.folders }),
         nodes: section.nodes,
       }),
     ),
@@ -129,6 +137,7 @@ export function arrangeExplorerSections(
         name: words.workspace,
         scopeKey: section.scopeKey,
         tip: words.workspaceTip,
+        ...(section.folders === undefined ? {} : { folders: section.folders }),
         nodes: section.nodes,
       }),
     ),

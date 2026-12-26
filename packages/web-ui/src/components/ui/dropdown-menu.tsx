@@ -3,7 +3,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -27,6 +27,10 @@ const styles = stylex.create({
     position: "absolute",
     width: "0.875rem",
   },
+  indicatorEnd: {
+    insetInlineEnd: "0.5rem",
+    insetInlineStart: "auto",
+  },
   item: {
     transition: "background-color 0.1s ease, color 0.1s ease",
   },
@@ -38,6 +42,9 @@ const styles = stylex.create({
   },
   itemIndented: {
     paddingInlineStart: "2rem",
+  },
+  itemIndentedEnd: {
+    paddingInlineEnd: "2rem",
   },
   itemInset: {
     paddingInlineStart: "2rem",
@@ -51,13 +58,9 @@ const styles = stylex.create({
     overflowY: "auto",
     padding: "5px",
   },
-  radioDot: {
-    fill: "currentColor",
-    height: "0.5rem",
-    width: "0.5rem",
-  },
   shortcut: {
     color: v5.ink3,
+    fontFamily: v5.fontMono,
     fontSize: typeScale.small,
     marginInlineStart: "auto",
   },
@@ -177,11 +180,16 @@ const DropdownMenuCheckboxItem = ({
   className,
   style,
   children,
+  indicatorSide = "start",
   ...props
 }: Omit<React.ComponentProps<typeof MenuPrimitive.CheckboxItem>, "className"> & {
   className?: string;
+  indicatorSide?: "start" | "end";
 }) => {
-  const indicator = stylex.props(styles.indicatorWrap);
+  const indicator = stylex.props(
+    styles.indicatorWrap,
+    indicatorSide === "end" && styles.indicatorEnd,
+  );
   const icon = stylex.props(styles.icon);
   return (
     <MenuPrimitive.CheckboxItem
@@ -190,7 +198,7 @@ const DropdownMenuCheckboxItem = ({
         stylex.props(
           popupStyles.option,
           styles.item,
-          styles.itemIndented,
+          indicatorSide === "end" ? styles.itemIndentedEnd : styles.itemIndented,
           state.highlighted && popupStyles.optionHighlighted,
           state.disabled && popupStyles.optionDisabled,
           customClassName(className),
@@ -213,11 +221,17 @@ const DropdownMenuRadioItem = ({
   className,
   style,
   children,
+  indicatorSide = "start",
   ...props
 }: Omit<React.ComponentProps<typeof MenuPrimitive.RadioItem>, "className"> & {
   className?: string;
+  indicatorSide?: "start" | "end";
 }) => {
-  const indicator = stylex.props(styles.indicatorWrap);
+  const indicator = stylex.props(
+    styles.indicatorWrap,
+    indicatorSide === "end" && styles.indicatorEnd,
+  );
+  const icon = stylex.props(styles.icon);
   return (
     <MenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
@@ -225,7 +239,7 @@ const DropdownMenuRadioItem = ({
         stylex.props(
           popupStyles.option,
           styles.item,
-          styles.itemIndented,
+          indicatorSide === "end" ? styles.itemIndentedEnd : styles.itemIndented,
           state.highlighted && popupStyles.optionHighlighted,
           state.disabled && popupStyles.optionDisabled,
           customClassName(className),
@@ -236,7 +250,7 @@ const DropdownMenuRadioItem = ({
     >
       <span className={indicator.className} style={indicator.style}>
         <MenuPrimitive.RadioItemIndicator>
-          <CircleIcon {...stylex.props(styles.radioDot)} />
+          <CheckIcon className={icon.className} style={icon.style} />
         </MenuPrimitive.RadioItemIndicator>
       </span>
       {children}
@@ -311,6 +325,7 @@ const DropdownMenuSubTrigger = ({
           styles.item,
           inset && styles.itemInset,
           state.highlighted && popupStyles.optionHighlighted,
+          state.disabled && popupStyles.optionDisabled,
           customClassName(className),
         ).className
       }

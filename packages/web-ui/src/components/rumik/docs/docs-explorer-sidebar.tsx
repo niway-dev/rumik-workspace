@@ -314,6 +314,8 @@ export function folderIdsAbove(nodes: DocTreeNodeView[], docId: string): string[
   return [];
 }
 
+export type DocFolderRef = { id: string; name: string; parentFolderId?: string };
+
 export type DocsExplorerSectionView = {
   kind: "workspace" | "team" | "shared" | "drafts";
   /** The uppercase label: `WORKSPACE`, a team key, `SHARED WITH <KEY>`, `PRIVATE`. */
@@ -321,6 +323,8 @@ export type DocsExplorerSectionView = {
   scopeKey: string;
   /** The team's name, on a team section and on a shared section (the grantee team). */
   teamName?: string;
+  /** The scope's live folders as rows, so menus do not read the rendered (possibly compact) tree. */
+  folders?: DocFolderRef[];
   nodes: DocTreeNodeView[];
 };
 
@@ -422,9 +426,30 @@ type TreeProps = {
   drafts: boolean;
   rowActions: DocsRowActions | undefined;
   sections: DocsExplorerSectionView[];
+  folders: DocFolderRef[];
   renaming: string | null;
   setRenaming(rowKey: string | null): void;
 };
+
+/** The section's raw folders; a rendered compact chain still maps back to its real rows. */
+function rawFoldersOf(nodes: DocTreeNodeView[], parentId?: string): DocFolderRef[] {
+  const out: DocFolderRef[] = [];
+  for (const node of nodes) {
+    if (node.kind !== "folder") continue;
+    const chain = node.chain ?? [{ id: node.id, name: node.label }];
+    let parent = parentId;
+    for (const link of chain) {
+      out.push({
+        id: link.id,
+        name: link.name,
+        ...(parent === undefined ? {} : { parentFolderId: parent }),
+      });
+      parent = link.id;
+    }
+    out.push(...rawFoldersOf(node.children, node.id));
+  }
+  return out;
+}
 
 function useRowFocus(renaming: string | null) {
   const rows = useRef(new Map<string, HTMLElement>());
@@ -448,7 +473,7 @@ function useRowFocus(renaming: string | null) {
 function Tree(props: TreeProps) {
   const copy = useUiCopy().docs.explorer;
   const words = useUiCopy().docs.rows;
-  const { nodes, scopeKey, level, selectedDocId, collapsed, toggle, onSelectDoc } = props;
+  const { nodes, scopeKey, folders, level, selectedDocId, collapsed, toggle, onSelectDoc } = props;
   const { rowActions, renaming, setRenaming } = props;
   const rowFocus = useRowFocus(renaming);
   const [menuRow, setMenuRow] = useState<string | null>(null);
@@ -474,6 +499,7 @@ function Tree(props: TreeProps) {
               : () =>
                   folderMenuEntries({
                     folder: node,
+                    folders,
                     scopeKey,
                     actions: rowActions,
                     words,
@@ -678,7 +704,7 @@ type SectionProps = {
   /** The keyboard is there: a section that mounts again must not take it a second time. */
   onFocusTaken(): void;
   onExplainScopes: (() => void) | undefined;
-  tree: Omit<TreeProps, "nodes" | "scopeKey" | "level" | "writable" | "drafts">;
+  tree: Omit<TreeProps, "nodes" | "scopeKey" | "level" | "writable" | "drafts" | "folders">;
 };
 
 function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: SectionProps) {
@@ -753,6 +779,7 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
         <Tree
           {...tree}
           nodes={group.nodes}
+          folders={group.folders ?? rawFoldersOf(group.nodes)}
           scopeKey={group.scopeKey}
           level={0}
           writable={writable}

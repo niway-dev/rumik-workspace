@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useDocDelete, useDocRowActions, type DocsExplorer } from "@rumik/sync-react";
 import { DocDeleteDialog, toastRemoved, toastUndoFailed } from "@rumik/web-ui";
 
-import { errorMessage } from "@/lib/convex-errors";
+import { docWriteErrorMessage, errorMessage } from "@/lib/convex-errors";
 import { parseDocsSearch } from "@/lib/docs/docs-nav";
 import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
 import { useOnline } from "@/lib/docs/use-online";
@@ -49,7 +49,7 @@ export function useDocRowMenus({
     explorer,
     online,
     deletes,
-    describeError: errorMessage,
+    describeError: docWriteErrorMessage,
     onFailed: (message) => toast.error(message),
   });
   return { rowActions, dialog: <DocDeleteDialog {...deletes.confirm} /> };

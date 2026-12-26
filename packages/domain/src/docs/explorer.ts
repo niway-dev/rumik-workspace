@@ -1,5 +1,8 @@
 import { compareSortKeys } from "../sync/sort-key";
 
+/** Deepest folder nesting the docs bank accepts; shared with the server's validation. */
+export const MAX_FOLDER_DEPTH = 8;
+
 /** A `docFolders` row as the replica holds it (only what the tree needs). */
 export type DocFolderRow = {
   id: string;

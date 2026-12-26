@@ -1,4 +1,7 @@
+import { MAX_FOLDER_DEPTH } from "@rumik/domain/docs";
 import { appError } from "./errors";
+
+export { MAX_FOLDER_DEPTH };
 
 /**
  * Validation of the names a docs bank holds: folder names (which become directory names in the
@@ -7,7 +10,6 @@ import { appError } from "./errors";
  */
 
 export const MAX_FOLDER_NAME = 80;
-export const MAX_FOLDER_DEPTH = 8;
 export const MAX_DOC_TITLE = 200;
 export const MAX_SLUG_LENGTH = 80;
 export const MAX_DOC_TAGS = 12;

@@ -537,7 +537,15 @@ export {
   issueMenuEntries,
 } from "./components/rumik/issue-actions-menu";
 export { RowContextMenu, RowMenuButton } from "./components/rumik/row-menu";
-export type { MenuEntry, MenuItemEntry, MenuSubmenuEntry } from "./components/rumik/row-menu";
+export type {
+  MenuCheckOption,
+  MenuChecksEntry,
+  MenuChoiceEntry,
+  MenuChoiceOption,
+  MenuEntry,
+  MenuItemEntry,
+  MenuSubmenuEntry,
+} from "./components/rumik/row-menu";
 export { useSheetPresence } from "./components/ui/sheet-presence";
 export type { SheetPresence } from "./components/ui/sheet-presence";
 export { IssuePeekHeader } from "./components/rumik/issue-peek-header";
@@ -708,6 +716,7 @@ import "./stylex.css";
 // import "./components/markdown-content.css";
 export { DocsExplorerSidebar } from "./components/rumik/docs/docs-explorer-sidebar";
 export type {
+  DocFolderRef,
   DocTreeNodeView,
   DocsExplorerSectionView,
   DocsExplorerSidebarProps,

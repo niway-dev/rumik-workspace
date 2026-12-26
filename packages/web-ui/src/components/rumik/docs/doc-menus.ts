@@ -1,7 +1,29 @@
+import {
+  ArrowRight,
+  ExternalLink,
+  FilePlus,
+  FileText,
+  Folder,
+  FolderPlus,
+  FolderX,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+import { createElement, type ReactNode } from "react";
+import { MAX_FOLDER_DEPTH } from "@rumik/domain/docs";
 import type { DOCS_COPY } from "../../../lib/copy/docs";
 import type { Localized } from "../../../lib/copy/messages";
 import type { MenuEntry } from "../row-menu";
-import type { DocsExplorerSectionView, DocTreeNodeView } from "./docs-explorer-sidebar";
+import type {
+  DocFolderRef,
+  DocsExplorerSectionView,
+  DocTreeNodeView,
+} from "./docs-explorer-sidebar";
+
+const ICON = 14;
+
+const icon = (Glyph: typeof Folder): ReactNode =>
+  createElement(Glyph, { size: ICON, "aria-hidden": true });
 
 /** What the doc and folder rows can do. The host writes; the menus are built here. */
 export type DocsRowActions = {
@@ -17,6 +39,8 @@ export type DocsRowActions = {
   deleteDocBlock?: (docId: string) => string | null;
   /** Saves a new name. Rejects like `onRenameDoc`, also for a name a sibling already has. */
   onRenameFolder(folderId: string, name: string): Promise<unknown>;
+  /** Moves a folder to a parent folder, or `null` for the scope root. Refusals go to the toast/banner. */
+  onMoveFolder(folderId: string, parentFolderId: string | null): void;
   onDeleteFolder(folderId: string): void;
   /** Why this member cannot change the folders of a scope, or null. */
   folderBlock?: (scopeKey: string) => string | null;
@@ -102,15 +126,25 @@ export function docMenuEntries({
     kind: "item",
     id: id ?? "no-folder",
     label,
+    icon: id === null ? icon(FolderX) : icon(Folder),
     disabled: id === place.folderId,
     onSelect: () => actions.onMoveDoc(docId, id),
   });
-  const entries: MenuEntry[] = [{ kind: "item", id: "open", label: words.open, onSelect: onOpen }];
+  const entries: MenuEntry[] = [
+    {
+      kind: "item",
+      id: "open",
+      label: words.open,
+      icon: icon(FileText),
+      onSelect: onOpen,
+    },
+  ];
   if (onOpenDocInNewTab !== undefined) {
     entries.push({
       kind: "item",
       id: "open-new-tab",
       label: words.openInNewTab,
+      icon: icon(ExternalLink),
       onSelect: () => onOpenDocInNewTab(docId),
     });
   }
@@ -120,6 +154,7 @@ export function docMenuEntries({
       kind: "item",
       id: "rename",
       label: words.rename,
+      icon: icon(Pencil),
       disabled: block !== null,
       hint: block ?? undefined,
       movesFocus: true,
@@ -129,6 +164,7 @@ export function docMenuEntries({
       kind: "submenu",
       id: "move-to-folder",
       label: words.moveToFolder,
+      icon: icon(ArrowRight),
       disabled: block !== null || nowhere,
       hint: block ?? (nowhere ? words.noFolders : undefined),
       entries: [
@@ -141,6 +177,7 @@ export function docMenuEntries({
       kind: "item",
       id: "delete",
       label: words.delete,
+      icon: icon(Trash2),
       hint: deleteBlock ?? words.deleteHint,
       disabled: deleteBlock !== null,
       destructive: true,
@@ -151,9 +188,64 @@ export function docMenuEntries({
   return entries;
 }
 
+function folderPath(folders: ReadonlyMap<string, DocFolderRef>, id: string): string {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  let current: string | undefined = id;
+  while (current !== undefined && !seen.has(current)) {
+    seen.add(current);
+    const folder = folders.get(current);
+    if (folder === undefined) break;
+    names.unshift(folder.name);
+    current = folder.parentFolderId;
+  }
+  return names.join(" / ");
+}
+
+function folderDepth(folders: ReadonlyMap<string, DocFolderRef>, id: string): number {
+  let depth = 1;
+  const seen = new Set<string>([id]);
+  let parent = folders.get(id)?.parentFolderId;
+  while (parent !== undefined && !seen.has(parent)) {
+    seen.add(parent);
+    depth += 1;
+    parent = folders.get(parent)?.parentFolderId;
+  }
+  return depth;
+}
+
+function folderHeight(folders: readonly DocFolderRef[], id: string): number {
+  const children = folders.filter((folder) => folder.parentFolderId === id);
+  if (children.length === 0) return 1;
+  return (
+    1 +
+    Math.max(...children.map((child) => (child.id === id ? 1 : folderHeight(folders, child.id))))
+  );
+}
+
+function subtreeIds(folders: readonly DocFolderRef[], id: string): Set<string> {
+  const ids = new Set<string>([id]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const folder of folders) {
+      if (
+        folder.parentFolderId !== undefined &&
+        ids.has(folder.parentFolderId) &&
+        !ids.has(folder.id)
+      ) {
+        ids.add(folder.id);
+        added = true;
+      }
+    }
+  }
+  return ids;
+}
+
 /** The menu of a folder row. Folders do not go to the Trash, so only an empty one is deleted. */
 export function folderMenuEntries({
   folder,
+  folders = [],
   scopeKey,
   actions,
   words,
@@ -161,7 +253,13 @@ export function folderMenuEntries({
   onNewFolder,
   onRename,
 }: {
-  folder: { id: string; children: DocTreeNodeView[] };
+  folder: {
+    id: string;
+    children: DocTreeNodeView[];
+    chain?: { id: string; name: string }[];
+  };
+  /** The section's raw folder rows, so compact rows still know their real parent and subtree. */
+  folders?: readonly DocFolderRef[];
   scopeKey: string;
   actions: DocsRowActions;
   words: Words;
@@ -171,11 +269,44 @@ export function folderMenuEntries({
 }): MenuEntry[] {
   const block = actions.writeBlock ?? actions.folderBlock?.(scopeKey) ?? null;
   const deleteBlock = block ?? (folder.children.length > 0 ? words.folderNotEmpty : null);
+  const byId = new Map(folders.map((entry) => [entry.id, entry] as const));
+  const currentParentId = byId.get(folder.id)?.parentFolderId ?? folder.chain?.at(-2)?.id ?? null;
+  const excluded = subtreeIds(folders, folder.id);
+  const height = folderHeight(folders, folder.id);
+  const depthLimit = words.depthLimit({ max: MAX_FOLDER_DEPTH });
+  const tooDeep = (targetDepth: number) => targetDepth + height > MAX_FOLDER_DEPTH;
+  const target = (id: string | null, label: string, depth: number, icon: ReactNode): MenuEntry => {
+    const isCurrent = id === currentParentId;
+    const deep = tooDeep(depth);
+    return {
+      kind: "item",
+      id: id ?? "no-folder",
+      label,
+      icon,
+      disabled: block !== null || isCurrent || deep,
+      hint: isCurrent ? words.hereNow : undefined,
+      title: deep && !isCurrent ? depthLimit : undefined,
+      onSelect: () => actions.onMoveFolder(folder.id, id),
+    };
+  };
+  const moveEntries: MenuEntry[] = [
+    target(null, words.noFolder, 0, icon(FolderX)),
+    ...folders
+      .filter((entry) => !excluded.has(entry.id))
+      .map((entry) => ({
+        id: entry.id,
+        label: folderPath(byId, entry.id),
+        depth: folderDepth(byId, entry.id),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }))
+      .map((entry) => target(entry.id, entry.label, entry.depth, icon(Folder))),
+  ];
   return [
     {
       kind: "item",
       id: "new-doc",
       label: words.newDoc,
+      icon: icon(FilePlus),
       disabled: actions.writeBlock !== null,
       hint: actions.writeBlock ?? undefined,
       movesFocus: true,
@@ -185,25 +316,38 @@ export function folderMenuEntries({
       kind: "item",
       id: "new-folder",
       label: words.newFolder,
+      icon: icon(FolderPlus),
       disabled: block !== null,
       hint: block ?? undefined,
       movesFocus: true,
       onSelect: onNewFolder,
     },
+    { kind: "separator", id: "after-new" },
     {
       kind: "item",
       id: "rename",
       label: words.rename,
+      icon: icon(Pencil),
       disabled: block !== null,
       hint: block ?? undefined,
       movesFocus: true,
       onSelect: onRename,
+    },
+    {
+      kind: "submenu",
+      id: "move-to-folder",
+      label: words.moveToFolder,
+      icon: icon(ArrowRight),
+      disabled: block !== null,
+      hint: block ?? undefined,
+      entries: moveEntries,
     },
     { kind: "separator", id: "before-delete" },
     {
       kind: "item",
       id: "delete",
       label: words.deleteEmptyFolder,
+      icon: icon(Trash2),
       disabled: deleteBlock !== null,
       hint: deleteBlock ?? undefined,
       destructive: true,

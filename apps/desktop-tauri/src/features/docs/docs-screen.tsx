@@ -128,7 +128,7 @@ import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
 import { useTranslations } from "@rumik/i18n";
-import { useErrorMessage } from "@rumik/i18n/ui";
+import { useDocWriteErrorMessage, useErrorMessage } from "@rumik/i18n/ui";
 
 /** Blocks <-> Markdown for the conflict view: the editor's own dialect. */
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -275,10 +275,16 @@ export function DesktopDocsScreen({
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
-    if (!compact) return explorer.sections;
     return explorer.sections.map((section: ExplorerSection) => ({
       ...section,
-      nodes: compactTree(section.nodes),
+      folders: explorer.folders
+        .filter((folder) => folder.scopeKey === section.scopeKey)
+        .map((folder) => ({
+          id: folder.id,
+          name: folder.name,
+          ...(folder.parentFolderId === undefined ? {} : { parentFolderId: folder.parentFolderId }),
+        })),
+      nodes: compact ? compactTree(section.nodes) : section.nodes,
     }));
   }, [explorer, compact]);
   // The option is offered only when the tree has a chain to join.
@@ -472,6 +478,7 @@ export function DesktopDocsScreen({
     ...(doc ? { openDocLabel: doc.title || copy.docs.explorer.untitled } : {}),
   });
 
+  const rowErrorMessage = useDocWriteErrorMessage();
   const rowActions = useDocRowActions({
     client,
     workspaceId,
@@ -479,7 +486,7 @@ export function DesktopDocsScreen({
     online,
     deletes: docDelete,
     messages: { offline: t("rowsOffline"), adminOnly: t("foldersAdminOnly") },
-    describeError: errorMessage,
+    describeError: rowErrorMessage,
     onFailed: setFailure,
     ...(onOpenDocInNewTab === undefined ? {} : { onOpenDocInNewTab }),
   });

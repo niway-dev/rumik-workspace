@@ -49,6 +49,7 @@ function rowActions(overrides: Partial<DocsRowActions> = {}) {
     onMoveDoc: vi.fn(),
     onDeleteDoc: vi.fn(),
     onRenameFolder: vi.fn(async () => undefined),
+    onMoveFolder: vi.fn(),
     onDeleteFolder: vi.fn(),
     ...overrides,
   } satisfies DocsRowActions;
@@ -82,7 +83,7 @@ const items = () =>
 const item = (name: string) => screen.getByRole("menuitem", { name });
 
 const DOC_ITEMS = ["Open", "Rename", "Move to folder", "Delete"];
-const FOLDER_ITEMS = ["New doc", "New folder", "Rename", "Delete empty folder"];
+const FOLDER_ITEMS = ["New doc", "New folder", "Rename", "Move to folder", "Delete empty folder"];
 
 describe("doc row menu", () => {
   it("lists the same actions on right-click and on its … button", async () => {
@@ -182,7 +183,7 @@ describe("folder row menu", () => {
     fireEvent.contextMenu(row(/^Empty/));
     await screen.findByRole("menu");
     expect(item("New doc")).not.toHaveAttribute("aria-disabled", "true");
-    for (const label of ["New folder", "Rename", "Delete empty folder"]) {
+    for (const label of ["New folder", "Rename", "Move to folder", "Delete empty folder"]) {
       expect(item(label)).toHaveAccessibleDescription("Only an admin can change these folders.");
     }
   });
@@ -369,5 +370,162 @@ describe("docPlaceIn", () => {
       ],
     });
     expect(docPlaceIn(joined, "missing")).toBeNull();
+  });
+});
+
+describe("folder move menu", () => {
+  const nestedFolders = [
+    { id: "runbooks", name: "Runbooks" },
+    { id: "releases", name: "Releases", parentFolderId: "runbooks" },
+    { id: "archive", name: "Archive", parentFolderId: "releases" },
+    { id: "design", name: "Design" },
+  ];
+  const folder = (id: string, label: string, children: DocsExplorerSectionView["nodes"] = []) => ({
+    kind: "folder" as const,
+    id,
+    label,
+    children,
+  });
+  const nested: DocsExplorerSectionView[] = [
+    {
+      kind: "workspace",
+      title: "WORKSPACE",
+      scopeKey: "ws",
+      folders: nestedFolders,
+      nodes: [
+        folder("runbooks", "Runbooks", [
+          folder("releases", "Releases", [folder("archive", "Archive")]),
+        ]),
+        folder("design", "Design"),
+      ],
+    },
+  ];
+
+  function renderSidebar(sections: DocsExplorerSectionView[], actions = rowActions()) {
+    const onSelectDoc = vi.fn();
+    render(
+      <DocsExplorerSidebar
+        sections={sections}
+        compact={false}
+        canCompact={false}
+        onCompactChange={vi.fn()}
+        sort="name"
+        onSortChange={vi.fn()}
+        onSelectDoc={onSelectDoc}
+        onNewDoc={vi.fn()}
+        onCreateFolder={vi.fn()}
+        rowActions={actions}
+      />,
+    );
+    return actions;
+  }
+
+  async function openMove(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+    fireEvent.contextMenu(row(name));
+    await screen.findByRole("menu");
+    act(() => item("Move to folder").focus());
+    await user.keyboard("{ArrowRight}");
+    await screen.findAllByRole("menu");
+  }
+
+  it("offers paths, excludes the folder and descendants, and keeps the current parent Here now", async () => {
+    const user = userEvent.setup();
+    renderSidebar(nested);
+    await openMove(user, /^Archive/);
+    expect(item("No folder")).toBeInTheDocument();
+    expect(item("Runbooks")).toBeInTheDocument();
+    expect(item("Design")).toBeInTheDocument();
+    expect(item("Runbooks / Releases")).toHaveAttribute("aria-disabled", "true");
+    expect(item("Runbooks / Releases")).toHaveAccessibleDescription("Here now");
+    expect(screen.queryByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
+  });
+
+  it("leaves out the whole subtree of the folder that moves", async () => {
+    const user = userEvent.setup();
+    renderSidebar(nested);
+    await openMove(user, /^Runbooks/);
+    expect(item("No folder")).toHaveAttribute("aria-disabled", "true");
+    expect(item("No folder")).toHaveAccessibleDescription("Here now");
+    expect(item("Design")).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Runbooks / Releases" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Runbooks / Releases / Archive" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("moves a folder to the scope root with null", async () => {
+    const user = userEvent.setup();
+    const actions = renderSidebar(nested);
+    await openMove(user, /^Archive/);
+    await user.click(item("No folder"));
+    expect(actions.onMoveFolder).toHaveBeenCalledWith("archive", null);
+  });
+
+  it("acts on the last folder of a compact chain and disables its real parent", async () => {
+    const user = userEvent.setup();
+    const compact: DocsExplorerSectionView[] = [
+      {
+        kind: "workspace",
+        title: "WORKSPACE",
+        scopeKey: "ws",
+        folders: nestedFolders,
+        nodes: [
+          {
+            ...folder("releases", "Runbooks/Releases", [folder("archive", "Archive")]),
+            chain: [
+              { id: "runbooks", name: "Runbooks" },
+              { id: "releases", name: "Releases" },
+            ],
+          },
+          folder("design", "Design"),
+        ],
+      },
+    ];
+    const actions = renderSidebar(compact);
+    await openMove(user, /^Runbooks\/Releases/);
+    expect(item("Runbooks")).toHaveAttribute("aria-disabled", "true");
+    expect(item("Runbooks")).toHaveAccessibleDescription("Here now");
+    expect(screen.queryByRole("menuitem", { name: /Archive/ })).not.toBeInTheDocument();
+    await user.click(item("Design"));
+    expect(actions.onMoveFolder).toHaveBeenCalledWith("releases", "design");
+  });
+
+  it("disables a target where the moved subtree would pass 8 levels", async () => {
+    const user = userEvent.setup();
+    const chainFolders = Array.from({ length: 8 }, (_, index) => ({
+      id: `l${index}`,
+      name: `L${index}`,
+      ...(index === 0 ? {} : { parentFolderId: `l${index - 1}` }),
+    }));
+    const chainNode = (index: number): DocsExplorerSectionView["nodes"][number] =>
+      folder(`l${index}`, `L${index}`, index < 7 ? [chainNode(index + 1)] : []);
+    renderSidebar([
+      {
+        kind: "workspace",
+        title: "WORKSPACE",
+        scopeKey: "ws",
+        folders: [...chainFolders, { id: "other", name: "Other" }],
+        nodes: [chainNode(0), folder("other", "Other")],
+      },
+    ]);
+    await openMove(user, /^L0/);
+    const other = item("Other");
+    expect(other).toHaveAttribute("aria-disabled", "true");
+    expect(other).toHaveAttribute("title", "Folders nest at most 8 levels");
+  });
+
+  it("draws icons on doc and folder menu rows", async () => {
+    renderSidebar(sections);
+    fireEvent.contextMenu(row(/^DOC-2/));
+    await screen.findByRole("menu");
+    for (const label of ["Open", "Rename", "Move to folder", "Delete"]) {
+      expect(item(label).querySelector("svg")).not.toBeNull();
+    }
+    await userEvent.keyboard("{Escape}");
+    fireEvent.contextMenu(row(/^Empty/));
+    await screen.findByRole("menu");
+    for (const label of ["New doc", "New folder", "Rename", "Move to folder"]) {
+      expect(item(label).querySelector("svg")).not.toBeNull();
+    }
   });
 });

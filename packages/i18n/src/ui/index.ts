@@ -8,6 +8,7 @@ export { useInboxCopy } from "./inbox-copy";
 export { useSprintsPanelCopy } from "./sprints-copy";
 export { useSprintCalendarCopy } from "./calendar-copy";
 export {
+  useDocWriteErrorMessage,
   useErrorCopy,
   useErrorMessage,
   useSprintErrorMessage,

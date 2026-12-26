@@ -5,9 +5,15 @@ import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps, KeyboardEvent, MouseEvent, ReactElement, ReactNode } from "react";
 
 import {
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -81,8 +87,14 @@ const ContextMenuContent = (props: ComponentProps<typeof DropdownMenuContent>) =
 export {
   ContextMenu,
   ContextMenuContent,
+  DropdownMenuCheckboxItem as ContextMenuCheckboxItem,
+  DropdownMenuGroup as ContextMenuGroup,
   DropdownMenuItem as ContextMenuItem,
+  DropdownMenuLabel as ContextMenuLabel,
+  DropdownMenuRadioGroup as ContextMenuRadioGroup,
+  DropdownMenuRadioItem as ContextMenuRadioItem,
   DropdownMenuSeparator as ContextMenuSeparator,
+  DropdownMenuShortcut as ContextMenuShortcut,
   DropdownMenuSub as ContextMenuSub,
   DropdownMenuSubContent as ContextMenuSubContent,
   DropdownMenuSubTrigger as ContextMenuSubTrigger,
