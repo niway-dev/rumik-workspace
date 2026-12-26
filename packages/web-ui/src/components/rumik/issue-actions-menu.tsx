@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { MoreHorizontal } from "lucide-react";
 import { useId } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useUiCopy } from "../../lib/copy/context";
 import { Button } from "../ui/button";
@@ -15,7 +16,7 @@ import {
 const styles = stylex.create({
   menu: { maxWidth: "min(320px, calc(100vw - 24px))" },
   option: { display: "flex", flexDirection: "column", gap: "2px", whiteSpace: "normal" },
-  hint: { color: v5.ink3, fontSize: "11.5px" },
+  hint: { color: v5.ink3, fontSize: typeScale.small },
 });
 
 /** A team the issue can move to (never its own). */
