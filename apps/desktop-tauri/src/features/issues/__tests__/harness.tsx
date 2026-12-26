@@ -223,7 +223,13 @@ export function fakeEngine(
     },
     getStatus: () => status,
     write: vi.fn(
-      async (input: { optimistic?: LocalRow; fn?: string; args?: object; scopeKey?: string }) => {
+      async (input: {
+        optimistic?: LocalRow;
+        optimisticRows?: LocalRow[];
+        fn?: string;
+        args?: object;
+        scopeKey?: string;
+      }) => {
         if (input.fn?.startsWith("notes:") === true) {
           // A note write is queued like the real engine does: the note screens read the outbox.
           const args = (input.args ?? {}) as Record<string, unknown>;
@@ -240,6 +246,8 @@ export function fakeEngine(
           );
         } else if (input.optimistic !== undefined) {
           await store.applyBatch({ upserts: [input.optimistic], deletes: [] });
+        } else if (input.optimisticRows !== undefined) {
+          await store.applyBatch({ upserts: input.optimisticRows, deletes: [] });
         }
         emit();
       },

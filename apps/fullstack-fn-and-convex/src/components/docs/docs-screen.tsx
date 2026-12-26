@@ -24,7 +24,11 @@ import {
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
   type DocOutlineEntry,
+  Button,
+  DocDeleteDialog,
   DocDraftBanner,
+  toastRemoved,
+  toastUndoFailed,
   type DocSplitControl,
   DocSplitDialog,
   DocInspectorDrawer,
@@ -81,6 +85,7 @@ import {
   editorBodyOf,
   type DocPrivateDraft,
   useDocSearch,
+  useDocDelete,
   useDocSplit,
   useDocAudience,
   useDocOwnerNames,
@@ -313,12 +318,43 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
     doc?.id ?? "",
     !online || doc === undefined || doc === null || !showConflicts,
   );
+  // A doc in the Trash is still answered by the server: the screen says where it went.
+  const trashed = doc?.deletedAt !== undefined;
+  // What the header offers its actions on.
+  const headerDoc = trashed ? undefined : doc;
+  const navigate = useNavigate();
+  const openTrash = () => void navigate({ to: "/w/$slug/trash", params: { slug } });
+  // The doc this screen shows right now: a delete that ends after it moved on navigates nowhere.
+  const shownDocId = useRef<string | null>(null);
+  useEffect(() => {
+    shownDocId.current = openDocId;
+    return () => {
+      shownDocId.current = null;
+    };
+  }, [openDocId]);
+  const docDelete = useDocDelete({
+    client: convex,
+    workspaceId,
+    doc: search.tab === "editor" ? (headerDoc ?? null) : null,
+    online,
+    describeError: errorMessage,
+    onDeleted: ({ docId, title, undo }) => {
+      if (shownDocId.current === docId) void goDocs({ tab: "editor" });
+      toastRemoved({
+        message: `“${title}” moved to Trash`,
+        onUndo: undo,
+        onOpenTrash: openTrash,
+      });
+    },
+    onFailed: (message) => toast.error(message),
+    onUndoFailed: (message) => toastUndoFailed({ message, onOpenTrash: openTrash }),
+  });
   const canShare =
     search.tab === "editor" &&
-    doc !== undefined &&
-    doc !== null &&
-    doc.scopeKey.startsWith("team:") &&
-    doc.access === "write";
+    headerDoc !== undefined &&
+    headerDoc !== null &&
+    headerDoc.scopeKey.startsWith("team:") &&
+    headerDoc.access === "write";
   const sharing = editorKey !== null && sharingFor === editorKey;
   const crumb = docsBreadcrumb({
     root: teamKey ?? "Workspace",
@@ -346,24 +382,24 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
           setConflictsOpen(false);
           void goDocs({ doc: search.doc, tab });
         },
-        ...(doc && doc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
-        ...(search.tab === "editor" && doc && !doc.scopeKey.startsWith("user:")
+        ...(headerDoc && headerDoc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
+        ...(search.tab === "editor" && headerDoc && !headerDoc.scopeKey.startsWith("user:")
           ? {
               draftStatus: privateDraft.status,
               editMode: {
-                mode: doc.editMode === "publish" ? ("publish" as const) : ("live" as const),
+                mode: headerDoc.editMode === "publish" ? ("publish" as const) : ("live" as const),
                 onChange: (mode: "live" | "publish") =>
                   void setDocEditMode({
                     workspaceId,
                     operationId: newLogicalId(),
-                    docId: doc.id,
+                    docId: headerDoc.id,
                     mode,
                   }).catch((error: unknown) => toast.error(errorMessage(error))),
-                ...editModeRefusal(doc, online),
+                ...editModeRefusal(headerDoc, online),
               },
             }
           : {}),
-        ...(search.tab === "editor" && doc
+        ...(search.tab === "editor" && headerDoc
           ? {
               revision: rev ?? 0,
               sync: {
@@ -377,9 +413,10 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
               },
             }
           : {}),
-        ...(search.tab === "editor" && doc ? { split: split.action } : {}),
+        ...(search.tab === "editor" && headerDoc ? { split: split.action } : {}),
+        ...(docDelete.action === undefined ? {} : { remove: docDelete.action }),
         ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
-        ...(search.tab === "editor" && doc
+        ...(search.tab === "editor" && headerDoc
           ? {
               timeline: {
                 label: timelineTitle,
@@ -411,7 +448,12 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
           <OrphanedDrafts />
         </>
       }
-      overlays={<DocSplitDialog {...split.dialog} />}
+      overlays={
+        <>
+          <DocSplitDialog {...split.dialog} />
+          <DocDeleteDialog {...docDelete.confirm} />
+        </>
+      }
     >
       {showConflicts && review !== null ? (
         <DocMergeView
@@ -459,6 +501,17 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
           Doc not found, or you cannot read it.
         </p>
+      ) : trashed ? (
+        <div style={{ padding: "20px 32px" }}>
+          {/* Text typed offline is still on this device: keep the way to it. */}
+          {draftBannerProps === null ? null : <DocDraftBanner {...draftBannerProps} />}
+          <p {...stylex.props(styles.note)}>
+            This doc was moved to Trash. Someone who can edit it can restore it from Trash.
+          </p>
+          <Button variant="outline" size="sm" onClick={openTrash}>
+            Open Trash
+          </Button>
+        </div>
       ) : (
         <DocEditor
           key={`${editorKey}|${mergeEpoch}|${privateDraft.epoch}`}

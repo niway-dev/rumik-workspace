@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { matchSingleKeyShortcut } from "@rumik/domain/shortcuts";
 import { compareSortKeys } from "@rumik/domain/sync";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -18,6 +19,7 @@ import {
   viewCountsOf,
   DraftActionError,
   draftSummary,
+  firstTrashFailure,
   isCopyBranchShortcut,
   leasesByIssue,
   mergeOps,
@@ -66,6 +68,8 @@ import {
   ViewActions,
   ViewTabs,
   patchOf,
+  toastRemoved,
+  toastUndoFailed,
   type BoardCardItem,
   type BoardColumnData,
   type BoardMove,
@@ -282,6 +286,7 @@ export function TeamIssuesScreen({
   onFocusIssue,
   onOpenIssueInNewTab,
   onOpenSprint,
+  onOpenTrash,
   scroll,
   webUrl,
   workspace,
@@ -306,6 +311,8 @@ export function TeamIssuesScreen({
   onOpenIssueInNewTab(issueId: string): void;
   /** Opens this team's Sprints tab from a month-calendar sprint band. */
   onOpenSprint(sprintId: string): void;
+  /** Opens the Trash screen, from the toast a delete or archive leaves. */
+  onOpenTrash(): void;
   scroll: TabScroll;
   /** The web app's origin, for the peek's copy-link action. */
   webUrl: string;
@@ -342,6 +349,7 @@ export function TeamIssuesScreen({
   const leaseRows = useReplicaRows("issueLeases");
 
   const [text, setText] = useState("");
+  const tPeek = useTranslations("issuePeek");
   const [writeError, setWriteError] = useState<string | null>(null);
   // A failed edit, archive or move belongs to the issue it happened on, not to the next peek.
   useEffect(() => setWriteError(null), [peekId]);
@@ -785,10 +793,16 @@ export function TeamIssuesScreen({
         })),
     [teams, scopes, peekItem?.teamId],
   );
-  const archivePeeked = async () => {
+  // Archive and Delete are both reversible, so neither asks first: the toast offers Undo.
+  const removePeeked = async (action: "archive" | "delete") => {
     if (peekItem === null || workspace === null) return;
     setWriteError(null);
-    const result = await writes.archive(peekItem);
+    const { id } = peekItem;
+    const title = peekItem.title || tPeek("removed.untitled");
+    const result =
+      action === "archive"
+        ? await writes.archive(peekItem)
+        : firstTrashFailure(await writes.deleteIssues([id]));
     if (!result.ok) {
       if (result.reason === "failed") setWriteError(errorMessage(result.error));
       else if (result.reason === "missing-issue")
@@ -796,6 +810,23 @@ export function TeamIssuesScreen({
       return;
     }
     onPeekChange(null);
+    const trash = { onOpenTrash, trashLabel: tPeek("removed.openTrash") };
+    // The peek is closed by now: the Undo speaks through toasts, not the screen's error line.
+    const undo = async () => {
+      const restored = firstTrashFailure(await writes.restoreIssues([id]));
+      if (restored.ok) return;
+      const reason =
+        restored.reason === "failed"
+          ? errorMessage(restored.error)
+          : ISSUE_WRITE_REASON_COPY[restored.reason];
+      toastUndoFailed({ ...trash, message: tPeek("removed.undoFailed", { title, reason }) });
+    };
+    toastRemoved({
+      ...trash,
+      message: tPeek(action === "archive" ? "removed.archived" : "removed.trashed", { title }),
+      undoLabel: tPeek("removed.undo"),
+      onUndo: () => void undo(),
+    });
   };
   const movePeeked = async (toTeamId: string) => {
     if (peekItem === null || workspace === null) return;
@@ -1234,7 +1265,8 @@ export function TeamIssuesScreen({
                     onChange={(patch) => change(peekItem, patch)}
                     onCopyBranch={() => void copyBranch()}
                     moveTargets={moveTargets}
-                    onArchive={() => void archivePeeked()}
+                    onArchive={() => void removePeeked("archive")}
+                    onDelete={() => void removePeeked("delete")}
                     onMove={(toTeamId) => void movePeeked(toTeamId)}
                     autoStart={autoStart}
                     onAutoStartChange={setAutoStart}

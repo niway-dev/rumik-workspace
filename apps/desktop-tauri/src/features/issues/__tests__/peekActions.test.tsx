@@ -8,6 +8,8 @@ import { ROWS, WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
+  // jsdom has no pointer capture; sonner asks for it when a toast is pressed.
+  Element.prototype.setPointerCapture = () => {};
   Element.prototype.scrollIntoView = () => {};
 });
 beforeEach(() => localStorage.clear());
@@ -181,5 +183,118 @@ describe("archive and move from the peek (desktop)", () => {
 
     expect(await screen.findByRole("menuitem", { name: "Archivar incidencia" })).toBeVisible();
     expect(screen.getByRole("menuitem", { name: "Mover a Operations (OPS)" })).toBeVisible();
+  });
+});
+
+describe("delete and Undo from the peek (desktop)", () => {
+  const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+    const peek = await openPeek(user);
+    await user.click(menuOf(peek));
+    return peek;
+  };
+  const peekIsGone = () =>
+    waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+  const row1 = () => screen.queryByRole("button", { name: "Fix login redirect" });
+
+  it("deletes without asking, closes the peek, and Undo brings the issue back", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await openMenu(user);
+
+    await user.click(await screen.findByRole("menuitem", { name: "Delete issue" }));
+
+    await peekIsGone();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(writes(engine)).toHaveLength(1);
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:deleteIssues",
+      scopeKey: "team:t1",
+      args: { workspaceId: WORKSPACE_ID, issueIds: ["i1"] },
+    });
+    await waitFor(() => expect(row1()).not.toBeInTheDocument());
+    expect(await screen.findByText("“Fix login redirect” moved to Trash")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(writes(engine)).toHaveLength(2));
+    expect(writes(engine)[1]).toMatchObject({
+      fn: "issues:restoreIssues",
+      args: { issueIds: ["i1"] },
+    });
+    await waitFor(() => expect(row1()).toBeInTheDocument());
+  });
+
+  it("offers the Trash from the toast", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await openMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "Delete issue" }));
+
+    await user.click(await screen.findByRole("button", { name: "Open Trash" }));
+
+    expect(await screen.findByRole("heading", { name: "Trash" })).toBeInTheDocument();
+  });
+
+  it("archives with the same toast, and Undo restores", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await openMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "Archive issue" }));
+    await peekIsGone();
+    expect(await screen.findByText("“Fix login redirect” archived")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(writes(engine)).toHaveLength(2));
+    expect(writes(engine)[1]).toMatchObject({
+      fn: "issues:restoreIssues",
+      args: { issueIds: ["i1"] },
+    });
+    await waitFor(() => expect(row1()).toBeInTheDocument());
+  });
+
+  it("deletes while offline: the write is queued for the next sync", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({ status: { state: "offline" } });
+    await openMenu(user);
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    await user.click(screen.getByRole("menuitem", { name: "Delete issue" }));
+
+    await peekIsGone();
+    expect(writes(engine)).toHaveLength(1);
+    expect(writes(engine)[0]).toMatchObject({ fn: "issues:deleteIssues" });
+  });
+
+  it("turns Delete off in Draft mode, with the reason", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
+    const { engine } = await renderShell({ store });
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    await openMenu(user);
+
+    const remove = await screen.findByRole("menuitem", { name: "Delete issue" });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveAttribute(
+      "title",
+      "Delete is not part of a draft. Turn off My drafts first.",
+    );
+    expect(writes(engine)).toHaveLength(0);
+  });
+
+  it("turns Delete off for an issue that is still syncing", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    const peek = await openPeek(user, "Offline draft login");
+    await user.click(menuOf(peek));
+
+    const remove = await screen.findByRole("menuitem", { name: "Delete issue" });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveAttribute("title", "This issue is still syncing.");
   });
 });

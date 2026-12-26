@@ -11,6 +11,7 @@ import { CommentComposer } from "../comment-composer";
 import { DatePicker } from "../date-picker";
 import { MembersSettings } from "../directory/members-settings";
 import { DiscardConfirm } from "../discard-confirm";
+import { DocDeleteDialog } from "../docs/doc-delete-dialog";
 import { DocEditModeMenu } from "../docs/doc-edit-mode-menu";
 import { DocScopeChip } from "../docs/doc-scope-chip";
 import { DocSharePopover } from "../docs/doc-share-popover";
@@ -340,6 +341,21 @@ const rows: Row[] = [
     </Opener>,
     { trigger: opener, overlay: dialog, modal: true },
     "packages/web-ui/src/components/rumik/docs/doc-split-dialog.tsx",
+  ],
+  [
+    "delete a shared doc",
+    <Opener>
+      {(open, setOpen) => (
+        <DocDeleteDialog
+          open={open}
+          title="Onboarding plan"
+          onConfirm={noop}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </Opener>,
+    { trigger: opener, overlay: alertDialog, modal: true },
+    "packages/web-ui/src/components/rumik/docs/doc-delete-dialog.tsx",
   ],
   [
     "doc status",

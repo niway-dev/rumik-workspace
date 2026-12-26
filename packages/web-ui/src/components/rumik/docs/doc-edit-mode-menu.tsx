@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   AlertDialog,
@@ -21,6 +21,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
 
@@ -48,6 +49,13 @@ export type DocSplitControl = {
   disabledReason?: string;
 };
 
+export type DocDeleteControl = {
+  /** Moves the doc to the Trash (the screen asks first when other teams share it). */
+  onDelete(): void;
+  /** Why it cannot be deleted now; the action is then disabled. */
+  disabledReason?: string;
+};
+
 const MODES: { mode: DocEditMode; name: string; hint: string }[] = [
   { mode: "live", name: "Live", hint: "Everyone sees changes as you type" },
   {
@@ -72,14 +80,20 @@ const CONFIRMATION: Record<DocEditMode, { title: string; description: string; ac
   },
 };
 
-/** The "Document options" menu: how edits are shared (a shared doc) and splitting the doc. */
+/**
+ * The "Document options" menu: how edits are shared (a shared doc), splitting the doc and, last,
+ * deleting it.
+ */
 export function DocEditModeMenu({
   editMode,
   split,
+  remove,
 }: {
   editMode?: DocEditModeControl;
   split?: DocSplitControl;
+  remove?: DocDeleteControl;
 }) {
+  const hintId = useId();
   const [pending, setPending] = useState<DocEditMode | null>(null);
   const confirmation = pending === null ? null : CONFIRMATION[pending];
   // A reason that blocks both the sharing choice and the split is said once, under both.
@@ -135,6 +149,25 @@ export function DocEditModeMenu({
           )}
           {editMode?.disabledReason === undefined ? null : (
             <p {...stylex.props(styles.reason)}>{editMode.disabledReason}</p>
+          )}
+          {remove === undefined ? null : (
+            <>
+              {editMode === undefined && split === undefined ? null : <DropdownMenuSeparator />}
+              <DropdownMenuItem
+                variant="destructive"
+                aria-label="Delete document"
+                aria-describedby={hintId}
+                disabled={remove.disabledReason !== undefined}
+                onClick={() => remove.onDelete()}
+              >
+                <span {...stylex.props(styles.option)}>
+                  <span>Delete</span>
+                  <span id={hintId} {...stylex.props(styles.hint)}>
+                    {remove.disabledReason ?? "Trash for 30 days"}
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

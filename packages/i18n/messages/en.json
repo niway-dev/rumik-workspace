@@ -169,7 +169,19 @@
       "draftMode": "Archive and move are live changes. Turn off My drafts first.",
       "unsynced": "This issue is still syncing.",
       "noWorkspace": "The workspace is not available right now.",
-      "offline": "You're offline. Archive and move need a connection."
+      "offline": "You're offline. Archive and move need a connection.",
+      "archiveHint": "Keep, hidden from lists",
+      "delete": "Delete issue",
+      "deleteHint": "Trash for 30 days",
+      "deleteDraftMode": "Delete is not part of a draft. Turn off My drafts first."
+    },
+    "removed": {
+      "trashed": "“{title}” moved to Trash",
+      "archived": "“{title}” archived",
+      "undo": "Undo",
+      "openTrash": "Open Trash",
+      "undoFailed": "Could not restore “{title}”: {reason} Restore it from Trash.",
+      "untitled": "Untitled"
     },
     "createOffline": "Needs a connection"
   },

@@ -44,8 +44,10 @@ const h = vi.hoisted(() => ({
   },
 }));
 
+// The router's own navigate, so a test can read where the screen sent the member.
+const routerNavigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => routerNavigate,
   // Read by the command menu, for the test that renders it beside the screen.
   useLocation: () => ({ pathname: "/w/acme/team/CORE/docs" }),
   useParams: () => ({ slug: "acme" }),
@@ -1976,5 +1978,162 @@ describe("DocsScreen: Ctrl+K in the body beside the command menu", () => {
   it("opens the command menu from a caret in plain text", async () => {
     await openWithFocus({ from: 3, to: 3 });
     expect(await screen.findByRole("dialog")).toHaveAttribute("data-command-menu");
+  });
+});
+
+describe("DocsScreen: delete and Undo", () => {
+  const goDocs = vi.fn();
+  const deleteDoc = vi.fn();
+  const restoreDoc = vi.fn();
+  const TOAST = "“Runbook” moved to Trash";
+  const TO_TRASH = { to: "/w/$slug/trash", params: { slug: "acme" } };
+
+  beforeEach(() => {
+    nav.state.go = goDocs;
+    deleteDoc.mockImplementation(async () => ({}));
+    restoreDoc.mockImplementation(async () => ({}));
+    h.mutations["docs:deleteDoc"] = deleteDoc;
+    h.mutations["docs:restoreDoc"] = restoreDoc;
+    h.convexQueries["docGrants:listDocGrants"] = () => [];
+  });
+  afterEach(() => {
+    nav.state.go = null;
+  });
+
+  const openOptions = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Document options" }));
+    return screen.findByRole("menuitem", { name: "Delete document" });
+  };
+
+  type ToastOptions = {
+    action: { label: string; onClick(): void };
+    cancel: { label: string; onClick(): void };
+  };
+  const removedToast = async () => {
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(TOAST, expect.anything()));
+    const call = vi.mocked(toast.success).mock.calls.find(([message]) => message === TOAST)!;
+    return call[1] as unknown as ToastOptions;
+  };
+
+  const expectDeleteOff = async (reason: string | RegExp) => {
+    const item = await openOptions(userEvent.setup());
+    await waitFor(() => expect(item).toHaveAttribute("aria-disabled", "true"));
+    expect(item).toHaveAccessibleDescription(reason);
+    expect(deleteDoc).not.toHaveBeenCalled();
+  };
+
+  it("deletes without asking, goes to the explorer, and Undo restores", async () => {
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await openOptions(user));
+
+    const options = await removedToast();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(deleteDoc).toHaveBeenCalledWith({
+      workspaceId: "w1",
+      operationId: expect.any(String),
+      docId: "d1",
+    });
+    expect(goDocs).toHaveBeenCalledWith({ tab: "editor" });
+
+    expect(options.action.label).toBe("Undo");
+    options.action.onClick();
+
+    await waitFor(() => expect(restoreDoc).toHaveBeenCalledTimes(1));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("offers the Trash from the toast", async () => {
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+    await user.click(await openOptions(user));
+
+    const options = await removedToast();
+    options.cancel.onClick();
+
+    expect(options.cancel.label).toBe("Open Trash");
+    expect(routerNavigate).toHaveBeenCalledWith(TO_TRASH);
+  });
+
+  it("says that a failed Undo left the doc in Trash", async () => {
+    restoreDoc.mockRejectedValue(new Error("nope"));
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+    await user.click(await openOptions(user));
+
+    (await removedToast()).action.onClick();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/^Could not restore “Runbook”:.*still in Trash\.$/),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("asks first when other teams can read the doc", async () => {
+    h.convexQueries["docGrants:listDocGrants"] = () => [{ teamId: "t2" }];
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await openOptions(user));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Restoring it does not bring the sharing back.");
+    expect(deleteDoc).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Move to Trash" }));
+
+    await removedToast();
+    expect(deleteDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot delete offline", async () => {
+    h.online = false;
+    renderScreen(await seeded());
+
+    await expectDeleteOff("Deleting a doc needs a connection.");
+  });
+
+  it("cannot delete a doc it may only read", async () => {
+    h.queries["docs:getDoc"] = docView("view");
+    renderScreen(await seeded());
+
+    await expectDeleteOff("Only people with full access to this doc can delete it.");
+  });
+
+  it("refuses while this device holds an offline draft of the doc", async () => {
+    // The reconnect merge cannot publish the draft, so it stays.
+    saveBody.mockRejectedValue(new Error("Publish refused."));
+    const store = await seeded();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: TEAM_SCOPE,
+      baseBodyRev: 3,
+      baseContent: doc("Loaded"),
+      draftContent: doc("Saved offline"),
+      updatedAt: 1,
+    });
+    renderScreen(store);
+
+    await expectDeleteOff(/offline/i);
+  });
+
+  it("says a doc in Trash was moved there, and offers the Trash", async () => {
+    h.queries["docs:getDoc"] = { ...docView("write"), archivedAt: 1, deletedAt: 1 };
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    expect(
+      await screen.findByText(
+        "This doc was moved to Trash. Someone who can edit it can restore it from Trash.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Doc body" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Document options" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Open Trash" }));
+
+    expect(routerNavigate).toHaveBeenCalledWith(TO_TRASH);
   });
 });

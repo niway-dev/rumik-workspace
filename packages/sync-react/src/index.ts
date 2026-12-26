@@ -28,6 +28,7 @@ export {
   ISSUE_WRITE_REASON_COPY,
   createIssueTrashWrites,
   createIssueWrites,
+  firstTrashFailure,
   isLive,
 } from "./issue-writes";
 export type {
@@ -249,6 +250,8 @@ export {
 export { forgetAllPrivateText } from "./private-draft-mark";
 export { useDocSplit } from "./doc-split";
 export type { DocSplitDoc } from "./doc-split";
+export { useDocDelete } from "./doc-delete";
+export type { DocDelete, DocDeleteDoc, UseDocDeleteInput } from "./doc-delete";
 export type {
   DocPrivateDraft,
   DocPrivateDraftDoc,

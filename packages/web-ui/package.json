@@ -52,7 +52,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "shadcn": "^3.6.2",
-    "sonner": "^2.0.3",
+    "sonner": "catalog:",
     "vite-tsconfig-paths": "^5.1.4"
   },
   "devDependencies": {

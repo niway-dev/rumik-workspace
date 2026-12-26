@@ -169,7 +169,19 @@
       "draftMode": "Archivar y mover son cambios en vivo. Desactiva primero el modo borrador.",
       "unsynced": "Esta incidencia aún se está sincronizando.",
       "noWorkspace": "El espacio de trabajo no está disponible ahora.",
-      "offline": "Estás sin conexión. Archivar y mover necesitan conexión."
+      "offline": "Estás sin conexión. Archivar y mover necesitan conexión.",
+      "archiveHint": "Se conserva, oculta en las listas",
+      "delete": "Eliminar incidencia",
+      "deleteHint": "30 días en la papelera",
+      "deleteDraftMode": "Eliminar no forma parte de un borrador. Desactiva primero el modo borrador."
+    },
+    "removed": {
+      "trashed": "“{title}” se movió a la papelera",
+      "archived": "“{title}” se archivó",
+      "undo": "Deshacer",
+      "openTrash": "Abrir la papelera",
+      "undoFailed": "No se pudo restaurar “{title}”: {reason} Restáurala desde la papelera.",
+      "untitled": "Sin título"
     },
     "createOffline": "Necesita conexión"
   },
