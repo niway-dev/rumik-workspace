@@ -695,6 +695,155 @@ export async function archiveDoc(
   return null;
 }
 
+type DeleteHooks = {
+  /** Writes the live OT session's text into the body before the session ends. */
+  endLiveSession?: () => Promise<void>;
+};
+
+/**
+ * Moves the doc to the Trash: `archivedAt` (an earlier one is kept) and `deletedAt`, so every
+ * `archivedAt` filter already hides it. A live session is flushed and ended (a new `otEpoch`, so a
+ * restored doc never resumes it). Grants and unreadable spec links go, as on archive.
+ */
+export async function deleteDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string },
+  hooks: DeleteHooks = {},
+): Promise<null> {
+  requireMemberActor(access);
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "archive",
+    rootKind: "doc",
+    rootId: doc.id,
+  });
+  if (replay !== null) {
+    // An `archiveDoc` call writes the same kind of operation, without `deletedAt`.
+    requireSameTrashCall((replay.patch as { deletedAt?: unknown }).deletedAt !== undefined, input);
+    return null;
+  }
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.deletedAt !== undefined) return null;
+
+  const wasLive = doc.otSession !== undefined;
+  if (wasLive) await hooks.endLiveSession?.();
+  const current = wasLive ? await loadDoc(ctx, access, doc.id) : doc;
+
+  const now = Date.now();
+  const rev = current.rev + 1;
+  const trashed = { archivedAt: current.archivedAt ?? now, deletedAt: now };
+  const set: Partial<DocRow> = { ...trashed };
+  const patch: Record<string, unknown> = { ...trashed };
+  if (wasLive) {
+    set.otSession = undefined;
+    set.otEpoch = current.otEpoch + 1;
+    patch.otSession = null;
+    patch.otEpoch = set.otEpoch;
+    // The flush leaves the tags to the writer of the row.
+    const body = await ctx.db
+      .query("bodies")
+      .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+      .first();
+    const tags =
+      body !== null && body.rootKind === "doc"
+        ? nextInlineTags(current.inlineTags, JSON.parse(body.contentJson))
+        : null;
+    if (tags !== null) {
+      set.inlineTags = tags;
+      patch.inlineTags = tags;
+    }
+  }
+  const meta = operationMeta(access, input.operationId);
+  await ctx.db.patch(doc._id, { ...set, rev, updatedAt: now });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "archive",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch,
+  });
+  await ctx.sys.revokeDocGrants(doc.id);
+  await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+  return null;
+}
+
+function requireSameTrashCall(same: boolean, input: { operationId: string }): void {
+  if (!same) {
+    throw appError("CONFLICT", "operationId was used by another operation", {
+      operationId: input.operationId,
+    });
+  }
+}
+
+/**
+ * Brings a doc back from the Trash or the archive, at the scope root when its folder is gone.
+ * Grants and spec links do not come back. No trial quota check: its counter never goes down.
+ */
+export async function restoreDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string },
+): Promise<null> {
+  requireMemberActor(access);
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "update",
+    rootKind: "doc",
+    rootId: doc.id,
+  });
+  if (replay !== null) {
+    requireSameTrashCall((replay.patch as { deletedAt?: unknown }).deletedAt === null, input);
+    return null;
+  }
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.archivedAt === undefined && doc.deletedAt === undefined) return null;
+
+  const set: Partial<DocRow> = { archivedAt: undefined, deletedAt: undefined };
+  const patch: Record<string, unknown> = { archivedAt: null, deletedAt: null };
+  const { folderId } = doc;
+  if (folderId !== undefined) {
+    const folder = await ctx.db
+      .query("docFolders")
+      .withIndex("by_logical_id", (q) => q.eq("id", folderId))
+      .first();
+    const usable =
+      folder !== null &&
+      folder.workspaceId === access.workspaceId &&
+      folder.scopeKey === doc.scopeKey &&
+      folder.archivedAt === undefined;
+    if (!usable) {
+      set.folderId = undefined;
+      patch.folderId = null;
+    }
+  }
+  const rev = doc.rev + 1;
+  const meta = operationMeta(access, input.operationId);
+  await ctx.db.patch(doc._id, { ...set, rev, updatedAt: Date.now() });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "update",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch,
+  });
+  return null;
+}
+
 /**
  * Moves the doc row to `toScope` in one mutation: the `exit` and `enter` operations, and one
  * `pointer` for the body so its `headRev` belongs to the new scope's log (as `moveIssue` does).
