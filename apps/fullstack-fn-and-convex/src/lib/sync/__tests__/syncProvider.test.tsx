@@ -12,6 +12,7 @@ let pullError: TransportError | null = null;
 let authenticated = true;
 let authLoading = false;
 let online = true;
+const restoreIdentity = vi.fn(async () => {});
 /** One tab's Convex client: a test that needs two tabs with different identities passes one each. */
 type FakeClient = {
   tab: string;
@@ -66,6 +67,7 @@ vi.mock("convex/react", async () => {
 vi.mock("@/hooks/use-session", () => ({
   useSession: () => ({ session: currentSession }),
 }));
+vi.mock("@/lib/auth/auth-client", () => ({ restoreIdentity: () => restoreIdentity() }));
 vi.mock("@/env/client", () => ({
   env: { VITE_CONVEX_URL: "https://rumik-test.convex.cloud" },
 }));
@@ -117,6 +119,7 @@ beforeEach(async () => {
   authenticated = true;
   authLoading = false;
   online = true;
+  restoreIdentity.mockClear();
   currentSession = { user: { id: "user-1" } };
   world = new World();
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -491,6 +494,59 @@ describe("SyncProvider over the SQLite replica", () => {
       await act(() => writeFrom.A?.("i1") ?? Promise.resolve());
       await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 1"));
       expect(calls).toEqual([]);
+    });
+
+    const comeBack = () => document.dispatchEvent(new Event("visibilitychange"));
+
+    it("pushes by itself after the server refused a round of a member who is signed in", async () => {
+      const view = render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+      pullError = new TransportError("UNAUTHENTICATED", "refused once");
+      await act(() => writeFrom.A?.("i1") ?? Promise.resolve());
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 1"));
+
+      pullError = null;
+      view.rerender(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"), { timeout: 4_000 });
+      expect(calls.map((call) => call.args.operationId)).toEqual(["op-i1"]);
+      // The engine runs again, so the next write needs no help.
+      await act(() => writeFrom.A?.("i2") ?? Promise.resolve());
+      await waitFor(() => expect(calls).toHaveLength(2));
+    });
+
+    it("pushes at once when the member comes back to any tab", async () => {
+      const view = render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+      view.rerender(tabs("A", "B"));
+      await waitFor(() => expect(statusOf("B")).toBe("idle - 0"));
+      pullError = new TransportError("UNAUTHENTICATED", "refused once");
+      await act(() => writeFrom.B?.("i1") ?? Promise.resolve());
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 1"));
+
+      pullError = null;
+      comeBack();
+      // Sooner than the first retry of its own.
+      await waitFor(() => expect(calls).toHaveLength(1), { timeout: 700 });
+    });
+
+    it("checks the session again when the member comes back to a tab without an identity", async () => {
+      authenticated = false;
+      render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 0"));
+      restoreIdentity.mockClear();
+      comeBack();
+      expect(restoreIdentity).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks nothing when the member comes back and everything is synced", async () => {
+      render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+      await act(() => settle());
+      const before = pulls;
+      comeBack();
+      await act(() => settle());
+      expect(pulls).toBe(before);
+      expect(restoreIdentity).not.toHaveBeenCalled();
     });
   });
 });

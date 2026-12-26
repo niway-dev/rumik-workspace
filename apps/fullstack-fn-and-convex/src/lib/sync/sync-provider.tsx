@@ -14,6 +14,8 @@ import { SyncContextProvider } from "@rumik/sync-react";
 import Loader from "@/components/loader";
 import { env } from "@/env/client";
 import { useSession } from "@/hooks/use-session";
+import { restoreIdentity } from "@/lib/auth/auth-client";
+import { useSyncRecovery } from "./use-sync-recovery";
 import { openWebReplica, type WebReplica, type WebReplicaDeps } from "./open-web-replica";
 import type { DegradeReason } from "./web-sqlite-coordinator";
 
@@ -197,6 +199,8 @@ function ReplicaSyncProvider({
     window.addEventListener("offline", sync);
     return () => window.removeEventListener("offline", sync);
   }, [engine]);
+
+  useSyncRecovery({ engine, isAuthenticated, isLoading, restoreIdentity });
 
   // The worker keeps body read times in memory; persist them best-effort when the tab goes out of
   // sight (`visibilitychange`). There is no `pagehide` flush: the coordinator's own `pagehide`
