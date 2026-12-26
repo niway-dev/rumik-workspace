@@ -1,6 +1,8 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -8,14 +10,14 @@ const styles = stylex.create({
   item: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     boxSizing: "border-box",
     color: v5.ink2,
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 400,
     gap: "8px",
     minHeight: "28px",
@@ -26,14 +28,16 @@ const styles = stylex.create({
     textDecoration: "none",
     width: "100%",
   },
-  selected: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  selected: { backgroundColor: v5Accent.accSoft, color: v5.ink },
   level0: { paddingLeft: "8px" },
   level1: { paddingLeft: "26px" },
   level2: { paddingLeft: "42px" },
   icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
   iconSelected: { color: v5Accent.acc },
   label: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  // `ink3` on the selected tint is under 4.5:1 on Paper.
+  countSelected: { color: v5.ink2 },
   guide: {
     backgroundColor: v5.line,
     bottom: 0,
@@ -92,7 +96,9 @@ export function SidebarItem({
         </span>
       ) : null}
       <span {...stylex.props(styles.label)}>{label}</span>
-      {count ? <span {...stylex.props(styles.count)}>{count}</span> : null}
+      {count ? (
+        <span {...stylex.props(styles.count, selected && styles.countSelected)}>{count}</span>
+      ) : null}
       {trailing}
     </>
   );

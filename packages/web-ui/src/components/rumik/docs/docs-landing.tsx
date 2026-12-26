@@ -2,6 +2,8 @@ import * as stylex from "@stylexjs/stylex";
 import { FileText, Link2, Lock, Search, Upload } from "lucide-react";
 import { useId } from "react";
 import { motion } from "@rumik/tokens/motion.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   docPathLabel,
@@ -10,6 +12,7 @@ import {
   type DocRow,
   type ExplorerSection,
 } from "@rumik/domain/docs";
+import { Button } from "../../ui/button";
 import type { DocsTourStart } from "../../../lib/docs-tour";
 import { Avatar } from "../avatar";
 import { formatLastSynced } from "../sync-footer";
@@ -38,25 +41,25 @@ const styles = stylex.create({
   },
   home: { gap: "30px", maxWidth: "860px", paddingBlockStart: "clamp(28px, 10vh, 84px)" },
   zero: { gap: "28px", maxWidth: "760px", paddingBlockStart: "clamp(28px, 14vh, 120px)" },
-  loading: { color: v5.ink3, fontSize: "13px", margin: 0, padding: "20px" },
+  loading: { color: v5.ink3, fontSize: typeScale.ui, margin: 0, padding: "20px" },
   title: {
     color: v5.ink,
-    fontSize: "28px",
+    fontSize: typeScale.h1,
     fontWeight: 600,
     letterSpacing: "-0.028em",
     lineHeight: 1.2,
     margin: 0,
   },
-  zeroTitle: { fontSize: "34px" },
-  intro: { color: v5.ink2, fontSize: "15px", lineHeight: 1.6, margin: 0, maxWidth: "560px" },
-  quiet: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  zeroTitle: { fontSize: typeScale.display },
+  intro: { color: v5.ink2, fontSize: typeScale.h3, lineHeight: 1.6, margin: 0, maxWidth: "560px" },
+  quiet: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
   block: { display: "flex", flexDirection: "column", gap: "10px" },
   blockHead: { alignItems: "center", display: "flex", gap: "8px", minHeight: "24px" },
   caption: {
     color: v5.ink3,
     flex: "1",
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 500,
     letterSpacing: "0.08em",
     margin: 0,
@@ -79,7 +82,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "12px",
+    borderRadius: radii.card,
     boxShadow: v5.sheen,
     display: "flex",
     gap: "12px",
@@ -96,11 +99,11 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   badge: {
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 600,
     height: "19px",
     lineHeight: "17px",
@@ -114,10 +117,10 @@ const styles = stylex.create({
   scopeBadge: { backgroundColor: v5.chip, borderColor: v5.line2, color: v5.ink2 },
   cta: {
     backgroundColor: v5.cta,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     color: v5.ctaInk,
     flexShrink: 0,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     height: "34px",
     lineHeight: "34px",
@@ -127,28 +130,7 @@ const styles = stylex.create({
   create: { display: "flex", flexDirection: "column", gap: "14px" },
   lead: { display: "flex", flexDirection: "column", gap: "12px" },
   chips: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  chip: {
-    alignItems: "center",
-    backgroundColor: { default: v5.chip, ":hover": v5.hov },
-    borderColor: v5.line,
-    borderRadius: "5px",
-    color: v5.ink2,
-    display: "inline-flex",
-    fontSize: "12px",
-    gap: "6px",
-    height: "26px",
-    paddingInline: "8px",
-  },
   dashed: { borderStyle: "dashed" },
-  ghost: {
-    backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderColor: "transparent",
-    borderRadius: "6px",
-    color: v5.ink2,
-    fontSize: "12px",
-    height: "24px",
-    paddingInline: "8px",
-  },
   cards: {
     display: "grid",
     gap: "10px",
@@ -161,7 +143,7 @@ const styles = stylex.create({
   card: {
     backgroundColor: { default: v5.surf, ":hover": v5.hov },
     borderColor: { default: v5.line, ":hover": v5.line2 },
-    borderRadius: "10px",
+    borderRadius: radii.card,
     boxShadow: v5.sheen,
     color: v5.ink,
     display: "flex",
@@ -175,11 +157,16 @@ const styles = stylex.create({
   dot: { borderRadius: "50%", flexShrink: 0, height: "7px", width: "7px" },
   privateDot: { backgroundColor: v5.dink },
   liveDot: { backgroundColor: v5.live },
-  path: { color: v5.ink3, fontSize: "12px" },
+  path: { color: v5.ink3, fontSize: typeScale.small },
   cut: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  cardTitle: { fontSize: "15px", fontWeight: 600, letterSpacing: "-0.01em" },
+  cardTitle: { fontSize: typeScale.h3, fontWeight: 600, letterSpacing: "-0.01em" },
   untitled: { color: v5.ink3 },
-  time: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", whiteSpace: "nowrap" },
+  time: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    whiteSpace: "nowrap",
+  },
   cardTime: { marginBlockStart: "4px" },
   rows: {
     display: "flex",
@@ -199,7 +186,7 @@ const styles = stylex.create({
     borderRadius: 0,
     color: v5.ink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     minHeight: "38px",
     outlineOffset: "-2px",
@@ -219,7 +206,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { default: v5.surf, ":hover": v5.hov },
     borderColor: { default: v5.line, ":hover": v5.line2 },
-    borderRadius: "12px",
+    borderRadius: radii.card,
     boxShadow: v5.sheen,
     display: "flex",
     gap: "14px",
@@ -228,7 +215,7 @@ const styles = stylex.create({
   icon: {
     alignItems: "center",
     borderColor: v5.line2,
-    borderRadius: "9px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
@@ -239,8 +226,8 @@ const styles = stylex.create({
     width: "36px",
   },
   startText: { display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 },
-  name: { color: v5.ink, fontSize: "14px", fontWeight: 600 },
-  note: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
+  name: { color: v5.ink, fontSize: typeScale.body, fontWeight: 600 },
+  note: { color: v5.ink2, fontSize: typeScale.label, lineHeight: 1.5, margin: 0 },
   facts: {
     borderBlockStartColor: v5.line,
     borderBlockStartStyle: "solid",
@@ -258,7 +245,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     gap: "8px",
   },
@@ -405,24 +392,22 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
           <span {...stylex.props(styles.cta)}>New doc</span>
         </button>
         <div {...stylex.props(styles.chips)}>
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
+            style={styles.dashed}
             aria-describedby={offline ? reasonId : undefined}
             disabled={offline}
             onClick={props.onImport}
-            {...stylex.props(styles.button, styles.chip, styles.dashed)}
           >
             <Upload size={12} aria-hidden />
             Import Markdown
-          </button>
-          <button
-            type="button"
-            onClick={props.onSearch}
-            {...stylex.props(styles.button, styles.chip)}
-          >
+          </Button>
+          <Button type="button" variant="secondary" size="sm" onClick={props.onSearch}>
             <Search size={12} aria-hidden />
             Search docs
-          </button>
+          </Button>
           {hint.length === 0 ? null : <p {...stylex.props(styles.quiet)}>{hint.join(" · ")}</p>}
         </div>
         {offline ? (
@@ -438,13 +423,9 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
               Pick up where you left off
             </h2>
             {props.onOpenTable === undefined ? null : (
-              <button
-                type="button"
-                onClick={props.onOpenTable}
-                {...stylex.props(styles.button, styles.ghost)}
-              >
+              <Button type="button" variant="ghost" size="xs" onClick={props.onOpenTable}>
                 All docs
-              </button>
+              </Button>
             )}
           </div>
           <ul aria-labelledby={recentId} {...stylex.props(styles.cards)}>

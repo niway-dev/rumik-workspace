@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -8,20 +10,20 @@ const styles = stylex.create({
     gap: "4px",
     padding: "2px",
     borderColor: v5.line,
-    borderRadius: "7px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
   },
   option: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "5px",
     height: "24px",
     paddingInline: "8px",

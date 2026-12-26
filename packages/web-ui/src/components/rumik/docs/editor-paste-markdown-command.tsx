@@ -19,6 +19,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { ClipboardPaste } from "lucide-react";
 import { createElement, useId } from "react";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { Button } from "../../ui/button";
@@ -95,7 +96,7 @@ const styles = stylex.create({
   target: {
     backgroundColor: v5.chrome,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     bottom: "8px",
@@ -111,7 +112,7 @@ const styles = stylex.create({
   field: {
     backgroundColor: v5.bg,
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",

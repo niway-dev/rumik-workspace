@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { isPlainEnter, isPlainEscape } from "../../../hooks/use-keyboard-layer";
 import { tagKey } from "./doc-tags";
@@ -20,7 +21,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "inline-flex",
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     gap: "2px",
     height: "22px",
     paddingInlineEnd: "3px",
@@ -30,7 +31,7 @@ const styles = stylex.create({
   remove: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderWidth: 0,
     color: { default: v5.ink3, ":hover": v5.ink },
     cursor: "pointer",
@@ -65,13 +66,13 @@ const styles = stylex.create({
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     height: "22px",
     outline: "none",
     paddingInline: "7px",
     width: "112px",
   },
-  none: { color: v5.ink3, fontSize: "12.5px" },
+  none: { color: v5.ink3, fontSize: typeScale.label },
 });
 
 /** The tags a typed entry stands for: comma separated, `#` and blanks dropped. */

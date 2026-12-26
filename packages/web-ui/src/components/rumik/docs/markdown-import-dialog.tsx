@@ -7,8 +7,11 @@ import {
   tooLargeInspection,
   type MarkdownImportInspection,
 } from "@rumik/markdown";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
+import { Checkbox } from "../../ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -87,7 +90,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5Accent.accSoft, default: "transparent" },
     borderColor: { ":hover": v5Accent.acc, default: v5.line },
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -96,7 +99,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "4px",
     outlineColor: v5Accent.acc,
     outlineOffset: "1px",
@@ -107,7 +110,7 @@ const styles = stylex.create({
   },
   zoneOver: { backgroundColor: v5Accent.accSoft, borderColor: v5Accent.acc },
   zoneOff: { cursor: "default", opacity: 0.6 },
-  zoneHint: { color: v5.ink3, fontSize: "12px" },
+  zoneHint: { color: v5.ink3, fontSize: typeScale.small },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -120,7 +123,7 @@ const styles = stylex.create({
   },
   row: {
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -132,16 +135,16 @@ const styles = stylex.create({
   },
   rowBlocked: { borderColor: v5.danger },
   head: { alignItems: "baseline", display: "flex", gap: "8px", justifyContent: "space-between" },
-  title: { color: v5.ink, fontSize: "13px", fontWeight: 600 },
-  meta: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  source: { color: v5.ink3, fontSize: "12px" },
-  error: { color: v5.danger, fontSize: "12.5px" },
-  ok: { color: v5.pub, fontSize: "12.5px" },
+  title: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 600 },
+  meta: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  source: { color: v5.ink3, fontSize: typeScale.small },
+  error: { color: v5.danger, fontSize: typeScale.label },
+  ok: { color: v5.pub, fontSize: typeScale.label },
   facts: {
     color: v5.ink2,
     columnGap: "10px",
     display: "grid",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gridTemplateColumns: "auto 1fr",
     margin: 0,
   },
@@ -149,9 +152,9 @@ const styles = stylex.create({
   factValue: { margin: 0 },
   context: {
     backgroundColor: v5.col,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     margin: 0,
     overflowX: "auto",
     paddingBlock: "4px",
@@ -159,26 +162,20 @@ const styles = stylex.create({
   line: { display: "flex", gap: "10px", paddingInline: "8px", whiteSpace: "pre" },
   lineHit: { backgroundColor: v5.hov, color: v5.danger },
   lineNo: { color: v5.ink3, minWidth: "2ch", textAlign: "right" },
-  clash: { alignItems: "center", color: v5.dink, display: "flex", fontSize: "12px", gap: "10px" },
-  field: { display: "flex", flexDirection: "column", gap: "4px" },
-  label: { color: v5.ink2, fontSize: "12px" },
-  grid: { display: "grid", gap: "10px", gridTemplateColumns: "1fr 1fr" },
-  note: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
-  warn: { color: v5.dink, fontSize: "12.5px", margin: 0 },
-  footer: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "flex-end" },
-  publish: {
-    backgroundColor: v5.pub,
-    borderRadius: "6px",
-    borderStyle: "none",
-    color: v5.pubInk,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "13px",
-    fontWeight: 600,
-    minHeight: "32px",
-    opacity: { ":disabled": 0.5, default: 1 },
-    paddingInline: "14px",
+  clash: {
+    alignItems: "center",
+    color: v5.dink,
+    display: "flex",
+    fontSize: typeScale.small,
+    gap: "10px",
   },
+  field: { display: "flex", flexDirection: "column", gap: "4px" },
+  label: { color: v5.ink2, fontSize: typeScale.small },
+  grid: { display: "grid", gap: "10px", gridTemplateColumns: "1fr 1fr" },
+  note: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
+  option: { alignItems: "center", display: "flex", gap: "8px" },
+  warn: { color: v5.dink, fontSize: typeScale.label, margin: 0 },
+  footer: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "flex-end" },
   hidden: { display: "none" },
 });
 
@@ -603,13 +600,15 @@ export function MarkdownImportDialog({
           </>
         ) : null}
         {hasMeta ? (
-          <label {...stylex.props(styles.note)}>
-            <input
-              type="checkbox"
+          <label htmlFor={`${inputId}-meta`} {...stylex.props(styles.note, styles.option)}>
+            <Checkbox
+              nativeButton
+              render={<button type="button" />}
+              id={`${inputId}-meta`}
               checked={applyMeta}
               disabled={busy}
-              onChange={(event) => setApplyMeta(event.target.checked)}
-            />{" "}
+              onCheckedChange={(checked) => setApplyMeta(checked)}
+            />
             Apply status and tags from the frontmatter (the title always applies; id and key never
             do)
           </label>
@@ -624,15 +623,15 @@ export function MarkdownImportDialog({
             Close
           </Button>
           {publishing ? (
-            <button
+            <Button
               type="button"
+              variant="publish"
               data-intent="publish"
               disabled={!online || busy || count === 0}
-              {...stylex.props(styles.publish)}
               onClick={() => void run()}
             >
               {buttonLabel}
-            </button>
+            </Button>
           ) : (
             <Button disabled={!online || busy || count === 0} onClick={() => void run()}>
               {buttonLabel}

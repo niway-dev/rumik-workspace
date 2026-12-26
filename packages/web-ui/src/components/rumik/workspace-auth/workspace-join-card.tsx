@@ -1,8 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
+import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
 import { WorkspaceIdentityCard } from "./workspace-identity-card";
 
@@ -11,7 +14,7 @@ const styles = stylex.create({
     alignItems: "flex-start",
     color: v5.ink,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     lineHeight: 1.55,
   },
@@ -25,10 +28,10 @@ const styles = stylex.create({
   },
   alertText: { margin: 0 },
   actions: { display: "flex", flexDirection: "column", gap: "10px" },
+  // An anchor drawn as a Button keeps the button's look: no underline, the full row.
   linkButton: {
     textDecorationLine: "none",
     width: "100%",
-    boxSizing: "border-box",
   },
 });
 
@@ -127,17 +130,25 @@ export function WorkspaceJoinOutcomeCard(props: WorkspaceJoinOutcomeCardProps) {
           found
         />
         <div {...stylex.props(styles.actions)}>
-          <a href={props.primaryHref} {...stylex.props(authStyles.primaryBtn, styles.linkButton)}>
+          <Button size="lg" render={<a href={props.primaryHref} />} style={styles.linkButton}>
             {props.primaryLabel}
-          </a>
+          </Button>
           {props.secondaryLabel !== undefined && props.secondaryHref !== undefined ? (
-            <a
-              href={props.secondaryHref}
-              {...(props.secondaryNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-              {...stylex.props(authStyles.outlineBtn, styles.linkButton)}
+            <Button
+              variant="outline"
+              size="lg"
+              render={
+                <a
+                  href={props.secondaryHref}
+                  {...(props.secondaryNewTab
+                    ? { target: "_blank", rel: "noopener noreferrer" }
+                    : {})}
+                />
+              }
+              style={styles.linkButton}
             >
               {props.secondaryLabel}
-            </a>
+            </Button>
           ) : null}
         </div>
       </section>
@@ -195,7 +206,7 @@ export function WorkspaceJoinCard({
               Invite link or workspace address
             </label>
             <div {...stylex.props(authStyles.inputRow)}>
-              <input
+              <Input
                 id={inputId}
                 type="text"
                 autoComplete="off"
@@ -206,11 +217,11 @@ export function WorkspaceJoinCard({
                   setRaw(event.target.value);
                   setStaleResult(true);
                 }}
-                {...stylex.props(authStyles.input, authStyles.inputMono)}
+                style={[authStyles.input, authStyles.inputMono]}
               />
-              <button type="submit" disabled={!canFind} {...stylex.props(authStyles.outlineBtn)}>
+              <Button variant="outline" size="lg" type="submit" disabled={!canFind}>
                 Find
-              </button>
+              </Button>
             </div>
           </div>
         </form>
@@ -227,26 +238,33 @@ export function WorkspaceJoinCard({
             />
             <div {...stylex.props(styles.actions)}>
               {continueHref !== undefined ? (
-                <a href={continueHref} {...stylex.props(authStyles.primaryBtn, styles.linkButton)}>
+                <Button size="lg" render={<a href={continueHref} />} style={styles.linkButton}>
                   {continueLabel ?? `Continue to ${result.identity.name}`}
-                </a>
+                </Button>
               ) : (
-                <button
+                <Button
+                  size="lg"
                   type="button"
-                  {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                  style={authStyles.buttonFull}
                   onClick={() => onContinue(result)}
                 >
                   {continueLabel ?? `Continue to ${result.identity.name}`}
-                </button>
+                </Button>
               )}
               {secondaryLabel !== undefined && secondaryHref !== undefined ? (
-                <a
-                  href={secondaryHref}
-                  {...(secondaryNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                  {...stylex.props(authStyles.outlineBtn, styles.linkButton)}
+                <Button
+                  variant="outline"
+                  size="lg"
+                  render={
+                    <a
+                      href={secondaryHref}
+                      {...(secondaryNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                    />
+                  }
+                  style={styles.linkButton}
                 >
                   {secondaryLabel}
-                </a>
+                </Button>
               ) : null}
             </div>
           </>

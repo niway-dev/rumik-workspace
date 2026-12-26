@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { recordingAttrs } from "@rumik/markdown";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { useContext, useMemo, useState } from "react";
@@ -34,14 +36,14 @@ const styles = stylex.create({
   card: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     containerType: "inline-size",
     fontFamily: v5.fontUi,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.4,
     marginBlock: "10px",
     position: "relative",
@@ -61,7 +63,7 @@ const styles = stylex.create({
   controls: { display: "flex", gap: "6px" },
   error: {
     color: v5.danger,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     margin: 0,
     paddingBlock: "4px",
     paddingInline: "14px",

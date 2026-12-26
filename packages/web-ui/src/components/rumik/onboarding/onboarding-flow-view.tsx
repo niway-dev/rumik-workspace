@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ChecklistItemId, GettingStartedPatch } from "@rumik/domain/onboarding";
 import { newLogicalId } from "@rumik/domain/scope";
 import { motion } from "@rumik/tokens/motion.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 import type { AppId } from "../../../lib/navigation/areas";
@@ -56,7 +57,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     fontFamily: v5.fontUi,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.5,
     minHeight: "100svh",
   },
@@ -73,7 +74,7 @@ const styles = stylex.create({
     paddingInline: "clamp(16px, 2.5vw, 28px)",
   },
   brand: { alignItems: "center", display: "flex", gap: "9px", whiteSpace: "nowrap" },
-  brandName: { fontSize: "14px", fontWeight: 600, letterSpacing: "-0.01em" },
+  brandName: { fontSize: typeScale.body, fontWeight: 600, letterSpacing: "-0.01em" },
   divider: {
     backgroundColor: v5.line2,
     display: { default: "block", "@media (max-width: 760px)": "none" },
@@ -83,14 +84,14 @@ const styles = stylex.create({
   context: {
     color: v5.ink2,
     display: { default: "inline", "@media (max-width: 760px)": "none" },
-    fontSize: "13px",
+    fontSize: typeScale.ui,
   },
   grow: { flexGrow: 1 },
   account: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "4px 10px" },
   signedIn: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     maxWidth: "min(320px, 60vw)",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -103,7 +104,7 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     padding: 0,
     textDecorationLine: { default: "none", ":hover": "underline" },
   },
@@ -138,17 +139,17 @@ const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", flexGrow: 1, gap: "24px" },
   head: { display: "flex", flexDirection: "column", gap: "10px" },
   capRow: { alignItems: "center", display: "flex", gap: "8px" },
-  optional: { fontSize: "10.5px", height: "18px" },
+  optional: { fontSize: typeScale.caption, height: "18px" },
   title: {
     color: v5.ink,
-    fontSize: "26px",
+    fontSize: typeScale.h1,
     fontWeight: 600,
     letterSpacing: "-0.025em",
     lineHeight: 1.15,
     margin: 0,
     textWrap: "balance",
   },
-  lead: { color: v5.ink2, fontSize: "13.5px", lineHeight: 1.6, margin: 0 },
+  lead: { color: v5.ink2, fontSize: typeScale.ui, lineHeight: 1.6, margin: 0 },
   footer: {
     alignItems: "center",
     borderTopColor: v5.line,
@@ -164,7 +165,7 @@ const styles = stylex.create({
     color: v5.ink3,
     display: { default: "flex", "@media (max-width: 760px)": "none" },
     flexBasis: "100%",
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     gap: "6px",
     justifyContent: "flex-end",
   },

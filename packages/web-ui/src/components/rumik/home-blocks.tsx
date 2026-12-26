@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { FileText, StickyNote } from "lucide-react";
 import type { ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -91,17 +93,17 @@ const styles = stylex.create({
   blockHead: { alignItems: "center", display: "flex", gap: "8px", minHeight: "28px" },
   blockTitle: {
     color: v5.ink,
-    fontSize: "15px",
+    fontSize: typeScale.h3,
     fontWeight: 600,
     letterSpacing: "-0.01em",
     margin: 0,
   },
-  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  aside: { marginInlineStart: "auto", fontSize: "12px" },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  aside: { marginInlineStart: "auto", fontSize: typeScale.small },
   panel: {
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     overflow: "hidden",
@@ -114,13 +116,13 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     gap: "8px",
     minHeight: "30px",
     paddingInline: "12px",
   },
-  groupCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  groupCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   row: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
@@ -134,7 +136,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "10px",
     minHeight: "38px",
     paddingBlock: 0,
@@ -142,7 +144,7 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
-  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0 },
+  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption, flexShrink: 0 },
   keyWide: { width: "50px" },
   title: {
     flex: "1 1 auto",
@@ -151,7 +153,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  ago: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0 },
+  ago: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption, flexShrink: 0 },
   empty: {
     alignItems: "center",
     display: "flex",
@@ -164,7 +166,7 @@ const styles = stylex.create({
   emptyIcon: {
     alignItems: "center",
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink3,
@@ -173,11 +175,11 @@ const styles = stylex.create({
     justifyContent: "center",
     width: "32px",
   },
-  emptyText: { color: v5.ink2, fontSize: "13px", margin: 0 },
-  teamKey: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  emptyText: { color: v5.ink2, fontSize: typeScale.ui, margin: 0 },
+  teamKey: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   notificationDot: {
     backgroundColor: v5Accent.acc,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     flexShrink: 0,
     height: "6px",
     width: "6px",
@@ -188,7 +190,7 @@ const styles = stylex.create({
   notificationKind: { color: v5.ink2, flexShrink: 0 },
   notificationPreview: {
     color: v5.ink3,
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -198,7 +200,7 @@ const styles = stylex.create({
   sprintCard: {
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -208,28 +210,33 @@ const styles = stylex.create({
     padding: "12px",
   },
   sprintHead: { alignItems: "baseline", display: "flex", gap: "8px" },
-  sprintLabel: { color: v5.ink, fontSize: "13px", fontWeight: 600 },
-  sprintMeta: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0 },
-  sprintTeam: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  sprintLabel: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 600 },
+  sprintMeta: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    flexShrink: 0,
+  },
+  sprintTeam: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   track: {
     backgroundColor: v5.line,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     height: "6px",
     overflow: "hidden",
     width: "100%",
   },
-  fill: { backgroundColor: v5.ink2, borderRadius: "999px", height: "100%" },
+  fill: { backgroundColor: v5.ink2, borderRadius: radii.pill, height: "100%" },
   sprintFoot: {
     color: v5.ink2,
     display: "flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     justifyContent: "space-between",
   },
   quickNote: {
     alignItems: "flex-start",
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -238,8 +245,8 @@ const styles = stylex.create({
     gap: "8px",
     padding: "12px",
   },
-  quickNoteTitle: { color: v5.dink, fontSize: "13px", fontWeight: 600, margin: 0 },
-  quickNoteBody: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  quickNoteTitle: { color: v5.dink, fontSize: typeScale.ui, fontWeight: 600, margin: 0 },
+  quickNoteBody: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
   skeletonRow: { height: "38px", marginBlock: "0" },
   skeletonLine: { height: "14px", width: "60%" },
   actionKey: { marginInlineStart: "2px" },

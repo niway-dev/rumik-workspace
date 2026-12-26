@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -28,7 +30,7 @@ const styles = stylex.create({
   heading: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -44,9 +46,9 @@ const styles = stylex.create({
   outline1: { paddingLeft: "0px" },
   outline2: { paddingLeft: "12px" },
   outline3: { paddingLeft: "24px" },
-  item: { color: v5.ink2, fontSize: "12.5px", overflow: "hidden", textOverflow: "ellipsis" },
+  item: { color: v5.ink2, fontSize: typeScale.label, overflow: "hidden", textOverflow: "ellipsis" },
   itemActive: { color: v5Accent.acc, fontWeight: 500 },
-  empty: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  empty: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
   meta: {
     alignItems: "center",
     display: "grid",
@@ -54,12 +56,12 @@ const styles = stylex.create({
     gridTemplateColumns: "76px minmax(0, 1fr)",
     margin: 0,
   },
-  metaName: { color: v5.ink3, fontSize: "12px" },
+  metaName: { color: v5.ink3, fontSize: typeScale.small },
   metaValue: {
     alignItems: "center",
     color: v5.ink,
     display: "flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "7px",
     margin: 0,
     minWidth: 0,
@@ -87,14 +89,14 @@ const styles = stylex.create({
     color: "inherit",
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     padding: 0,
     textAlign: "left",
   },
   card: {
     backgroundColor: { ":hover": v5.hov, default: v5.surf },
     borderColor: { ":focus-visible": v5Accent.acc, default: v5.line },
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -103,7 +105,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "3px",
     paddingBlock: "9px",
     paddingInline: "11px",
@@ -111,12 +113,17 @@ const styles = stylex.create({
     width: "100%",
   },
   cardTop: { alignItems: "center", display: "flex", gap: "8px" },
-  cardKey: { color: v5Accent.acc, fontFamily: v5.fontMono, fontSize: "11px" },
-  cardMeta: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "auto" },
+  cardKey: { color: v5Accent.acc, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  cardMeta: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    marginLeft: "auto",
+  },
   mirrorPath: {
     color: v5.ink2,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.mono,
     lineHeight: 1.5,
     wordBreak: "break-all",
   },
@@ -124,7 +131,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink3,
     display: "flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "7px",
   },
   copy: {
@@ -132,14 +139,14 @@ const styles = stylex.create({
     alignSelf: "flex-start",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "6px",
     height: "26px",
     paddingInline: "9px",

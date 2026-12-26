@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   AlertDialog,
@@ -27,8 +28,8 @@ import {
 const styles = stylex.create({
   menu: { maxWidth: "min(320px, calc(100vw - 24px))" },
   option: { display: "flex", flexDirection: "column", gap: "2px", whiteSpace: "normal" },
-  hint: { color: v5.ink3, fontSize: "11.5px" },
-  reason: { color: v5.ink2, fontSize: "12px", margin: 0, padding: "6px 8px" },
+  hint: { color: v5.ink3, fontSize: typeScale.small },
+  reason: { color: v5.ink2, fontSize: typeScale.small, margin: 0, padding: "6px 8px" },
 });
 
 export type DocEditMode = "live" | "publish";

@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import {
   AlertTriangle,
   Check,
@@ -24,9 +25,12 @@ import {
 import type { Block, ConflictReason, StableOrigin } from "@rumik/domain/docs";
 import { matchSingleKeyShortcut, type ShortcutRef } from "@rumik/domain/shortcuts";
 import { markdownToBlocks } from "@rumik/markdown";
+import { fieldText, typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { currentOs, isShortcutSuppressed } from "../../../lib/shortcuts";
 import { Button } from "../../ui/button";
+import { Textarea } from "../../ui/textarea";
 import { readingRootStyle, useReadingAttributes } from "../reading-root";
 import { DocBlocksView, type DocBlocksAttachments } from "./doc-blocks-view";
 
@@ -62,12 +66,12 @@ const styles = stylex.create({
     paddingInline: "16px",
     position: "sticky",
     top: 0,
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   crumb: {
     color: v5.ink3,
     flex: "1 1 160px",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -86,12 +90,12 @@ const styles = stylex.create({
   pill: {
     alignItems: "center",
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     display: "inline-flex",
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     gap: "5px",
     paddingBlock: "2px",
     paddingInline: "8px",
@@ -103,12 +107,12 @@ const styles = stylex.create({
   },
   kbd: {
     borderColor: v5.line2,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     lineHeight: 1.3,
     marginLeft: "4px",
     paddingBlock: 0,
@@ -117,14 +121,14 @@ const styles = stylex.create({
   publishBtn: {
     backgroundColor: v5.pub,
     borderColor: v5.pub,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.pubInk,
     fontWeight: 600,
   },
   secondaryBtn: {
     backgroundColor: { ":hover": v5.hov, default: v5.surf },
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.ink,
   },
   scroll: {
@@ -137,7 +141,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "dashed",
     borderWidth: "1px",
     display: "flex",
@@ -155,7 +159,7 @@ const styles = stylex.create({
   bannerText: {
     color: v5.ink,
     flex: "1 1 240px",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: 0,
   },
   doc: {
@@ -170,7 +174,7 @@ const styles = stylex.create({
   },
   docHeading: {
     color: v5.ink,
-    fontSize: "24px",
+    fontSize: typeScale.h1,
     fontWeight: 600,
     letterSpacing: "-0.01em",
     lineHeight: 1.25,
@@ -178,7 +182,7 @@ const styles = stylex.create({
   },
   intro: {
     color: v5.ink2,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.45,
     margin: "0 0 18px",
   },
@@ -204,7 +208,7 @@ const styles = stylex.create({
   autoLabel: {
     alignItems: "center",
     display: "inline-flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     gap: "5px",
     marginBottom: "4px",
@@ -229,13 +233,13 @@ const styles = stylex.create({
   deletedToggle: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink3,
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "5px",
     paddingBlock: "4px",
     paddingInline: "6px",
@@ -243,7 +247,7 @@ const styles = stylex.create({
   deletedBody: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
@@ -256,7 +260,7 @@ const styles = stylex.create({
   cf: {
     backgroundColor: v5.surf,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     marginBlock: "14px 20px",
@@ -306,7 +310,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.pub,
     display: "inline-flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     gap: "5px",
     margin: "0 0 4px",
@@ -315,7 +319,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.dink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     gap: "6px",
     margin: "0 0 10px",
@@ -332,7 +336,7 @@ const styles = stylex.create({
     alignItems: "stretch",
     backgroundColor: v5.bg,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -358,7 +362,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "6px 8px",
     justifyContent: "space-between",
     marginBottom: "8px",
@@ -366,21 +370,21 @@ const styles = stylex.create({
   },
   optTitle: {
     color: v5.ink2,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
   },
   keepBtn: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: v5.surf },
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
     cursor: { ":disabled": "not-allowed", default: "pointer" },
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     gap: "2px",
     lineHeight: 1.3,
@@ -402,7 +406,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.danger,
     display: "inline-flex",
-    fontSize: "13.5px",
+    fontSize: typeScale.ui,
     fontStyle: "italic",
     gap: "6px",
     paddingBlock: "4px",
@@ -411,13 +415,13 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink3,
     display: "inline-flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontStyle: "italic",
     gap: "6px",
   },
   before: {
     color: v5.ink3,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     marginBlock: "9px 8px",
   },
   actions: {
@@ -430,35 +434,27 @@ const styles = stylex.create({
   editLabel: {
     color: v5.ink2,
     display: "block",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     marginBottom: "6px",
   },
   textarea: {
     backgroundColor: v5.bg,
-    borderColor: v5.line2,
-    borderRadius: "8px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "14.5px",
+    fontSize: { default: typeScale.body, "@media (pointer: coarse)": fieldText.touch },
     lineHeight: 1.5,
     minHeight: "84px",
     paddingBlock: "9px",
     paddingInline: "11px",
     resize: "vertical",
-    width: "100%",
   },
   error: {
     color: v5.danger,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     margin: "8px 0 0",
   },
   aiPanel: {
     backgroundColor: v5.agentBg,
     borderColor: v5.agent,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -470,19 +466,19 @@ const styles = stylex.create({
   },
   aiTitle: {
     color: v5.agent,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 600,
     margin: 0,
   },
   aiSummary: {
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     margin: 0,
   },
   aiPreview: {
     backgroundColor: v5.bg,
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     paddingBlock: "8px",
@@ -1256,13 +1252,13 @@ export function DocMergeView({
                   <label htmlFor={taId} {...stylex.props(styles.editLabel)}>
                     Write how this section should read
                   </label>
-                  <textarea
+                  <Textarea
                     id={taId}
                     ref={textareaRef}
                     disabled={publishing}
                     value={editDraft}
                     onChange={(event) => setEditDraft(event.target.value)}
-                    {...stylex.props(styles.textarea)}
+                    style={styles.textarea}
                   />
                   {error === undefined ? null : (
                     <p role="alert" {...stylex.props(styles.error)}>

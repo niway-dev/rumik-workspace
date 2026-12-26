@@ -1,6 +1,8 @@
 // The "…" of a saved card: every action that is not Continue. Each row appears only
 // when it can be done, and the whole button is left out when none can.
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useState, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
@@ -13,7 +15,7 @@ const styles = stylex.create({
   panel: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: `${v5.sheen}, ${v5.shadow}`,
@@ -21,7 +23,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     fontFamily: v5.fontUi,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "1px",
     lineHeight: 1.4,
     maxWidth: "280px",
@@ -31,7 +33,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderStyle: "none",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.ink,
     cursor: "pointer",
     display: "flex",
@@ -49,10 +51,16 @@ const styles = stylex.create({
   danger: { color: v5.danger },
   chosen: { backgroundColor: v5.hov },
   group: { display: "flex", gap: "1px" },
-  note: { color: v5.ink2, fontSize: "12px", margin: 0, paddingBlock: "4px", paddingInline: "8px" },
+  note: {
+    color: v5.ink2,
+    fontSize: typeScale.small,
+    margin: 0,
+    paddingBlock: "4px",
+    paddingInline: "8px",
+  },
   error: {
     color: v5.danger,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     margin: 0,
     paddingBlock: "4px",
     paddingInline: "8px",

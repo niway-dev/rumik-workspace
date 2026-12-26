@@ -12,6 +12,7 @@
  * key bindings; the pointer works through the popup, which refuses focus on mouse down.
  */
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import type { Editor } from "@tiptap/react";
 import {
   AtSign,
@@ -52,6 +53,8 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   buildCommandItems,
@@ -85,7 +88,7 @@ const styles = stylex.create({
   popup: {
     backgroundColor: v5.chrome,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -93,7 +96,7 @@ const styles = stylex.create({
     overflowY: "auto",
     position: "fixed",
     width: "min(320px, calc(100vw - 16px))",
-    zIndex: 50,
+    zIndex: layers.popover,
   },
   hidden: {
     border: 0,
@@ -109,7 +112,7 @@ const styles = stylex.create({
   example: {
     backgroundColor: v5.chrome,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -121,16 +124,16 @@ const styles = stylex.create({
     padding: "10px 12px",
     position: "fixed",
     width: "200px",
-    zIndex: 50,
+    zIndex: layers.popover,
   },
-  exampleTitle: { fontSize: "12.5px", fontWeight: 600, margin: 0 },
-  exampleDesc: { color: v5.ink2, fontSize: "12px", lineHeight: 1.4, margin: 0 },
+  exampleTitle: { fontSize: typeScale.label, fontWeight: 600, margin: 0 },
+  exampleDesc: { color: v5.ink2, fontSize: typeScale.small, lineHeight: 1.4, margin: 0 },
   exampleSyntax: {
     backgroundColor: v5.chip,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5.ink2,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.mono,
     padding: "3px 6px",
     width: "fit-content",
   },

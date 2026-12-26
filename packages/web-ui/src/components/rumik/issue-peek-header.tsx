@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { Button } from "../ui/button";
@@ -31,7 +32,7 @@ const styles = stylex.create({
   position: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     fontVariantNumeric: "tabular-nums",
   },
   fullPage: {
@@ -46,7 +47,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "6px",
     height: "28px",
     paddingInline: "8px",
@@ -68,7 +69,7 @@ const styles = stylex.create({
   mode: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",

@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState, useRef } from "react";
 import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { fieldText, typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Combobox,
@@ -21,7 +22,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: v5.chip },
     borderColor: { ":focus-visible": v5.ink3, default: v5.line },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -30,7 +31,7 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "6px",
     height: "26px",
     // The vendored trigger is an icon pinned inside an input (absolute, centred): undo that here.
@@ -52,7 +53,7 @@ const styles = stylex.create({
     borderColor: { ":focus-visible": v5.ink3, default: "transparent" },
     borderRadius: radii.chip,
     color: v5.ink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     marginInlineStart: "-8px",
     maxWidth: "260px",
   },
@@ -61,7 +62,7 @@ const styles = stylex.create({
   triggerPill: {
     backgroundColor: { ":focus-visible": v5.chip, ":hover": v5.chip, default: v5.chip },
     borderColor: { ":focus-visible": v5.ink3, ":hover": v5.line2, default: v5.line },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     color: v5.ink,
     height: "22px",
     maxWidth: "260px",
@@ -71,7 +72,7 @@ const styles = stylex.create({
   empty: { color: v5.ink3 },
   text: { overflow: "hidden", textOverflow: "ellipsis" },
   icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
-  search: { fontSize: "12.5px" },
+  search: { fontSize: { default: typeScale.label, "@media (pointer: coarse)": fieldText.touch } },
   option: { alignItems: "center", display: "flex", gap: "8px", minWidth: 0 },
   // A square checkbox drawn with spans (no native control), for the multiple picker's rows.
   checkbox: {
@@ -92,11 +93,16 @@ const styles = stylex.create({
   checkboxOn: { backgroundColor: v5.ink, borderColor: v5.ink },
   createReason: {
     color: v5.ink3,
-    fontSize: "11px",
+    fontSize: typeScale.small,
     marginInlineStart: "auto",
     whiteSpace: "nowrap",
   },
-  createError: { color: v5.danger, fontSize: "11.5px", paddingBlock: "4px", paddingInline: "8px" },
+  createError: {
+    color: v5.danger,
+    fontSize: typeScale.small,
+    paddingBlock: "4px",
+    paddingInline: "8px",
+  },
 });
 
 /** The row that creates the typed name; it is never a real option value. */

@@ -1,32 +1,21 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { Input } from "../../ui/input";
 import { NativeSelect } from "../native-select";
 
 const styles = stylex.create({
   wrap: { display: "flex", flexDirection: "column", gap: "10px", padding: "16px" },
   controls: { alignItems: "center", display: "flex", gap: "8px" },
-  search: {
-    backgroundColor: "transparent",
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "13px",
-    height: "32px",
-    minWidth: "240px",
-    paddingInline: "8px",
-  },
-  table: { borderCollapse: "collapse", fontSize: "13px", width: "100%" },
+  search: { minWidth: "240px", width: "auto" },
+  table: { borderCollapse: "collapse", fontSize: typeScale.ui, width: "100%" },
   th: {
     borderBottomColor: v5.line,
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 400,
     letterSpacing: "0.06em",
     paddingBlock: "6px",
@@ -48,12 +37,12 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     padding: 0,
     textAlign: "left",
   },
-  mono: { fontFamily: v5.fontMono, fontSize: "11.5px" },
-  empty: { color: v5.ink3, fontSize: "13px", margin: 0 },
+  mono: { fontFamily: v5.fontMono, fontSize: typeScale.mono },
+  empty: { color: v5.ink3, fontSize: typeScale.ui, margin: 0 },
 });
 
 export type KnowledgeBankRow = {
@@ -93,13 +82,13 @@ export function KnowledgeBankTable({
   return (
     <section aria-label="Knowledge bank" {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.controls)}>
-        <input
+        <Input
           type="search"
           aria-label="Search the knowledge bank"
           placeholder="Search titles"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          {...stylex.props(styles.search)}
+          style={styles.search}
         />
         <NativeSelect
           aria-label="Filter by status"

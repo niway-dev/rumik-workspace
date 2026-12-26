@@ -1,7 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import { motion } from "@rumik/tokens/motion.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+
+import { fieldStyles } from "../../ui/field-control";
+import { Input } from "../../ui/input";
 
 /*
  * The small parts the first-run flow is built from, styled after the design system's field, chip,
@@ -18,24 +23,24 @@ export const ui = stylex.create({
   cap: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     textTransform: "uppercase",
   },
-  help: { color: v5.ink3, fontSize: "12px", lineHeight: 1.5 },
-  label: { color: v5.ink, fontSize: "12.5px", fontWeight: 500 },
+  help: { color: v5.ink3, fontSize: typeScale.small, lineHeight: 1.5 },
+  label: { color: v5.ink, fontSize: typeScale.label, fontWeight: 500 },
   mono: { fontFamily: v5.fontMono, fontVariantNumeric: "tabular-nums" },
   chip: {
     alignItems: "center",
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink2,
     display: "inline-flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "5px",
     height: "22px",
     paddingInline: "7px",
@@ -45,14 +50,14 @@ export const ui = stylex.create({
     alignItems: "center",
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     display: "inline-flex",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     height: "20px",
     justifyContent: "center",
     minWidth: "20px",
@@ -62,7 +67,7 @@ export const ui = stylex.create({
   code: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -75,12 +80,12 @@ export const ui = stylex.create({
   note: {
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "10px",
     lineHeight: 1.55,
     paddingBlock: "12px",
@@ -100,7 +105,7 @@ export const ui = stylex.create({
   teamMark: {
     alignItems: "center",
     backgroundColor: v5Accent.accSoft,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     color: v5Accent.acc,
     display: "inline-flex",
     flexShrink: 0,
@@ -137,27 +142,22 @@ export const ui = stylex.create({
   },
 });
 
+// A field with a fixed prefix, or a native select: one box drawn like the shared field, which
+// lights up when the control inside it has focus. A plain text field is the shared `Input`.
 const field = stylex.create({
   box: {
     alignItems: "center",
-    backgroundColor: v5.bg,
     borderColor: { default: v5.line2, ":hover": v5.ink3, ":focus-within": v5Accent.acc },
-    borderRadius: "8px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
+    boxShadow: { default: "none", ":focus-within": `0 0 0 3px ${v5Accent.accSoft}` },
     display: "flex",
-    fontSize: "13px",
     gap: "8px",
     height: { default: "36px", "@media (max-width: 760px)": "44px" },
-    outlineColor: v5Accent.acc,
-    outlineOffset: "1px",
-    outlineStyle: { default: "none", ":focus-within": "solid" },
-    outlineWidth: "2px",
     paddingInline: "11px",
     width: "100%",
   },
+  // The flow's fields are a step taller than the shared one.
+  tall: { height: { default: "36px", "@media (max-width: 760px)": "44px" } },
+  mono: { fontFamily: v5.fontMono, fontVariantNumeric: "tabular-nums" },
   invalid: { borderColor: v5.danger },
   disabled: { opacity: 0.6 },
   input: {
@@ -174,7 +174,7 @@ const field = stylex.create({
   },
   upper: { letterSpacing: "0.06em", textTransform: "uppercase" },
   prefix: { color: v5.ink3, whiteSpace: "nowrap" },
-  error: { color: v5.danger, fontSize: "12px", lineHeight: 1.5 },
+  error: { color: v5.danger, fontSize: typeScale.small, lineHeight: 1.5 },
 });
 
 export type TextFieldProps = {
@@ -218,6 +218,25 @@ export function TextField({
 }: TextFieldProps) {
   const errorId = `${id}-error`;
   const helpId = `${id}-help`;
+  const control = {
+    id,
+    type,
+    value,
+    placeholder,
+    maxLength,
+    autoComplete,
+    spellCheck: mono ? false : undefined,
+    disabled,
+    "aria-label": ariaLabel,
+    "aria-invalid": error !== undefined || undefined,
+    "aria-describedby":
+      [error !== undefined ? errorId : null, help !== undefined ? helpId : null]
+        .filter(Boolean)
+        .join(" ") || undefined,
+    // The flow moves focus to each step's first field on purpose: the step is the whole page.
+    autoFocus,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value),
+  };
   return (
     <div {...stylex.props(ui.field)}>
       {label !== undefined && (
@@ -225,37 +244,22 @@ export function TextField({
           {label}
         </label>
       )}
-      <span
-        {...stylex.props(
-          field.box,
-          mono && ui.mono,
-          error !== undefined && field.invalid,
-          disabled && field.disabled,
-        )}
-      >
-        {prefix !== undefined && <span {...stylex.props(field.prefix)}>{prefix}</span>}
-        <input
-          id={id}
-          type={type}
-          value={value}
-          placeholder={placeholder}
-          maxLength={maxLength}
-          autoComplete={autoComplete}
-          spellCheck={mono ? false : undefined}
-          disabled={disabled}
-          aria-label={ariaLabel}
-          aria-invalid={error !== undefined || undefined}
-          aria-describedby={
-            [error !== undefined ? errorId : null, help !== undefined ? helpId : null]
-              .filter(Boolean)
-              .join(" ") || undefined
-          }
-          // The flow moves focus to each step's first field on purpose: the step is the whole page.
-          autoFocus={autoFocus}
-          onChange={(event) => onChange(event.target.value)}
-          {...stylex.props(field.input, upper && field.upper)}
-        />
-      </span>
+      {prefix === undefined ? (
+        <Input {...control} style={[field.tall, mono && field.mono, upper && field.upper]} />
+      ) : (
+        <span
+          {...stylex.props(
+            fieldStyles.control,
+            field.box,
+            mono && field.mono,
+            error !== undefined && field.invalid,
+            disabled && field.disabled,
+          )}
+        >
+          <span {...stylex.props(field.prefix)}>{prefix}</span>
+          <input {...control} {...stylex.props(field.input, upper && field.upper)} />
+        </span>
+      )}
       {error !== undefined && (
         <span id={errorId} role="alert" {...stylex.props(field.error)}>
           {error}
@@ -285,7 +289,7 @@ export function SelectField({
   options: ReadonlyArray<{ value: string; label: string }>;
 }) {
   return (
-    <span {...stylex.props(field.box, disabled === true && field.disabled)}>
+    <span {...stylex.props(fieldStyles.control, field.box, disabled === true && field.disabled)}>
       <select
         aria-label={ariaLabel}
         value={value}
@@ -308,14 +312,14 @@ const pick = stylex.create({
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: v5.line,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     borderStyle: "solid",
     borderWidth: "1px",
     color: { default: v5.ink2, ":hover": v5.ink },
     cursor: "pointer",
     display: "inline-flex",
     font: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "6px",
     height: "30px",
     paddingInline: "11px",

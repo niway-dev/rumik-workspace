@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 
@@ -6,7 +8,7 @@ const styles = stylex.create({
   root: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -17,9 +19,9 @@ const styles = stylex.create({
     marginInline: "24px",
     padding: "10px 12px",
   },
-  text: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  text: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
   row: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" },
-  label: { color: v5.ink, fontSize: "12.5px" },
+  label: { color: v5.ink, fontSize: typeScale.label },
   actions: { display: "flex", gap: "6px" },
 });
 

@@ -1,24 +1,30 @@
 import * as stylex from "@stylexjs/stylex";
 import { Lock, Pencil } from "lucide-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
   badge: {
     alignItems: "center",
-    backgroundColor: v5.dbadge,
+    backgroundColor: v5.surf,
+    // The amber tint is translucent, so it sits on an opaque surface.
+    backgroundImage: `linear-gradient(${v5.dbadge}, ${v5.dbadge})`,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.pill,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.dink,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 600,
     gap: "4px",
     height: "19px",
-    paddingInline: "7px",
+    letterSpacing: ".01em",
+    paddingLeft: "6px",
+    paddingRight: "8px",
   },
 });
 

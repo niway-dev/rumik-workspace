@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Code,
@@ -87,7 +88,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",

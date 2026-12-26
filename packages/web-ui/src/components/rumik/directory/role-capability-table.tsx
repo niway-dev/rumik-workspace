@@ -1,10 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useState } from "react";
 
 const styles = stylex.create({
   wrap: { overflowX: "auto" },
-  table: { borderCollapse: "collapse", fontSize: "12px", width: "100%" },
+  table: { borderCollapse: "collapse", fontSize: typeScale.small, width: "100%" },
   th: {
     borderBottomColor: v5.line,
     borderBottomStyle: "solid",
@@ -25,14 +26,14 @@ const styles = stylex.create({
   action: { color: v5.ink },
   no: { color: v5.ink3 },
   condition: { color: v5.ink3, display: "block" },
-  note: { color: v5.ink3, fontSize: "12px", margin: "8px 0 0" },
+  note: { color: v5.ink3, fontSize: typeScale.small, margin: "8px 0 0" },
   toggle: {
     backgroundColor: "transparent",
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
     font: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     padding: 0,
   },
 });

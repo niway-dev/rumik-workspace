@@ -4,6 +4,8 @@ import { Fragment, memo, type ReactNode } from "react";
 import type { Block } from "@rumik/domain/docs";
 import { attachmentIdOf } from "@rumik/markdown";
 import { isMentionHref } from "@rumik/markdown/mentions";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { AttachmentFileInfo } from "../description-images";
 import { FileBlockPresentation } from "../file-block-view";
@@ -14,7 +16,7 @@ const styles = stylex.create({
     borderColor: v5.line2,
     borderLeftColor: v5.dink,
     borderLeftWidth: "3px",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     marginBlock: "8px",
@@ -25,21 +27,21 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 600,
     gap: "6px",
     marginBottom: "4px",
   },
   calloutKind: {
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.04em",
     textTransform: "uppercase",
   },
   codeBlock: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     overflow: "hidden",
@@ -50,7 +52,7 @@ const styles = stylex.create({
     borderBottomWidth: "1px",
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     paddingBlock: "4px",
     paddingInline: "12px",
   },
@@ -65,7 +67,7 @@ const styles = stylex.create({
   },
   wikiLink: {
     backgroundColor: v5.chip,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5.ink,
     fontWeight: 500,
     paddingBlock: "1px",
@@ -78,7 +80,7 @@ const styles = stylex.create({
   },
   mention: {
     backgroundColor: v5.chip,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5.ink,
     paddingBlock: "1px",
     paddingInline: "5px",
@@ -93,7 +95,7 @@ const styles = stylex.create({
   recording: {
     backgroundColor: v5.chip,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -106,20 +108,20 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     gap: "6px",
   },
   recordingMeta: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     fontWeight: 400,
     marginLeft: "auto",
   },
   recordingLine: {
     color: v5.ink2,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: 0,
   },
   recordingSpeaker: {
@@ -130,17 +132,17 @@ const styles = stylex.create({
   recordingTime: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     marginRight: "6px",
   },
   unknownBlock: {
     backgroundColor: v5.chip,
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "dashed",
     borderWidth: "1px",
     color: v5.ink3,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     fontStyle: "italic",
     marginBlock: "6px",
     paddingBlock: "6px",
@@ -149,11 +151,11 @@ const styles = stylex.create({
   unknownInline: {
     backgroundColor: v5.chip,
     borderColor: v5.line2,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "dashed",
     borderWidth: "1px",
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontStyle: "italic",
     paddingBlock: "1px",
     paddingInline: "5px",

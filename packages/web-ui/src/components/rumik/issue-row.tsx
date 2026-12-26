@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
@@ -22,12 +23,18 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     gap: "10px",
-    minHeight: "32px",
+    minHeight: "34px",
     paddingBlock: 0,
     paddingInline: "12px 10px",
   },
   selected: { backgroundColor: v5Accent.accSoft },
-  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0, width: "50px" },
+  key: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    flexShrink: 0,
+    width: "50px",
+  },
   // A sentence, not a key: it takes the width it needs instead of the key column.
   keyUnsynced: { fontFamily: "inherit", whiteSpace: "nowrap", width: "auto" },
   title: {
@@ -37,7 +44,7 @@ const styles = stylex.create({
     cursor: "pointer",
     flex: "1 1 auto",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     minWidth: 0,
     overflow: "hidden",

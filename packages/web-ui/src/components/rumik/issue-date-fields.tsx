@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { DatePicker } from "./date-picker";
 
@@ -9,10 +10,10 @@ const styles = stylex.create({
   // The peek's one-line form: "Start Dec 14" "Due Dec 22" as borderless chips.
   chips: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "2px 6px" },
   chipField: { alignItems: "center", display: "inline-flex", gap: "2px" },
-  chipLabel: { color: v5.ink3, fontSize: "12.5px" },
+  chipLabel: { color: v5.ink3, fontSize: typeScale.label },
   pulled: { marginInlineStart: "-8px" },
-  label: { color: v5.ink3, fontSize: "12px", width: "70px" },
-  error: { color: v5.danger, fontSize: "12px", margin: 0 },
+  label: { color: v5.ink3, fontSize: typeScale.small, width: "70px" },
+  error: { color: v5.danger, fontSize: typeScale.small, margin: 0 },
   errorRow: { flexBasis: "100%", marginInlineStart: "8px" },
 });
 

@@ -1,6 +1,8 @@
 // The head of the recording card: the title, then one status row (the state, the clock, each
 // source and one line of detail), then the controls at the right.
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useState, type ReactNode } from "react";
 import type { ActiveRecording, RecordingBlockLabels } from "./recording-block-context";
@@ -28,14 +30,14 @@ const styles = stylex.create({
   title: {
     backgroundColor: "transparent",
     borderColor: { default: "transparent", ":hover": v5.line2 },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     display: "block",
     fontFamily: "inherit",
-    fontSize: "13.5px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     height: "22px",
     letterSpacing: "-0.005em",
@@ -56,7 +58,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "4px 12px",
     minHeight: "20px",
     marginTop: "3px",
@@ -73,7 +75,7 @@ const styles = stylex.create({
   statePaused: {
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -83,7 +85,7 @@ const styles = stylex.create({
   clock: {
     color: v5.ink2,
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontVariantNumeric: "tabular-nums",
   },
   clockLive: { color: v5.ink },

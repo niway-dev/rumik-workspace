@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import {
@@ -24,7 +25,7 @@ const styles = stylex.create({
     top: 0,
     touchAction: "none",
     width: "4px",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
 });
 

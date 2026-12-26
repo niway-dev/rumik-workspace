@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DocsSort } from "@rumik/domain/docs";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useSidebarWidth } from "../../../lib/sidebar-width-preferences";
 import { Button } from "../../ui/button";
@@ -42,9 +44,9 @@ const styles = stylex.create({
   back: {
     alignSelf: "flex-start",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     paddingBlock: "5px",
     paddingInline: "8px",
     textDecoration: "none",
@@ -54,7 +56,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -63,7 +65,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "0 0 auto",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     height: "32px",
     marginInline: "4px",
@@ -81,26 +83,26 @@ const styles = stylex.create({
   keys: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     flex: "0 0 auto",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     paddingInline: "5px",
   },
   badges: { display: "flex", flex: "0 0 auto", gap: "4px", paddingInline: "4px" },
   badge: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     paddingBlock: "1px",
     paddingInline: "7px",
   },
@@ -133,7 +135,7 @@ const styles = stylex.create({
   caption: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     minWidth: 0,
     overflow: "hidden",
@@ -164,7 +166,7 @@ const styles = stylex.create({
     },
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     display: "flex",
     flex: "0 0 auto",
     gap: "4px",
@@ -173,7 +175,7 @@ const styles = stylex.create({
   item: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     boxSizing: "border-box",
     color: v5.ink2,
@@ -181,7 +183,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "0 0 auto",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     minHeight: "30px",
     paddingBlock: 0,
@@ -199,7 +201,7 @@ const styles = stylex.create({
   indent: (px: number) => ({ paddingLeft: `${px}px` }),
   icon: { color: v5.ink3, flex: "none" },
   privateIcon: { color: v5.dink, display: "flex", flex: "none" },
-  key: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: "10.5px" },
+  key: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: typeScale.caption },
   label: {
     flex: "1 1 auto",
     minWidth: 0,
@@ -211,18 +213,22 @@ const styles = stylex.create({
   meta: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     maxWidth: "45%",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  count: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: "10.5px" },
+  count: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: typeScale.caption },
   quietAction: { color: { ":hover": v5.ink, default: v5.ink2 } },
-  tableLink: { color: { ":hover": v5.ink, default: v5.ink2 }, fontSize: "12px", fontWeight: 400 },
+  tableLink: {
+    color: { ":hover": v5.ink, default: v5.ink2 },
+    fontSize: typeScale.small,
+    fontWeight: 400,
+  },
   empty: {
     color: v5.ink3,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     lineHeight: 1.5,
     margin: 0,
     paddingBlock: "3px 0",
@@ -230,7 +236,7 @@ const styles = stylex.create({
   },
   quiet: {
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     lineHeight: 1.5,
     margin: 0,
     paddingInline: "8px",

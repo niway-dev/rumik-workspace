@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
@@ -16,7 +18,7 @@ const styles = stylex.create({
   },
   item: {
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -24,14 +26,14 @@ const styles = stylex.create({
     gap: "8px",
     padding: "12px",
   },
-  name: { color: v5.ink, fontSize: "13px", fontWeight: 600, margin: 0 },
-  reason: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  name: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 600, margin: 0 },
+  reason: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
   typed: {
     backgroundColor: v5.col,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     margin: 0,
     maxHeight: "160px",
     overflow: "auto",
@@ -40,8 +42,8 @@ const styles = stylex.create({
     wordBreak: "break-word",
   },
   actions: { display: "flex", gap: "8px" },
-  empty: { color: v5.ink2, fontSize: "12.5px", padding: "0 16px" },
-  copyError: { color: v5.danger, fontSize: "12px", margin: 0 },
+  empty: { color: v5.ink2, fontSize: typeScale.label, padding: "0 16px" },
+  copyError: { color: v5.danger, fontSize: typeScale.small, margin: 0 },
 });
 
 /** The slice of a rejected outbox item the drawer reads (`RejectedItem` fits it). */

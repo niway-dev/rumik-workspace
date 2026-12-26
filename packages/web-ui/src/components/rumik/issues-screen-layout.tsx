@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { useEffect, useLayoutEffect, useRef, type FocusEvent, type ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { TeamMark } from "./team-mark";
@@ -30,12 +32,12 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "6px",
     margin: 0,
     whiteSpace: "nowrap",
   },
-  crumbTeam: { color: v5.ink2, fontSize: "12.5px", fontWeight: 400, margin: 0 },
+  crumbTeam: { color: v5.ink2, fontSize: typeScale.label, fontWeight: 400, margin: 0 },
   crumbName: { color: v5.ink, fontWeight: 500 },
   divider: { backgroundColor: v5.line, flexShrink: 0, height: "16px", width: "1px" },
   tabs: { display: "flex", flex: "1 1 auto", minWidth: 0 },
@@ -104,7 +106,7 @@ const styles = stylex.create({
     right: 0,
     top: 0,
     width: "480px",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   // Centered over a dimmed board (v7 `Main` modal): 720px wide, 40px from the top, and it grows
   // with its content until it would pass 40px from the bottom, then scrolls inside.
@@ -117,18 +119,18 @@ const styles = stylex.create({
     top: "40px",
     transform: "translateX(-50%)",
     width: "720px",
-    zIndex: 3,
+    zIndex: layers.sticky,
   },
   // The whole content row, under the header rows.
-  peekFull: { left: 0, width: "100%", zIndex: 3 },
+  peekFull: { left: 0, width: "100%", zIndex: layers.sticky },
   backdrop: {
-    backgroundColor: "rgba(0,0,0,.55)",
+    backgroundColor: v5.scrimPeek,
     borderStyle: "none",
     cursor: "default",
     inset: 0,
     padding: 0,
     position: "absolute",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
 });
 

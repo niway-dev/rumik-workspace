@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 /**
@@ -9,7 +11,7 @@ export const codeBlockStyles = stylex.create({
   block: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.sheen,
@@ -31,12 +33,12 @@ export const codeBlockStyles = stylex.create({
   },
   language: {
     backgroundColor: "transparent",
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderWidth: 0,
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     height: "24px",
     paddingInline: "0",
   },
@@ -46,7 +48,7 @@ export const codeBlockStyles = stylex.create({
       ":focus-visible": v5.hov,
       ":hover": v5.hov,
     },
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderWidth: 0,
     color: {
       default: v5.ink2,
@@ -55,7 +57,7 @@ export const codeBlockStyles = stylex.create({
     },
     cursor: "pointer",
     fontFamily: v5.fontUi,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     height: "24px",
     paddingInline: "8px",
     transitionDuration: "120ms",

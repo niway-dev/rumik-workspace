@@ -1,15 +1,17 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
   mark: {
     alignItems: "center",
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     boxSizing: "border-box",
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: v5.fontMono,
     fontSize: "8.5px",
+    fontWeight: 500,
     height: "18px",
     justifyContent: "center",
     textTransform: "uppercase",

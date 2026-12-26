@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { ChevronDown, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
 import type { ReactNode } from "react";
@@ -31,13 +33,13 @@ const styles = stylex.create({
   switcher: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     gap: "6px",
     justifyContent: "space-between",
@@ -58,7 +60,7 @@ const styles = stylex.create({
   switcherCaret: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     cursor: "pointer",
     display: "flex",
@@ -71,7 +73,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: v5.bg },
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -79,7 +81,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "6px",
     height: "30px",
     paddingInline: "8px",
@@ -92,7 +94,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  kbd: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  kbd: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   body: {
     display: "flex",
     flex: "1 1 auto",
@@ -105,7 +107,7 @@ const styles = stylex.create({
   label: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     paddingBottom: "6px",
     paddingInline: "8px",
@@ -118,7 +120,7 @@ const styles = stylex.create({
     borderTopWidth: "1px",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "8px",
     justifyContent: "space-between",
     paddingBlock: "8px 0",

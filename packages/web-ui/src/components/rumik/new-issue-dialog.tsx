@@ -9,10 +9,12 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { currentOs, matchesShortcut, shortcutKeys } from "../../lib/shortcuts";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
+import { Switch } from "../ui/switch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,7 +54,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "flex",
     flex: "1 1 auto",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     fontWeight: 500,
     gap: "4px",
     margin: 0,
@@ -66,7 +68,7 @@ const styles = stylex.create({
     borderWidth: "1px",
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     lineHeight: "18px",
     paddingInline: "6px",
   },
@@ -112,7 +114,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
@@ -122,7 +124,7 @@ const styles = stylex.create({
     justifyContent: "center",
     width: "28px",
   },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0, paddingInline: "16px" },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0, paddingInline: "16px" },
   footer: {
     alignItems: "center",
     borderTopColor: v5.line,
@@ -139,17 +141,11 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     userSelect: "none",
   },
-  switchInput: {
-    accentColor: v5Accent.acc,
-    cursor: "pointer",
-    height: "14px",
-    margin: 0,
-    width: "14px",
-  },
+  switch: { padding: 0 },
   submitKeys: { marginInlineStart: "8px", opacity: 0.8 },
   dot: { borderRadius: "50%", display: "inline-block", height: "8px", width: "8px" },
 });
@@ -718,32 +714,36 @@ function NewIssueContent({
               />
             )}
             {draftMode === undefined ? null : (
-              <label {...stylex.props(styles.toggle)}>
-                <input
-                  type="checkbox"
-                  role="switch"
+              <label htmlFor="new-issue-as-draft" {...stylex.props(styles.toggle)}>
+                <Switch
+                  id="new-issue-as-draft"
+                  aria-label="Save to private draft"
+                  nativeButton
+                  render={<button type="button" />}
                   checked={asDraft}
                   disabled={hasImage || uploading}
                   title={
                     hasImage ? "A description with images can't go to a private draft." : undefined
                   }
-                  onChange={(event) => setAsDraft(event.target.checked)}
-                  {...stylex.props(styles.switchInput)}
+                  onCheckedChange={(checked) => setAsDraft(checked)}
+                  style={styles.switch}
                 />
                 Save to private draft
               </label>
             )}
           </div>
-          <label {...stylex.props(styles.toggle)}>
-            <input
-              type="checkbox"
-              role="switch"
+          <label htmlFor="new-issue-create-more" {...stylex.props(styles.toggle)}>
+            <Switch
+              id="new-issue-create-more"
+              aria-label="Create more"
+              nativeButton
+              render={<button type="button" />}
               checked={createMore}
-              onChange={(event) => {
-                setCreateMore(event.target.checked);
-                writeCreateMore(event.target.checked);
+              onCheckedChange={(checked) => {
+                setCreateMore(checked);
+                writeCreateMore(checked);
               }}
-              {...stylex.props(styles.switchInput)}
+              style={styles.switch}
             />
             Create more
           </label>

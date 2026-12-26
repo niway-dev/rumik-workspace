@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { Pin } from "lucide-react";
 import { useRef, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -16,8 +17,8 @@ const styles = stylex.create({
     gap: "6px",
     whiteSpace: "nowrap",
   },
-  notice: { color: v5.ink2, fontSize: "12px", margin: 0 },
-  error: { color: v5.danger, fontSize: "12px", margin: 0 },
+  notice: { color: v5.ink2, fontSize: typeScale.small, margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.small, margin: 0 },
   pinOn: { color: v5Accent.acc },
 });
 

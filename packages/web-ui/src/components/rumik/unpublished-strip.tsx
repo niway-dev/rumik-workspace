@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { FilePenLine, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import type { FormatAgo } from "./home-blocks";
@@ -46,7 +48,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -63,13 +65,13 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.dink,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "11px",
+    fontSize: typeScale.small,
     fontWeight: 600,
     gap: "5px",
     paddingBlock: "2px",
@@ -79,7 +81,7 @@ const styles = stylex.create({
   summary: {
     color: v5.ink,
     flex: { default: "1 1 180px", [NARROW]: "1 1 100%" },
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -111,7 +113,7 @@ const styles = stylex.create({
   tray: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "12px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -123,7 +125,7 @@ const styles = stylex.create({
   },
   trayHead: {
     color: v5.ink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     paddingBlock: "10px 8px",
     paddingInline: "14px",
@@ -162,7 +164,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "block",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     maxWidth: "100%",
     overflow: "hidden",
@@ -175,7 +177,7 @@ const styles = stylex.create({
   titleStatic: {
     color: v5.ink2,
     display: "block",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     maxWidth: "100%",
     overflow: "hidden",
@@ -185,18 +187,18 @@ const styles = stylex.create({
   meta: {
     color: v5.ink2,
     display: "block",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     marginTop: "1px",
   },
   confirmText: {
     color: v5.ink,
     flex: "1 1 200px",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     margin: 0,
   },
   error: {
     color: v5.danger,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     margin: 0,
   },
 });

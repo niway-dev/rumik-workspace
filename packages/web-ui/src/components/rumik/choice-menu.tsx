@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronDown } from "lucide-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   DropdownMenu,
@@ -14,14 +16,14 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
     cursor: { ":disabled": "default", default: "pointer" },
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "6px",
     minHeight: "26px",
     opacity: { ":disabled": 0.6, default: 1 },

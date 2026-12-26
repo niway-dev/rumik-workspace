@@ -6,6 +6,8 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { DayPicker, type DayButtonProps } from "react-day-picker";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { fieldStyles } from "../ui/field-control";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { addDays, parseIsoDay, toIsoDay, weekStartOf, type WeekDay } from "../../lib/date-iso";
@@ -24,23 +26,15 @@ const styles = stylex.create({
     outline: "none",
     whiteSpace: "nowrap",
   },
-  triggerField: {
-    backgroundColor: "var(--background)",
-    borderColor: { ":focus-visible": v5.ink3, default: v5.line },
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    fontSize: "13px",
-    height: "32px",
-    paddingInline: "10px",
-  },
+  // On top of the shared field look.
+  triggerField: { height: "32px", paddingInline: "10px" },
   triggerChip: {
     backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
     borderColor: { ":focus-visible": v5.ink3, default: "transparent" },
     borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     height: "26px",
     paddingInline: "8px",
   },
@@ -59,10 +53,10 @@ const styles = stylex.create({
     color: { ":disabled": v5.ink3, default: v5.ink2 },
     cursor: { ":disabled": "default", default: "pointer" },
     fontFamily: "inherit",
-    fontSize: "12px",
-    height: "24px",
+    fontSize: typeScale.small,
+    height: "26px",
     outline: "none",
-    paddingInline: "8px",
+    paddingInline: "9px",
   },
 
   // react-day-picker's parts. It takes class names, and StyleX turns each style into one.
@@ -94,17 +88,20 @@ const styles = stylex.create({
     width: "28px",
   },
   caption: { alignItems: "center", display: "flex", height: "28px", paddingInline: "4px" },
-  captionLabel: { color: v5.ink, fontSize: "13px", fontWeight: 600 },
+  captionLabel: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 600 },
   grid: { borderCollapse: "collapse", borderSpacing: 0 },
   weekdays: { display: "flex" },
   weekday: {
     alignItems: "center",
     color: v5.ink3,
     display: "flex",
-    fontSize: "11px",
-    fontWeight: 500,
-    height: "28px",
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    fontWeight: 400,
+    height: "22px",
     justifyContent: "center",
+    letterSpacing: ".04em",
+    textTransform: "uppercase",
     width: "32px",
   },
   week: { display: "flex" },
@@ -112,14 +109,14 @@ const styles = stylex.create({
   dayButton: {
     alignItems: "center",
     borderColor: { ":focus-visible": v5.ink3, default: "transparent" },
-    borderRadius: radii.control,
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     cursor: "pointer",
     display: "inline-flex",
-    fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.small,
     height: "32px",
     justifyContent: "center",
     outline: "none",
@@ -131,7 +128,7 @@ const styles = stylex.create({
     color: v5.ink,
   },
   dayOutside: { color: v5.ink3 },
-  dayToday: { backgroundColor: v5.chip, fontWeight: 600 },
+  dayToday: { backgroundColor: v5.chip, boxShadow: `inset 0 0 0 1px ${v5.line2}`, fontWeight: 600 },
   daySelected: {
     backgroundColor: v5Accent.acc,
     color: v5.ctaInk,
@@ -261,7 +258,9 @@ export function DatePicker({
         render={<button type="button" />}
         {...stylex.props(
           styles.trigger,
-          variant === "chip" ? styles.triggerChip : styles.triggerField,
+          ...(variant === "chip"
+            ? [styles.triggerChip]
+            : [fieldStyles.control, styles.triggerField]),
           style,
         )}
       >

@@ -1,6 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { colors } from "@/lib/tokens.stylex";
 import { useId, useState } from "react";
 import {
@@ -29,7 +30,7 @@ const styles = stylex.create({
   },
   choiceLegend: {
     color: colors.mutedForeground,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     marginBottom: "8px",
     padding: 0,
   },
@@ -38,10 +39,10 @@ const styles = stylex.create({
     color: colors.foreground,
     cursor: "pointer",
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
   },
-  dialogNote: { color: colors.mutedForeground, fontSize: "12.5px", margin: 0 },
+  dialogNote: { color: colors.mutedForeground, fontSize: typeScale.label, margin: 0 },
 });
 
 /** Where a closed sprint's unfinished issues go: the next open sprint, or no sprint. */

@@ -6,6 +6,8 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { Decoration, Extension } from "@tiptap/react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -13,14 +15,14 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink2,
     display: "inline-flex",
     fontFamily: "var(--reading-code-family)",
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     height: "20px",
     lineHeight: 1,
     marginRight: "6px",

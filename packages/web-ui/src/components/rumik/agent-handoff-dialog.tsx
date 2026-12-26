@@ -1,7 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import {
   Dialog,
   DialogClose,
@@ -16,21 +18,17 @@ import { Textarea } from "../ui/textarea";
 const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: "10px" },
   field: { display: "flex", flexDirection: "column", gap: "4px" },
-  label: { color: v5.ink2, fontSize: "12.5px", fontWeight: 500 },
-  input: {
-    backgroundColor: "transparent",
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
+  label: { color: v5.ink2, fontSize: typeScale.label, fontWeight: 500 },
+  input: { fontFamily: v5.fontMono },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
+  hint: { color: v5.ink3, fontSize: typeScale.label, margin: 0 },
+  check: {
+    alignItems: "center",
     color: v5.ink,
-    fontFamily: v5.fontMono,
-    fontSize: "13px",
-    padding: "6px 8px",
+    display: "flex",
+    fontSize: typeScale.ui,
+    gap: "8px",
   },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
-  hint: { color: v5.ink3, fontSize: "12.5px", margin: 0 },
-  check: { alignItems: "center", color: v5.ink, display: "flex", fontSize: "13px", gap: "8px" },
   mono: { fontFamily: v5.fontMono, wordBreak: "break-all" },
 });
 
@@ -92,7 +90,7 @@ export function AgentHandoffDialog({
               <label htmlFor="handoff-key" {...stylex.props(styles.label)}>
                 {labels.keyLabel}
               </label>
-              <input
+              <Input
                 id="handoff-key"
                 value={keyField.value}
                 maxLength={20}
@@ -101,7 +99,7 @@ export function AgentHandoffDialog({
                   setCopied(false);
                   keyField.onChange(event.target.value);
                 }}
-                {...stylex.props(styles.input)}
+                style={styles.input}
               />
               {keyField.value !== "" && !keyField.valid ? (
                 <p role="alert" {...stylex.props(styles.error)}>

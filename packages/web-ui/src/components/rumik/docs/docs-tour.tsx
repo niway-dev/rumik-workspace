@@ -1,8 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { motion } from "@rumik/tokens/motion.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { Button } from "../../ui/button";
 import { dismissDocsTour, useDocsTourDocId, type DocsTourStart } from "../../../lib/docs-tour";
 import { useCommandRegistry } from "../command-registry";
 import type { DescriptionEditorPort } from "../description-editor-view";
@@ -39,7 +43,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: { default: v5.line2, ":hover": v5.ink3 },
-    borderRadius: "14px",
+    borderRadius: radii.dialog,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.sheen,
@@ -62,7 +66,7 @@ const styles = stylex.create({
   paper: {
     backgroundColor: v5.bg,
     borderColor: v5.dline,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -87,21 +91,21 @@ const styles = stylex.create({
     minWidth: 0,
   },
   heroTitle: { fontSize: "17px", fontWeight: 600, letterSpacing: "-0.01em" },
-  heroNote: { color: v5.ink2, fontSize: "13.5px", lineHeight: 1.55 },
+  heroNote: { color: v5.ink2, fontSize: typeScale.ui, lineHeight: 1.55 },
   cta: {
     alignItems: "center",
     backgroundColor: v5.cta,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     color: v5.ctaInk,
     display: "inline-flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     gap: "8px",
     height: "36px",
     paddingInline: "14px",
     whiteSpace: "nowrap",
   },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
   strip: {
     alignItems: "center",
     color: v5.ink3,
@@ -114,7 +118,7 @@ const styles = stylex.create({
   dots: { display: "flex", gap: "4px" },
   dot: { backgroundColor: v5.line2, borderRadius: "2px", height: "4px", width: "18px" },
   dotDone: { backgroundColor: v5.live },
-  count: { fontFamily: v5.fontMono, fontSize: "11px", whiteSpace: "nowrap" },
+  count: { fontFamily: v5.fontMono, fontSize: typeScale.caption, whiteSpace: "nowrap" },
   srOnly: {
     borderWidth: 0,
     clip: "rect(0 0 0 0)",
@@ -141,7 +145,7 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     borderWidth: 0,
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     padding: 0,
     textDecorationColor: v5.line2,
     textDecorationLine: "underline",
@@ -154,7 +158,7 @@ const styles = stylex.create({
     animationTimingFunction: motion.easeEnter,
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "12px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     // The editor's blank space would leave the card below the fold as the fourth box is ticked.
@@ -167,7 +171,7 @@ const styles = stylex.create({
     marginBlockStart: "18px",
     padding: "16px",
     position: "sticky",
-    zIndex: 1,
+    zIndex: layers.sticky,
   },
   cardText: {
     display: "flex",
@@ -177,31 +181,9 @@ const styles = stylex.create({
     gap: "3px",
     minWidth: 0,
   },
-  cardTitle: { color: v5.ink, fontSize: "15px", fontWeight: 600 },
-  cardNote: { color: v5.ink2, fontSize: "13px" },
+  cardTitle: { color: v5.ink, fontSize: typeScale.h3, fontWeight: 600 },
+  cardNote: { color: v5.ink2, fontSize: typeScale.ui },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "14px" },
-  keep: {
-    backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderColor: v5.line2,
-    borderRadius: "6px",
-    borderWidth: "1px",
-    color: v5.ink,
-    fontSize: "13px",
-    height: "34px",
-    paddingInline: "10px",
-  },
-  own: {
-    backgroundColor: v5.cta,
-    borderColor: "transparent",
-    borderRadius: "8px",
-    borderWidth: "1px",
-    color: v5.ctaInk,
-    fontSize: "13px",
-    fontWeight: 600,
-    height: "36px",
-    opacity: { default: 1, ":hover": 0.9 },
-    paddingInline: "14px",
-  },
 });
 
 /** The first card of the zero state: a real doc that shows what Docs does. */
@@ -350,23 +332,24 @@ function Done({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { me
         <span {...stylex.props(styles.cardNote)}>{DONE_NOTE}</span>
       </span>
       <span {...stylex.props(styles.actions)}>
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="lg"
           onClick={(event) => {
             focusDoc(event.currentTarget);
             dismissDocsTour(workspaceId, memberId);
           }}
-          {...stylex.props(styles.button, styles.keep)}
         >
           Keep this doc
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          size="lg"
           onClick={() => void registry?.request("new-doc", { wait: false })}
-          {...stylex.props(styles.button, styles.own)}
         >
           Write your own
-        </button>
+        </Button>
       </span>
     </div>
   );

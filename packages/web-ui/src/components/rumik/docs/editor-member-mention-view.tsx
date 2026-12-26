@@ -27,6 +27,7 @@ import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import {
   isMentionHref,
@@ -42,13 +43,13 @@ import {
 
 const styles = stylex.create({
   available: {
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5Accent.acc,
     cursor: "pointer",
     paddingInline: "1px",
   },
   unavailable: {
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5.ink3,
     cursor: "default",
     paddingInline: "1px",

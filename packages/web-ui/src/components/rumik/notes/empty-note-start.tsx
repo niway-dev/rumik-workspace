@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Mic, Plus, Users } from "lucide-react";
 import { Button } from "../../ui/button";
@@ -39,7 +41,7 @@ const styles = stylex.create({
     alignItems: "flex-start",
     backgroundColor: { default: v5.surf, ":hover": v5.hov },
     borderColor: { default: v5.line, ":hover": v5.line2 },
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -52,9 +54,15 @@ const styles = stylex.create({
     textAlign: "left",
   },
   icon: { color: v5Accent.acc, display: "inline-flex" },
-  title: { fontSize: "13px", fontWeight: 600 },
-  body: { color: v5.ink3, fontSize: "12px", lineHeight: 1.5 },
-  write: { alignItems: "center", color: v5.ink3, display: "flex", fontSize: "13px", gap: "8px" },
+  title: { fontSize: typeScale.ui, fontWeight: 600 },
+  body: { color: v5.ink3, fontSize: typeScale.small, lineHeight: 1.5 },
+  write: {
+    alignItems: "center",
+    color: v5.ink3,
+    display: "flex",
+    fontSize: typeScale.ui,
+    gap: "8px",
+  },
 });
 
 /** What an empty note offers: record, or write. */

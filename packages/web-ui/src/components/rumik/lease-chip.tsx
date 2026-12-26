@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Bot } from "lucide-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useEffect, useState, type MouseEvent } from "react";
 import { Chip } from "./chip";
@@ -52,9 +53,10 @@ function useNow(override: number | undefined): number {
 }
 
 const styles = stylex.create({
-  wrap: { alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "6px", minWidth: 0 },
+  // No `minWidth: 0`: in a narrow row the title shrinks, not this, or the chip covers the avatar.
+  wrap: { alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "6px" },
   name: { maxWidth: "140px", overflow: "hidden", textOverflow: "ellipsis" },
-  time: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "11px" },
+  time: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   link: {
     color: { ":hover": v5.ink, default: v5.ink2 },
     textDecorationLine: "underline",
@@ -66,7 +68,7 @@ const styles = stylex.create({
     color: { ":hover": v5.ink, default: v5.ink2 },
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     padding: 0,
     textDecorationLine: "underline",
     textUnderlineOffset: "2px",
@@ -74,7 +76,7 @@ const styles = stylex.create({
   url: {
     color: v5.ink2,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.mono,
     minWidth: 0,
     overflowWrap: "anywhere",
     userSelect: "all",

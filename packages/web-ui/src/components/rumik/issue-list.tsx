@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -15,7 +17,7 @@ const styles = stylex.create({
   group: {
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     overflow: "hidden",
@@ -36,7 +38,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "1 1 auto",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     height: "100%",
     minWidth: 0,
@@ -46,12 +48,12 @@ const styles = stylex.create({
   },
   chevron: { color: v5.ink3, flexShrink: 0, marginLeft: "auto" },
   name: { fontWeight: 600 },
-  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   add: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
@@ -64,7 +66,7 @@ const styles = stylex.create({
   },
   // One row of a group: a 38px band with a top rule (design List.dc.html `.lrow`); the row fills it.
   item: { display: "grid", minHeight: "38px" },
-  empty: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 4px" },
+  empty: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, padding: "24px 4px" },
 });
 
 /** What a list row needs from its item: an id, and whether it is a private draft (counted in the header). */

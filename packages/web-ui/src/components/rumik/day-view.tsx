@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { IssueItemProps } from "./issue-card";
 import { IssueRow } from "./issue-row";
@@ -11,15 +12,15 @@ const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: "16px", padding: "12px 0" },
   heading: {
     color: v5.ink2,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     margin: 0,
     paddingBlock: "4px",
     paddingInline: "12px",
   },
   count: { color: v5.ink3, marginInlineStart: "6px" },
-  message: { color: v5.ink2, fontSize: "13px", margin: 0, paddingInline: "16px" },
-  notice: { color: v5.ink2, fontSize: "12px", paddingInline: "16px" },
+  message: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, paddingInline: "16px" },
+  notice: { color: v5.ink2, fontSize: typeScale.small, paddingInline: "16px" },
 });
 
 /** A row of the day view; `lease` (from `IssueItemProps`) draws the lease chip. */

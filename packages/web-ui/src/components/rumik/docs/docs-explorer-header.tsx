@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { FilePlus, FileUp, FolderPlus, MoreHorizontal, Plus } from "lucide-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { DocsSort } from "@rumik/domain/docs";
 import {
@@ -24,10 +26,10 @@ const styles = stylex.create({
     paddingLeft: "8px",
   },
   heading: { display: "flex", flex: "0 0 auto", margin: 0 },
-  title: { color: v5.ink, fontSize: "15px", fontWeight: 600, letterSpacing: "-0.01em" },
+  title: { color: v5.ink, fontSize: typeScale.h3, fontWeight: 600, letterSpacing: "-0.01em" },
   home: {
     backgroundColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     cursor: "pointer",
     fontFamily: "inherit",
@@ -37,7 +39,7 @@ const styles = stylex.create({
   options: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
@@ -52,7 +54,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -60,7 +62,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "0 0 auto",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "5px",
     height: "28px",
     paddingBlock: 0,
@@ -70,7 +72,7 @@ const styles = stylex.create({
   hint: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     marginInlineStart: "auto",
     overflow: "hidden",
     paddingInlineStart: "8px",

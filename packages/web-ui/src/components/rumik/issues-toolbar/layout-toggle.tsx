@@ -1,11 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { CalendarDays, Kanban, List } from "lucide-react";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
   group: {
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "inline-flex",
@@ -15,7 +16,7 @@ const styles = stylex.create({
   button: {
     alignItems: "center",
     backgroundColor: "transparent",
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink3,
     cursor: { ":disabled": "default", default: "pointer" },

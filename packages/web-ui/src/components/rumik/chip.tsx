@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { ReactNode } from "react";
 
@@ -15,7 +16,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "5px",
     height: "22px",
     paddingInline: "7px",
@@ -24,7 +25,14 @@ const styles = stylex.create({
   tight: { paddingInline: "5px" },
   dot: { borderRadius: "50%", flexShrink: 0, height: "6px", width: "6px" },
   // The agent tone: the cyan lease chip. Its border is transparent, the fill carries it.
-  agent: { backgroundColor: v5.agentBg, borderColor: "transparent", color: v5.agent },
+  agent: {
+    backgroundColor: v5.agentBg,
+    borderColor: "transparent",
+    color: v5.agent,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.mono,
+    height: "20px",
+  },
 });
 
 export type ChipProps = {
@@ -36,7 +44,7 @@ export type ChipProps = {
   children?: ReactNode;
 };
 
-/** A 22px chip: an optional 6px colour dot or icon, then text. Colour is the dot, never the pill, except the agent tone. */
+/** A 22px chip (20px and mono for the agent tone): an optional 6px colour dot or icon, then text. Colour is the dot, never the pill, except the agent tone. */
 export function Chip({ tone, dotColor, icon, tight = false, children }: ChipProps) {
   return (
     <span {...stylex.props(styles.chip, tight && styles.tight, tone === "agent" && styles.agent)}>

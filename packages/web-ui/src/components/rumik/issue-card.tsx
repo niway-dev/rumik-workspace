@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { MouseEvent } from "react";
 import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
@@ -85,11 +86,11 @@ const styles = stylex.create({
   queued: {
     backgroundColor: v5.chip,
     borderColor: v5.line2,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 500,
     paddingBlock: "1px",
     paddingInline: "6px",
@@ -108,11 +109,11 @@ const styles = stylex.create({
     justifyContent: "space-between",
     minHeight: "24px",
   },
-  key: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: "11px" },
+  key: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   keyUnsynced: { fontFamily: "inherit" },
   parent: {
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -126,10 +127,10 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "13.5px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     gap: "8px",
-    lineHeight: 1.4,
+    lineHeight: 1.35,
     padding: 0,
     textAlign: "left",
     width: "100%",

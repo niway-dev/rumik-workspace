@@ -9,6 +9,8 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, type ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -23,7 +25,7 @@ const styles = stylex.create({
   groupLabel: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     padding: "8px 8px 4px",
     textTransform: "uppercase",
@@ -31,12 +33,12 @@ const styles = stylex.create({
   option: {
     alignItems: "center",
     backgroundColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     boxSizing: "border-box",
     color: v5.ink,
     cursor: "pointer",
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "10px",
     minHeight: "34px",
     padding: "5px 8px",
@@ -56,7 +58,7 @@ const styles = stylex.create({
   label: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   description: {
     color: v5.ink3,
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -65,9 +67,9 @@ const styles = stylex.create({
     color: v5.ink3,
     flexShrink: 0,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
   },
-  notice: { color: v5.ink2, fontSize: "12.5px", margin: 0, padding: "10px 12px" },
+  notice: { color: v5.ink2, fontSize: typeScale.label, margin: 0, padding: "10px 12px" },
   error: { color: v5.danger },
 });
 

@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { MEMBER_SCHEME, type CommentSuggestion } from "./comment-suggest";
 
@@ -8,14 +10,14 @@ const DOC_SCHEME = "rumik-doc:";
 const TAG_SCHEME = "rumik-tag:";
 
 const styles = stylex.create({
-  root: { fontSize: "13px", lineHeight: 1.5, minWidth: 0, overflowWrap: "anywhere" },
+  root: { fontSize: typeScale.ui, lineHeight: 1.5, minWidth: 0, overflowWrap: "anywhere" },
   paragraph: { margin: "2px 0 0" },
   list: { margin: "2px 0 0", paddingInlineStart: "20px" },
   code: {
     backgroundColor: v5.chip,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     padding: "1px 4px",
     // A fenced block has no `<pre>` here; keep its line breaks.
     whiteSpace: "pre-wrap",
@@ -23,12 +25,12 @@ const styles = stylex.create({
   link: { color: v5.ink, textDecorationLine: "underline", textUnderlineOffset: "2px" },
   mention: {
     backgroundColor: v5.chip,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5.ink,
     padding: "0 4px",
   },
   doc: { fontStyle: "normal" },
-  tag: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "12px" },
+  tag: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: typeScale.small },
 });
 
 /** Only these elements render. Raw HTML never reaches this list: it is escaped to text first. */

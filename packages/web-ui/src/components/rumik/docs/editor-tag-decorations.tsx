@@ -12,6 +12,7 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { DECORATION_MANAGER_PLUGIN_KEY, Decoration, Extension, type Editor } from "@tiptap/react";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5Accent } from "@rumik/tokens/v5.stylex";
 import {
   flattenInline,
@@ -26,7 +27,7 @@ import {
 
 const styles = stylex.create({
   tag: {
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5Accent.acc,
     cursor: "pointer",
     textDecorationLine: { default: "none", ":hover": "underline" },

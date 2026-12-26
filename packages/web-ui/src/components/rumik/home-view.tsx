@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { CircleDot, Search } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import {
@@ -44,19 +45,19 @@ const styles = stylex.create({
   cap: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     textTransform: "uppercase",
   },
   greeting: {
     color: v5.ink,
-    fontSize: "21px",
+    fontSize: typeScale.h2,
     fontWeight: 600,
     letterSpacing: "-0.015em",
     lineHeight: 1.3,
     margin: 0,
   },
-  summary: { color: v5.ink2, fontSize: "13px", margin: 0 },
+  summary: { color: v5.ink2, fontSize: typeScale.ui, margin: 0 },
   actions: { display: "flex", flexWrap: "wrap", gap: "8px" },
   columns: {
     alignItems: "start",

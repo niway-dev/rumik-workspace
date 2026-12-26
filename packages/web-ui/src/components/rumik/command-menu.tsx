@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { currentOs } from "../../lib/shortcuts/registry";
 import { Dialog } from "../ui/dialog";
@@ -21,7 +22,7 @@ const styles = stylex.create({
     paddingBlock: "0 8px",
     paddingInline: "16px",
   },
-  shortcutLabel: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  shortcutLabel: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
 });
 
 /** One action of the command menu. */

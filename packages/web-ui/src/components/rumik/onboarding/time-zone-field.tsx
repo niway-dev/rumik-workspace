@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
+import { fieldText, typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 import {
@@ -25,13 +27,14 @@ const CITIES_SHOWN = 3;
 
 const controlStyles = stylex.create({
   input: {
-    borderRadius: "8px",
-    fontSize: "13px",
+    borderRadius: radii.control,
+    fontFamily: v5.fontMono,
+    fontSize: { default: typeScale.label, "@media (pointer: coarse)": fieldText.touch },
     height: "36px",
   },
   mono: {
     fontFamily: v5.fontMono,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
   },
 });
 
@@ -55,24 +58,24 @@ const styles = stylex.create({
   },
   device: {
     borderColor: v5.line,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink3,
     flexShrink: 0,
-    fontSize: "11px",
+    fontSize: typeScale.small,
     lineHeight: 1.5,
     paddingInline: "6px",
   },
   meta: {
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
   sectionLabel: {
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.04em",
     textTransform: "uppercase",
   },
@@ -147,7 +150,7 @@ export function TimeZoneField({ id, value, deviceZone, onValueChange }: TimeZone
       <ComboboxInput
         id={id}
         placeholder="Search a city, zone or offset"
-        style={[controlStyles.input, controlStyles.mono]}
+        style={controlStyles.input}
       />
       <ComboboxContent>
         <ComboboxEmpty>No time zone matches.</ComboboxEmpty>

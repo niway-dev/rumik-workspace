@@ -298,6 +298,171 @@ export const EXCEPTIONS: Exceptions = {
     counts: { color: 1 },
     reason: "The default color of a label the user creates: data they can change.",
   },
+  "packages/web-ui/src/components/rumik/avatar.tsx": {
+    counts: { fontSize: 1 },
+    reason: "Tiny mono text inside a fixed glyph, under the smallest type size.",
+  },
+  "packages/web-ui/src/components/rumik/chip-picker.tsx": {
+    counts: { fontSize: 1, borderRadius: 1 },
+    reason: "Initials in a 14px glyph (9px) and a 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/agent-handoff-dialog.tsx": {
+    counts: { field: 1 },
+    reason: "The audio option is the browser's own checkbox: the desktop tests read its checked.",
+  },
+  "packages/web-ui/src/components/rumik/command-palette.tsx": {
+    counts: { fontSize: 1, field: 1 },
+    reason:
+      "The search combobox has no field box, and keeps 16px on touch screens so iOS does not zoom.",
+  },
+  "packages/web-ui/src/components/rumik/comment-composer.tsx": {
+    counts: { field: 1 },
+    reason: "The textarea has no field box: the composer frame draws it.",
+  },
+  "packages/web-ui/src/components/rumik/composer-code-block.tsx": {
+    counts: { field: 1 },
+    reason: "The language select is a small native select inside the code block.",
+  },
+  "packages/web-ui/src/components/rumik/description-editor-view.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/description-images.tsx": {
+    counts: { field: 1 },
+    reason: "The hidden file input behind the attach button.",
+  },
+  "packages/web-ui/src/components/rumik/directory/members-settings.tsx": {
+    counts: { field: 2 },
+    reason: "Native selects, drawn with the shared field styles.",
+  },
+  "packages/web-ui/src/components/rumik/docs/block-controls.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/docs/doc-blocks-view.tsx": {
+    counts: { borderRadius: 1, field: 1 },
+    reason: "A 3px corner, and the read-only checkbox of a rendered task item.",
+  },
+  "packages/web-ui/src/components/rumik/docs/doc-prop-styles.ts": {
+    counts: { fontSize: 1 },
+    reason: "Tiny mono text inside a fixed glyph, under the smallest type size.",
+  },
+  "packages/web-ui/src/components/rumik/docs/doc-tag-chips.tsx": {
+    counts: { field: 1 },
+    reason: "An inline tag input the size and shape of a chip.",
+  },
+  "packages/web-ui/src/components/rumik/docs/doc-title-field.tsx": {
+    counts: { fontSize: 1, field: 1 },
+    reason: "A title typed in place, larger than the type scale and drawn without a field box.",
+  },
+  "packages/web-ui/src/components/rumik/docs/docs-landing.tsx": {
+    counts: { fontSize: 1 },
+    reason: "The landing heading, 18px, between two type sizes.",
+  },
+  "packages/web-ui/src/components/rumik/docs/docs-tour.tsx": {
+    counts: { fontSize: 1, borderRadius: 2 },
+    reason: "The tour hero heading (17px) and 2px corners.",
+  },
+  "packages/web-ui/src/components/rumik/docs/document-choice-dialog.tsx": {
+    counts: { field: 1 },
+    reason: "Native radios: there is no shared radio.",
+  },
+  "packages/web-ui/src/components/rumik/docs/editor-paste-markdown-command.tsx": {
+    counts: { field: 1 },
+    reason: "A paste target: it never shows typed text.",
+  },
+  "packages/web-ui/src/components/rumik/docs/markdown-import-dialog.tsx": {
+    counts: { field: 3 },
+    reason: "The hidden file input and native radios.",
+  },
+  "packages/web-ui/src/components/rumik/docs/table-controls.tsx": {
+    counts: { zIndex: 1 },
+    reason: "Local order inside one table, not an app layer.",
+  },
+  "packages/web-ui/src/components/rumik/getting-started.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/issue-board/board-column.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/issue-calendar/issue-calendar.tsx": {
+    counts: { borderRadius: 1, zIndex: 1 },
+    reason: "A 3px corner, and local order inside one calendar row.",
+  },
+  "packages/web-ui/src/components/rumik/issue-peek/issue-peek.tsx": {
+    counts: { fontSize: 1, field: 1 },
+    reason: "A title typed in place, larger than the type scale and drawn without a field box.",
+  },
+  "packages/web-ui/src/components/rumik/issues-toolbar/active-filter-chips.tsx": {
+    counts: { field: 1 },
+    reason: "The search box of a filter menu, drawn without a field box.",
+  },
+  "packages/web-ui/src/components/rumik/issues-toolbar/filter-option-list.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "A 4px corner of a drawn checkbox mark inside a menu option.",
+  },
+  "packages/web-ui/src/components/rumik/native-select.tsx": {
+    counts: { field: 1 },
+    reason: "The shared native select itself.",
+  },
+  "packages/web-ui/src/components/rumik/new-issue-dialog.tsx": {
+    counts: { fontSize: 1, field: 1 },
+    reason: "A title typed in place, larger than the type scale and drawn without a field box.",
+  },
+  "packages/web-ui/src/components/rumik/notes/recording-card-body.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/notes/recording-card-header.tsx": {
+    counts: { field: 1 },
+    reason: "A title typed in place, drawn without a field box.",
+  },
+  "packages/web-ui/src/components/rumik/notes/recording-glyphs.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/notes/recording-player.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/onboarding/flow-rail.tsx": {
+    counts: { borderRadius: 1 },
+    reason: "Tiny geometry: a 1 to 3px corner.",
+  },
+  "packages/web-ui/src/components/rumik/onboarding/flow-ui.tsx": {
+    counts: { fontSize: 2, field: 2 },
+    reason: "An input with a fixed prefix, a native select and tiny mono glyph text.",
+  },
+  "packages/web-ui/src/components/rumik/onboarding/step-forms.tsx": {
+    counts: { fontSize: 1 },
+    reason: "The price figure, 18px.",
+  },
+  "packages/web-ui/src/components/rumik/onboarding/step-previews.tsx": {
+    counts: { fontSize: 33, borderRadius: 23 },
+    reason: "Artwork: a miniature of the product, not interface.",
+  },
+  "packages/web-ui/src/components/rumik/rail.tsx": {
+    counts: { fontSize: 1, borderRadius: 1 },
+    reason: "Tiny mono text in a rail tile and a 2px corner.",
+  },
+  "packages/web-ui/src/components/rumik/sprint-calendar/sprint-calendar.tsx": {
+    counts: { zIndex: 1 },
+    reason: "Local order inside one calendar row.",
+  },
+  "packages/web-ui/src/components/rumik/sprint-close-dialog.tsx": {
+    counts: { field: 2 },
+    reason: "Native radios: there is no shared radio.",
+  },
+  "packages/web-ui/src/components/rumik/team-mark.tsx": {
+    counts: { fontSize: 1 },
+    reason: "Tiny mono text inside a fixed glyph, under the smallest type size.",
+  },
+  "packages/web-ui/src/components/rumik/workspace-auth/workspace-mark.tsx": {
+    counts: { fontSize: 1 },
+    reason: "Initials scaled to the mark size.",
+  },
 };
 
 export const BASELINE_FILE = "scripts/design-tokens-baseline.json";

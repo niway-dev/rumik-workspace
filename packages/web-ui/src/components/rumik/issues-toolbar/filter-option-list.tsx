@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { Check } from "lucide-react";
 import type { KeyboardEvent } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { FilterOptionGlyph } from "./filter-option-glyph";
 import type { FilterMenuGroup, FilterMenuOption } from "./types";
@@ -9,14 +11,14 @@ const styles = stylex.create({
   item: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov, ":focus-visible": v5.hov },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
     display: "flex",
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     height: "30px",
     outline: { default: "none", ":focus-visible": `2px solid ${v5Accent.acc}` },

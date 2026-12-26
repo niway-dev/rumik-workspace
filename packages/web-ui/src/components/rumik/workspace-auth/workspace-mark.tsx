@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { isSameOriginLogoUrl, sanitizeLogoUrl } from "@rumik/domain/deployment";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -8,23 +10,28 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "9px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 600,
     height: "36px",
     justifyContent: "center",
     overflow: "hidden",
     width: "36px",
   },
-  size24: { borderRadius: "7px", fontSize: "10px", height: "24px", width: "24px" },
-  size30: { borderRadius: "8px", fontSize: "11px", height: "30px", width: "30px" },
-  size52: { borderRadius: "13px", fontSize: "17px", height: "52px", width: "52px" },
+  size24: {
+    borderRadius: radii.control,
+    fontSize: typeScale.caption,
+    height: "24px",
+    width: "24px",
+  },
+  size30: { borderRadius: radii.control, fontSize: typeScale.small, height: "30px", width: "30px" },
+  size52: { borderRadius: radii.dialog, fontSize: "17px", height: "52px", width: "52px" },
   image: { display: "block", height: "100%", objectFit: "cover", width: "100%" },
 });
 

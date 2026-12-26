@@ -1,5 +1,4 @@
-import * as stylex from "@stylexjs/stylex";
-
+import { Button } from "../../ui/button";
 import { authStyles } from "./auth-screen-frame";
 
 export const GOOGLE_BUTTON_LABEL = "Continue with Google";
@@ -18,14 +17,16 @@ export function GoogleButton({
   label = GOOGLE_BUTTON_LABEL,
 }: GoogleButtonProps) {
   return (
-    <button
+    <Button
+      variant="outline"
+      size="lg"
       type="button"
       disabled={disabled}
       data-google-button=""
       onClick={() => onClick()}
-      {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
+      style={authStyles.buttonFull}
     >
       {label}
-    </button>
+    </Button>
   );
 }

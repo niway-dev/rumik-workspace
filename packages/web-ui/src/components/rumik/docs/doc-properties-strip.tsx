@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Avatar } from "../avatar";
 import { propStyles } from "./doc-prop-styles";
@@ -29,9 +31,9 @@ const styles = stylex.create({
     minHeight: "24px",
     minWidth: 0,
   },
-  name: { color: v5.ink3, fontSize: "12px" },
-  muted: { color: v5.ink3, fontSize: "12.5px" },
-  value: { color: v5.ink, fontSize: "12.5px" },
+  name: { color: v5.ink3, fontSize: typeScale.small },
+  muted: { color: v5.ink3, fontSize: typeScale.label },
+  value: { color: v5.ink, fontSize: typeScale.label },
   derivedList: {
     alignItems: "center",
     display: "inline-flex",
@@ -41,25 +43,25 @@ const styles = stylex.create({
   derivedTag: {
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "dashed",
     borderWidth: "1px",
     color: { default: v5.ink2, ":hover": v5.ink },
     cursor: "pointer",
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     height: "22px",
     padding: "0 7px",
   },
   derivedTagStatic: {
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink2,
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     lineHeight: "20px",
     padding: "0 7px",
   },

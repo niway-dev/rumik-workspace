@@ -1,6 +1,8 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useId, useState } from "react";
 import { Button } from "../ui/button";
@@ -23,12 +25,12 @@ const styles = stylex.create({
     gap: "10px",
     justifyContent: "space-between",
   },
-  zone: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  zone: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
   section: { display: "flex", flexDirection: "column", gap: "8px" },
   sectionTitle: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -42,7 +44,7 @@ const styles = stylex.create({
     color: v5.ink,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "12px",
     listStyle: "none",
     minHeight: "44px",
@@ -50,14 +52,14 @@ const styles = stylex.create({
   },
   main: { display: "flex", flex: "1 1 220px", flexDirection: "column", gap: "2px", minWidth: 0 },
   label: { fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  dates: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "11.5px" },
-  count: { color: v5.ink2, fontSize: "12px", whiteSpace: "nowrap" },
+  dates: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: typeScale.mono },
+  count: { color: v5.ink2, fontSize: typeScale.small, whiteSpace: "nowrap" },
   actions: { alignItems: "center", display: "flex", flexShrink: 0, gap: "6px" },
   form: {
     alignItems: "flex-end",
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -66,16 +68,16 @@ const styles = stylex.create({
     padding: "12px",
   },
   nameField: { flex: "1 1 200px", minWidth: "160px" },
-  muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  muted: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
   notice: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     margin: 0,
     padding: "10px 12px",
   },
