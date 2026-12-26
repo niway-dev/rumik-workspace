@@ -119,6 +119,35 @@ describe("GeneralSettingsForm", () => {
     expect(nameField()).toHaveValue("Acme Core Renamed");
   });
 
+  it.each([
+    ["no field", new Error("Network down")],
+    ["another field", appError("VALIDATION", "Unknown time zone", { field: "timezone" })],
+  ])("only toasts a failed rename that names %s", async (_, failure) => {
+    const user = userEvent.setup();
+    updateWorkspace.mockRejectedValue(failure);
+    render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
+
+    await user.type(nameField(), " Renamed{Enter}");
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(nameField()).toHaveValue("Acme Core Renamed");
+  });
+
+  it("only toasts a time zone failure that names no field", async () => {
+    const user = userEvent.setup();
+    updateWorkspace.mockRejectedValue(new Error("Network down"));
+    render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
+
+    const timezone = screen.getByRole("combobox", { name: "Time zone" });
+    await user.clear(timezone);
+    await user.type(timezone, "lima");
+    await user.click(await screen.findByRole("option", { name: /Peru Standard Time/ }));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows members the values and no fields", () => {
     render(<GeneralSettingsForm workspaceId="w1" canEdit={false} workspace={baseWorkspace} />);
 

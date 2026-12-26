@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { TeamGitHub } from "@/components/team-settings/team-catalogs";
+import { TeamGitHub } from "@/components/github/team-github";
 import { TeamSettingsPage } from "@/components/team-settings/team-settings-page";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/team/$teamKey/settings/github")({

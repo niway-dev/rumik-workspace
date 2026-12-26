@@ -95,7 +95,7 @@ describe("TeamsSettingsPage", () => {
   it("opens the new team dialog with the keyboard contract", async () => {
     mount(true);
     await expectOverlayContract({
-      source: "apps/fullstack-fn-and-convex/src/components/settings/teams-page.tsx",
+      source: "packages/web-ui/src/components/rumik/settings/settings-dialog.tsx",
       trigger: () => screen.getByRole("button", { name: "New team" }),
       overlay: () => screen.queryByRole("dialog"),
       modal: true,

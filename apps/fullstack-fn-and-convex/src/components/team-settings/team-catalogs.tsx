@@ -1,33 +1,77 @@
-import { TeamGitHubSection } from "@/components/github/team-github-section";
-import { Muted } from "@/components/page";
-import { LabelsSection } from "@/components/team-settings/labels-section";
-import { ProjectsSection } from "@/components/team-settings/projects-section";
-import { StatusesSection } from "@/components/team-settings/statuses-section";
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useMutation } from "convex/react";
+import { TeamLabelsSettings, TeamProjectsSettings, TeamStatusesSettings } from "@rumik/web-ui";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+import { newLogicalId, scopeKey } from "@rumik/domain/scope";
+
 import type { TeamSettingsContext } from "@/components/team-settings/team-settings-page";
+import { attempt } from "@/lib/attempt";
 
 /*
- * The team's Statuses, Labels, Projects and GitHub pages. Each still draws the section it was on
- * the single team settings page; only the address and the permissions are new here.
+ * The team's Statuses, Labels and Projects pages: each reads its catalog, writes what the shared
+ * view asks for and says what was refused.
  */
 
 export function TeamStatuses({ workspaceId, team, canManage, canRead }: TeamSettingsContext) {
+  const { teamId } = team;
+  const statuses = useQuery(
+    convexQuery(api.statuses.listStatuses, canRead ? { teamId, workspaceId } : "skip"),
+  );
+  const createStatus = useMutation(api.statuses.createStatus);
+  const updateStatus = useMutation(api.statuses.updateStatus);
+  const update = (statusId: string, patch: { name?: string; position?: number }) =>
+    attempt(() => updateStatus({ operationId: newLogicalId(), workspaceId, statusId, ...patch }));
+
   return (
-    <StatusesSection
-      workspaceId={workspaceId}
-      teamId={team.teamId}
-      canManage={canManage}
+    <TeamStatusesSettings
+      teamName={team.name}
       canRead={canRead}
+      canManage={canManage}
+      statuses={statuses.data}
+      onCreate={(name, category) =>
+        attempt(() =>
+          createStatus({
+            operationId: newLogicalId(),
+            workspaceId,
+            teamId,
+            name,
+            category,
+          }),
+        )
+      }
+      onRename={(statusId, name) => update(statusId, { name })}
+      onMove={(statusId, position) => void update(statusId, { position })}
     />
   );
 }
 
 export function TeamLabels({ workspaceId, team, canManage, canRead }: TeamSettingsContext) {
+  const labels = useQuery(convexQuery(api.labels.listLabels, canRead ? { workspaceId } : "skip"));
+  const createLabel = useMutation(api.labels.createLabel);
+  const updateLabel = useMutation(api.labels.updateLabel);
+  const scope = scopeKey.team(team.teamId);
+
   return (
-    <LabelsSection
-      workspaceId={workspaceId}
-      teamId={team.teamId}
-      canManage={canManage}
+    <TeamLabelsSettings
+      teamName={team.name}
       canRead={canRead}
+      canManage={canManage}
+      labels={labels.data?.filter((row) => row.scopeKey === scope)}
+      onCreate={(name, color) =>
+        attempt(() =>
+          createLabel({
+            operationId: newLogicalId(),
+            workspaceId,
+            scopeKey: scope,
+            name,
+            color,
+          }),
+        )
+      }
+      onUpdate={(labelId, patch) =>
+        attempt(() => updateLabel({ operationId: newLogicalId(), workspaceId, labelId, ...patch }))
+      }
     />
   );
 }
@@ -39,26 +83,27 @@ export function TeamProjects({
   canRead,
   isMember,
 }: TeamSettingsContext) {
-  return (
-    <ProjectsSection
-      workspaceId={workspaceId}
-      teamId={team.teamId}
-      // Team projects need team membership: an admin outside the team reads them only.
-      canManage={canManage && isMember}
-      canRead={canRead}
-    />
+  const projects = useQuery(
+    convexQuery(api.projects.listProjects, canRead ? { workspaceId } : "skip"),
   );
-}
+  const createProject = useMutation(api.projects.createProject);
+  const updateProject = useMutation(api.projects.updateProject);
+  const scope = scopeKey.team(team.teamId);
 
-export function TeamGitHub({ workspaceId, team, canManage, canRead }: TeamSettingsContext) {
-  // The section draws nothing without read access, which on a page of its own reads as broken.
-  if (!canRead) return <Muted>Join this team to see its repositories.</Muted>;
   return (
-    <TeamGitHubSection
-      workspaceId={workspaceId}
-      teamId={team.teamId}
-      canManage={canManage}
+    <TeamProjectsSettings
+      teamName={team.name}
       canRead={canRead}
+      canManage={canManage && isMember}
+      projects={projects.data?.filter((row) => row.scopeKey === scope)}
+      onCreate={(name) =>
+        attempt(() =>
+          createProject({ operationId: newLogicalId(), workspaceId, scopeKey: scope, name }),
+        )
+      }
+      onRename={(projectId, name) =>
+        attempt(() => updateProject({ operationId: newLogicalId(), workspaceId, projectId, name }))
+      }
     />
   );
 }

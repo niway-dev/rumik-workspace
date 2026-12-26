@@ -27,6 +27,12 @@ const styles = stylex.create({
 });
 
 /**
+ * How a field's save ended: `null` once stored, the field's refusal to show under it, or `false`
+ * for a failure the app already reported.
+ */
+export type FieldSaveResult = string | null | false;
+
+/**
  * One text value edited apart from the others. The draft remembers the stored value it started
  * from, so a change someone else makes to a field you have not touched is never written back.
  */

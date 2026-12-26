@@ -134,6 +134,21 @@ describe("Settings → Issues", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("branch template is too long");
   });
 
+  it.each([
+    ["no field", new Error("Network down")],
+    ["another field", appError("VALIDATION", "Unknown time zone", { field: "timezone" })],
+  ])("only toasts a failed template save that names %s", async (_, failure) => {
+    updateWorkspace.mockRejectedValue(failure);
+    const user = userEvent.setup();
+    render(page());
+
+    await user.type(template(), "{{key}{Enter}");
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(template()).toHaveValue("{key}");
+  });
+
   it("does not write back another admin's template on a field you have not touched", () => {
     const { rerender } = render(page());
     show({ branchNameTemplate: "{key}-{slug}" });

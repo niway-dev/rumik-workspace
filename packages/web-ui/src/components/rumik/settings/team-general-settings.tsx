@@ -11,7 +11,7 @@ import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import { TimeZoneField } from "../onboarding/time-zone-field";
 import { SettingsGroup, SettingsRow } from "./settings-page";
-import { TextSetting, useDraft } from "./text-setting";
+import { TextSetting, useDraft, type FieldSaveResult } from "./text-setting";
 
 const styles = stylex.create({
   note: { color: v5.ink2, fontSize: typeScale.ui, margin: 0 },
@@ -55,10 +55,9 @@ export type TeamGeneralSettingsProps = {
   deviceZone: string;
   canRead: boolean;
   canManage: boolean;
-  /** Each save resolves with what the server refused, or `null` once it is stored. */
-  onSaveName(name: string): Promise<string | null>;
-  onSaveKey(key: string): Promise<string | null>;
-  onSaveDescription(description: string): Promise<string | null>;
+  onSaveName(name: string): Promise<FieldSaveResult>;
+  onSaveKey(key: string): Promise<FieldSaveResult>;
+  onSaveDescription(description: string): Promise<FieldSaveResult>;
   onZoneChange(zone: string | null): void;
   copy?: Partial<TeamGeneralSettingsCopy>;
 };
@@ -73,7 +72,7 @@ function TextRow({
 }: {
   settingId: string;
   stored: string;
-  onSave(value: string): Promise<string | null>;
+  onSave(value: string): Promise<FieldSaveResult>;
   copy: TeamGeneralSettingsCopy;
   upperCase?: boolean;
   mono?: boolean;
@@ -91,7 +90,7 @@ function TextRow({
     const refused = await onSave(value);
     setSaving(false);
     if (refused === null) draft.saved(value);
-    else setError(refused);
+    else if (refused !== false) setError(refused);
   };
   const id = `${settingId}-field`;
   return (

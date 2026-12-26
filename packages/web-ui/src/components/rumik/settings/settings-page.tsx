@@ -103,7 +103,14 @@ const styles = stylex.create({
     gap: "2px",
     minWidth: 0,
   },
-  label: { fontSize: typeScale.ui, fontWeight: 500, lineHeight: 1.45 },
+  rowStart: {
+    alignItems: "center",
+    display: "flex",
+    flex: { default: "1 1 auto", [phone]: "1 1 200px" },
+    gap: "12px",
+    minWidth: 0,
+  },
+  label: { fontSize: typeScale.ui, fontWeight: 500, lineHeight: 1.45, overflowWrap: "anywhere" },
   hint: { color: v5.ink2, fontSize: typeScale.label, lineHeight: 1.45 },
   control: {
     alignItems: "center",
@@ -391,15 +398,32 @@ export type SettingsRowProps = {
   settingId?: string;
   label: string;
   hint?: ReactNode;
+  /** A mark before the name: a status glyph, a label's color. */
+  leading?: ReactNode;
   /** The id of the control, when it is one a `<label>` can name. */
   htmlFor?: string;
   /** The control, or the read-only value. */
   children?: ReactNode;
 };
 
-export function SettingsRow({ settingId, label, hint, htmlFor, children }: SettingsRowProps) {
+export function SettingsRow({
+  settingId,
+  label,
+  hint,
+  leading,
+  htmlFor,
+  children,
+}: SettingsRowProps) {
   const { ref, lit } = useSettingTarget(settingId);
   const Label = htmlFor === undefined ? "span" : "label";
+  const text = (
+    <div {...stylex.props(styles.rowText)}>
+      <Label htmlFor={htmlFor} {...stylex.props(styles.label)}>
+        {label}
+      </Label>
+      {hint ? <span {...stylex.props(styles.hint)}>{hint}</span> : null}
+    </div>
+  );
   return (
     <div
       ref={ref}
@@ -407,12 +431,14 @@ export function SettingsRow({ settingId, label, hint, htmlFor, children }: Setti
       data-highlighted={lit ? "true" : undefined}
       {...stylex.props(styles.row, lit && styles.lit)}
     >
-      <div {...stylex.props(styles.rowText)}>
-        <Label htmlFor={htmlFor} {...stylex.props(styles.label)}>
-          {label}
-        </Label>
-        {hint ? <span {...stylex.props(styles.hint)}>{hint}</span> : null}
-      </div>
+      {leading === undefined ? (
+        text
+      ) : (
+        <div {...stylex.props(styles.rowStart)}>
+          {leading}
+          {text}
+        </div>
+      )}
       <div {...stylex.props(styles.control)}>{children}</div>
     </div>
   );
