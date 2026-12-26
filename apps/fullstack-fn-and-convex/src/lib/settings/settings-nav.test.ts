@@ -109,6 +109,7 @@ describe("currentSettingsOf", () => {
     expect(current("/w/acme/settings/teams/")).toEqual({ page: "teams" });
     expect(current("/w/acme/team/ENG/settings")).toEqual({ page: "team-general", teamId: "t1" });
     expect(current("/w/acme/team/ENG/settings/")).toEqual({ page: "team-general", teamId: "t1" });
+    expect(current("/w/acme/team/%E0%A4%A/settings")).toBeNull();
     expect(current("/w/acme/team/ENG/settings/labels")).toEqual({
       page: "team-labels",
       teamId: "t1",

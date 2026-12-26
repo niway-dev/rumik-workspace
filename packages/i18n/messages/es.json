@@ -1701,7 +1701,7 @@
       "keyTaken": "Otro equipo ya usa esa clave.",
       "repoLinked": "Ese repositorio ya está vinculado al equipo.",
       "name": "No se puede usar ese nombre: está vacío, es demasiado largo o ya existe.",
-      "key": "Una clave son de 2 a 5 letras mayúsculas, y algunas están reservadas.",
+      "key": "Una clave tiene de 2 a 5 letras mayúsculas, y algunas están reservadas.",
       "description": "La descripción es demasiado larga.",
       "template": "No se puede usar esa plantilla de nombre de rama.",
       "timezone": "Esa zona horaria no se reconoce.",

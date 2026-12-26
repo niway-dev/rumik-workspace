@@ -107,7 +107,7 @@ export function currentSettingsOf(
   }
   if (!path.startsWith(`${base}/team/`)) return null;
   const [teamKey, screen, section] = path.slice(`${base}/team/`.length).split("/");
-  const teamId = teams.find((team) => team.key === decodeURIComponent(teamKey ?? ""))?.id;
+  const teamId = teams.find((team) => encodeURIComponent(team.key) === teamKey)?.id;
   if (teamId === undefined) return null;
   if (screen !== "settings") return null;
   const page = `team-${section ?? "general"}`;

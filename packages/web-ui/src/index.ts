@@ -77,7 +77,6 @@ export {
 } from "./components/rumik/new-menu";
 export { Rail, RAIL_WIDTH, type AreaResolver, type RailProps } from "./components/rumik/rail";
 export { AreaPanel, type AreaPanelProps, type PanelResolver } from "./components/rumik/area-panel";
-// Settings: the registry of pages and settings, its search, the sidebar and the page parts.
 export {
   findSettingsPage,
   settingDefaults,
