@@ -42,14 +42,21 @@ describe("issuePropertiesDisabledReason", () => {
     expect(issuePropertiesDisabledReason(free)).toBeNull();
   });
 
-  it("names the read-only team first, then the draft create, then syncing", () => {
+  it("names the read-only team first, then the draft create, then an unsynced issue in Draft mode", () => {
     expect(
       issuePropertiesDisabledReason({ readOnly: true, unsynced: true, draftCreate: true }),
     ).toBe("You are not in this team.");
     expect(issuePropertiesDisabledReason({ ...free, draftCreate: true, unsynced: true })).toBe(
       "This card is only in your private draft. Publish the draft to edit it.",
     );
-    expect(issuePropertiesDisabledReason({ ...free, unsynced: true })).toBe(
+    expect(issuePropertiesDisabledReason({ ...free, unsynced: true })).toBeNull();
+    expect(issuePropertiesDisabledReason({ ...free, unsynced: true, draftMode: true })).toBe(
+      "This issue is still syncing.",
+    );
+  });
+
+  it("refuses a missing row that is not a draft as still syncing", () => {
+    expect(issuePropertiesDisabledReason({ ...free, missing: true })).toBe(
       "This issue is still syncing.",
     );
   });

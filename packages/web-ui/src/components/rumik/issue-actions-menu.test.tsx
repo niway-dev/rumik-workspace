@@ -45,7 +45,7 @@ describe("IssueActionsMenu", () => {
     const user = userEvent.setup();
     const { onMove } = setup();
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
-    await pickSubmenu(user, "Move to team", "Move to Platform (PLT)");
+    await pickSubmenu(user, "Move to team", "Platform (PLT)");
     expect(onMove).toHaveBeenCalledWith("t2");
   });
 

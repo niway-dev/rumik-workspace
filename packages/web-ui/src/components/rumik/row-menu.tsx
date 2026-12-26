@@ -106,8 +106,8 @@ export type MenuChoiceEntry = {
   /** `null` means mixed: no option is marked. */
   value: string | null;
   options: MenuChoiceOption[];
-  /** Rows after the options, such as a board card's slot moves. */
   extra?: MenuEntry[];
+  movesFocus?: boolean;
   onPick(value: string): void;
 };
 
@@ -145,7 +145,7 @@ function useMenuHandoff() {
   const handedOff = useRef(false);
   const pending = useRef<(() => void) | null>(null);
   return {
-    select(entry: MenuItemEntry) {
+    select(entry: { movesFocus?: boolean | undefined; onSelect(): void }) {
       if (!entry.movesFocus) return entry.onSelect();
       handedOff.current = true;
       pending.current = entry.onSelect;
@@ -165,7 +165,7 @@ function useMenuHandoff() {
   };
 }
 
-type Select = (entry: MenuItemEntry) => void;
+type Select = (entry: { movesFocus?: boolean | undefined; onSelect(): void }) => void;
 
 function hasIcon(entry: MenuEntry): boolean {
   return entry.kind !== "separator" && entry.icon !== undefined;
@@ -308,14 +308,14 @@ function ChoiceOptionRow({ option, hasIcons }: { option: MenuChoiceOption; hasIc
   );
 }
 
-function ChoiceOptions({ entry }: { entry: MenuChoiceEntry }) {
+function ChoiceOptions({ entry, select }: { entry: MenuChoiceEntry; select: Select }) {
   const hasIcons = entry.options.some((option) => option.icon !== undefined);
   return (
     <DropdownMenuRadioGroup
       value={entry.value}
       onValueChange={(next) => {
         if (typeof next !== "string" || next === entry.value) return;
-        entry.onPick(next);
+        select({ movesFocus: entry.movesFocus, onSelect: () => entry.onPick(next) });
       }}
     >
       {entry.options.map((option) => (
@@ -433,7 +433,7 @@ function OptionMenu({
       <DropdownMenuSubContent {...stylex.props(styles.menu)}>
         {entry.kind === "choice" ? (
           <>
-            <ChoiceOptions entry={entry} />
+            <ChoiceOptions entry={entry} select={select} />
             {entry.extra === undefined ? null : <Entries entries={entry.extra} select={select} />}
           </>
         ) : (
@@ -500,7 +500,7 @@ function LazyEntries({ entries, select }: { entries: () => MenuEntry[]; select: 
 function LazyProperty({ entry }: { entry: () => MenuChoiceEntry | MenuChecksEntry }) {
   const current = entry();
   return current.kind === "choice" ? (
-    <ChoiceOptions entry={current} />
+    <ChoiceOptions entry={current} select={(picked) => picked.onSelect()} />
   ) : (
     <ChecksOptions entry={current} />
   );

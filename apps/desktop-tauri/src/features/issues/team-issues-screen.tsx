@@ -830,7 +830,7 @@ export function TeamIssuesScreen({
       failed(
         result.error instanceof DraftActionError ? draftErrorText(result.error) : t("saveFailed"),
       );
-    } else if (result.reason === "missing-issue" || result.reason === "unsynced") {
+    } else {
       failed(writeRefusals[result.reason]);
     }
     return false;
@@ -1039,22 +1039,24 @@ export function TeamIssuesScreen({
 
   const rowActionsOf = (issueId: string): IssueActionsMenuProps => {
     const row = (allIssues ?? []).find((entry) => entry.id === issueId);
-    // See docs/features/issues.md
     const item =
       row === undefined || !isLive(row)
         ? null
         : withDraftedPatch(toItemView(row, workspace, ctx), mergeOps(updateOps, row.id), ctx);
-    const draftCreate = row === undefined;
+    const card = cards.find((entry) => entry.id === issueId);
+    const draftCreate = row === undefined && card?.draft === true;
     const reasons = issueActionReasons(tPeek, {
       draftMode,
       unsynced: item === null || item.unsynced,
       workspaceId: workspace?.id ?? null,
       online,
       draftCreate,
+      missing: item === null && !draftCreate,
+      canWrite: canSelectHere,
+      readOnlyReason: words.calendarReadOnly,
     });
     const link = item === null ? null : linkOf(item);
     const issueKey = item?.issueKey ?? null;
-    const card = cards.find((entry) => entry.id === issueId);
     const view = item ?? card;
     const baseLabelIds = view?.labelIds ?? [];
     const save = (patch: IssuePatch) => {
@@ -1099,7 +1101,7 @@ export function TeamIssuesScreen({
         labels: {
           options: peekLabelOptions(teamLabels),
           value: baseLabelIds,
-          onChange: (next, labelBaseIds = baseLabelIds) =>
+          onChange: (_value, _checked, next, labelBaseIds = baseLabelIds) =>
             save({ labelIds: peekLabelChange(labelBaseIds, teamLabels, next) }),
         },
       },

@@ -34,21 +34,20 @@ export function issueDeleteDisabledReason(state: {
   return null;
 }
 
-/**
- * Why Status, Priority, Assignee and Labels are unavailable on an issue, or `null` when they are
- * on. Unlike Archive and Move, property edits are allowed in Draft mode and offline; they need an
- * issue the server already knows and a team the member can write.
- */
 export function issuePropertiesDisabledReason(state: {
   readOnly: boolean;
   draftCreate?: boolean;
+  draftMode?: boolean;
+  missing?: boolean;
   unsynced: boolean;
 }): string | null {
   if (state.readOnly) return "You are not in this team.";
   if (state.draftCreate === true) {
     return "This card is only in your private draft. Publish the draft to edit it.";
   }
-  if (state.unsynced) return "This issue is still syncing.";
+  if (state.missing === true || (state.draftMode === true && state.unsynced)) {
+    return "This issue is still syncing.";
+  }
   return null;
 }
 

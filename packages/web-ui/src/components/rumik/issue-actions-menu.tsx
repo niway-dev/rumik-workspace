@@ -20,7 +20,7 @@ export type IssueMoveTarget = { id: string; name: string; key: string };
 export type IssueActionsMenuLabels = {
   menu: string;
   archive: string;
-  /** Shown under Archive and Delete, so the two are told apart before choosing. */
+  /** Shown on the right of Archive and Delete, so the two are told apart before choosing. */
   archiveHint: string;
   delete: string;
   deleteHint: string;
@@ -51,7 +51,6 @@ export type IssueActionsMenuProps = {
    * nothing); without them the whole trigger is disabled.
    */
   disabled?: boolean;
-  /** Why Archive and Move to team are unavailable; shown as visible text under them. */
   disabledReason?: string | null;
   /** Adds "Delete issue", last, when given. */
   onDelete?(): void;
@@ -59,9 +58,7 @@ export type IssueActionsMenuProps = {
   deleteDisabled?: boolean;
   /** Takes the place of the helper text under Delete while it is off. */
   deleteDisabledReason?: string | null;
-  /** Status, Priority, Assignee and Labels, when the menu edits a ticket's properties. */
   properties?: IssueProperties;
-  /** Why the property submenus are unavailable, or `null` when they are on. */
   propertiesBlock?: string | null;
   labels?: Partial<IssueActionsMenuLabels>;
   selection?: (() => MenuEntry[]) | undefined;
@@ -74,15 +71,9 @@ export function useIssueMenuText(labels?: Partial<IssueActionsMenuLabels>): Issu
 
 export type IssueMenuExtras = {
   propertyCopy?: IssuePropertyCopy;
-  /** Label ids the issue had when its menu opened; see docs/features/issues.md */
   labelsBase?: readonly string[];
 };
 
-/**
- * The actions of one issue: its properties when the menu offers them, then Copy, Move to team,
- * Archive and Delete. Single choice rows are built by `issue-property-menu.tsx`; the peek's own menu
- * leaves out the properties because the peek already shows them.
- */
 export function issueMenuEntries(
   {
     moveTargets,
@@ -111,7 +102,8 @@ export function issueMenuEntries(
         ? properties.labels
         : {
             ...properties.labels,
-            onChange: (next: string[]) => properties.labels!.onChange(next, extras.labelsBase),
+            onChange: (value: string, checked: boolean, next: string[]) =>
+              properties.labels!.onChange(value, checked, next, extras.labelsBase),
           };
     const propertyEntries = issuePropertyEntries(
       { ...properties, ...(labels === undefined ? {} : { labels }) },

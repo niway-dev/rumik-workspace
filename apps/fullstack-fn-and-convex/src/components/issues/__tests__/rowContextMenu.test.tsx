@@ -225,6 +225,54 @@ describe("issue property failures on the web", () => {
   });
 });
 
+describe("issue status order on the web", () => {
+  const reversed = async () => {
+    const store = await seedProperties();
+    await store.applyBatch({
+      upserts: [
+        row("statuses", "s1", TEAM_SCOPE, {
+          teamId: TEAM_ID,
+          name: "Todo",
+          category: "unstarted",
+          position: 1,
+        }),
+        row("statuses", "s2", TEAM_SCOPE, {
+          teamId: TEAM_ID,
+          name: "Done",
+          category: "completed",
+          position: 0,
+        }),
+      ],
+      deletes: [],
+    });
+    return store;
+  };
+
+  it("sorts the ticket menu by position when the replica stores rows out of order", async () => {
+    const user = userEvent.setup();
+    renderInSync(screenOf("list"), await reversed());
+    await openRowMenu();
+    await openSubmenu(user, "Status");
+    expect(
+      (await screen.findAllByRole("menuitemradio")).map(
+        (item) => item.getAttribute("aria-label") ?? item.textContent,
+      ),
+    ).toEqual(["Done", "Todo"]);
+  });
+
+  it("sorts the bulk bar picker by position when the replica stores rows out of order", async () => {
+    const user = userEvent.setup();
+    renderInSync(screenOf("list"), await reversed());
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select NIW-2" }));
+    await user.click(await screen.findByRole("button", { name: /^Status:/ }));
+    expect(
+      (await screen.findAllByRole("menuitemradio")).map(
+        (item) => item.getAttribute("aria-label") ?? item.textContent,
+      ),
+    ).toEqual(["Done", "Todo"]);
+  });
+});
+
 describe("issue label checks on the web", () => {
   it("keeps an unlisted label and both quick toggles while the first save waits", async () => {
     const user = userEvent.setup();

@@ -75,7 +75,7 @@ describe.each(["list", "board"] as const)("right-click menu on the desktop %s", 
     await user.keyboard("{Escape}");
     await openRowMenu("Write the docs");
     await openSubmenu(user, "Move to team");
-    expect(await screen.findByRole("menuitem", { name: "Move to Operations (OPS)" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Operations (OPS)" })).toBeVisible();
   });
 
   it("copies the ID of the clicked issue and says so in a toast", async () => {
@@ -187,8 +187,25 @@ describe("row menu labels and failures on the desktop", () => {
     expect(await screen.findByText("Could not save the change.")).toBeInTheDocument();
   });
 
-  it("disables the properties with the syncing reason for an unsynced issue", async () => {
-    await renderShell();
+  it("edits an unsynced issue live while Draft mode is off", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await openRowMenu("Offline draft login");
+    await openSubmenu(user, "Priority");
+    await user.click(await screen.findByRole("menuitemradio", { name: "High" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { issueId: "i4", patch: { priority: 2 } },
+    });
+  });
+
+  it("refuses property edits on an unsynced issue in Draft mode with the reason", async () => {
+    const USER_SCOPE = "user:m1";
+    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", USER_SCOPE] });
+    await renderShell({ store });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     await openRowMenu("Offline draft login");
     for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
       const item = await screen.findByRole("menuitem", { name });
@@ -197,8 +214,51 @@ describe("row menu labels and failures on the desktop", () => {
     }
   });
 
+  it("marks the drafted property value in the row menu", async () => {
+    const USER_SCOPE = "user:m1";
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t2", USER_SCOPE],
+      rows: [
+        ...ROWS,
+        row("changesets", "c1", USER_SCOPE, {
+          status: "open",
+          name: "Draft",
+          ownerMemberId: "m1",
+          opCount: 1,
+          updatedAt: 10,
+        }),
+        row("changesetOps", "o1", USER_SCOPE, {
+          changesetId: "c1",
+          seq: 1,
+          opType: "update",
+          targetKind: "issue",
+          targetId: "i2",
+          targetScopeKey: "team:t1",
+          baseRev: 1,
+          patch: { priority: 2 },
+        }),
+      ],
+    });
+    await renderShell({ store });
+    const user = userEvent.setup();
+    await openRowMenu("Write the docs");
+    await openSubmenu(user, "Priority");
+    expect(await screen.findByRole("menuitemradio", { name: "High" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("menuitemradio", { name: "No priority" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
   it("renders the property menus and refusal in Spanish", async () => {
-    await renderShell({ locale: "es" });
+    const USER_SCOPE = "user:m1";
+    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", USER_SCOPE] });
+    await renderShell({ store, locale: "es" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "Mis borradores" }));
     await openRowMenu("Offline draft login");
     for (const name of ["Estado", "Prioridad", "Responsable", "Etiquetas"]) {
       const item = await screen.findByRole("menuitem", { name });
@@ -240,7 +300,6 @@ describe("row menu labels and failures on the desktop", () => {
         "This card is only in your private draft. Publish the draft to edit it.",
       );
     }
-    // Fresh user for later assertions is not needed; the menu is open on the draft card.
     expect(await screen.findByRole("menuitem", { name: "Status" })).toBeVisible();
   });
 });

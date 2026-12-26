@@ -172,32 +172,29 @@ describe("issue property menu builder", () => {
     expect(docs).toHaveAttribute("aria-checked", "false");
 
     fireEvent.click(docs);
-    expect(onChange).toHaveBeenLastCalledWith(["l2"]);
+    expect(onChange).toHaveBeenLastCalledWith("l2", true, ["l2"]);
     expect(screen.getAllByRole("menu").length).toBeGreaterThan(0);
     fireEvent.click(bug);
-    expect(onChange).toHaveBeenLastCalledWith(["l1", "l2"]);
+    expect(onChange).toHaveBeenLastCalledWith("l1", true, ["l1", "l2"]);
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Docs" }));
-    expect(onChange).toHaveBeenLastCalledWith(["l1"]);
+    expect(onChange).toHaveBeenLastCalledWith("l2", false, ["l1"]);
   });
 
-  it("uses a delta callback for bulk labels", async () => {
+  it("reports the toggled label and the accumulated set from one callback", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    const onToggle = vi.fn();
     renderMenu(
       properties({
         labels: {
           options: peekLabelOptions([{ id: "l1", name: "Bug", color: "#e5484d" }]),
           value: [],
           onChange,
-          onToggle,
         },
       }),
     );
     await openSubmenu(user, "Labels");
     fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Bug" }));
-    expect(onToggle).toHaveBeenCalledWith("l1", true, ["l1"]);
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledWith("l1", true, ["l1"]);
   });
 
   it("disables every property with the reason as visible text, not a title", async () => {

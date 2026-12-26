@@ -686,8 +686,7 @@ export function IssueBoard({
     moveCardTo(menu.item, choice);
   };
 
-  // A card's status change goes through `moveCardTo`, so manual order keeps a fresh sort key.
-  const cardLabelBases = useRef(new Map<string, readonly string[]>());
+  const cardLabelBase = useRef<readonly string[] | undefined>(undefined);
 
   const moveEntries = (item: BoardCardItem): MenuEntry[] => {
     if (!manual) return [];
@@ -716,9 +715,12 @@ export function IssueBoard({
       status === undefined
         ? actions.properties
         : {
+            // See docs/features/issues.md (Row and card menus).
             ...actions.properties,
             status: {
               ...status,
+              movesFocus: true,
+              block: moveBlock?.(item) ?? null,
               onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
               extra: moveEntries(item),
             },
@@ -875,20 +877,14 @@ export function IssueBoard({
                           <RowContextMenu
                             label={menuText.menu}
                             entries={() =>
-                              cardEntries(
-                                item,
-                                cardActions(item),
-                                cardLabelBases.current.get(item.id),
-                              )
+                              cardEntries(item, cardActions(item), cardLabelBase.current)
                             }
                             onOpenChange={(open) => {
                               if (open) {
                                 dropPress();
-                                const base = cardActions(item).properties?.labels?.value;
-                                if (base === undefined) cardLabelBases.current.delete(item.id);
-                                else cardLabelBases.current.set(item.id, base);
+                                cardLabelBase.current = cardActions(item).properties?.labels?.value;
                               } else {
-                                cardLabelBases.current.delete(item.id);
+                                cardLabelBase.current = undefined;
                               }
                             }}
                           >

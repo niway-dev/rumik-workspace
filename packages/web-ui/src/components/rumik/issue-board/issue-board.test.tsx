@@ -845,6 +845,73 @@ describe("IssueBoard card context menu", () => {
     expect(typeof onMove.mock.calls[0]![0].sortKey).toBe("string");
   });
 
+  it("puts focus on the card after a Status pick moves it to another column", async () => {
+    const user = userEvent.setup();
+    const { onMove } = setup({ cardActions });
+    fireEvent.contextMenu(cardEl("a"));
+    const submenu = await screen.findByRole("menuitem", { name: "Status" });
+    act(() => submenu.focus());
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitemradio", { name: "Todo" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(cardEl("a").closest("[data-board-column]")).toHaveAttribute(
+        "data-board-column",
+        "todo",
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(cardEl("a"));
+  });
+
+  it("keeps focus in the lease dialog after a Status pick on a leased card", async () => {
+    const user = userEvent.setup();
+    const leased = makeColumns({
+      backlog: [
+        card("a", "backlog", "a0", {
+          lease: { agentName: "Claude", expiresAt: Date.now() + 60_000, runUrlMode: "link" },
+        }),
+      ],
+    });
+    const { onMove } = setup({ cardActions }, leased);
+    fireEvent.contextMenu(cardEl("a"));
+    const submenu = await screen.findByRole("menuitem", { name: "Status" });
+    act(() => submenu.focus());
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitemradio", { name: "Todo" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("disables only Status with the moveBlock reason while other properties stay on", async () => {
+    setup({ cardActions, moveBlock: () => "This issue is still syncing." });
+    fireEvent.contextMenu(cardEl("a"));
+    const status = await screen.findByRole("menuitem", { name: "Status" });
+    expect(status).toHaveAttribute("aria-disabled", "true");
+    expect(status).toHaveAccessibleDescription("This issue is still syncing.");
+    expect(within(status).getByText("This issue is still syncing.")).toBeVisible();
+    for (const name of ["Priority", "Assignee", "Labels"]) {
+      expect(screen.getByRole("menuitem", { name })).not.toHaveAttribute("aria-disabled", "true");
+    }
+  });
+
+  it("lets propertiesBlock win over moveBlock on the Status entry", async () => {
+    const actions = () => ({ ...cardActions(), propertiesBlock: "Publish the draft to edit it." });
+    setup({ cardActions: actions, moveBlock: () => "This issue is still syncing." });
+    fireEvent.contextMenu(cardEl("a"));
+    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+      const item = await screen.findByRole("menuitem", { name });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription("Publish the draft to edit it.");
+    }
+    const status = screen.getByRole("menuitem", { name: "Status" });
+    expect(within(status).queryByText("This issue is still syncing.")).toBeNull();
+  });
+
   it("keeps Top and Bottom of the column reachable in the Status submenu", async () => {
     const user = userEvent.setup();
     const { onMove } = setup({ cardActions });

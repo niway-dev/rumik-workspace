@@ -524,6 +524,10 @@ function TeamIssuesView({
 
   const ops = draft?.changeset?.ops ?? EMPTY_OPS;
   const updateOps = useMemo(() => updateOpsOf(ops), [ops]);
+  const statuses = useMemo(
+    () => [...data.statuses].sort((a, b) => a.position - b.position),
+    [data.statuses],
+  );
 
   const builtColumns = useMemo(
     () =>
@@ -1057,7 +1061,7 @@ function TeamIssuesView({
     selection,
     items: bulkItems,
     writes: canWrite ? writes : null,
-    statuses: data.statuses,
+    statuses,
     members: data.members.map((member) => ({
       id: member.memberId,
       name: member.displayName,
@@ -1081,14 +1085,15 @@ function TeamIssuesView({
       base === undefined ? undefined : ({ ...base, ...mergeOps(updateOps, issueId) } as IssueLike);
     const card = cardItems.find((item) => item.id === issueId);
     const draftCreate = base === undefined && card?.draft === true;
-    // See docs/features/issues.md
     const unsynced = issue === undefined || issue.unsynced === true;
     const actionsReason = actionsReasonOf(unsynced);
     const deleteReason = deleteReasonOf(unsynced);
     const propertiesReason = issuePropertiesDisabledReason({
       readOnly: readOnly || writes === null,
       draftCreate,
-      unsynced: base === undefined && !draftCreate ? true : (issue?.unsynced ?? false),
+      draftMode,
+      missing: base === undefined && !draftCreate,
+      unsynced: issue?.unsynced === true,
     });
     const key = issue?.key ?? null;
     const view = issue ?? card;
@@ -1118,7 +1123,7 @@ function TeamIssuesView({
       deleteDisabledReason: deleteReason,
       properties: {
         status: {
-          options: peekStatusOptions(data.statuses),
+          options: peekStatusOptions(statuses),
           value: view?.statusId ?? null,
           onChange: (statusId) => save({ statusId }),
         },
@@ -1139,7 +1144,7 @@ function TeamIssuesView({
         labels: {
           options: peekLabelOptions(data.labels),
           value: view?.labelIds ?? [],
-          onChange: (next, labelBaseIds = view?.labelIds ?? []) =>
+          onChange: (_value, _checked, next, labelBaseIds = view?.labelIds ?? []) =>
             save({ labelIds: peekLabelChange(labelBaseIds, data.labels, next) }),
         },
       },

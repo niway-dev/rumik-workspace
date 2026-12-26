@@ -87,10 +87,7 @@ const openPeek = async (
   return screen.findByRole("complementary", { name: peekName });
 };
 const menuOf = (peek: HTMLElement) => within(peek).getByRole("button", { name: "Issue actions" });
-const moveToTeam = async (
-  user: ReturnType<typeof userEvent.setup>,
-  label = "Move to Operations (OPS)",
-) => {
+const moveToTeam = async (user: ReturnType<typeof userEvent.setup>, label = "Operations (OPS)") => {
   const trigger = await screen.findByRole("menuitem", { name: "Move to team" });
   trigger.focus();
   await user.keyboard("{ArrowRight}");
@@ -202,7 +199,7 @@ describe("archive and move from the peek (desktop)", () => {
     trigger.focus();
     await user.keyboard("{ArrowRight}");
 
-    expect(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Platform (PLT)" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /Operations/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Engineering/ })).not.toBeInTheDocument();
   });
@@ -278,7 +275,7 @@ describe("archive and move from the peek (desktop)", () => {
     const move = screen.getByRole("menuitem", { name: "Mover a un equipo" });
     move.focus();
     await user.keyboard("{ArrowRight}");
-    expect(await screen.findByRole("menuitem", { name: "Mover a Operations (OPS)" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Operations (OPS)" })).toBeVisible();
   });
 });
 

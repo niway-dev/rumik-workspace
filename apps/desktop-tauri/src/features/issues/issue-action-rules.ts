@@ -11,19 +11,33 @@ export function issueActionReasons(
     workspaceId: string | null;
     online: boolean;
     draftCreate?: boolean;
+    missing?: boolean;
+    canWrite?: boolean;
+    readOnlyReason?: string;
   },
 ): { actions: string | null; delete: string | null; properties: string | null } {
-  const { draftMode, unsynced, workspaceId, online, draftCreate = false } = state;
+  const {
+    draftMode,
+    unsynced,
+    workspaceId,
+    online,
+    draftCreate = false,
+    missing = false,
+    canWrite = true,
+    readOnlyReason,
+  } = state;
   const shared = unsynced
     ? t("actions.unsynced")
     : workspaceId === null
       ? t("actions.noWorkspace")
       : null;
-  const properties = draftCreate
-    ? t("actions.draftEdit")
-    : workspaceId === null
+  const properties = !canWrite
+    ? workspaceId === null
       ? t("actions.noWorkspace")
-      : unsynced
+      : (readOnlyReason ?? t("actions.noWorkspace"))
+    : draftCreate
+      ? t("actions.draftEdit")
+      : missing || (draftMode && unsynced)
         ? t("actions.unsynced")
         : null;
   return {

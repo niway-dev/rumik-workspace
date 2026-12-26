@@ -152,10 +152,7 @@ async function warmTeams(issues = [issueRow("i1", 1, { title: "Sign in", sortKey
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(await screen.findByRole("button", { name: "Issue actions" }));
 
-const moveToTeam = async (
-  user: ReturnType<typeof userEvent.setup>,
-  label = "Move to Platform (PLT)",
-) => {
+const moveToTeam = async (user: ReturnType<typeof userEvent.setup>, label = "Platform (PLT)") => {
   const trigger = await screen.findByRole("menuitem", { name: "Move to team" });
   trigger.focus();
   await user.keyboard("{ArrowRight}");
@@ -270,7 +267,7 @@ describe("archive and move from the peek", () => {
     trigger.focus();
     await user.keyboard("{ArrowRight}");
 
-    expect(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Platform (PLT)" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /Core/ })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /Cold/ })).toBeNull();
   });

@@ -28,8 +28,11 @@ const styles = stylex.create({
     width: "0.875rem",
   },
   indicatorEnd: {
+    bottom: 0,
+    height: "auto",
     insetInlineEnd: "0.5rem",
     insetInlineStart: "auto",
+    top: 0,
   },
   item: {
     transition: "background-color 0.1s ease, color 0.1s ease",

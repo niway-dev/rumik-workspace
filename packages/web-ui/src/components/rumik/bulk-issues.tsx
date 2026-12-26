@@ -18,7 +18,11 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import {
+  assigneeEntry,
   issuePropertyEntries,
+  labelsEntry,
+  priorityEntry,
+  statusEntry,
   type IssuePropertyChoice,
   type IssuePropertyChecks,
   type IssuePropertyOption,
@@ -266,8 +270,7 @@ export function useBulkIssues({
     value: labels
       .filter((label) => selected.every((issue) => issue.labelIds.includes(label.id)))
       .map((label) => label.id),
-    onChange: () => undefined,
-    onToggle: (value, checked) =>
+    onChange: (value, checked) =>
       void patch(checked ? { addLabelIds: [value] } : { removeLabelIds: [value] }),
   });
   const propertyEntries = (): MenuEntry[] =>
@@ -280,8 +283,6 @@ export function useBulkIssues({
       },
       ui.peek,
     );
-  const firstChoice = (entries: MenuEntry[]): MenuChoiceEntry => entries[0] as MenuChoiceEntry;
-  const firstChecks = (entries: MenuEntry[]): MenuChecksEntry => entries[0] as MenuChecksEntry;
 
   const valueText = () => {
     const status = shared(selected.map((i) => i.statusId));
@@ -355,18 +356,10 @@ export function useBulkIssues({
             <span role="status" {...stylex.props(styles.count)}>
               {copy.selected({ count })}
             </span>
-            {picker(text.status, () =>
-              firstChoice(issuePropertyEntries({ status: statusSpec() }, ui.peek)),
-            )}
-            {picker(text.priority, () =>
-              firstChoice(issuePropertyEntries({ priority: prioritySpec() }, ui.peek)),
-            )}
-            {picker(text.assignee, () =>
-              firstChoice(issuePropertyEntries({ assignee: assigneeSpec() }, ui.peek)),
-            )}
-            {picker(text.labels, () =>
-              firstChecks(issuePropertyEntries({ labels: labelsSpec() }, ui.peek)),
-            )}
+            {picker(text.status, () => statusEntry(statusSpec(), ui.peek))}
+            {picker(text.priority, () => priorityEntry(prioritySpec(), ui.peek))}
+            {picker(text.assignee, () => assigneeEntry(assigneeSpec(), ui.peek))}
+            {picker(text.labels, () => labelsEntry(labelsSpec(), ui.peek))}
             <Button variant="ghost" size="sm" onClick={() => request("archive")}>
               {copy.archive}
             </Button>

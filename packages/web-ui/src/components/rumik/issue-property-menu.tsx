@@ -19,7 +19,6 @@ export type IssuePropertyOption = {
   value: string;
   label: string;
   icon?: ReactNode;
-  /** Labels only: defaults to on when `value` names the option. */
   state?: "on" | "off" | "mixed";
   disabled?: boolean;
   hint?: string;
@@ -28,20 +27,18 @@ export type IssuePropertyOption = {
 
 export type IssuePropertyChoice = {
   options: readonly IssuePropertyOption[];
-  /** `null` means mixed: no option is marked. */
   value: string | null;
   onChange(value: string): void;
-  /** Rows under the choices, such as a board card's slot moves. */
   extra?: MenuEntry[];
+  movesFocus?: boolean;
+  block?: string | null;
 };
 
 export type IssuePropertyChecks = {
   options: readonly IssuePropertyOption[];
   value: readonly string[];
-  /** The accumulated checked ids; `baseLabelIds` is captured when the menu opens. */
-  onChange(next: string[], baseLabelIds?: readonly string[]): void;
-  /** Bulk: the label just toggled, not the whole set. */
-  onToggle?(value: string, checked: boolean, next: string[]): void;
+  onChange(value: string, checked: boolean, next: string[], baseLabelIds?: readonly string[]): void;
+  block?: string | null;
 };
 
 export type IssueProperties = {
@@ -75,21 +72,24 @@ function currentIcon(
   return options.find((option) => option.value === value)?.icon ?? fallback;
 }
 
+function resolveBlock(block: string | null, own: string | null | undefined): string | null {
+  return block ?? own ?? null;
+}
+
 function choiceEntry(
   id: string,
   label: string,
   entryIcon: ReactNode,
   spec: IssuePropertyChoice,
-  disabled: boolean,
-  hint: string | undefined,
+  block: string | null,
 ): MenuChoiceEntry {
   return {
     kind: "choice",
     id,
     label,
     icon: entryIcon,
-    ...(disabled ? { disabled: true } : {}),
-    ...(hint === undefined ? {} : { hint }),
+    ...(block === null ? {} : { disabled: true, hint: block }),
+    ...(spec.movesFocus === undefined ? {} : { movesFocus: spec.movesFocus }),
     value: spec.value,
     options: choiceOptions(spec.options),
     ...(spec.extra === undefined ? {} : { extra: spec.extra }),
@@ -97,13 +97,48 @@ function choiceEntry(
   };
 }
 
-function checksEntry(
-  label: string,
-  entryIcon: ReactNode,
+export function statusEntry(
+  spec: IssuePropertyChoice,
+  copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
+  block: string | null = null,
+): MenuChoiceEntry {
+  return choiceEntry(
+    "status",
+    copy.status,
+    currentIcon(spec.options, spec.value, icon(CircleDashed)),
+    spec,
+    resolveBlock(block, spec.block),
+  );
+}
+
+export function priorityEntry(
+  spec: IssuePropertyChoice,
+  copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
+  block: string | null = null,
+): MenuChoiceEntry {
+  return choiceEntry(
+    "priority",
+    copy.priority,
+    currentIcon(spec.options, spec.value, icon(Gauge)),
+    spec,
+    resolveBlock(block, spec.block),
+  );
+}
+
+export function assigneeEntry(
+  spec: IssuePropertyChoice,
+  copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
+  block: string | null = null,
+): MenuChoiceEntry {
+  return choiceEntry("assignee", copy.assignee, icon(User), spec, resolveBlock(block, spec.block));
+}
+
+export function labelsEntry(
   spec: IssuePropertyChecks,
-  disabled: boolean,
-  hint: string | undefined,
+  copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
+  block: string | null = null,
 ): MenuChecksEntry {
+  const own = resolveBlock(block, spec.block);
   const options: MenuCheckOption[] = spec.options.map((option) => ({
     value: option.value,
     label: option.label,
@@ -116,59 +151,27 @@ function checksEntry(
   return {
     kind: "checks",
     id: "labels",
-    label,
-    icon: entryIcon,
-    ...(disabled ? { disabled: true } : {}),
-    ...(hint === undefined ? {} : { hint }),
+    label: copy.labels,
+    icon: icon(Tag),
+    ...(own === null ? {} : { disabled: true, hint: own }),
     options,
-    onToggle: (value, checked, next) => {
-      if (spec.onToggle !== undefined) spec.onToggle(value, checked, next);
-      else spec.onChange(next);
-    },
+    onToggle: (value, checked, next) => spec.onChange(value, checked, next),
   };
 }
 
-/** The Status, Priority, Assignee and Labels submenus of an issue menu or bulk menu. */
 export function issuePropertyEntries(
   properties: IssueProperties,
   copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
   block: string | null = null,
 ): MenuEntry[] {
-  const disabled = block !== null;
-  const hint = block ?? undefined;
   const entries: MenuEntry[] = [];
-  if (properties.status !== undefined) {
-    const spec = properties.status;
-    entries.push(
-      choiceEntry(
-        "status",
-        copy.status,
-        currentIcon(spec.options, spec.value, icon(CircleDashed)),
-        spec,
-        disabled,
-        hint,
-      ),
-    );
-  }
+  if (properties.status !== undefined) entries.push(statusEntry(properties.status, copy, block));
   if (properties.priority !== undefined) {
-    const spec = properties.priority;
-    entries.push(
-      choiceEntry(
-        "priority",
-        copy.priority,
-        currentIcon(spec.options, spec.value, icon(Gauge)),
-        spec,
-        disabled,
-        hint,
-      ),
-    );
+    entries.push(priorityEntry(properties.priority, copy, block));
   }
   if (properties.assignee !== undefined) {
-    const spec = properties.assignee;
-    entries.push(choiceEntry("assignee", copy.assignee, icon(User), spec, disabled, hint));
+    entries.push(assigneeEntry(properties.assignee, copy, block));
   }
-  if (properties.labels !== undefined) {
-    entries.push(checksEntry(copy.labels, icon(Tag), properties.labels, disabled, hint));
-  }
+  if (properties.labels !== undefined) entries.push(labelsEntry(properties.labels, copy, block));
   return entries;
 }

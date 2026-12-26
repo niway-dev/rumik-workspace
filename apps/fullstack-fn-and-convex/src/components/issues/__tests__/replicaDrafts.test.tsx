@@ -291,6 +291,70 @@ describe("web private drafts through the replica (AC16)", () => {
     });
   });
 
+  it("edits an unsynced issue live while Draft mode is off", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", null, { title: "Still syncing" })]);
+    const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+    fireEvent.contextMenu(await screen.findByText("Still syncing"));
+    const trigger = await screen.findByRole("menuitem", { name: "Priority" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitemradio", { name: "High" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { issueId: "i1", patch: { priority: 2 } },
+    });
+  });
+
+  it("refuses property edits on an unsynced issue in Draft mode with the reason", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", null, { title: "Still syncing" })], USER_SCOPE);
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    fireEvent.contextMenu(await screen.findByText("Still syncing"));
+    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+      const item = await screen.findByRole("menuitem", { name });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription("This issue is still syncing.");
+    }
+  });
+
+  it("marks the drafted property value in the row menu", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Before", priority: 0 })], USER_SCOPE);
+    await store.applyBatch({
+      upserts: [
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "update",
+          targetId: "i1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { priority: 2 },
+        }),
+      ],
+      deletes: [],
+    });
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+    fireEvent.contextMenu(await screen.findByText("Before"));
+    const trigger = await screen.findByRole("menuitem", { name: "Priority" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitemradio", { name: "High" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("menuitemradio", { name: "No priority" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
   it("offers no comment box while the issue has not synced", async () => {
     const store = new MemoryLocalStore();
     await seedWarmTeam(store, [issueRow("i1", null, { title: "Still syncing" })], USER_SCOPE);
