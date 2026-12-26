@@ -114,6 +114,17 @@ describe("TrashView", () => {
     expect(screen.getByText("1 selected")).toBeTruthy();
   });
 
+  it("keeps the rest of the selection when one row is restored on its own", async () => {
+    const { onRestore } = setup([item("1"), item("2"), item("3")]);
+    await click(screen.getByRole("checkbox", { name: "Select RUM-1 Title 1" }));
+    await click(screen.getByRole("checkbox", { name: "Select RUM-2 Title 2" }));
+
+    await click(row("RUM-3 Title 3").getByRole("button", { name: "Restore" }));
+
+    expect(onRestore.mock.calls[0]![0].map((target) => target.id)).toEqual(["3"]);
+    expect(screen.getByText("2 selected")).toBeTruthy();
+  });
+
   it("disables what a read-only item offers and says why", () => {
     setup([item("1", { writable: false })]);
     const scoped = row("RUM-1 Title 1");

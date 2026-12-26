@@ -2,7 +2,12 @@ import { useCallback, useMemo } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { useTranslations } from "@rumik/i18n";
-import { useTrash, useTrashActions, type TrashDocServer } from "@rumik/sync-react";
+import {
+  useTrash,
+  useTrashActions,
+  type TrashDocServer,
+  type TrashMessages,
+} from "@rumik/sync-react";
 import { TrashView, type TrashViewCopy } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useIsOnline } from "@/features/directory/directory-support";
@@ -24,7 +29,23 @@ export function DesktopTrashScreen({ workspaceId }: { workspaceId: string }) {
     [client],
   );
   const isOnline = useCallback(() => online, [online]);
-  const actions = useTrashActions({ workspaceId, docs, isOnline, describeError: errorMessage });
+  const messages = useMemo<TrashMessages>(
+    () => ({
+      offline: t("offline"),
+      offlineDraft: t("offlineDraft"),
+      missingIssue: t("missingIssue"),
+      noWorkspace: t("noWorkspace"),
+      untitled: t("untitled"),
+    }),
+    [t],
+  );
+  const actions = useTrashActions({
+    workspaceId,
+    docs,
+    isOnline,
+    describeError: errorMessage,
+    messages,
+  });
   const ready = trash?.state === "ready" ? trash : undefined;
 
   const copy = useMemo<TrashViewCopy>(

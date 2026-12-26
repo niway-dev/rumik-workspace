@@ -37,19 +37,20 @@ export type {
   IssueWriteNotQueuedReason,
   IssueWriteResult,
   IssueWriteServer,
+  IssueTrashFailure,
+  IssueTrashResult,
   IssueTrashWrites,
   IssueWriteTarget,
   IssueWrites,
 } from "./issue-writes";
 export {
-  TRASH_OFFLINE_DRAFT_REASON,
-  TRASH_OFFLINE_REASON,
+  DEFAULT_TRASH_MESSAGES,
   createTrashActions,
   readTrash,
   useTrash,
   useTrashActions,
 } from "./trash";
-export type { TrashActions, TrashDocServer, TrashSnapshot } from "./trash";
+export type { TrashActions, TrashDocServer, TrashMessages, TrashSnapshot } from "./trash";
 export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
 export type { MoveGuardItem } from "./board-moves";
 export {

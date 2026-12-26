@@ -1113,6 +1113,10 @@
     "restoreFailed": "{count, plural, one {No se pudo restaurar # elemento:} other {No se pudieron restaurar # elementos:}}",
     "deleteFailed": "{count, plural, one {No se pudo eliminar # elemento:} other {No se pudieron eliminar # elementos:}}",
     "dismiss": "Descartar",
-    "showMore": "Mostrar más"
+    "showMore": "Mostrar más",
+    "offline": "Conéctate a internet para restaurar o eliminar docs.",
+    "offlineDraft": "Este dispositivo tiene cambios sin conexión. Publícalos o descártalos primero.",
+    "missingIssue": "Esta incidencia no está en este dispositivo.",
+    "noWorkspace": "Este espacio de trabajo no está en este dispositivo."
   }
 }

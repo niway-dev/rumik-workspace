@@ -1113,6 +1113,10 @@
     "restoreFailed": "{count, plural, one {Could not restore # item:} other {Could not restore # items:}}",
     "deleteFailed": "{count, plural, one {Could not delete # item:} other {Could not delete # items:}}",
     "dismiss": "Dismiss",
-    "showMore": "Show more"
+    "showMore": "Show more",
+    "offline": "Connect to the internet to restore or delete docs.",
+    "offlineDraft": "This device holds offline edits of it. Publish or discard them first.",
+    "missingIssue": "This issue is not on this device.",
+    "noWorkspace": "This workspace is not on this device."
   }
 }

@@ -1,7 +1,12 @@
 import { useConvex } from "convex/react";
 import { useCallback, useMemo } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { useTrash, useTrashActions, type TrashDocServer } from "@rumik/sync-react";
+import {
+  DEFAULT_TRASH_MESSAGES,
+  useTrash,
+  useTrashActions,
+  type TrashDocServer,
+} from "@rumik/sync-react";
 import { PageHeader, TrashView } from "@rumik/web-ui";
 
 import { PageBody } from "@/components/page";
@@ -29,6 +34,7 @@ export function TrashScreen({ workspaceId }: { workspaceId: string }) {
     docs,
     isOnline,
     describeError: errorMessage,
+    messages: DEFAULT_TRASH_MESSAGES,
   });
   const ready = trash?.state === "ready" ? trash : undefined;
 

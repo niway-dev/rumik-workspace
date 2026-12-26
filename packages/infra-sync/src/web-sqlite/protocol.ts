@@ -1,4 +1,10 @@
-import type { ILocalStore, LocalBatch, LocalRow, OutboxItem } from "@rumik/domain/repositories";
+import {
+  optimisticRowList,
+  type ILocalStore,
+  type LocalBatch,
+  type OptimisticRows,
+  type OutboxItem,
+} from "@rumik/domain/repositories";
 import { CorruptReplicaError, NewerSchemaError, WorkerClosedError } from "./errors";
 import { isSqliteFull } from "./sql-db";
 
@@ -119,10 +125,8 @@ export function tablesChangedBy(
     case "clear":
       return [META_TABLES.all];
     case "enqueue": {
-      const optimistic = args[1] as LocalRow | undefined;
-      return optimistic === undefined
-        ? [META_TABLES.outbox]
-        : [META_TABLES.outbox, optimistic.table];
+      const rows = optimisticRowList(args[1] as OptimisticRows | undefined);
+      return [META_TABLES.outbox, ...new Set(rows.map((row) => row.table))];
     }
     case "removeOutbox":
     case "bumpAttempts":
@@ -300,7 +304,7 @@ export function isDuplicateOutboxError(error: unknown): boolean {
 export async function enqueueOnce(
   store: ILocalStore,
   item: OutboxItem,
-  optimistic?: LocalRow,
+  optimistic?: OptimisticRows,
 ): Promise<void> {
   try {
     await store.enqueue(item, optimistic);

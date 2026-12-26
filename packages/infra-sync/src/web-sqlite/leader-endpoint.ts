@@ -1,4 +1,4 @@
-import type { ILocalStore, LocalRow, OutboxItem } from "@rumik/domain/repositories";
+import type { ILocalStore, OptimisticRows, OutboxItem } from "@rumik/domain/repositories";
 import type { BroadcastChannelLike } from "./ports";
 import {
   HEARTBEAT_MS,
@@ -137,7 +137,11 @@ export class LeaderEndpoint {
       if (!isRpcMethod(method)) throw new Error(`Unknown store method: ${method}`);
       const value =
         method === "enqueue"
-          ? await enqueueOnce(this.store, args[0] as OutboxItem, args[1] as LocalRow | undefined)
+          ? await enqueueOnce(
+              this.store,
+              args[0] as OutboxItem,
+              args[1] as OptimisticRows | undefined,
+            )
           : await dispatchStoreCall(this.store, method, args);
       if (this.closed) return;
       this.channel.postMessage(

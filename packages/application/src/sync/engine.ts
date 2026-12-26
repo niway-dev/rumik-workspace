@@ -968,12 +968,9 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     fn: OutboxFn;
     args: Record<string, unknown>;
     scopeKey: string;
+    /** The row the change shows right away. Stored with the item in one transaction. */
     optimistic?: LocalRow;
-    /**
-     * The optimistic rows of an item that changes several rows. They are written once the outbox
-     * holds the item and before the round this call starts: a crash in between leaves a queued
-     * write and unchanged rows, never changed rows with nothing to push.
-     */
+    /** The same for an item that changes several rows, used in place of `optimistic`. */
     optimisticRows?: readonly LocalRow[];
     /** A caller that retries one logical write passes the same id, so the server replays it. */
     operationId?: string;
@@ -988,28 +985,11 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
         createdAt: now(),
         attempts: 0,
       },
-      input.optimistic,
+      input.optimisticRows ?? input.optimistic,
     );
-    if (input.optimisticRows !== undefined) await writeOptimistic(input.optimisticRows);
     await refreshCounts();
     notify();
     if (started) void syncOnce();
-  }
-
-  /**
-   * Changes rows the replica still holds. A row that left meanwhile is not brought back, and one a
-   * pull already moved to a newer `rev` is the server's answer and stays.
-   */
-  async function writeOptimistic(optimistic: readonly LocalRow[]): Promise<void> {
-    const keys = optimistic.map(({ table, id }) => ({ table, id }));
-    // A writer that keeps refusing leaves the rows as they are: the queued item still goes out.
-    await writeChecked(keys, (rows) => ({
-      upserts: optimistic.filter((row) => {
-        const existing = rows.get(rowMapKey(row.table, row.id)) ?? null;
-        return existing !== null && existing.rev <= row.rev;
-      }),
-      deletes: [],
-    }));
   }
 
   /** The stored body of an issue and the server's head for it, from the replica alone. */
