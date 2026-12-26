@@ -2,7 +2,6 @@ import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import {
   appError,
-  docWriteErrorMessage,
   errorCopy,
   errorData,
   errorMessage,
@@ -158,35 +157,36 @@ describe("uploadErrorMessage", () => {
   });
 });
 
-describe("docWriteErrorMessage", () => {
-  it("shows the message of a refused folder write", () => {
-    expect(
-      docWriteErrorMessage(
-        appError("VALIDATION", "A folder cannot move into itself", { field: "parentFolderId" }),
-      ),
-    ).toBe("A folder cannot move into itself");
-    expect(docWriteErrorMessage(appError("VALIDATION", "Folders nest at most 8 levels"))).toBe(
-      "Folders nest at most 8 levels",
-    );
-    expect(docWriteErrorMessage(appError("CONFLICT", "The folder is archived"))).toBe(
-      "The folder is archived",
-    );
-  });
+describe("folder refusal reasons", () => {
+  it("words folder refusals by their structured reason", () => {
+    const cycle = appError("VALIDATION", "A folder cannot move into itself", {
+      field: "parentFolderId",
+      reason: "folderCycle",
+    });
+    expect(errorData(cycle)).toEqual({
+      code: "VALIDATION",
+      message: "A folder cannot move into itself",
+      field: "parentFolderId",
+      reason: "folderCycle",
+    });
+    expect(errorMessage(cycle)).toBe("A folder cannot move into itself or a folder inside it.");
 
-  it("keeps a mapped reason and the code's copy for other errors", () => {
-    expect(
-      docWriteErrorMessage(
-        appError("CONFLICT", "A folder with this name already exists here", {
-          reason: "folderName",
-        }),
-      ),
-    ).toBe("A folder with this name already exists here.");
-    expect(docWriteErrorMessage(appError("FORBIDDEN", "raw"))).toBe(
-      "You don't have permission to do that.",
-    );
-    expect(docWriteErrorMessage(new TypeError("Failed to fetch"))).toBe(
-      "Something went wrong. Try again.",
-    );
+    const depth = appError("VALIDATION", "Folders nest at most 8 levels", {
+      field: "parentFolderId",
+      reason: "folderDepth",
+    });
+    expect(errorMessage(depth)).toBe("Folders nest at most 8 levels");
+
+    const scope = appError("VALIDATION", "The parent folder is not in this scope", {
+      field: "parentFolderId",
+      reason: "folderScope",
+    });
+    expect(errorMessage(scope)).toBe("The parent folder is not in this scope");
+
+    const name = appError("CONFLICT", "A folder with this name already exists here", {
+      reason: "folderName",
+    });
+    expect(errorMessage(name)).toBe("A folder with this name already exists here.");
   });
 });
 

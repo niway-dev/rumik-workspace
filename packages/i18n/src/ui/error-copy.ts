@@ -2,7 +2,6 @@ import { useCallback, useMemo } from "react";
 import { createTranslator } from "use-intl";
 import { useUiLocale } from "@rumik/web-ui";
 import {
-  docWriteErrorMessage,
   errorCopy,
   errorData,
   errorMessage,
@@ -121,31 +120,6 @@ export function useSprintErrorMessage(): (error: unknown) => string {
       return data.code === "VALIDATION" || data.code === "CONFLICT"
         ? data.message
         : codeWords(t, data);
-    },
-    [words],
-  );
-}
-
-/**
- * `docWriteErrorMessage` in the app's language. A mapped reason keeps its catalog copy; other
- * `VALIDATION` or `CONFLICT` refusals of a doc or folder write keep the server's own sentence.
- */
-export function useDocWriteErrorMessage(): (error: unknown) => string {
-  const words = useErrorWords();
-  return useCallback(
-    (error: unknown) => {
-      if (words === null) return docWriteErrorMessage(error);
-      const { t } = words;
-      const data = errorData(error);
-      if (data === null) return t("fallback");
-      if (data.code === "VALIDATION" || data.code === "CONFLICT") {
-        if (data.reason !== undefined) {
-          const key = `reasons.${data.code}.${data.reason}`;
-          if (t.has(key)) return t(key);
-        }
-        return data.message.trim() !== "" ? data.message : codeWords(t, data);
-      }
-      return codeWords(t, data);
     },
     [words],
   );

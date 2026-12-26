@@ -193,8 +193,25 @@ describe("folder row menu", () => {
     fireEvent.contextMenu(row(/^Empty/));
     await screen.findByRole("menu");
     for (const label of FOLDER_ITEMS) {
-      expect(item(label)).toHaveAttribute("aria-disabled", "true");
-      expect(item(label)).toHaveAccessibleDescription("You are offline.");
+      const entry = item(label);
+      expect(entry).toHaveAttribute("aria-disabled", "true");
+      expect(entry).toHaveAccessibleDescription("You are offline.");
+      expect(within(entry).getByText("You are offline.")).toBeInTheDocument();
+    }
+  });
+
+  it("stacks a long reason under the label, also in Spanish", async () => {
+    const reason = "Solo un administrador puede cambiar las carpetas del espacio de trabajo.";
+    sidebar(rowActions({ folderBlock: () => reason }));
+    fireEvent.contextMenu(row(/^Empty/));
+    await screen.findByRole("menu");
+    for (const label of ["New folder", "Rename", "Move to folder", "Delete empty folder"]) {
+      const entry = item(label);
+      expect(entry).toHaveAccessibleDescription(reason);
+      const hint = within(entry).getByText(reason);
+      const labelEl = within(entry).getByText(label);
+      expect(hint.parentElement).toBe(labelEl.parentElement);
+      expect(hint.parentElement).not.toBe(entry);
     }
   });
 
@@ -511,7 +528,44 @@ describe("folder move menu", () => {
     await openMove(user, /^L0/);
     const other = item("Other");
     expect(other).toHaveAttribute("aria-disabled", "true");
-    expect(other).toHaveAttribute("title", "Folders nest at most 8 levels");
+    expect(within(other).getByText("Folders nest at most 8 levels")).toBeInTheDocument();
+    expect(other).toHaveAccessibleDescription("Folders nest at most 8 levels");
+  });
+
+  it("disables Move to folder with the reason when no target can be picked", async () => {
+    renderSidebar([
+      {
+        kind: "workspace",
+        title: "WORKSPACE",
+        scopeKey: "ws",
+        folders: [{ id: "solo", name: "Solo" }],
+        nodes: [folder("solo", "Solo")],
+      },
+    ]);
+    fireEvent.contextMenu(row(/^Solo/));
+    await screen.findByRole("menu");
+    const move = item("Move to folder");
+    expect(move).toHaveAttribute("aria-disabled", "true");
+    expect(move).toHaveAccessibleDescription("There are no folders here yet");
+    expect(within(move).getByText("There are no folders here yet")).toBeInTheDocument();
+  });
+
+  it("does not overflow the stack when the raw folder rows hold a cycle", async () => {
+    renderSidebar([
+      {
+        kind: "workspace",
+        title: "WORKSPACE",
+        scopeKey: "ws",
+        folders: [
+          { id: "alpha", name: "Alpha", parentFolderId: "beta" },
+          { id: "beta", name: "Beta", parentFolderId: "alpha" },
+        ],
+        nodes: [folder("alpha", "Alpha")],
+      },
+    ]);
+    fireEvent.contextMenu(row(/^Alpha/));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(item("Move to folder")).toBeInTheDocument();
   });
 
   it("draws icons on doc and folder menu rows", async () => {

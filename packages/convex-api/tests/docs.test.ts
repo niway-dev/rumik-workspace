@@ -223,7 +223,9 @@ describe("docFolders (AC3)", () => {
       await expect(x.folder(x.alice, x.scopeA, name)).rejects.toMatchObject(code("VALIDATION"));
     }
     await x.folder(x.alice, x.scopeA, "Specs");
-    await expect(x.folder(x.alice, x.scopeA, "specs")).rejects.toMatchObject(code("CONFLICT"));
+    await expect(x.folder(x.alice, x.scopeA, "specs")).rejects.toMatchObject({
+      data: { code: "CONFLICT", reason: "folderName" },
+    });
     // The same name under another parent is fine.
     const parent = await x.folder(x.alice, x.scopeA, "Parent");
     await x.folder(x.alice, x.scopeA, "Specs", parent);
@@ -233,10 +235,18 @@ describe("docFolders (AC3)", () => {
     const x = await setup();
     let parent: string | undefined;
     for (let i = 0; i < 8; i += 1) parent = await x.folder(x.alice, x.scopeA, `L${i}`, parent);
-    await expect(x.folder(x.alice, x.scopeA, "too deep", parent)).rejects.toMatchObject(
-      code("VALIDATION"),
-    );
+    await expect(x.folder(x.alice, x.scopeA, "too deep", parent)).rejects.toMatchObject({
+      data: { code: "VALIDATION", reason: "folderDepth" },
+    });
     const root = await x.folder(x.alice, x.scopeA, "Root");
+    const moving = await x.folder(x.alice, x.scopeA, "Moving");
+    await expect(
+      x.alice.mutation(api.docFolders.updateDocFolder, {
+        ...x.op(),
+        folderId: moving,
+        parentFolderId: parent,
+      }),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION", reason: "folderDepth" } });
     await x.doc(x.alice, x.scopeA, "In folder", { folderId: root });
     await expect(
       x.alice.mutation(api.docFolders.archiveDocFolder, { ...x.op(), folderId: root }),
@@ -246,7 +256,7 @@ describe("docFolders (AC3)", () => {
   it("a ws folder is the admin's; moving a folder under its own child is refused", async () => {
     const x = await setup();
     await expect(x.folder(x.alice, "ws", "Nope")).rejects.toMatchObject(code("FORBIDDEN"));
-    await x.folder(x.carol, "ws", "Company");
+    const company = await x.folder(x.carol, "ws", "Company");
     const a = await x.folder(x.alice, x.scopeA, "A");
     const b = await x.folder(x.alice, x.scopeA, "B", a);
     await expect(
@@ -255,7 +265,31 @@ describe("docFolders (AC3)", () => {
         folderId: a,
         parentFolderId: b,
       }),
-    ).rejects.toMatchObject(code("VALIDATION"));
+    ).rejects.toMatchObject({
+      data: {
+        code: "VALIDATION",
+        message: "A folder cannot move into itself",
+        reason: "folderCycle",
+      },
+    });
+    await expect(x.folder(x.alice, x.scopeA, "Child in company", company)).rejects.toMatchObject({
+      data: { code: "VALIDATION", reason: "folderScope" },
+    });
+    await expect(
+      x.alice.mutation(api.docFolders.updateDocFolder, {
+        ...x.op(),
+        folderId: a,
+        parentFolderId: company,
+      }),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION", reason: "folderScope" } });
+    const guides = await x.folder(x.alice, x.scopeA, "Guides");
+    await expect(
+      x.alice.mutation(api.docFolders.updateDocFolder, {
+        ...x.op(),
+        folderId: guides,
+        name: "a",
+      }),
+    ).rejects.toMatchObject({ data: { code: "CONFLICT", reason: "folderName" } });
   });
 
   it("moves a doc between folders and back to the scope root", async () => {

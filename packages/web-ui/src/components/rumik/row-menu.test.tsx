@@ -119,8 +119,167 @@ describe("row menu parts", () => {
     expect(screen.getAllByRole("menu").length).toBeGreaterThan(0);
   });
 
+  it("shows options added or changed while the menu is open and includes them in next", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    const entries =
+      (options: Array<{ value: string; label: string; state: "on" | "off" }>) => () => [
+        { kind: "checks" as const, id: "labels", label: "Labels", options, onToggle },
+      ];
+    const view = render(
+      <RowMenuButton
+        label="Actions"
+        entries={entries([
+          { value: "bug", label: "Bug", state: "on" },
+          { value: "docs", label: "Docs", state: "off" },
+        ])}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    const trigger = await screen.findByRole("menuitem", { name: "Labels" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
+    await screen.findByRole("menuitemcheckbox", { name: "Docs" });
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Docs" }));
+    expect(onToggle).toHaveBeenLastCalledWith("docs", true, ["bug", "docs"]);
+
+    view.rerender(
+      <RowMenuButton
+        label="Actions"
+        entries={entries([
+          { value: "bug", label: "Bug", state: "off" },
+          { value: "docs", label: "Docs", state: "off" },
+          { value: "urgent", label: "Urgent", state: "on" },
+        ])}
+      />,
+    );
+    expect(screen.getByRole("menuitemcheckbox", { name: "Bug" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.getByRole("menuitemcheckbox", { name: "Urgent" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Urgent" }));
+    expect(onToggle).toHaveBeenLastCalledWith("urgent", false, ["docs"]);
+  });
+
+  it("stacks a hint under the label and keeps a trailing hint on the right", async () => {
+    const user = userEvent.setup();
+    const reason = "Only an admin can change workspace folders.";
+    menu([
+      {
+        kind: "item",
+        id: "rename",
+        label: "Rename",
+        icon: <svg data-testid="rename-icon" />,
+        hint: reason,
+        onSelect: vi.fn(),
+      },
+      {
+        kind: "item",
+        id: "current",
+        label: "Current",
+        icon: <svg data-testid="current-icon" />,
+        trailing: "Here now",
+        disabled: true,
+        onSelect: vi.fn(),
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    const rename = await screen.findByRole("menuitem", { name: "Rename" });
+    const hint = within(rename).getByText(reason);
+    const label = within(rename).getByText("Rename");
+    expect(hint.parentElement).toBe(label.parentElement);
+    expect(hint.parentElement).not.toBe(rename);
+    expect(rename).toHaveAccessibleDescription(reason);
+
+    const current = screen.getByRole("menuitem", { name: "Current" });
+    const trailing = within(current).getByText("Here now");
+    expect(trailing.parentElement).toBe(current);
+    expect(trailing.parentElement).not.toBe(label.parentElement);
+    expect(current).toHaveAccessibleDescription("Here now");
+  });
+
+  it("draws both a hint and a shortcut on a row without icons", async () => {
+    const user = userEvent.setup();
+    menu([
+      {
+        kind: "item",
+        id: "delete",
+        label: "Delete",
+        hint: "Trash for 30 days",
+        shortcut: "Del",
+        onSelect: vi.fn(),
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    const del = await screen.findByRole("menuitem", { name: "Delete" });
+    expect(within(del).getByText("Trash for 30 days")).toBeInTheDocument();
+    expect(within(del).getByText("Del")).toBeInTheDocument();
+    expect(del).toHaveAccessibleDescription("Trash for 30 days");
+  });
+
+  it("gives a disabled choice or checks row its accessible name and description", async () => {
+    const user = userEvent.setup();
+    const reason = "Only an admin can change workspace folders.";
+    menu([
+      {
+        kind: "choice",
+        id: "priority",
+        label: "Priority",
+        disabled: true,
+        hint: reason,
+        value: "a",
+        options: [{ value: "a", label: "Alpha" }],
+        onPick: vi.fn(),
+      },
+      {
+        kind: "checks",
+        id: "labels",
+        label: "Labels",
+        disabled: true,
+        hint: reason,
+        options: [{ value: "bug", label: "Bug", state: "on" }],
+        onToggle: vi.fn(),
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    for (const label of ["Priority", "Labels"]) {
+      const row = await screen.findByRole("menuitem", { name: label });
+      expect(row).toHaveAttribute("aria-disabled", "true");
+      expect(row).toHaveAccessibleDescription(reason);
+      expect(within(row).getByText(reason)).toBeInTheDocument();
+    }
+  });
+
+  it("gives a disabled choice option its accessible name and description", async () => {
+    const user = userEvent.setup();
+    const reason = "You are offline.";
+    menu([
+      {
+        kind: "choice",
+        id: "priority",
+        label: "Priority",
+        value: "a",
+        options: [
+          { value: "a", label: "Alpha", disabled: true, hint: reason },
+          { value: "b", label: "Beta" },
+        ],
+        onPick: vi.fn(),
+      },
+    ]);
+    await openSubmenu(user, "Priority");
+    const alpha = await screen.findByRole("menuitemradio", { name: "Alpha" });
+    expect(alpha).toHaveAttribute("aria-disabled", "true");
+    expect(alpha).toHaveAccessibleDescription(reason);
+    expect(alpha.querySelector('[data-indicator-side="end"]')).not.toBeNull();
+  });
+
   it("draws item icons, right-side checks and display-only shortcuts", async () => {
     const user = userEvent.setup();
+    const onSelect = vi.fn();
     menu([
       {
         kind: "item",
@@ -128,15 +287,30 @@ describe("row menu parts", () => {
         label: "Rename",
         icon: <svg data-testid="rename-icon" />,
         shortcut: "F2",
-        onSelect: vi.fn(),
+        onSelect,
       },
       { kind: "item", id: "delete", label: "Delete", onSelect: vi.fn() },
+      {
+        kind: "checks",
+        id: "labels",
+        label: "Labels",
+        options: [{ value: "bug", label: "Bug", state: "on" }],
+        onToggle: vi.fn(),
+      },
     ]);
     await user.click(screen.getByRole("button", { name: "Actions" }));
     const rename = await screen.findByRole("menuitem", { name: "Rename" });
     expect(within(rename).getByTestId("rename-icon")).toBeInTheDocument();
     expect(within(rename).getByText("F2")).toBeInTheDocument();
+    await user.keyboard("{F2}");
+    expect(onSelect).not.toHaveBeenCalled();
     const del = screen.getByRole("menuitem", { name: "Delete" });
     expect(within(del).queryByTestId("rename-icon")).not.toBeInTheDocument();
+
+    const trigger = screen.getByRole("menuitem", { name: "Labels" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
+    const bug = await screen.findByRole("menuitemcheckbox", { name: "Bug" });
+    expect(bug.querySelector('[data-indicator-side="end"]')).not.toBeNull();
   });
 });

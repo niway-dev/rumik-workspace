@@ -3,7 +3,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
 
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -58,9 +58,13 @@ const styles = stylex.create({
     overflowY: "auto",
     padding: "5px",
   },
+  radioDot: {
+    fill: "currentColor",
+    height: "0.5rem",
+    width: "0.5rem",
+  },
   shortcut: {
     color: v5.ink3,
-    fontFamily: v5.fontMono,
     fontSize: typeScale.small,
     marginInlineStart: "auto",
   },
@@ -207,7 +211,11 @@ const DropdownMenuCheckboxItem = ({
       style={style}
       {...props}
     >
-      <span className={indicator.className} style={indicator.style}>
+      <span
+        className={indicator.className}
+        style={indicator.style}
+        data-indicator-side={indicatorSide}
+      >
         <MenuPrimitive.CheckboxItemIndicator>
           <CheckIcon className={icon.className} style={icon.style} />
         </MenuPrimitive.CheckboxItemIndicator>
@@ -248,9 +256,17 @@ const DropdownMenuRadioItem = ({
       style={style}
       {...props}
     >
-      <span className={indicator.className} style={indicator.style}>
+      <span
+        className={indicator.className}
+        style={indicator.style}
+        data-indicator-side={indicatorSide}
+      >
         <MenuPrimitive.RadioItemIndicator>
-          <CheckIcon className={icon.className} style={icon.style} />
+          {indicatorSide === "end" ? (
+            <CheckIcon className={icon.className} style={icon.style} />
+          ) : (
+            <CircleIcon {...stylex.props(styles.radioDot)} />
+          )}
         </MenuPrimitive.RadioItemIndicator>
       </span>
       {children}

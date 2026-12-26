@@ -1,4 +1,5 @@
 import { ConvexError, type Value } from "convex/values";
+import { MAX_FOLDER_DEPTH } from "@rumik/domain/docs";
 
 /** The closed list of application error codes. `INTERNAL` is a broken invariant. */
 export const ERROR_CODES = [
@@ -64,6 +65,11 @@ const REASON_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
     demoteFirst: "Change this owner's role first, then remove them.",
     folderName: "A folder with this name already exists here.",
     notEmpty: "Folder is not empty",
+  },
+  VALIDATION: {
+    folderCycle: "A folder cannot move into itself or a folder inside it.",
+    folderDepth: `Folders nest at most ${MAX_FOLDER_DEPTH} levels`,
+    folderScope: "The parent folder is not in this scope",
   },
 };
 
@@ -240,30 +246,4 @@ export function sprintErrorMessage(error: unknown): string {
   return data.code === "VALIDATION" || data.code === "CONFLICT"
     ? data.message
     : errorCopy(data.code, data.message, data.field);
-}
-
-/**
- * The copy for a refused doc or folder write. Its `VALIDATION` and `CONFLICT` refusals carry a
- * message written for a person (a folder name clash, a cycle, a depth cap) that the generic code
- * copy would hide. A structured reason or field still picks its specific copy; any other code
- * reads its own copy.
- */
-export function docWriteErrorMessage(error: unknown): string {
-  const data = errorData(error);
-  if (data === null) return FALLBACK_COPY;
-  if (data.code !== "VALIDATION" && data.code !== "CONFLICT") {
-    return errorCopy(data.code, data.message, data.field, data.resource, data.limit, data.reason);
-  }
-  const reasonTable = REASON_COPY[data.code];
-  const mappedReason =
-    data.reason !== undefined &&
-    reasonTable !== undefined &&
-    Object.prototype.hasOwnProperty.call(reasonTable, data.reason)
-      ? reasonTable[data.reason]
-      : undefined;
-  if (mappedReason !== undefined) return mappedReason;
-  const trimmed = data.message.trim();
-  return trimmed !== ""
-    ? trimmed
-    : errorCopy(data.code, data.message, data.field, data.resource, data.limit, data.reason);
 }

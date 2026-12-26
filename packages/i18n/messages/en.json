@@ -3674,6 +3674,11 @@
         "demoteFirst": "Change this owner's role first, then remove them.",
         "folderName": "A folder with this name already exists here.",
         "notEmpty": "Folder is not empty"
+      },
+      "VALIDATION": {
+        "folderCycle": "A folder cannot move into itself or a folder inside it.",
+        "folderDepth": "Folders nest at most 8 levels",
+        "folderScope": "The parent folder is not in this scope"
       }
     },
     "trialAgents": "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.",

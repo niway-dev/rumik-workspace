@@ -323,7 +323,7 @@ export type DocsExplorerSectionView = {
   scopeKey: string;
   /** The team's name, on a team section and on a shared section (the grantee team). */
   teamName?: string;
-  /** The scope's live folders as rows, so menus do not read the rendered (possibly compact) tree. */
+  /** See docs/features/docs-bank.md */
   folders?: DocFolderRef[];
   nodes: DocTreeNodeView[];
 };
@@ -431,7 +431,6 @@ type TreeProps = {
   setRenaming(rowKey: string | null): void;
 };
 
-/** The section's raw folders; a rendered compact chain still maps back to its real rows. */
 function rawFoldersOf(nodes: DocTreeNodeView[], parentId?: string): DocFolderRef[] {
   const out: DocFolderRef[] = [];
   for (const node of nodes) {

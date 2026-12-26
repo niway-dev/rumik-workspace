@@ -3674,6 +3674,11 @@
         "demoteFirst": "Primero cambia el rol de este propietario y luego quítalo.",
         "folderName": "Ya existe una carpeta con este nombre aquí.",
         "notEmpty": "La carpeta no está vacía"
+      },
+      "VALIDATION": {
+        "folderCycle": "Una carpeta no puede moverse dentro de sí misma ni de una carpeta que contiene.",
+        "folderDepth": "Las carpetas se anidan como máximo 8 niveles",
+        "folderScope": "La carpeta superior no está en este ámbito"
       }
     },
     "trialAgents": "Las claves de agentes no están habilitadas en este espacio de trabajo en Rumik Cloud Early Access. Contáctanos para pedir acceso anticipado.",

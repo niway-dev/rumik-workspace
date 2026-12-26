@@ -128,7 +128,7 @@ import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
 import { useTranslations } from "@rumik/i18n";
-import { useDocWriteErrorMessage, useErrorMessage } from "@rumik/i18n/ui";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 /** Blocks <-> Markdown for the conflict view: the editor's own dialect. */
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -478,7 +478,6 @@ export function DesktopDocsScreen({
     ...(doc ? { openDocLabel: doc.title || copy.docs.explorer.untitled } : {}),
   });
 
-  const rowErrorMessage = useDocWriteErrorMessage();
   const rowActions = useDocRowActions({
     client,
     workspaceId,
@@ -486,7 +485,7 @@ export function DesktopDocsScreen({
     online,
     deletes: docDelete,
     messages: { offline: t("rowsOffline"), adminOnly: t("foldersAdminOnly") },
-    describeError: rowErrorMessage,
+    describeError: errorMessage,
     onFailed: setFailure,
     ...(onOpenDocInNewTab === undefined ? {} : { onOpenDocInNewTab }),
   });

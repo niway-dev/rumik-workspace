@@ -39,7 +39,6 @@ export type DocsRowActions = {
   deleteDocBlock?: (docId: string) => string | null;
   /** Saves a new name. Rejects like `onRenameDoc`, also for a name a sibling already has. */
   onRenameFolder(folderId: string, name: string): Promise<unknown>;
-  /** Moves a folder to a parent folder, or `null` for the scope root. Refusals go to the toast/banner. */
   onMoveFolder(folderId: string, parentFolderId: string | null): void;
   onDeleteFolder(folderId: string): void;
   /** Why this member cannot change the folders of a scope, or null. */
@@ -214,13 +213,15 @@ function folderDepth(folders: ReadonlyMap<string, DocFolderRef>, id: string): nu
   return depth;
 }
 
-function folderHeight(folders: readonly DocFolderRef[], id: string): number {
-  const children = folders.filter((folder) => folder.parentFolderId === id);
+function folderHeight(
+  folders: readonly DocFolderRef[],
+  id: string,
+  seen: ReadonlySet<string> = new Set(),
+): number {
+  const next = new Set(seen).add(id);
+  const children = folders.filter((folder) => folder.parentFolderId === id && !next.has(folder.id));
   if (children.length === 0) return 1;
-  return (
-    1 +
-    Math.max(...children.map((child) => (child.id === id ? 1 : folderHeight(folders, child.id))))
-  );
+  return 1 + Math.max(...children.map((child) => folderHeight(folders, child.id, next)));
 }
 
 function subtreeIds(folders: readonly DocFolderRef[], id: string): Set<string> {
@@ -258,7 +259,7 @@ export function folderMenuEntries({
     children: DocTreeNodeView[];
     chain?: { id: string; name: string }[];
   };
-  /** The section's raw folder rows, so compact rows still know their real parent and subtree. */
+  /** See docs/features/docs-bank.md */
   folders?: readonly DocFolderRef[];
   scopeKey: string;
   actions: DocsRowActions;
@@ -284,15 +285,15 @@ export function folderMenuEntries({
       label,
       icon,
       disabled: block !== null || isCurrent || deep,
-      hint: isCurrent ? words.hereNow : undefined,
-      title: deep && !isCurrent ? depthLimit : undefined,
+      trailing: isCurrent ? words.hereNow : undefined,
+      hint: !isCurrent && deep ? depthLimit : undefined,
       onSelect: () => actions.onMoveFolder(folder.id, id),
     };
   };
+  const siblings = folders.filter((entry) => !excluded.has(entry.id));
   const moveEntries: MenuEntry[] = [
     target(null, words.noFolder, 0, icon(FolderX)),
-    ...folders
-      .filter((entry) => !excluded.has(entry.id))
+    ...siblings
       .map((entry) => ({
         id: entry.id,
         label: folderPath(byId, entry.id),
@@ -301,6 +302,7 @@ export function folderMenuEntries({
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }))
       .map((entry) => target(entry.id, entry.label, entry.depth, icon(Folder))),
   ];
+  const noTarget = siblings.length === 0 && currentParentId === null;
   return [
     {
       kind: "item",
@@ -338,8 +340,8 @@ export function folderMenuEntries({
       id: "move-to-folder",
       label: words.moveToFolder,
       icon: icon(ArrowRight),
-      disabled: block !== null,
-      hint: block ?? undefined,
+      disabled: block !== null || noTarget,
+      hint: block ?? (noTarget ? words.noFolders : undefined),
       entries: moveEntries,
     },
     { kind: "separator", id: "before-delete" },
