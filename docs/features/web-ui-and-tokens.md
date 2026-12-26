@@ -97,6 +97,7 @@ It is run by hand because CI has no Chromium.
 - The shared `Checkbox` and `Switch` treat Enter as the native checkbox does (no toggle; submits
   the form), because they replace native ones and the rollout changes looks, not behavior.
   Rejected: Base UI's default, where Enter toggles. Reopen when a design asks Enter to toggle.
+- **The web's theme choice (System, Light or Dark) lives in the first-party `rumik-theme` cookie:** the server reads it and renders the right theme, and a script that runs before the first paint resolves System, so a page does not flash the other theme. No stored choice means Dark, because the web was only ever dark. The public pages' old `localStorage` choice is imported once, then removed (`apps/fullstack-fn-and-convex/src/lib/theme/`). _Rejected:_ `localStorage` alone, which the server cannot read. _Reopen when:_ the choice has to follow a person across devices.
 
 ## Gotchas
 

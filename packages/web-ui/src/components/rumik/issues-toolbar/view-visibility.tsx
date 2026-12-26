@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   group: {
@@ -30,7 +31,6 @@ const styles = stylex.create({
   },
   on: { backgroundColor: v5Accent.accSoft, color: v5Accent.acc, fontWeight: 500 },
 });
-import { useUiCopy } from "../../../lib/copy/context";
 
 export type ViewVisibility = "personal" | "team";
 
