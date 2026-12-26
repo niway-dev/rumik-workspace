@@ -106,6 +106,12 @@ export function useAgentsCopy(page: { title: string; description: string }) {
       cliTitle: t("connect.cliTitle"),
       cliBody: t("connect.cliBody"),
       cliBlockLabel: t("connect.cliBlockLabel"),
+      cliComments: {
+        install: t("connect.cliComments.install"),
+        connect: t("connect.cliComments.connect"),
+        noDisk: t("connect.cliComments.noDisk"),
+        skill: t("connect.cliComments.skill"),
+      },
       mcpTitle: t("connect.mcpTitle"),
       mcpBody: t("connect.mcpBody"),
       claudeCode: t("connect.claudeCode"),

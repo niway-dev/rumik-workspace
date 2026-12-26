@@ -3,7 +3,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Input } from "../../ui/input";
 import { NativeSelect } from "../native-select";
-import { useUiCopy } from "../../../lib/copy/context";
+import { useUiCopy, type UiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   wrap: { display: "flex", flexDirection: "column", gap: "10px", padding: "16px" },
@@ -69,6 +69,15 @@ export type KnowledgeBankTableProps = {
   /** Formats `updatedAt`; the host owns the locale and zone. */
   formatDate?(timestamp: number): string;
 };
+
+/** The status column's word for a doc status, in lower case. */
+function statusName(status: string, copy: UiCopy["docs"]["bank"]): string {
+  if (status === "draft") return copy.cellDraft;
+  if (status === "in_review") return copy.cellInReview;
+  if (status === "published") return copy.cellPublished;
+  if (status === "deprecated") return copy.cellDeprecated;
+  return status.replace("_", " ");
+}
 
 /** The Knowledge bank: every doc the viewer can see, filterable by title search and status. */
 export function KnowledgeBankTable({
@@ -138,9 +147,11 @@ export function KnowledgeBankTable({
                     {row.title === "" ? copy.untitled : row.title}
                   </button>
                 </td>
-                <td {...stylex.props(styles.td)}>{row.status.replace("_", " ")}</td>
+                <td {...stylex.props(styles.td)}>{statusName(row.status, copy)}</td>
                 <td {...stylex.props(styles.td)}>
-                  {row.sharedFrom === undefined ? row.scopeLabel : `${row.sharedFrom} (shared)`}
+                  {row.sharedFrom === undefined
+                    ? row.scopeLabel
+                    : copy.sharedFrom({ from: row.sharedFrom })}
                 </td>
                 <td {...stylex.props(styles.td)}>{row.ownerName}</td>
                 <td {...stylex.props(styles.td)}>{row.tags.join(", ")}</td>

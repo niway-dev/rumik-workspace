@@ -53,6 +53,9 @@ export const DOCS_COPY = {
     scopeName: "Scope",
     tagsName: "Tags",
     inText: "In text",
+    mirrored: ".md mirrored",
+    yes: "Yes",
+    no: "No",
   },
   share: {
     revoke: msg("Revoke {name}"),
@@ -65,6 +68,8 @@ export const DOCS_COPY = {
     edit: "Edit",
     whoSees: "Who can see this",
     notShared: "Not shared with any other team.",
+    revokeButton: "Revoke",
+    grant: "Grant",
   },
   header: {
     editor: "Editor",
@@ -94,6 +99,9 @@ export const DOCS_COPY = {
     name: "Name",
     joinPaths: "Join single-folder paths",
     importMarkdown: "Import Markdown…",
+    new: "New",
+    doc: "Doc",
+    folder: "Folder",
   },
   explorer: {
     docs: "Docs",
@@ -223,6 +231,8 @@ export const DOCS_COPY = {
     ),
     discardDraft: "Discard draft",
     cancel: "Cancel",
+    discard: "Discard",
+    publish: "Publish",
   },
   inspector: {
     solo: "Solo",
@@ -276,6 +286,11 @@ export const DOCS_COPY = {
     untitled: "Untitled",
     region: "Knowledge bank",
     noMatch: "No docs match.",
+    sharedFrom: msg("{from} (shared)"),
+    cellDraft: "draft",
+    cellInReview: "in review",
+    cellPublished: "published",
+    cellDeprecated: "deprecated",
   },
   choice: {
     pick: "More than one doc you can read has this title. Choose the one to link.",
@@ -291,6 +306,8 @@ export const DOCS_COPY = {
     createLink: "Create and link",
     tryAgain: "Try again",
     sameTitleList: "Docs with this title",
+    which: msg("Which “{title}”?"),
+    alreadySent: "This creation was already sent with other details. Cancel it and start again.",
   },
   split: {
     atLeast: msg("Choose at least {count} sections."),
@@ -308,6 +325,9 @@ export const DOCS_COPY = {
     splitInto: plural("Split into {count} document", "Split into {count} documents"),
     newDocs: "New documents",
     unchecked: "Unchecked sections stay in the original.",
+    refused: msg(
+      "“{name}” has an image or file, which cannot move to another doc yet. Uncheck it to split the rest.",
+    ),
   },
   import: {
     frontmatter: "Title from the frontmatter",
@@ -340,6 +360,15 @@ export const DOCS_COPY = {
     files: "Files",
     imported: "Imported",
     importing: "Importing…",
+    limits: msg(
+      "Up to {count} files, 512 KiB each. Frontmatter is read; only the title applies unless you opt in.",
+    ),
+    notImportedKeys: msg("Not imported: {keys}"),
+    notImportedError: msg("Not imported: {error}"),
+    skip: "Skip",
+    applyMeta:
+      "Apply status and tags from the frontmatter (the title always applies; id and key never do)",
+    close: "Close",
   },
   links: {
     linkFailed: msg("Created {key} “{title}”, but the link could not be added."),
@@ -370,6 +399,9 @@ export const DOCS_COPY = {
     review: "Review",
     hideToday: "Hide for today",
     onlyYou: "Only you can see these changes",
+    cancel: "Cancel",
+    discard: "Discard",
+    publish: "Publish",
   },
   reminder: {
     syncingRetry: "Still syncing. Try again in a moment.",

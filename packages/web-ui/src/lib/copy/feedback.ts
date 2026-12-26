@@ -1,3 +1,5 @@
+import { msg, plural } from "./messages";
+
 /** The words of the shared feedback components. */
 export const FEEDBACK_COPY = {
   rejected: {
@@ -33,5 +35,33 @@ export const FEEDBACK_COPY = {
     unsavedDescription: "Unsaved description changes",
     needsConnection: "This needs a connection.",
     unknownError: "Unknown error",
+    leaveMessage: "Unsaved description changes could not be saved. Leaving now discards them.",
+    stay: "Stay",
+    discardLeave: "Discard & leave",
+  },
+  account: {
+    account: "Account",
+    preferences: "Preferences",
+    signOut: "Sign out",
+    signOutRemove: "Sign out and remove local data",
+    removeTitle: "Remove local data?",
+    cancel: "Cancel",
+    removeAnyway: "Remove anyway",
+    changes: plural("{count} change has not synced", "{count} changes have not synced"),
+    drafts: plural(
+      "{count} doc draft is only on this device",
+      "{count} doc drafts are only on this device",
+    ),
+    lossChanges: msg("{changes} and will be lost."),
+    lossDrafts: msg("{drafts} and will be lost."),
+    lossBoth: msg("{changes} and {drafts}. They will be lost."),
+    keychainLocked: msg(
+      "OS keychain is unavailable or locked{detail}. Sessions are kept in memory only and will not persist across restarts until the keychain is available.",
+    ),
+    retrying: "Retrying…",
+    retryKeychain: "Retry keychain",
+    keychainSave: msg(
+      "Could not save your session to the OS keychain ({reason}). Your session will stay active in this window but will not survive a restart.",
+    ),
   },
 };

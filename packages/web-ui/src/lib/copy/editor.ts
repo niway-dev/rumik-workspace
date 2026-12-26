@@ -113,6 +113,7 @@ export const EDITOR_COPY = {
     empty: "No results",
     error: "Could not load results",
     results: plural("1 result", "{count} results"),
+    mentions: "Mentions",
   },
   groups: {
     capture: "Capture",
@@ -149,6 +150,11 @@ export const EDITOR_COPY = {
     unavailable: "That doc is no longer available to you.",
     textMoved: "The text changed, so the link was not added.",
     creationFailed: "Could not create the doc. Nothing was linked.",
+    notEditable: "the doc can no longer be edited",
+    reloaded: "the doc was reloaded",
+    otherDoc: "another doc is open",
+    cannotEdit: "you can no longer edit this doc",
+    textMovedReason: "the text it was meant for changed",
   },
   tagMenu: {
     list: "Tags",
@@ -321,5 +327,8 @@ export const EDITOR_COPY = {
     genericFile: "file",
     genericImage: "image",
     attach: "Attach files",
+    download: "Download",
+    fileName: "File",
+    open: "Open",
   },
 };

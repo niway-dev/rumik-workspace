@@ -793,7 +793,10 @@
     "stopFailed": "No se pudo detener la grabación, así que puede seguir activa: {reason}",
     "noAnswer": "el micrófono todavía no responde. Puede que igual se aplique cuando responda",
     "muteFailed": "No se pudo cambiar el micrófono: {reason}",
-    "keepFailed": "No se pudo mantener la grabación: {reason}"
+    "keepFailed": "No se pudo mantener la grabación: {reason}",
+    "continuationFull": "La nota de continuación ya está llena; el texto queda en cola.",
+    "nextNoteFailed": "No se pudo empezar la siguiente nota: {reason}",
+    "moveFailed": "No se pudo pasar el dictado a la siguiente nota: {reason}"
   },
   "dictationSettings": {
     "title": "Dictado",
@@ -1652,7 +1655,13 @@
       "copyCommands": "Copiar comandos",
       "copyCommand": "Copiar comando",
       "copyConfig": "Copiar configuración",
-      "copied": "Copiado"
+      "copied": "Copiado",
+      "cliComments": {
+        "install": "1. Instala la CLI",
+        "connect": "2. Conéctala (se guarda en ~/.config/rumik/config.json, modo 0600)",
+        "noDisk": "o, para no escribir nada en disco (CI, shells de agentes):",
+        "skill": "3. Enséñale la CLI a tu agente de código y revisa la configuración"
+      }
     },
     "errors": {
       "needsConnection": "Los agentes necesitan conexión. Aparecerán aquí cuando este equipo vuelva a llegar al servidor.",
@@ -2078,7 +2087,10 @@
         "create": "Crear incidencia",
         "descriptionTooLong": "Esta descripción es demasiado larga para un borrador privado (64 KB). Acórtala o desactiva «Guardar en borrador privado» para crear la incidencia ahora.",
         "heading": "Nueva incidencia",
-        "reset": "Restablecer propiedades"
+        "reset": "Restablecer propiedades",
+        "statusSearch": "Cambiar estado…",
+        "prioritySearch": "Definir prioridad…",
+        "assigneeSearch": "Asignar a…"
       },
       "toolbar": {
         "display": "Vista",
@@ -2404,7 +2416,10 @@
         "none": "Ninguno",
         "scopeName": "Alcance",
         "tagsName": "Etiquetas",
-        "inText": "En el texto"
+        "inText": "En el texto",
+        "mirrored": "Copiado a .md",
+        "yes": "Sí",
+        "no": "No"
       },
       "share": {
         "revoke": "Revocar {name}",
@@ -2416,7 +2431,9 @@
         "view": "Ver",
         "edit": "Editar",
         "whoSees": "Quién puede ver esto",
-        "notShared": "No se comparte con ningún otro equipo."
+        "notShared": "No se comparte con ningún otro equipo.",
+        "revokeButton": "Quitar acceso",
+        "grant": "Dar acceso"
       },
       "header": {
         "editor": "Editor",
@@ -2445,7 +2462,10 @@
         "lastEdited": "Última edición",
         "name": "Nombre",
         "joinPaths": "Unir rutas de una sola carpeta",
-        "importMarkdown": "Importar Markdown…"
+        "importMarkdown": "Importar Markdown…",
+        "new": "Nuevo",
+        "doc": "Documento",
+        "folder": "Carpeta"
       },
       "explorer": {
         "docs": "Documentos",
@@ -2565,7 +2585,9 @@
         "noAccessRegion": "Borradores que ya no puedes publicar",
         "noAccess": "{count, plural, one {Un borrador no se puede publicar porque perdiste el acceso o el documento se archivó. Copia el texto o descártalo.} other {Algunos borradores no se pueden publicar porque perdiste el acceso o los documentos se archivaron. Copia el texto o descártalos.}}",
         "discardDraft": "Descartar borrador",
-        "cancel": "Cancelar"
+        "cancel": "Cancelar",
+        "discard": "Descartar",
+        "publish": "Publicar"
       },
       "inspector": {
         "solo": "Solo tú",
@@ -2618,7 +2640,12 @@
         "updated": "Actualizado",
         "untitled": "Sin título",
         "region": "Base de conocimiento",
-        "noMatch": "Ningún doc coincide."
+        "noMatch": "Ningún doc coincide.",
+        "sharedFrom": "{from} (compartido)",
+        "cellDraft": "borrador",
+        "cellInReview": "en revisión",
+        "cellPublished": "publicado",
+        "cellDeprecated": "obsoleto"
       },
       "choice": {
         "pick": "Más de un documento que puedes leer tiene este título. Elige cuál enlazar.",
@@ -2633,7 +2660,9 @@
         "cancel": "Cancelar",
         "createLink": "Crear y enlazar",
         "tryAgain": "Reintentar",
-        "sameTitleList": "Docs con este título"
+        "sameTitleList": "Docs con este título",
+        "which": "¿Cuál “{title}”?",
+        "alreadySent": "Esta creación ya se envió con otros datos. Cancélala y empieza de nuevo."
       },
       "split": {
         "atLeast": "Elige al menos {count} secciones.",
@@ -2650,7 +2679,8 @@
         "splitting": "Dividiendo…",
         "splitInto": "{count, plural, one {Dividir en {count} documento} other {Dividir en {count} documentos}}",
         "newDocs": "Documentos nuevos",
-        "unchecked": "Las secciones sin marcar se quedan en el original."
+        "unchecked": "Las secciones sin marcar se quedan en el original.",
+        "refused": "“{name}” tiene una imagen o un archivo que todavía no puede pasar a otro documento. Desmárcala para dividir el resto."
       },
       "import": {
         "frontmatter": "Título del frontmatter",
@@ -2681,7 +2711,13 @@
         "failed": "No se pudo importar este archivo",
         "files": "Archivos",
         "imported": "Importado",
-        "importing": "Importando…"
+        "importing": "Importando…",
+        "limits": "Hasta {count} archivos de 512 KiB cada uno. Se lee el frontmatter; solo se aplica el título salvo que elijas lo demás.",
+        "notImportedKeys": "No se importa: {keys}",
+        "notImportedError": "No se importó: {error}",
+        "skip": "Omitir",
+        "applyMeta": "Aplicar el estado y las etiquetas del frontmatter (el título siempre se aplica; id y key, nunca)",
+        "close": "Cerrar"
       },
       "links": {
         "linkFailed": "Se creó {key} “{title}”, pero no se pudo añadir el enlace.",
@@ -2711,7 +2747,10 @@
         "close": "Cerrar",
         "review": "Revisar",
         "hideToday": "Ocultar por hoy",
-        "onlyYou": "Solo tú puedes ver estos cambios"
+        "onlyYou": "Solo tú puedes ver estos cambios",
+        "cancel": "Cancelar",
+        "discard": "Descartar",
+        "publish": "Publicar"
       },
       "reminder": {
         "syncingRetry": "Aún se está sincronizando. Inténtalo de nuevo en un momento.",
@@ -2892,7 +2931,8 @@
         "loading": "Cargando…",
         "empty": "Sin resultados",
         "error": "No se pudieron cargar los resultados",
-        "results": "{count, plural, one {1 resultado} other {{count} resultados}}"
+        "results": "{count, plural, one {1 resultado} other {{count} resultados}}",
+        "mentions": "Menciones"
       },
       "groups": {
         "capture": "Captura",
@@ -2928,7 +2968,12 @@
         "cannotLink": "Ahora no puedes añadir enlaces aquí.",
         "unavailable": "Ese documento ya no está disponible para ti.",
         "textMoved": "El texto cambió, así que no se añadió el enlace.",
-        "creationFailed": "No se pudo crear el documento. No se enlazó nada."
+        "creationFailed": "No se pudo crear el documento. No se enlazó nada.",
+        "notEditable": "el documento ya no se puede editar",
+        "reloaded": "el documento se volvió a cargar",
+        "otherDoc": "hay otro documento abierto",
+        "cannotEdit": "ya no puedes editar este documento",
+        "textMovedReason": "cambió el texto al que iba"
       },
       "tagMenu": {
         "list": "Etiquetas",
@@ -3092,7 +3137,10 @@
         "uploadingPercent": "Subiendo {label}… {percent}%",
         "genericFile": "archivo",
         "genericImage": "imagen",
-        "attach": "Adjuntar archivos"
+        "attach": "Adjuntar archivos",
+        "download": "Descargar",
+        "fileName": "Archivo",
+        "open": "Abrir"
       }
     },
     "home": {
@@ -3233,7 +3281,28 @@
         "retryOrSwitch": "Inténtalo de nuevo. Si sigue fallando, cierra sesión para cambiar de cuenta o borra la carpeta de la réplica local en la carpeta de datos de la app.",
         "unsavedDescription": "Cambios sin guardar en la descripción",
         "needsConnection": "Esto necesita conexión.",
-        "unknownError": "Error desconocido"
+        "unknownError": "Error desconocido",
+        "leaveMessage": "No se pudieron guardar los cambios de la descripción. Si sales ahora, se descartan.",
+        "stay": "Quedarme",
+        "discardLeave": "Descartar y salir"
+      },
+      "account": {
+        "account": "Cuenta",
+        "preferences": "Preferencias",
+        "signOut": "Cerrar sesión",
+        "signOutRemove": "Cerrar sesión y borrar datos locales",
+        "removeTitle": "¿Borrar los datos locales?",
+        "cancel": "Cancelar",
+        "removeAnyway": "Borrar de todos modos",
+        "changes": "{count, plural, one {{count} cambio sin sincronizar} other {{count} cambios sin sincronizar}}",
+        "drafts": "{count, plural, one {{count} borrador de doc solo en este dispositivo} other {{count} borradores de docs solo en este dispositivo}}",
+        "lossChanges": "Vas a perder {changes}.",
+        "lossDrafts": "Vas a perder {drafts}.",
+        "lossBoth": "Vas a perder {changes} y {drafts}.",
+        "keychainLocked": "El llavero del sistema no está disponible o está bloqueado{detail}. Las sesiones solo quedan en memoria y no se conservan al reiniciar hasta que el llavero esté disponible.",
+        "retrying": "Reintentando…",
+        "retryKeychain": "Reintentar llavero",
+        "keychainSave": "No se pudo guardar tu sesión en el llavero del sistema ({reason}). Seguirá activa en esta ventana, pero no después de reiniciar."
       }
     }
   },
@@ -3258,7 +3327,9 @@
     "untitled": "Sin título",
     "recentDocs": "Docs recientes",
     "recentIssues": "Incidencias recientes",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "docsUnavailable": "El workspace no está disponible en este momento. Docs lo necesita.",
+    "notesUnavailable": "El workspace no está disponible en este momento. Notas lo necesita."
   },
   "issuesScreen": {
     "newIssue": "Nueva incidencia",

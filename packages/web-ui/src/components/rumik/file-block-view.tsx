@@ -104,14 +104,14 @@ export function FileBlockPresentation({
             size="sm"
             render={<a href={url} target="_blank" rel="noreferrer noopener" />}
           >
-            Open
+            {copy.open}
           </Button>
           <Button
             variant="ghost"
             size="sm"
             render={<a href={url} download={name} target="_blank" rel="noreferrer noopener" />}
           >
-            Download
+            {copy.download}
           </Button>
         </span>
       )}
@@ -127,12 +127,13 @@ export function FileBlockPresentation({
  * attachment's row, not in the body, so a card without a row shows the name alone.
  */
 function FileBlockView({ node, selected }: NodeViewProps) {
+  const copy = useUiCopy().editor.file;
   const src = String(node.attrs.src ?? "");
   const id = attachmentIdOf(src);
   const { urlFor, fileFor, offline, loading } = useContext(ImageUrlsContext);
   const url = id === null ? undefined : urlFor(id);
   const info = id === null ? undefined : fileFor(id);
-  const name = String(node.attrs.name ?? "") || info?.fileName || "File";
+  const name = String(node.attrs.name ?? "") || info?.fileName || copy.fileName;
   const wrapper = `rumik-md-file${selected ? " rumik-md-file--selected" : ""}`;
 
   return (

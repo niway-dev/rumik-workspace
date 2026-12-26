@@ -579,7 +579,7 @@ export function IssueBoard({
     const move = resolveMove(columns, held, manual);
     setLift(null);
     if (move === null) {
-      say(`${labelOf(item)} stays where it was.`);
+      say(copy.stays({ item: labelOf(item) }));
       focusCard(item.id);
     } else request(move);
   };
@@ -651,7 +651,7 @@ export function IssueBoard({
         : { ...base, index: choice.kind === "top" ? 0 : size(base.statusId) };
     const move = resolveMove(columns, target, manual);
     if (move === null) {
-      say(`${labelOf(item)} stays where it was.`);
+      say(copy.stays({ item: labelOf(item) }));
       focusCard(item.id);
     } else request(move);
   };
@@ -721,7 +721,7 @@ export function IssueBoard({
     blur: (item) => {
       if (lifted === item.id && !pointerDrag) {
         setLift(null);
-        say(`Move cancelled. ${labelOf(item)} stays where it was.`);
+        say(copy.moveCancelled({ item: labelOf(item) }));
       }
     },
   };

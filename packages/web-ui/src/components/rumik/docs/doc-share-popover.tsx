@@ -138,7 +138,7 @@ export function DocSharePopover({
                     aria-label={copy.revoke({ name: grant.teamName })}
                     onClick={() => onRevoke(grant.id)}
                   >
-                    Revoke
+                    {copy.revokeButton}
                   </Button>
                 </li>
               ))}
@@ -166,7 +166,7 @@ export function DocSharePopover({
                 disabled={busy || selected === ""}
                 onClick={() => onGrant({ teamId: selected, role })}
               >
-                Grant
+                {copy.grant}
               </Button>
             </div>
           )}

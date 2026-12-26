@@ -793,7 +793,10 @@
     "stopFailed": "Could not stop the recording, so it may still be running: {reason}",
     "noAnswer": "the microphone has not answered yet. This may still take effect when it does",
     "muteFailed": "Could not change the microphone: {reason}",
-    "keepFailed": "Could not keep the recording going: {reason}"
+    "keepFailed": "Could not keep the recording going: {reason}",
+    "continuationFull": "The continuation note is already full; the text stays queued.",
+    "nextNoteFailed": "Could not start the next note: {reason}",
+    "moveFailed": "Could not move dictation to the next note: {reason}"
   },
   "dictationSettings": {
     "title": "Dictation",
@@ -1652,7 +1655,13 @@
       "copyCommands": "Copy commands",
       "copyCommand": "Copy command",
       "copyConfig": "Copy config",
-      "copied": "Copied"
+      "copied": "Copied",
+      "cliComments": {
+        "install": "1. Install the CLI",
+        "connect": "2. Connect it (stored in ~/.config/rumik/config.json, mode 0600)",
+        "noDisk": "or, to write nothing to disk (CI, agent shells):",
+        "skill": "3. Teach your coding agent the CLI, then check the setup"
+      }
     },
     "errors": {
       "needsConnection": "Agents need a connection. They show here when this computer reaches the server again.",
@@ -2062,6 +2071,9 @@
         "priority": "Priority",
         "assignee": "Assignee",
         "project": "Project",
+        "statusSearch": "Change status…",
+        "prioritySearch": "Set priority…",
+        "assigneeSearch": "Assign to…",
         "projectSearch": "Add to project…",
         "createProject": "+ Create project \"{name}\"",
         "sprint": "Sprint",
@@ -2386,7 +2398,28 @@
         "retryOrSwitch": "Try again. If it keeps failing, sign out to switch accounts, or remove the local replica folder from the app data folder.",
         "unsavedDescription": "Unsaved description changes",
         "needsConnection": "This needs a connection.",
-        "unknownError": "Unknown error"
+        "unknownError": "Unknown error",
+        "leaveMessage": "Unsaved description changes could not be saved. Leaving now discards them.",
+        "stay": "Stay",
+        "discardLeave": "Discard & leave"
+      },
+      "account": {
+        "account": "Account",
+        "preferences": "Preferences",
+        "signOut": "Sign out",
+        "signOutRemove": "Sign out and remove local data",
+        "removeTitle": "Remove local data?",
+        "cancel": "Cancel",
+        "removeAnyway": "Remove anyway",
+        "changes": "{count, plural, one {{count} change has not synced} other {{count} changes have not synced}}",
+        "drafts": "{count, plural, one {{count} doc draft is only on this device} other {{count} doc drafts are only on this device}}",
+        "lossChanges": "{changes} and will be lost.",
+        "lossDrafts": "{drafts} and will be lost.",
+        "lossBoth": "{changes} and {drafts}. They will be lost.",
+        "keychainLocked": "OS keychain is unavailable or locked{detail}. Sessions are kept in memory only and will not persist across restarts until the keychain is available.",
+        "retrying": "Retrying…",
+        "retryKeychain": "Retry keychain",
+        "keychainSave": "Could not save your session to the OS keychain ({reason}). Your session will stay active in this window but will not survive a restart."
       }
     },
     "editor": {
@@ -2500,7 +2533,8 @@
         "loading": "Loading…",
         "empty": "No results",
         "error": "Could not load results",
-        "results": "{count, plural, one {1 result} other {{count} results}}"
+        "results": "{count, plural, one {1 result} other {{count} results}}",
+        "mentions": "Mentions"
       },
       "groups": {
         "capture": "Capture",
@@ -2536,7 +2570,12 @@
         "cannotLink": "You cannot add links here right now.",
         "unavailable": "That doc is no longer available to you.",
         "textMoved": "The text changed, so the link was not added.",
-        "creationFailed": "Could not create the doc. Nothing was linked."
+        "creationFailed": "Could not create the doc. Nothing was linked.",
+        "notEditable": "the doc can no longer be edited",
+        "reloaded": "the doc was reloaded",
+        "otherDoc": "another doc is open",
+        "cannotEdit": "you can no longer edit this doc",
+        "textMovedReason": "the text it was meant for changed"
       },
       "tagMenu": {
         "list": "Tags",
@@ -2700,7 +2739,10 @@
         "uploadingPercent": "Uploading {label}… {percent}%",
         "genericFile": "file",
         "genericImage": "image",
-        "attach": "Attach files"
+        "attach": "Attach files",
+        "download": "Download",
+        "fileName": "File",
+        "open": "Open"
       }
     },
     "docs": {
@@ -2750,7 +2792,10 @@
         "none": "None",
         "scopeName": "Scope",
         "tagsName": "Tags",
-        "inText": "In text"
+        "inText": "In text",
+        "mirrored": ".md mirrored",
+        "yes": "Yes",
+        "no": "No"
       },
       "share": {
         "revoke": "Revoke {name}",
@@ -2762,7 +2807,9 @@
         "view": "View",
         "edit": "Edit",
         "whoSees": "Who can see this",
-        "notShared": "Not shared with any other team."
+        "notShared": "Not shared with any other team.",
+        "revokeButton": "Revoke",
+        "grant": "Grant"
       },
       "header": {
         "editor": "Editor",
@@ -2791,7 +2838,10 @@
         "lastEdited": "Last edited",
         "name": "Name",
         "joinPaths": "Join single-folder paths",
-        "importMarkdown": "Import Markdown…"
+        "importMarkdown": "Import Markdown…",
+        "new": "New",
+        "doc": "Doc",
+        "folder": "Folder"
       },
       "explorer": {
         "docs": "Docs",
@@ -2911,7 +2961,9 @@
         "noAccessRegion": "Drafts you can no longer publish",
         "noAccess": "{count, plural, one {A draft can't be published because access was lost or the doc was archived. Copy the text or discard it.} other {Some drafts can't be published because access was lost or the docs were archived. Copy the text or discard them.}}",
         "discardDraft": "Discard draft",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "discard": "Discard",
+        "publish": "Publish"
       },
       "inspector": {
         "solo": "Solo",
@@ -2964,7 +3016,12 @@
         "updated": "Updated",
         "untitled": "Untitled",
         "region": "Knowledge bank",
-        "noMatch": "No docs match."
+        "noMatch": "No docs match.",
+        "sharedFrom": "{from} (shared)",
+        "cellDraft": "draft",
+        "cellInReview": "in review",
+        "cellPublished": "published",
+        "cellDeprecated": "deprecated"
       },
       "choice": {
         "pick": "More than one doc you can read has this title. Choose the one to link.",
@@ -2979,7 +3036,9 @@
         "cancel": "Cancel",
         "createLink": "Create and link",
         "tryAgain": "Try again",
-        "sameTitleList": "Docs with this title"
+        "sameTitleList": "Docs with this title",
+        "which": "Which “{title}”?",
+        "alreadySent": "This creation was already sent with other details. Cancel it and start again."
       },
       "split": {
         "atLeast": "Choose at least {count} sections.",
@@ -2996,7 +3055,8 @@
         "splitting": "Splitting…",
         "splitInto": "{count, plural, one {Split into {count} document} other {Split into {count} documents}}",
         "newDocs": "New documents",
-        "unchecked": "Unchecked sections stay in the original."
+        "unchecked": "Unchecked sections stay in the original.",
+        "refused": "“{name}” has an image or file, which cannot move to another doc yet. Uncheck it to split the rest."
       },
       "import": {
         "frontmatter": "Title from the frontmatter",
@@ -3027,7 +3087,13 @@
         "failed": "Could not import this file",
         "files": "Files",
         "imported": "Imported",
-        "importing": "Importing…"
+        "importing": "Importing…",
+        "limits": "Up to {count} files, 512 KiB each. Frontmatter is read; only the title applies unless you opt in.",
+        "notImportedKeys": "Not imported: {keys}",
+        "notImportedError": "Not imported: {error}",
+        "skip": "Skip",
+        "applyMeta": "Apply status and tags from the frontmatter (the title always applies; id and key never do)",
+        "close": "Close"
       },
       "links": {
         "linkFailed": "Created {key} “{title}”, but the link could not be added.",
@@ -3057,7 +3123,10 @@
         "close": "Close",
         "review": "Review",
         "hideToday": "Hide for today",
-        "onlyYou": "Only you can see these changes"
+        "onlyYou": "Only you can see these changes",
+        "cancel": "Cancel",
+        "discard": "Discard",
+        "publish": "Publish"
       },
       "reminder": {
         "syncingRetry": "Still syncing. Try again in a moment.",
@@ -3258,7 +3327,9 @@
     "untitled": "Untitled",
     "recentDocs": "Recent docs",
     "recentIssues": "Recent issues",
-    "close": "Close"
+    "close": "Close",
+    "docsUnavailable": "The workspace is not available right now. Docs need it.",
+    "notesUnavailable": "The workspace is not available right now. Notes need it."
   },
   "issuesScreen": {
     "newIssue": "New issue",

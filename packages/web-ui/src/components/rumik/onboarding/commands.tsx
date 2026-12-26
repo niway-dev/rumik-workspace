@@ -31,6 +31,16 @@ const styles = stylex.create({
   actions: { alignItems: "center", display: "flex", flexShrink: 0, gap: "6px" },
 });
 
+/** The snippet's own comments: the lines a person reads, not the ones they run. */
+export type CliComments = { install: string; connect: string; noDisk: string; skill: string };
+
+export const CLI_COMMENTS: CliComments = {
+  install: "1. Install the CLI",
+  connect: "2. Connect it (stored in ~/.config/rumik/config.json, mode 0600)",
+  noDisk: "or, to write nothing to disk (CI, agent shells):",
+  skill: "3. Teach your coding agent the CLI, then check the setup",
+};
+
 /**
  * The commands that take a person from nothing to an agent that knows Rumik, in order: install the
  * CLI, connect it, install the skill, check. `apiKey` is only ever the key a person has just minted
@@ -39,20 +49,22 @@ const styles = stylex.create({
 export function connectCliCommands({
   siteUrl,
   apiKey = KEY_PLACEHOLDER,
+  comments = CLI_COMMENTS,
 }: {
   siteUrl: string;
   apiKey?: string;
+  comments?: CliComments;
 }): string {
   return [
-    "# 1. Install the CLI",
+    `# ${comments.install}`,
     "bun add -g rumik-cli",
     "",
-    "# 2. Connect it (stored in ~/.config/rumik/config.json, mode 0600)",
+    `# ${comments.connect}`,
     `rumik auth login --url ${siteUrl} --key ${apiKey}`,
-    "# or, to write nothing to disk (CI, agent shells):",
+    `# ${comments.noDisk}`,
     `# export RUMIK_URL=${siteUrl} RUMIK_API_KEY=${apiKey}`,
     "",
-    "# 3. Teach your coding agent the CLI, then check the setup",
+    `# ${comments.skill}`,
     "rumik skill install",
     "rumik doctor",
   ].join("\n");

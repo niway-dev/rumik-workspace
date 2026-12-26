@@ -843,9 +843,7 @@ function DesktopShellBody() {
             )
           ) : location?.kind === "docs" ? (
             workspace === null ? (
-              <p style={{ margin: 0, padding: 24 }}>
-                The workspace is not available right now. Docs need it.
-              </p>
+              <p style={{ margin: 0, padding: 24 }}>{tShell("docsUnavailable")}</p>
             ) : (
               <DesktopDocsScreen
                 key={active?.tab.id}
@@ -878,9 +876,7 @@ function DesktopShellBody() {
             )
           ) : location?.kind === "notes" ? (
             workspace === null ? (
-              <p style={{ margin: 0, padding: 24 }}>
-                The workspace is not available right now. Notes need it.
-              </p>
+              <p style={{ margin: 0, padding: 24 }}>{tShell("notesUnavailable")}</p>
             ) : (
               <DesktopNotesScreen
                 workspaceId={workspace.id}

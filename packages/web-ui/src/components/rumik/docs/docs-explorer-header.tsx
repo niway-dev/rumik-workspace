@@ -158,17 +158,17 @@ export function DocsExplorerHeader({
       <DropdownMenu>
         <DropdownMenuTrigger {...stylex.props(styles.new)}>
           <Plus size={13} aria-hidden />
-          New
+          {copy.new}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
           <DropdownMenuItem disabled={docHint === undefined} onClick={onNewDoc}>
             <FilePlus size={14} aria-hidden />
-            Doc{" "}
+            {copy.doc}{" "}
             {docHint === undefined ? null : <span {...stylex.props(styles.hint)}>{docHint}</span>}
           </DropdownMenuItem>
           <DropdownMenuItem disabled={onNewFolder === undefined} onClick={onNewFolder}>
             <FolderPlus size={14} aria-hidden />
-            Folder
+            {copy.folder}
           </DropdownMenuItem>
           {onImport === undefined ? null : (
             <DropdownMenuItem onClick={onImport}>

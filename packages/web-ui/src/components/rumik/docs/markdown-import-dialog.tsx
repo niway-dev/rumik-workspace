@@ -425,10 +425,7 @@ export function MarkdownImportDialog({
           }}
         >
           <span>{copy.drop}</span>
-          <span {...stylex.props(styles.zoneHint)}>
-            Up to {MAX_FILES} files, 512 KiB each. Frontmatter is read; only the title applies
-            unless you opt in.
-          </span>
+          <span {...stylex.props(styles.zoneHint)}>{copy.limits({ count: MAX_FILES })}</span>
         </button>
         {notes.map((note) => (
           <p key={note} role="status" {...stylex.props(styles.warn)}>
@@ -468,7 +465,7 @@ export function MarkdownImportDialog({
                     </dl>
                     {entry.inspection.ignoredKeys.length > 0 ? (
                       <span {...stylex.props(styles.source)}>
-                        Not imported: {entry.inspection.ignoredKeys.join(", ")}
+                        {copy.notImportedKeys({ keys: entry.inspection.ignoredKeys.join(", ") })}
                       </span>
                     ) : null}
                     {clashes(entry) && entry.state !== "done" ? (
@@ -510,7 +507,7 @@ export function MarkdownImportDialog({
                               )
                             }
                           />{" "}
-                          Skip
+                          {copy.skip}
                         </label>
                       </div>
                     ) : null}
@@ -522,7 +519,7 @@ export function MarkdownImportDialog({
                     ) : null}
                     {entry.state === "failed" ? (
                       <span role="alert" {...stylex.props(styles.error)}>
-                        Not imported: {entry.error}
+                        {copy.notImportedError({ error: entry.error ?? "" })}
                       </span>
                     ) : null}
                   </>
@@ -605,8 +602,7 @@ export function MarkdownImportDialog({
               disabled={busy}
               onCheckedChange={(checked) => setApplyMeta(checked)}
             />
-            Apply status and tags from the frontmatter (the title always applies; id and key never
-            do)
+            {copy.applyMeta}
           </label>
         ) : null}
         {!online ? (
@@ -616,7 +612,7 @@ export function MarkdownImportDialog({
         ) : null}
         <div {...stylex.props(styles.footer)}>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Close
+            {copy.close}
           </Button>
           {publishing ? (
             <Button

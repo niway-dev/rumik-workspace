@@ -215,8 +215,8 @@ export function DocPropertiesStrip({
       ) : null}
       {mirrored === null ? null : (
         <div {...stylex.props(styles.field)}>
-          <span {...stylex.props(styles.name)}>.md mirrored</span>
-          <span {...stylex.props(styles.value)}>{mirrored ? "Yes" : "No"}</span>
+          <span {...stylex.props(styles.name)}>{copy.mirrored}</span>
+          <span {...stylex.props(styles.value)}>{mirrored ? copy.yes : copy.no}</span>
         </div>
       )}
     </div>

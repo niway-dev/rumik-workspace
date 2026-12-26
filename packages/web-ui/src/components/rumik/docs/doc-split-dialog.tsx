@@ -169,8 +169,7 @@ export function DocSplitDialog({
                   </div>
                   {refused ? (
                     <p id={refusalId} {...stylex.props(styles.refusal)}>
-                      “{name}” has an image or file, which cannot move to another doc yet. Uncheck
-                      it to split the rest.
+                      {copy.refused({ name })}
                     </p>
                   ) : null}
                 </li>

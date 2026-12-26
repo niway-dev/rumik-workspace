@@ -180,8 +180,11 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
   // first, then People). Without one, `providers` serves People alone.
   const composeMentions = useCallback(
     (documents: SuggestionProvider) =>
-      composeSuggestionProviders([documents, people], { triggers: ["mention"] }),
-    [people],
+      composeSuggestionProviders([documents, people], {
+        triggers: ["mention"],
+        label: copy.menu.mentions,
+      }),
+    [people, copy],
   );
   const urlLinkAction = urlLink.action;
   const openUrlLink = urlLink.openSelection;

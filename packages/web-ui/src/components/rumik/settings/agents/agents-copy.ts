@@ -1,3 +1,4 @@
+import { CLI_COMMENTS, type CliComments } from "../../onboarding/commands";
 /**
  * The shapes and words of Settings → Agents and keys, shared by the web and the desktop. The
  * English copy is the default; an app that translates passes its own full object.
@@ -57,6 +58,7 @@ export type ConnectCopy = {
   cliTitle: string;
   cliBody: string;
   cliBlockLabel: string;
+  cliComments: CliComments;
   mcpTitle: string;
   mcpBody: string;
   claudeCode: string;
@@ -228,6 +230,7 @@ export const DEFAULT_AGENTS_COPY: AgentsCopy = {
     cliBody:
       "The CLI lets a coding agent read issues, claim and update them, and edit documents with full context. Mint a key above, then run these commands where the agent works.",
     cliBlockLabel: "CLI setup commands",
+    cliComments: CLI_COMMENTS,
     mcpTitle: "Connect an MCP client",
     mcpBody:
       "The MCP server gives an agent the same issues, documents and leases as ten tools, with everything in Markdown. It runs on the agent's machine and reads the URL and key from its environment. Mint a key above, then register it.",

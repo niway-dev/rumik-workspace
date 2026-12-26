@@ -15,6 +15,7 @@ import {
 import {
   type DocumentCreateRequest,
   type DocumentCreationPlan,
+  DocumentIntentChangedError,
   type DocumentLinkEntry,
 } from "./editor-document-links";
 import { useUiCopy } from "../../../lib/copy/context";
@@ -94,7 +95,7 @@ export function DocumentChoiceDialog({
         {request?.kind === "choose" ? (
           <>
             <DialogHeader>
-              <DialogTitle>Which “{request.title}”?</DialogTitle>
+              <DialogTitle>{copy.which({ title: request.title })}</DialogTitle>
               <DialogDescription>{copy.pick}</DialogDescription>
             </DialogHeader>
             <ul aria-label={copy.sameTitleList} {...stylex.props(styles.list)}>
@@ -170,7 +171,13 @@ function CreateForm({
       () => setBusy(false),
       (failure: unknown) => {
         setBusy(false);
-        setError(failure instanceof Error ? failure.message : copy.failed);
+        setError(
+          failure instanceof DocumentIntentChangedError
+            ? copy.alreadySent
+            : failure instanceof Error
+              ? failure.message
+              : copy.failed,
+        );
       },
     );
   };

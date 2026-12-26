@@ -25,7 +25,7 @@ const MOVE_ISSUE = getFunctionName(api.issues.moveIssue);
 
 const openPeek = async (user: ReturnType<typeof userEvent.setup>, title = "Fix login redirect") => {
   await user.click(await screen.findByRole("button", { name: title }));
-  return screen.findByRole("complementary", { name: "Issue peek" });
+  return screen.findByRole("complementary", { name: /^(Issue peek|Panel de la incidencia)$/ });
 };
 const menuOf = (peek: HTMLElement) => within(peek).getByRole("button", { name: "Issue actions" });
 

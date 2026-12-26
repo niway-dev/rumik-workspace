@@ -271,7 +271,7 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
                   disabled={action.discardDisabled}
                   onClick={onDiscard}
                 >
-                  Discard
+                  {copy.discard}
                 </Button>
               )}
             </>
@@ -285,7 +285,7 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
                   disabled={action.discardDisabled}
                   onClick={onDiscard}
                 >
-                  Discard
+                  {copy.discard}
                 </Button>
               )}
               {onReview === undefined ? null : (
@@ -306,7 +306,7 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
                     onClick={onPublish}
                     {...stylex.props(styles.pubBtn)}
                   >
-                    Publish
+                    {copy.publish}
                   </Button>
                 </span>
               )}
@@ -439,7 +439,7 @@ export function UnpublishedNoAccessBanner({
                     disabled={busy || !online}
                     onClick={() => onDiscard(item.key)}
                   >
-                    Discard
+                    {copy.discard}
                   </Button>
                 </>
               )}

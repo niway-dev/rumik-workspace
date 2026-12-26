@@ -129,6 +129,8 @@ export type DictationNoticeEntry = {
    * never a notice.
    */
   kind: string;
+  /** For a `rollover` notice, which step stopped: the UI words it in its language. */
+  step?: { at: "full" } | { at: "start" | "move"; reason: string };
   message: string;
 };
 
@@ -346,11 +348,13 @@ export class DictationController {
     return [...this.buffers].filter(([, queue]) => hasText(queue)).map(([noteId]) => noteId);
   }
 
-  private addNotice(kind: string, message: string): void {
+  private addNotice(kind: string, message: string, step?: DictationNoticeEntry["step"]): void {
     const last = this.snapshot.notices.at(-1);
     if (last !== undefined && last.kind === kind && last.message === message) return;
     this.update({
-      notices: [...this.snapshot.notices, { id: this.nextNoticeId++, kind, message }].slice(-20),
+      notices: [...this.snapshot.notices, { id: this.nextNoticeId++, kind, message, step }].slice(
+        -20,
+      ),
     });
   }
 
@@ -829,6 +833,7 @@ export class DictationController {
             this.addNotice(
               "rollover",
               "The continuation note is already full; the text stays queued.",
+              { at: "full" },
             );
             return;
           }
@@ -919,7 +924,11 @@ export class DictationController {
         next = { noteId: created, title };
         this.continuations.set(noteId, next);
       } catch (error) {
-        this.addNotice("rollover", `Could not start the next note: ${messageOf(error)}`);
+        const reason = messageOf(error);
+        this.addNotice("rollover", `Could not start the next note: ${reason}`, {
+          at: "start",
+          reason,
+        });
         return null;
       }
     }
@@ -928,10 +937,11 @@ export class DictationController {
       try {
         await this.ports.api.retarget(next.noteId);
       } catch (error) {
-        this.addNotice(
-          "rollover",
-          `Could not move dictation to the next note: ${messageOf(error)}`,
-        );
+        const reason = messageOf(error);
+        this.addNotice("rollover", `Could not move dictation to the next note: ${reason}`, {
+          at: "move",
+          reason,
+        });
         return null;
       }
       this.target = next.noteId;

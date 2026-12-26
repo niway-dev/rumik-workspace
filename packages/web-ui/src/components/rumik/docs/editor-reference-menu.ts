@@ -68,6 +68,12 @@ export type ReferenceMenuLabels = {
   untitled: string;
   /** Notices. */
   cannotLink: string;
+  /** Why a created doc could not be linked, to complete the recovery notice. */
+  notEditable: string;
+  reloaded: string;
+  otherDoc: string;
+  cannotEdit: string;
+  textMovedReason: string;
   unavailable: string;
   textMoved: string;
   creationFailed: string;
@@ -152,12 +158,12 @@ export function createReferenceMenu(options: ReferenceMenuOptions): ReferenceMen
     source: { port: DocumentLinksPort; epoch: number },
   ): string | null {
     const host = options.getHost();
-    if (editor.isDestroyed || !editor.isEditable) return "the doc can no longer be edited";
-    if (host.epoch !== source.epoch) return "the doc was reloaded";
+    if (editor.isDestroyed || !editor.isEditable) return labels.notEditable;
+    if (host.epoch !== source.epoch) return labels.reloaded;
     if (host.port === undefined || host.port.sourceDocId !== source.port.sourceDocId) {
-      return "another doc is open";
+      return labels.otherDoc;
     }
-    if (!host.port.canInsert()) return "you can no longer edit this doc";
+    if (!host.port.canInsert()) return labels.cannotEdit;
     return null;
   }
 
@@ -200,7 +206,7 @@ export function createReferenceMenu(options: ReferenceMenuOptions): ReferenceMen
       const reason = blocker(editor, source);
       const anchor = reason === null ? textAnchor(editor, tracked, typed) : null;
       if (reason !== null || anchor === null || !placeLink(editor, anchor, { key: result.key })) {
-        recover(result, reason ?? "the text it was meant for changed", port);
+        recover(result, reason ?? labels.textMovedReason, port);
         return;
       }
       editor.commands.focus();

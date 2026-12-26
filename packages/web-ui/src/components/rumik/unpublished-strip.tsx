@@ -354,7 +354,7 @@ export function UnpublishedDocRows({
                     disabled={busy}
                     onClick={onCancelDiscard}
                   >
-                    Cancel
+                    {copy.cancel}
                   </Button>
                 </div>
               </div>
@@ -405,7 +405,7 @@ export function UnpublishedDocRows({
                         disabled={action.discardDisabled}
                         onClick={() => onDiscard(item.docId)}
                       >
-                        Discard
+                        {copy.discard}
                       </Button>
                     </>
                   ) : (
@@ -428,7 +428,7 @@ export function UnpublishedDocRows({
                           }}
                           {...stylex.props(styles.pubBtn)}
                         >
-                          Publish
+                          {copy.publish}
                         </Button>
                       </span>
                       <Button
@@ -441,7 +441,7 @@ export function UnpublishedDocRows({
                         disabled={action.discardDisabled}
                         onClick={() => onDiscard(item.docId)}
                       >
-                        Discard
+                        {copy.discard}
                       </Button>
                     </>
                   )}
@@ -649,7 +649,7 @@ export function UnpublishedStrip({
                     disabled={onlyBusy}
                     onClick={onCancelDiscard}
                   >
-                    Cancel
+                    {copy.cancel}
                   </Button>
                 </div>
               </>
@@ -701,7 +701,7 @@ export function UnpublishedStrip({
                           disabled={onlyAction.discardDisabled}
                           onClick={() => onDiscard(only.docId)}
                         >
-                          Discard
+                          {copy.discard}
                         </Button>
                       </>
                     ) : (
@@ -721,7 +721,7 @@ export function UnpublishedStrip({
                             onClick={() => onPublish(only.docId)}
                             {...stylex.props(styles.pubBtn)}
                           >
-                            Publish
+                            {copy.publish}
                           </Button>
                         </span>
                       </>

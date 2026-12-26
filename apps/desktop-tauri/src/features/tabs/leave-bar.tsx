@@ -45,7 +45,7 @@ export function LeaveBar() {
       {...stylex.props(styles.bar)}
     >
       <p id="leave-bar-message" {...stylex.props(styles.message)}>
-        Unsaved description changes could not be saved. Leaving now discards them.
+        {words.leaveMessage}
       </p>
       <Button
         type="button"
@@ -54,10 +54,10 @@ export function LeaveBar() {
         data-layer-focus
         onClick={pendingLeave.cancel}
       >
-        Stay
+        {words.stay}
       </Button>
       <Button type="button" variant="destructive" size="sm" onClick={pendingLeave.confirm}>
-        Discard &amp; leave
+        {words.discardLeave}
       </Button>
     </div>
   );

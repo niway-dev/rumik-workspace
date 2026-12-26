@@ -603,21 +603,21 @@ function NewIssueContent({
             options={statusOptions}
             value={statusId}
             onChange={setStatusId}
-            searchPlaceholder="Change status…"
+            searchPlaceholder={copy.statusSearch}
           />
           <ChipPicker
             label={copy.priority}
             options={priorityOptions}
             value={String(priority)}
             onChange={(value) => setPriority(Number(value) as Priority)}
-            searchPlaceholder="Set priority…"
+            searchPlaceholder={copy.prioritySearch}
           />
           <ChipPicker
             label={copy.assignee}
             options={memberOptions}
             value={assignee}
             onChange={setAssignee}
-            searchPlaceholder="Assign to…"
+            searchPlaceholder={copy.assigneeSearch}
           />
           {(projects !== undefined && projects.length > 0) || onCreateProject !== undefined ? (
             <ChipPicker
