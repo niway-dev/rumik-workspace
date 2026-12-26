@@ -941,7 +941,8 @@
     "privacyRemote": "The text you pick is sent over the internet to {host}, with the API key you saved. Nothing is applied until you review it.",
     "privacyLocal": "The text you pick goes to {host}, on this computer, and does not leave it. Nothing is applied until you review it.",
     "liveHeading": "Answer so far (not applied)",
-    "liveLabel": "Streamed answer"
+    "liveLabel": "Streamed answer",
+    "unknownError": "Unknown error"
   },
   "workspaceSwitcher": {
     "caption": "Workspaces on this device",

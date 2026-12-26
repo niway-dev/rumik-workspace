@@ -8,3 +8,4 @@ export { useInboxCopy } from "./inbox-copy";
 export { useSprintsPanelCopy } from "./sprints-copy";
 export { useSprintCalendarCopy } from "./calendar-copy";
 export { useErrorMessage, useSprintErrorMessage } from "./error-copy";
+export { useEmptyNoteLabels, useNoteToolbarLabels, useRecordingLabels } from "./notes-copy";

@@ -57,7 +57,8 @@ import { RecordingRowStatus } from "./dictation/recording-row-status";
 import { useLiveRecording } from "./dictation/use-live-recording";
 import { useRecordingNoteId } from "./dictation/use-active-recording";
 import { NoteAudioParts, useNoteAudio } from "./note-audio";
-import { recordingAudioOf, recordingLabels } from "./note-recording";
+import { recordingAudioOf } from "./note-recording";
+import { useEmptyNoteLabels, useNoteToolbarLabels, useRecordingLabels } from "@rumik/i18n/ui";
 import { useNoteRecording } from "./use-note-recording";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
@@ -241,9 +242,9 @@ type Props = {
 };
 
 /** What the list shows for a note: its title, else `Note · <date time>`. */
-function titleOf(note: NoteRow, fallback: (date: string) => string): string {
+function titleOf(note: NoteRow, fallback: (date: string) => string, locale: string): string {
   if (note.title !== "") return note.title;
-  return fallback(formatNoteDate(note.createdAt));
+  return fallback(formatNoteDate(note.createdAt, locale));
 }
 
 /**
@@ -259,6 +260,7 @@ export function DesktopNotesScreen({
   onOpenSettings,
   panelHost,
 }: Props) {
+  const locale = useLocale();
   const t = useTranslations("notes");
   const notes = useNotes();
   const [search, setSearch] = useState("");
@@ -380,7 +382,7 @@ export function DesktopNotesScreen({
                       (note.id === noteId || recordingNoteId === note.id) && styles.rowTitleAmber,
                     )}
                   >
-                    {titleOf(note, fallback)}
+                    {titleOf(note, fallback, locale)}
                   </span>
                   <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
                 </span>
@@ -604,9 +606,10 @@ function NoteView({
   const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
   // The editor rebuilds its recording blocks when this changes identity: only a change of the
   // running recording or of the saved audio may do that, never another render of this view.
-  const recorderT = useTranslations("recorder");
   const locale = useLocale();
-  const labels = useMemo(() => recordingLabels(t, recorderT, locale), [t, recorderT, locale]);
+  const labels = useRecordingLabels();
+  const toolbarLabels = useNoteToolbarLabels();
+  const emptyStartLabels = useEmptyNoteLabels();
   const recordingBlock = useMemo<RecordingBlockHost>(
     () => ({
       active,
@@ -701,7 +704,7 @@ function NoteView({
     [],
   );
   const placeholder = t("titlePlaceholder", {
-    date: formatNoteDate(note?.createdAt ?? Date.now()),
+    date: formatNoteDate(note?.createdAt ?? Date.now(), locale),
   });
 
   if (notes === undefined)
@@ -795,25 +798,7 @@ function NoteView({
             active: aiOpen,
           }}
           disabled={content === null || mergePending}
-          labels={{
-            toolbar: t("toolbar.toolbar"),
-            voice: t("toolbar.voice"),
-            meeting: t("toolbar.meeting"),
-            block: t("toolbar.block"),
-            capture: t("toolbar.capture"),
-            write: t("toolbar.write"),
-            voiceRecording: t("toolbar.voiceRecording"),
-            meetingRecording: t("toolbar.meetingRecording"),
-            text: t("toolbar.text"),
-            heading: t("toolbar.heading"),
-            todo: t("toolbar.todo"),
-            list: t("toolbar.list"),
-            quote: t("toolbar.quote"),
-            code: t("toolbar.code"),
-            justType: t("toolbar.justType"),
-            hint: t("toolbar.hint"),
-            formalize: t("toolbar.formalize"),
-          }}
+          labels={toolbarLabels}
         />
       </div>
       {refusal === null ? null : (
@@ -913,14 +898,7 @@ function NoteView({
             <EmptyNoteStart
               capture={capture}
               onWrite={() => void handle.current?.focus()}
-              labels={{
-                voiceTitle: t("emptyStart.voiceTitle"),
-                voiceBody: t("emptyStart.voiceBody"),
-                meetingTitle: t("emptyStart.meetingTitle"),
-                meetingBody: t("emptyStart.meetingBody"),
-                write: t("emptyStart.write"),
-                writeHint: t("emptyStart.writeHint"),
-              }}
+              labels={emptyStartLabels}
             />
           }
           onNotify={(text) => setMessage(text)}

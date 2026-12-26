@@ -941,7 +941,8 @@
     "privacyRemote": "El texto que elijas se envía por internet a {host}, con la clave de API que guardaste. No se aplica nada hasta que lo revises.",
     "privacyLocal": "El texto que elijas va a {host}, en este equipo, y no sale de él. No se aplica nada hasta que lo revises.",
     "liveHeading": "Respuesta hasta ahora (sin aplicar)",
-    "liveLabel": "Respuesta en curso"
+    "liveLabel": "Respuesta en curso",
+    "unknownError": "Error desconocido"
   },
   "workspaceSwitcher": {
     "caption": "Espacios en este dispositivo",
