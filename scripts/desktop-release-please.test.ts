@@ -135,4 +135,10 @@ describe("desktop release-please configuration", () => {
     expect(workflow).toContain("releaseId: ${{ needs.verify.outputs.release_id }}");
     expect(workflow).toContain("tagName: ${{ needs.verify.outputs.release_tag }}");
   });
+
+  test("release-mac runs on a manual dispatch, where release-please is skipped", () => {
+    const workflow = readFileSync(join(ROOT, WORKFLOW_PATH), "utf8");
+    const releaseMac = workflow.slice(workflow.indexOf("\n  release-mac:"));
+    expect(releaseMac).toContain("if: ${{ !cancelled() && needs.verify.result == 'success' }}");
+  });
 });

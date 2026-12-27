@@ -259,6 +259,9 @@ jobs:
   release-mac:
     name: Build, sign & notarize (${{ matrix.target }})
     needs: verify
+    # The default `success()` also looks at `release-please`, which a manual dispatch skips, so
+    # without this condition a dispatch verified and then built nothing, with a green run.
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 60
     environment: production # the signing secrets live in this Environment
