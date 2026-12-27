@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate PR
+    name: Check pull request
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     env:
@@ -67,8 +67,13 @@ jobs:
         run: bun install --frozen-lockfile
 
       # Change the checks in the scripts, never here.
-      - name: Verify (${{ env.VERIFY_SCRIPT }})
-        run: bun run "$VERIFY_SCRIPT"
+      - name: Check lint, format, types and builds (tests run on main)
+        if: env.VERIFY_SCRIPT == 'verify:pr'
+        run: bun run verify:pr
+
+      - name: Check lint, format, types, builds and all tests (release)
+        if: env.VERIFY_SCRIPT == 'verify'
+        run: bun run verify
 
       - name: Build app
         working-directory: apps/fullstack-fn-and-convex

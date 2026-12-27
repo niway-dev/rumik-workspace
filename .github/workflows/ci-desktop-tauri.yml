@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify (TypeScript + Rust)
+    name: Check desktop app (TypeScript + Rust)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -81,6 +81,6 @@ jobs:
 
       # fmt, clippy -D warnings, cargo test, and the stale-bindings check — the same
       # script the pre-push and the release gate run.
-      - name: Verify Rust core
+      - name: Check Rust format, lints, tests and bindings
         working-directory: apps/desktop-tauri
         run: bun run verify:rust

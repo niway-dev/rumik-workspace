@@ -112,7 +112,7 @@ jobs:
   # starts until it passes, so a red gate signs and publishes nothing. If it fails after
   # the tag exists, fix forward and cut a patch release; do not move tags.
   verify:
-    name: Verify (lint, types, tests)
+    name: Check everything before building (TypeScript + Rust)
     needs: release-please
     if: >-
       always() && (
@@ -248,11 +248,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Verify
+      - name: Check lint, format, types, builds and all tests
         run: bun run verify
 
       # fmt, clippy -D warnings, cargo test and the stale-bindings check.
-      - name: Verify Rust core
+      - name: Check Rust format, lints, tests and bindings
         working-directory: apps/desktop-tauri
         run: bun run verify:rust
 

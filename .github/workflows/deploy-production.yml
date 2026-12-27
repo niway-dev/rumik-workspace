@@ -75,7 +75,7 @@ concurrency:
 
 jobs:
   deploy-production:
-    name: Verify and deploy to production
+    name: Check everything, then deploy to production
     runs-on: ubuntu-latest
     environment: production
 
@@ -93,7 +93,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Verify
+      - name: Check lint, format, types, builds and all tests
         run: bun run verify
 
       - name: Build packages only
