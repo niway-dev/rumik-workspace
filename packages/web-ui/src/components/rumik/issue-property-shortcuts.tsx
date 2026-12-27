@@ -21,8 +21,6 @@ import {
 import { issueElement } from "./issues-screen-layout";
 import { BULK_PROPERTY_ATTRIBUTE, RowAnchoredMenu, type MenuChoiceEntry } from "./row-menu";
 
-export { BULK_PROPERTY_ATTRIBUTE };
-
 export function bulkPropertyElement(property: IssuePropertyKey): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[${BULK_PROPERTY_ATTRIBUTE}="${property}"]`);
 }
