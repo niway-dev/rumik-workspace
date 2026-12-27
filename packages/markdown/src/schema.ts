@@ -1,5 +1,6 @@
-import { getSchema, type Extensions, type Node, type NodeViewRenderer } from "@tiptap/core";
+import { getSchema, type Extensions, type NodeViewRenderer } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
+import { CodeBlock } from "@tiptap/extension-code-block";
 import { Image } from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
@@ -17,20 +18,29 @@ const OneParagraphCell = TableCell.extend({ content: "paragraph" });
 const OneParagraphHeader = TableHeader.extend({ content: "paragraph" });
 
 /**
- * The editor's extensions. `codeBlock` swaps the code block for one that renders a node view (the
- * issue composer's header with a language picker and a Copy button); `imageView` gives images a
- * node view (an uploaded image resolved to a signed URL, a remote one as a link); `fileBlockView`
- * does the same for the video player and PDF card, and `recordingBlockView` for a recording's
+ * The editor's extensions. `codeBlockView` gives the code block a node view (the shared header
+ * with a searchable language selector and an icon Copy button); `imageView` gives images a node
+ * view (an uploaded image resolved to a signed URL, a remote one as a link); `fileBlockView` does
+ * the same for the video player and PDF card, and `recordingBlockView` for a recording's
  * transcript card. None changes the schema.
  */
 export function createEditorExtensions(
   options: {
-    codeBlock?: Node;
+    codeBlockView?: NodeViewRenderer;
     imageView?: NodeViewRenderer;
     fileBlockView?: NodeViewRenderer;
     recordingBlockView?: NodeViewRenderer;
   } = {},
 ): Extensions {
+  const codeBlockView = options.codeBlockView;
+  const codeBlock =
+    codeBlockView === undefined
+      ? undefined
+      : CodeBlock.extend({
+          addNodeView() {
+            return codeBlockView;
+          },
+        });
   const image =
     options.imageView === undefined
       ? Image.configure({ inline: true })
@@ -46,9 +56,9 @@ export function createEditorExtensions(
       // The drop indicator: a dragged file or block shows where it will land, between blocks.
       dropcursor: { width: 2, color: false, class: "rumik-dropcursor" },
       gapcursor: false,
-      ...(options.codeBlock === undefined ? {} : { codeBlock: false }),
+      ...(codeBlock === undefined ? {} : { codeBlock: false }),
     }),
-    ...(options.codeBlock === undefined ? [] : [options.codeBlock]),
+    ...(codeBlock === undefined ? [] : [codeBlock]),
     TaskList,
     TaskItem.configure({ nested: true }),
     TableKit.configure({ tableCell: false, tableHeader: false }),

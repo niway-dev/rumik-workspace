@@ -45,6 +45,7 @@ const ROUTES = [
   "gallery-onboarding&step=github",
   "gallery-onboarding&step=keys",
   "gallery-onboarding&step=done",
+  "gallery-code-block",
 ];
 
 const only = process.argv.slice(2);

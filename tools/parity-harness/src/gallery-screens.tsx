@@ -9,11 +9,13 @@ import {
   Button,
   ChipPicker,
   CommentsView,
+  ComposerDescriptionEditor,
   DatePicker,
   DescriptionEditorView,
   DocsLanding,
   DocumentChoiceDialog,
   DraftBadge,
+  DocBlocksView,
   DraftBar,
   EmptyNoteStart,
   HomeView,
@@ -742,6 +744,96 @@ function Onboarding() {
   );
 }
 
+function CodeBlocks() {
+  const pageBody = {
+    rev: 1,
+    content: {
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Code block" }] },
+        {
+          type: "codeBlock",
+          attrs: { language: "ts" },
+          content: [
+            {
+              type: "text",
+              text: '// Moves a folder, or puts it at the top level\nexport async function moveFolder(id, parentId) {\n  await updateFolder({ folderId: id, parentFolderId: parentId });\n  return "moved";\n}',
+            },
+          ],
+        },
+        {
+          type: "codeBlock",
+          attrs: { language: "bash" },
+          content: [{ type: "text", text: "bun run verify" }],
+        },
+        {
+          type: "codeBlock",
+          attrs: { language: "zig" },
+          content: [{ type: "text", text: "const answer: u8 = 42;" }],
+        },
+        {
+          type: "codeBlock",
+          attrs: { language: null },
+          content: [{ type: "text", text: "plain fence text" }],
+        },
+      ],
+    },
+  };
+  const composerBody = {
+    type: "doc",
+    content: [
+      {
+        type: "codeBlock",
+        attrs: { language: "bash" },
+        content: [{ type: "text", text: "bun run verify" }],
+      },
+    ],
+  };
+  const readOnlyBlocks = [
+    {
+      type: "codeBlock",
+      attrs: { language: "ts" },
+      content: [{ type: "text", text: "const value: number = 42;\nconsole.log(value);" }],
+    },
+    {
+      type: "codeBlock",
+      attrs: { language: "zig" },
+      content: [{ type: "text", text: "const answer: u8 = 42;" }],
+    },
+    {
+      type: "codeBlock",
+      attrs: { language: null },
+      content: [{ type: "text", text: "plain fence text" }],
+    },
+  ];
+  return (
+    <Page>
+      <Column wide>
+        <DescriptionEditorView
+          presentation="page"
+          heading={null}
+          ariaLabel="Doc body"
+          noun="doc"
+          body={pageBody as never}
+          onSave={resolved as never}
+          onReload={resolved as never}
+          onNotify={noop}
+        />
+      </Column>
+      <Column wide>
+        <ComposerDescriptionEditor
+          initialContent={composerBody}
+          onChange={noop}
+          ariaLabel="Description"
+        />
+      </Column>
+      <Column wide>
+        <DocBlocksView blocks={readOnlyBlocks as never} />
+      </Column>
+    </Page>
+  );
+}
+
 export const GALLERY = {
   "gallery-parts": Parts,
   "gallery-home": Home,
@@ -756,4 +848,5 @@ export const GALLERY = {
   "gallery-close-sprint": CloseSprint,
   "gallery-notes": Notes,
   "gallery-onboarding": Onboarding,
+  "gallery-code-block": CodeBlocks,
 } as const;

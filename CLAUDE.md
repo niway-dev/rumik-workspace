@@ -117,7 +117,7 @@ here):
   `InvalidConfig: Invalid module path`. `packages/*/tests/modulePaths.test.ts` enforces it in
   `bun run verify`. Reasoning in the hub: [convex/](https://github.com/csdev19/general-knowledge/blob/main/convex/README.md).
 - **StyleX: every app's PostCSS `include` must cover web-ui (sharp gotcha):** each web app's
-  `postcss.config.cjs` lists `../../packages/web-ui/src/components/**/*.tsx`,
+  `postcss.config.cjs` lists `../../packages/web-ui/src/components/**/*.{ts,tsx}`,
   `../../packages/web-ui/src/lib/**/*.stylex.ts` and `../../packages/tokens/stylex/*.stylex.ts`.
   Drop the `lib` glob and the `defineConsts` that registry components read are never compiled:
   their rules point at undefined variables, and buttons and inputs render unstyled, while build,

@@ -12,7 +12,7 @@ module.exports = {
       ...stylexOptions,
       include: [
         "src/**/*.tsx",
-        "../../packages/web-ui/src/components/**/*.tsx",
+        "../../packages/web-ui/src/components/**/*.{ts,tsx}",
         "../../packages/web-ui/src/lib/**/*.stylex.ts",
         "../../packages/tokens/stylex/*.stylex.ts",
       ],

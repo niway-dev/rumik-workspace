@@ -33,7 +33,7 @@ import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import { BlockControls } from "./docs/block-controls";
 import { TableControls } from "./docs/table-controls";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
-import { CodeBlockSnippet } from "./docs/editor-code-block";
+import { codeBlockNodeView } from "./docs/editor-code-block";
 import { CodeBlockHighlight } from "./docs/editor-code-highlight";
 import {
   activeOutlineIndex,
@@ -108,7 +108,6 @@ import {
 } from "./description-images";
 import {
   blockControlsLabelsFrom,
-  codeBlockLabelsFrom,
   commandLabelsFrom,
   pickerMessagesFrom,
   referenceLabelsFrom,
@@ -530,12 +529,14 @@ export type DescriptionSizeLimit = {
  * link, so a document's `<img>` never makes the webview fetch a third-party host.
  */
 const linkImageExtensions = createEditorExtensions({
+  codeBlockView: codeBlockNodeView,
   imageView: attachmentImageView,
   fileBlockView,
   recordingBlockView,
 });
 /** A Docs page: the page's own image view (web images stay pictures), with or without uploads. */
 const pageImageExtensions = createEditorExtensions({
+  codeBlockView: codeBlockNodeView,
   imageView: docImageView,
   fileBlockView,
   recordingBlockView,
@@ -566,6 +567,28 @@ function runBlockCommand(
   const ran = runEditorCommand(editor, command, { from, to: from });
   editor.commands.focus();
   return ran;
+}
+
+/**
+ * True when a blur of the field is really a move into one of its own pickers: focus inside the
+ * wrapper, or inside a portaled combobox popup opened by a trigger within the wrapper (the code
+ * block's language selector). See `docs/features/docs-bank.md` ("A code block's header is editor
+ * chrome, not content").
+ */
+function leavesEditorField(wrapper: HTMLElement, related: EventTarget | null): boolean {
+  if (related instanceof Node && wrapper.contains(related)) return false;
+  if (!(related instanceof Element)) return true;
+  const popup = related.closest('[data-slot="combobox-content"]');
+  if (popup === null) return true;
+  const ids = new Set<string>();
+  if (popup.id !== "") ids.add(popup.id);
+  const list = popup.querySelector('[role="listbox"]');
+  if (list?.id) ids.add(list.id);
+  for (const trigger of wrapper.querySelectorAll<HTMLElement>("[aria-controls]")) {
+    const controls = trigger.getAttribute("aria-controls");
+    if (controls !== null && ids.has(controls)) return false;
+  }
+  return true;
 }
 
 /**
@@ -676,10 +699,6 @@ export function DescriptionEditorView({
   const onTagClickRef = useRef(onTagClick);
   onTagClickRef.current = onTagClick;
   const editorCopy = useUiCopy().editor;
-  const codeBlock = useMemo(
-    () => CodeBlockSnippet.configure({ labels: codeBlockLabelsFrom(editorCopy) }),
-    [editorCopy],
-  );
   // Counts the times the whole document was replaced (load, reload): an anchor older than that
   // points into text that is gone.
   const epoch = useRef(0);
@@ -731,14 +750,14 @@ export function DescriptionEditorView({
   const fieldExtensions = useMemo(
     () =>
       images === undefined
-        ? [...linkImageExtensions, codeBlock, CodeBlockHighlight]
+        ? [...linkImageExtensions, CodeBlockHighlight]
         : [
             ...createEditorExtensions({
+              codeBlockView: codeBlockNodeView,
               imageView: attachmentImageView,
               fileBlockView,
               recordingBlockView,
             }),
-            codeBlock,
             CodeBlockHighlight,
             createImageUploadExtension(() => controllerRef.current),
           ],
@@ -752,6 +771,7 @@ export function DescriptionEditorView({
         ? pageImageExtensions
         : [
             ...createEditorExtensions({
+              codeBlockView: codeBlockNodeView,
               imageView: docImageView,
               fileBlockView,
               recordingBlockView,
@@ -769,7 +789,6 @@ export function DescriptionEditorView({
     extensions: page
       ? [
           ...pageExtensions,
-          codeBlock,
           CodeBlockHighlight,
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
@@ -1896,7 +1915,10 @@ export function DescriptionEditorView({
         data-presentation={presentation}
         data-selectable=""
         aria-busy={!ready}
-        onBlur={() => void save()}
+        onBlur={(event) => {
+          if (!leavesEditorField(event.currentTarget, event.relatedTarget)) return;
+          void save();
+        }}
         onClick={(event) => {
           onGhostClick(event);
           onKeyedLinkClick(event);

@@ -1,7 +1,7 @@
 /**
  * Syntax highlighting and line indentation for the `codeBlock` node.
  *
- *   extensions: [...editorExtensions, CodeBlockSnippet, CodeBlockHighlight]
+ *   extensions: [...createEditorExtensions({ codeBlockView: codeBlockNodeView }), CodeBlockHighlight]
  *
  * Highlighting is a ProseMirror decoration plugin: the document keeps the shared schema's plain
  * `codeBlock` text, and `lowlight` only paints inline `hljs-*` spans over it. `editor.getJSON()` and
@@ -39,9 +39,9 @@ import yaml from "highlight.js/lib/languages/yaml";
 import { createLowlight, type LanguageFn } from "lowlight";
 
 /**
- * The one language catalog: it defines the selector order, the labels and which lowlight grammar
- * highlights each language. `sh` shares `bash` so ordinary shell scripts highlight without needing
- * a `$ ` transcript prompt. `plain` is a fence with no language.
+ * The one language catalog: the labels and which lowlight grammar highlights each language. `sh`
+ * shares `bash` so ordinary shell scripts highlight without needing a `$ ` transcript prompt.
+ * `plain` is a fence with no language.
  */
 export const CODE_LANGUAGE_CATALOG = [
   { id: "bash", label: "Bash", grammar: "bash" },
@@ -67,7 +67,6 @@ export const CODE_LANGUAGE_CATALOG = [
 
 export type CodeLanguageId = (typeof CODE_LANGUAGE_CATALOG)[number]["id"];
 
-/** The languages offered by the code block selector; terminal shells come first. */
 export const HIGHLIGHT_LANGUAGES: readonly CodeLanguageId[] = CODE_LANGUAGE_CATALOG.map(
   (entry) => entry.id,
 );
@@ -136,6 +135,33 @@ function collectDecorations(
     cursor = collectDecorations(child, cursor, classes, decorations);
   }
   return cursor;
+}
+
+export type CodeHighlightRun = { text: string; className: string };
+
+function collectRuns(node: HastNode, inherited: readonly string[], runs: CodeHighlightRun[]): void {
+  if (node.type === "text") {
+    const text = node.value ?? "";
+    if (text !== "") runs.push({ text, className: inherited.join(" ") });
+    return;
+  }
+  const own = node.type === "element" ? classNamesOf(node.properties?.className) : [];
+  const classes = own.length > 0 ? [...inherited, ...own] : inherited;
+  for (const child of node.children ?? []) collectRuns(child, classes, runs);
+}
+
+export function codeHighlightRuns(
+  language: string | null | undefined,
+  text: string,
+): CodeHighlightRun[] {
+  if (text === "") return [];
+  if (typeof language !== "string" || !HIGHLIGHTED.has(language)) {
+    return [{ text, className: "" }];
+  }
+  const tree = lowlight.highlight(language, text) as unknown as HastNode;
+  const runs: CodeHighlightRun[] = [];
+  collectRuns(tree, [], runs);
+  return runs;
 }
 
 function highlightCodeBlock(node: ProseNode, pos: number, decorations: Decoration[]): void {

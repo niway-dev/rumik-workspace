@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { containsAttachment, createComposerExtensions } from "@rumik/markdown";
-import { composerCodeBlockView } from "./composer-code-block";
+import { codeBlockNodeView } from "./docs/editor-code-block";
 import { CodeBlockHighlight } from "./docs/editor-code-highlight";
 import { fileBlockView } from "./file-block-view";
 import { readingRootStyle, useReadingAttributes } from "./reading-root";
@@ -92,7 +92,7 @@ export function ComposerDescriptionEditor({
     () =>
       createComposerExtensions({
         placeholder: words.placeholder,
-        codeBlockView: composerCodeBlockView,
+        codeBlockView: codeBlockNodeView,
         // Always the node view: a remote image in a pasted description is a link, never fetched.
         imageView: attachmentImageView,
         fileBlockView,

@@ -12,7 +12,7 @@ module.exports = {
     "@stylexjs/postcss-plugin": {
       ...stylexOptions,
       include: [
-        "../../packages/web-ui/src/components/**/*.tsx",
+        "../../packages/web-ui/src/components/**/*.{ts,tsx}",
         "../../packages/web-ui/src/lib/**/*.stylex.ts",
         "../../packages/tokens/stylex/*.stylex.ts",
         "./src/**/*.{ts,tsx}",

@@ -3077,7 +3077,8 @@
         "copied": "Copiado",
         "copyFailed": "No se pudo copiar",
         "copyAria": "Copiar código",
-        "plain": "Texto plano"
+        "plain": "Texto plano",
+        "search": "Buscar un lenguaje"
       },
       "reference": {
         "documents": "Documentos",

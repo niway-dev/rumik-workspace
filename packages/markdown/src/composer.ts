@@ -1,5 +1,4 @@
 import { Extension, InputRule, type Extensions, type NodeViewRenderer } from "@tiptap/core";
-import { CodeBlock } from "@tiptap/extension-code-block";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { createEditorExtensions } from "./schema";
@@ -131,19 +130,10 @@ export function createComposerExtensions(options: {
   /** More extensions, placed last (the image upload of the app that has uploads). */
   extra?: Extensions;
 }): Extensions {
-  const view = options.codeBlockView;
-  const codeBlock =
-    view === undefined
-      ? CodeBlock
-      : CodeBlock.extend({
-          addNodeView() {
-            return view;
-          },
-        });
   return [
     ComposerKeys,
     ...createEditorExtensions({
-      codeBlock,
+      ...(options.codeBlockView === undefined ? {} : { codeBlockView: options.codeBlockView }),
       ...(options.imageView === undefined ? {} : { imageView: options.imageView }),
       ...(options.fileBlockView === undefined ? {} : { fileBlockView: options.fileBlockView }),
     }),
