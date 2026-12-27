@@ -990,8 +990,6 @@ mod real_processes {
     }
 }
 
-/// The worker can reply before the link's writer thread lets go of the stdin lock, so the first
-/// close can find it held.
 #[cfg(unix)]
 #[test]
 fn stop_closes_stdin_once_a_write_in_flight_ends() {

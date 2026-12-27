@@ -813,7 +813,7 @@ impl SidecarProcess {
             let deadline = Instant::now() + self.grace;
             stdin.close();
             while !matches!(self.child.try_wait(), Ok(Some(_))) && Instant::now() < deadline {
-                // Again: a write that was just ending may have held the first one off.
+                // Keep this retry: docs/features/desktop-tauri.md (Gotchas).
                 stdin.close();
                 std::thread::sleep(Duration::from_millis(10));
             }
