@@ -96,12 +96,11 @@ export type IssueBoardProps = {
    */
   ordering: "manual" | "sorted";
   /** Why this card cannot move (read-only member, draft create, still syncing), or `null`. */
-  moveBlock?: (item: BoardCardItem) => string | null;
-  /**
+  moveBlock?: (item: BoardCardItem) => string | null /**
    * Called once per move, after the lease confirm when the card is leased. It must reject when the
    * move was not written (the board then puts the card back) and resolve once it was, even if the
    * rows show it later: the board holds the drop on screen until they do, for at most 5 s.
-   */
+   */;
   onMove(move: BoardMove): void | Promise<unknown>;
   /** A refusal the app can toast; the board also announces it. */
   onRefuse?: (reason: string) => void;
@@ -124,7 +123,6 @@ export type IssueBoardProps = {
   initialScrollLeft?: number;
   /** Told the board's horizontal scroll position, so the host can remember it. */
   onScrollLeft?: (left: number) => void;
-  /** S, P and A stand down while this is true, for example while the peek is open. */
   shortcutsBlocked?: boolean;
   shortcutApp?: ShortcutApp;
   shortcutOs?: ShortcutOs;
@@ -690,32 +688,42 @@ export function IssueBoard({
     } else request(move);
   };
 
+  const movedStatusActions = (
+    item: BoardCardItem,
+    actions: IssueActionsMenuProps,
+    menu?: { movesFocus?: boolean; extra?: MenuEntry[] },
+  ): IssueActionsMenuProps => {
+    const status = actions.properties?.status;
+    if (status === undefined) return actions;
+    return {
+      ...actions,
+      properties: {
+        // See docs/features/issues.md (Row and card menus).
+        ...actions.properties,
+        status: {
+          ...status,
+          ...(menu?.movesFocus === true ? { movesFocus: true } : {}),
+          block: moveBlock?.(item) ?? status.block ?? null,
+          // Board Status goes through the card move so a manual view keeps a fresh rank.
+          onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
+          ...(menu?.extra === undefined ? {} : { extra: menu.extra }),
+        },
+      },
+    };
+  };
+
   const shortcutMenu = useIssuePropertyShortcuts({
     ...(shortcutApp === undefined ? {} : { app: shortcutApp }),
     os: shortcutOs ?? currentOs(),
     enabled: !shortcutsBlocked && cardActions !== undefined,
     selectedCount: selection?.ids.size ?? 0,
+    ...(selection === undefined ? {} : { selectedIds: selection.ids }),
     selectionProperties: () => null,
     focusedKinds: ["card"],
     actionsOf: (issueId) => {
       if (cardActions === undefined) return null;
       const item = allItems.find((entry) => entry.id === issueId);
-      if (item === undefined) return null;
-      const actions = cardActions(item);
-      const status = actions.properties?.status;
-      if (status === undefined) return actions;
-      return {
-        ...actions,
-        properties: {
-          ...actions.properties,
-          status: {
-            ...status,
-            block: moveBlock?.(item) ?? status.block ?? null,
-            // Board Status goes through the card move so a manual view keeps a fresh rank.
-            onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
-          },
-        },
-      };
+      return item === undefined ? null : movedStatusActions(item, cardActions(item));
     },
   });
 
@@ -749,22 +757,10 @@ export function IssueBoard({
     labelsBase?: readonly string[],
   ): MenuEntry[] => {
     if (actions.selection !== undefined) return actions.selection();
-    const status = actions.properties?.status;
-    const properties =
-      status === undefined
-        ? actions.properties
-        : {
-            // See docs/features/issues.md (Row and card menus).
-            ...actions.properties,
-            status: {
-              ...status,
-              movesFocus: true,
-              block: moveBlock?.(item) ?? null,
-              onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
-              extra: moveEntries(item),
-            },
-          };
-    const props = properties === actions.properties ? actions : { ...actions, properties };
+    const props = movedStatusActions(item, actions, {
+      movesFocus: true,
+      extra: moveEntries(item),
+    });
     return issueMenuEntries(
       props,
       { ...menuText, ...actions.labels },

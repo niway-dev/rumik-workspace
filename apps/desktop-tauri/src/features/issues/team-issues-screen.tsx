@@ -1176,6 +1176,7 @@ export function TeamIssuesScreen({
       (effectiveLayout === "list" || effectiveLayout === "board"),
     blocked: peekId !== null,
     selectedCount: selection.ids.size,
+    selectedIds: selection.ids,
     selectionProperties: () => bulk.properties(),
     actionsOf: (issueId) => rowActionsOf(issueId),
     focusedKinds: ["row"],

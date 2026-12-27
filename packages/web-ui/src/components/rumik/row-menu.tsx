@@ -11,6 +11,7 @@ import {
 } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import type { IssuePropertyKey } from "./issue-property-menu";
 import { Button } from "../ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../ui/context-menu";
 import {
@@ -603,14 +604,9 @@ export function RowMenuButton({
   );
 }
 
-/** How long a closed menu keeps returning focus to a row or card a move remounted. */
 const FOCUS_RETURN_WINDOW_MS = 2000;
 
-/**
- * Returns focus to the element the resolver names, also after a row or card remounts in another
- * group: it waits for a later mutation while focus is on the page, and never takes focus from
- * another control. See docs/features/issues.md (Property shortcuts).
- */
+/** Returns focus to a remounted row or card without taking it from another control; see docs/features/issues.md (Property shortcuts). */
 function restoreFocusTo(find: () => HTMLElement | null): void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -633,16 +629,14 @@ function restoreFocusTo(find: () => HTMLElement | null): void {
     observer.disconnect();
     if (timer !== undefined) clearTimeout(timer);
     window.removeEventListener("pointerdown", stop, true);
+    window.removeEventListener("keydown", stop, true);
   };
   timer = setTimeout(stop, FOCUS_RETURN_WINDOW_MS);
   window.addEventListener("pointerdown", stop, true);
+  window.addEventListener("keydown", stop, true);
 }
 
-/**
- * One controlled menu opened without a trigger, positioned against the element the resolver reads
- * from the live DOM. It closes when that element leaves the screen and returns focus to it on
- * close. See docs/features/issues.md (Property shortcuts).
- */
+/** One anchored menu without a trigger that closes when its anchor leaves and returns focus to it; see docs/features/issues.md (Property shortcuts). */
 export function RowAnchoredMenu({
   label,
   entry,
@@ -695,6 +689,8 @@ export function RowAnchoredMenu({
   );
 }
 
+export const BULK_PROPERTY_ATTRIBUTE = "data-bulk-property";
+
 export function RowPropertyMenuButton({
   label,
   entry,
@@ -714,7 +710,7 @@ export function RowPropertyMenuButton({
   size?: "icon-xs" | "icon-sm" | "sm";
   children?: ReactNode;
   onOpenChange?: (open: boolean) => void;
-  dataBulkProperty?: string;
+  dataBulkProperty?: IssuePropertyKey | "labels";
 }) {
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
@@ -727,7 +723,9 @@ export function RowPropertyMenuButton({
             title={title}
             disabled={disabled}
             tabIndex={tabIndex}
-            {...(dataBulkProperty === undefined ? {} : { "data-bulk-property": dataBulkProperty })}
+            {...(dataBulkProperty === undefined
+              ? {}
+              : { [BULK_PROPERTY_ATTRIBUTE]: dataBulkProperty })}
           />
         }
       >

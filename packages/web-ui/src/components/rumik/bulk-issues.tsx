@@ -26,6 +26,7 @@ import {
   type IssueProperties,
   type IssuePropertyChoice,
   type IssuePropertyChecks,
+  type IssuePropertyKey,
   type IssuePropertyOption,
 } from "./issue-property-menu";
 import {
@@ -92,7 +93,6 @@ export type BulkIssuesOptions = {
 export type BulkIssues = {
   bar: ReactNode;
   menuOf(issueId: string): (() => MenuEntry[]) | null;
-  /** The selection's property specs, for the S, P and A menus; `null` without a selection. */
   properties(): IssueProperties | null;
 };
 
@@ -348,7 +348,7 @@ export function useBulkIssues({
   };
 
   const picker = (
-    property: string,
+    property: IssuePropertyKey | "labels",
     text: string,
     entry: () => MenuChoiceEntry | MenuChecksEntry,
   ) => (

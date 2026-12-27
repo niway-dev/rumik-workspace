@@ -51,6 +51,7 @@ function actions(
 
 type HarnessProps = {
   selectedCount?: number;
+  selectedIds?: readonly string[];
   selectionProperties?: IssueProperties | null;
   propertiesBlock?: string | null;
   enabled?: boolean;
@@ -62,6 +63,7 @@ type HarnessProps = {
 
 function Harness({
   selectedCount = 0,
+  selectedIds,
   selectionProperties = null,
   propertiesBlock = null,
   enabled = true,
@@ -76,6 +78,7 @@ function Harness({
     enabled,
     blocked,
     selectedCount,
+    ...(selectedIds === undefined ? {} : { selectedIds: new Set(selectedIds) }),
     ...(selectionProperties === null ? {} : { selectionProperties: () => selectionProperties }),
     actionsOf: () => actions({ ...props(), status: rowStatus }, propertiesBlock),
     ...(focusedKinds === undefined ? {} : { focusedKinds }),
@@ -121,27 +124,62 @@ const row = () => screen.getByRole("button", { name: "Row issue" });
 const card = () => screen.getByRole("group", { name: "Card issue" });
 const focus = (el: HTMLElement) => act(() => el.focus());
 
+function DelayedMoveRow() {
+  const [group, setGroup] = useState<"todo" | "gone" | "done">("todo");
+  const menu = useIssuePropertyShortcuts({
+    enabled: true,
+    selectedCount: 0,
+    actionsOf: () =>
+      actions({
+        ...props(),
+        status: { ...props().status!, onChange: () => setGroup("gone") },
+      }),
+  });
+  return (
+    <div>
+      {group === "gone" ? null : (
+        <section data-group={group}>
+          <div data-issue-row="i1">
+            <button type="button" data-issue-title>
+              Moving issue
+            </button>
+          </div>
+        </section>
+      )}
+      <button type="button" onClick={() => setGroup("done")}>
+        Bring back
+      </button>
+      {menu}
+    </div>
+  );
+}
+
 describe("issue property shortcuts", () => {
   it.each([
-    ["s", "Status", "Done"],
-    ["p", "Priority", "No priority"],
-    ["a", "Assignee", "Unassigned"],
-  ])("opens only %s's property on the focused row and applies it", async (key, menu, pick) => {
-    const onStatus = vi.fn();
-    render(<Harness onStatus={onStatus} />);
-    focus(row());
-    fireEvent.keyDown(row(), { key });
+    ["s", "Status", "Done", ["No priority", "High", "Unassigned", "Ada"]],
+    ["p", "Priority", "No priority", ["Todo", "Done", "Unassigned", "Ada"]],
+    ["a", "Assignee", "Unassigned", ["Todo", "Done", "No priority", "High"]],
+  ])(
+    "opens only %s's property on the focused row and applies it",
+    async (key, menu, pick, absent) => {
+      const onStatus = vi.fn();
+      render(<Harness onStatus={onStatus} />);
+      focus(row());
+      fireEvent.keyDown(row(), { key });
 
-    const opened = await screen.findByRole("menu", { name: menu });
-    expect(opened).toBeInTheDocument();
-    expect(screen.getAllByRole("menu")).toHaveLength(1);
-    expect(screen.queryByRole("menuitemradio", { name: "Other property" })).toBeNull();
-    await userEvent.click(screen.getByRole("menuitemradio", { name: pick }));
+      const opened = await screen.findByRole("menu", { name: menu });
+      expect(opened).toBeInTheDocument();
+      expect(screen.getAllByRole("menu")).toHaveLength(1);
+      for (const name of absent) {
+        expect(screen.queryByRole("menuitemradio", { name })).toBeNull();
+      }
+      await userEvent.click(screen.getByRole("menuitemradio", { name: pick }));
 
-    if (key === "s") expect(onStatus).toHaveBeenCalledWith("done");
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await waitFor(() => expect(row()).toHaveFocus());
-  });
+      if (key === "s") expect(onStatus).toHaveBeenCalledWith("done");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await waitFor(() => expect(row()).toHaveFocus());
+    },
+  );
 
   it.each([
     ["s", "Status", "Done"],
@@ -304,5 +342,99 @@ describe("issue property shortcuts", () => {
     await waitFor(() =>
       expect(document.querySelector('[data-group="done"] [data-issue-title]')).toHaveFocus(),
     );
+  });
+
+  it("closes an open menu when its selection is cleared or its ids change", async () => {
+    const onSelection = vi.fn();
+    const selectionProperties = props(onSelection);
+    const { rerender } = render(
+      <Harness
+        selectedCount={2}
+        selectedIds={["i1", "i2"]}
+        selectionProperties={selectionProperties}
+      />,
+    );
+    focus(row());
+    fireEvent.keyDown(row(), { key: "p" });
+    await screen.findByRole("menu", { name: "Priority" });
+
+    rerender(
+      <Harness
+        selectedCount={2}
+        selectedIds={["i2", "i3"]}
+        selectionProperties={selectionProperties}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    focus(row());
+    fireEvent.keyDown(row(), { key: "p" });
+    await screen.findByRole("menu", { name: "Priority" });
+
+    rerender(
+      <Harness selectedCount={0} selectedIds={[]} selectionProperties={selectionProperties} />,
+    );
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("closes an open menu when blocked turns true or it is disabled", async () => {
+    const { rerender } = render(<Harness />);
+    focus(row());
+    fireEvent.keyDown(row(), { key: "s" });
+    await screen.findByRole("menu", { name: "Status" });
+
+    rerender(<Harness blocked />);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(row()).toHaveFocus());
+
+    rerender(<Harness />);
+    focus(row());
+    fireEvent.keyDown(row(), { key: "s" });
+    await screen.findByRole("menu", { name: "Status" });
+
+    rerender(<Harness enabled={false} />);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("returns focus after a keyboard pick that remounts the row later", async () => {
+    const user = userEvent.setup();
+    render(<DelayedMoveRow />);
+    const title = screen.getByRole("button", { name: "Moving issue" });
+    focus(title);
+    fireEvent.keyDown(title, { key: "s" });
+    const done = await screen.findByRole("menuitemradio", { name: "Done" });
+    act(() => done.focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Moving issue" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Bring back" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-group="done"] [data-issue-title]')).toHaveFocus(),
+    );
+  });
+
+  it("stops returning focus after the next key down, not only a pointer down", async () => {
+    const user = userEvent.setup();
+    render(<DelayedMoveRow />);
+    const title = screen.getByRole("button", { name: "Moving issue" });
+    focus(title);
+    fireEvent.keyDown(title, { key: "s" });
+    const done = await screen.findByRole("menuitemradio", { name: "Done" });
+    act(() => done.focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    fireEvent.keyDown(window, { key: "q" });
+    fireEvent.click(screen.getByRole("button", { name: "Bring back" }));
+    const remounted = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-group="done"] [data-issue-title]');
+      if (element === null) throw new Error("row not back");
+      return element;
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(remounted).not.toHaveFocus();
   });
 });

@@ -113,7 +113,6 @@ const DropdownMenuContent = ({
   alignOffset?: number;
   sideOffset?: number;
   collisionPadding?: number;
-  /** The element the menu positions against when no trigger is rendered. */
   anchor?: React.ComponentProps<typeof MenuPrimitive.Positioner>["anchor"];
 }) => {
   const layer = usePopupLayer();

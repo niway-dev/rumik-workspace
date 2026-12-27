@@ -50,6 +50,11 @@ export function isOverlayOpen(doc: Document): boolean {
   return doc.querySelector(FLOATING) !== null;
 }
 
+/** Whether a menu, picker or lifted board card owns the keyboard. */
+export function isMenuOrLiftedOpen(doc: Document): boolean {
+  return doc.querySelector('[role="menu"], [role="listbox"], [data-board-lifted]') !== null;
+}
+
 /** Whether the shortcut-capture field or a must-answer bar is on screen. */
 export function isShortcutLocked(doc: Document): boolean {
   return (

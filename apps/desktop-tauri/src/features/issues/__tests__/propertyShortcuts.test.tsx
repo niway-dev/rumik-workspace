@@ -113,4 +113,22 @@ describe("issue property shortcuts on the desktop", () => {
     await user.keyboard("s");
     expect(screen.queryByRole("menu", { name: "Status" })).toBeNull();
   });
+
+  it("picks with the keyboard only: key, ArrowDown and Enter", async () => {
+    const user = userEvent.setup();
+    const { engine } = await open("list");
+    focus(await issueButton("Fix login redirect"));
+    await user.keyboard("p");
+    await screen.findByRole("menu", { name: "Priority" });
+    await user.keyboard("{ArrowDown}");
+    const active = document.activeElement;
+    expect(active).toHaveAttribute("role", "menuitemradio");
+    expect(active).toHaveTextContent("No priority");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { issueId: "i1", patch: { priority: 0 } },
+    });
+  });
 });

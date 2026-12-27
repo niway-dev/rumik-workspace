@@ -1051,6 +1051,20 @@ describe("IssueBoard property shortcuts", () => {
     await waitFor(() => expect(cardEl("a")).toHaveFocus());
   });
 
+  it("does nothing while a card is lifted, and keeps the lift", async () => {
+    const user = userEvent.setup();
+    const { actions, status } = propertyActions();
+    const { onMove } = setup({ cardActions: () => actions });
+    cardEl("a").focus();
+    await user.keyboard(" ");
+    expect(cardEl("a")).toHaveAttribute("data-board-lifted", "true");
+    await user.keyboard("s");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(cardEl("a")).toHaveAttribute("data-board-lifted", "true");
+    expect(status).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
   it("does nothing for a card whose properties are blocked", async () => {
     const user = userEvent.setup();
     const { actions } = propertyActions();

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   createShortcutMatcher,
   currentOs,
+  isMenuOrLiftedOpen,
   isOverlayOpen,
   isShortcutSuppressed,
   isTypingTarget,
@@ -18,10 +19,9 @@ import {
   type IssuePropertyKey,
 } from "./issue-property-menu";
 import { issueElement } from "./issues-screen-layout";
-import { RowAnchoredMenu, type MenuChoiceEntry } from "./row-menu";
+import { BULK_PROPERTY_ATTRIBUTE, RowAnchoredMenu, type MenuChoiceEntry } from "./row-menu";
 
-/** Marks the bulk bar's property buttons so a selection shortcut can anchor to the matching one. */
-export const BULK_PROPERTY_ATTRIBUTE = "data-bulk-property";
+export { BULK_PROPERTY_ATTRIBUTE };
 
 export function bulkPropertyElement(property: IssuePropertyKey): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[${BULK_PROPERTY_ATTRIBUTE}="${property}"]`);
@@ -56,15 +56,11 @@ export type IssuePropertyShortcutsOptions = {
   app?: ShortcutApp;
   os?: ShortcutOs;
   enabled: boolean;
-  /** Stands the keys down while true, for example while the issue peek is open. */
   blocked?: boolean;
-  /** The number of selected issues; when positive the keys act on the selection. */
   selectedCount: number;
-  /** The selection's property specs, built by useBulkIssues; `null` when none is available. */
+  selectedIds?: ReadonlySet<string>;
   selectionProperties?: () => IssueProperties | null;
-  /** One issue's menu actions, as its row or card builds them; `null` when unknown. */
   actionsOf?: (issueId: string) => IssueActionsMenuProps | null;
-  /** Focused elements this hook answers when nothing is selected; both by default. */
   focusedKinds?: readonly ("row" | "card")[];
 };
 
@@ -72,12 +68,17 @@ type OpenPropertyMenu = {
   label: string;
   entry: MenuChoiceEntry;
   anchor: () => HTMLElement | null;
+  selectionKey: string | null;
 };
 
-/**
- * S, P and A open one anchored property menu for the selected issues, or for the focused row or
- * card. See docs/features/issues.md (Property shortcuts).
- */
+function selectionKeyOf(
+  options: Pick<IssuePropertyShortcutsOptions, "selectedIds" | "selectedCount">,
+) {
+  if (options.selectedIds !== undefined) return [...options.selectedIds].sort().join("\n");
+  return options.selectedCount > 0 ? `count:${options.selectedCount}` : null;
+}
+
+/** Opens one anchored property menu for the selection, or the focused row or card; see docs/features/issues.md (Property shortcuts). */
 export function useIssuePropertyShortcuts(options: IssuePropertyShortcutsOptions): ReactNode {
   const latest = useRef(options);
   latest.current = options;
@@ -90,6 +91,20 @@ export function useIssuePropertyShortcuts(options: IssuePropertyShortcutsOptions
 
   const app = options.app ?? "web";
   const os = options.os ?? currentOs();
+  const { enabled, blocked, selectedCount, selectedIds } = options;
+
+  useEffect(() => {
+    if (menu === null) return;
+    const current = latest.current;
+    if (!current.enabled || current.blocked === true) {
+      setMenu(null);
+      return;
+    }
+    if (menu.selectionKey !== null) {
+      const key = selectionKeyOf(current);
+      if (key === null || key !== menu.selectionKey) setMenu(null);
+    }
+  }, [menu, enabled, blocked, selectedCount, selectedIds]);
 
   useEffect(() => {
     const matcher = createShortcutMatcher({ app, os });
@@ -98,12 +113,7 @@ export function useIssuePropertyShortcuts(options: IssuePropertyShortcutsOptions
       if (!current.enabled || current.blocked === true || menuRef.current !== null) return;
       if (event.defaultPrevented) return;
       if (isTypingTarget(event.target) || isShortcutSuppressed(event, document, true)) return;
-      if (
-        isOverlayOpen(document) ||
-        document.querySelector('[role="menu"], [role="listbox"]') !== null
-      ) {
-        return;
-      }
+      if (isOverlayOpen(document) || isMenuOrLiftedOpen(document)) return;
       const shorterId = matcher.match(event);
       if (shorterId === null) return;
       const property = PROPERTY_OF_SHORTCUT.get(shorterId);
@@ -130,13 +140,18 @@ export function useIssuePropertyShortcuts(options: IssuePropertyShortcutsOptions
           actions.properties ?? {},
           property,
           copyRef.current,
-          actions.propertiesBlock ?? null,
+          actions.propertiesBlock,
         );
         anchor = () => issueElement(document.body, focused.id);
       }
       if (entry === null || entry.disabled === true) return;
       event.preventDefault();
-      setMenu({ label: entry.label, entry, anchor });
+      setMenu({
+        label: entry.label,
+        entry,
+        anchor,
+        selectionKey: current.selectedCount > 0 ? selectionKeyOf(current) : null,
+      });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -145,7 +160,6 @@ export function useIssuePropertyShortcuts(options: IssuePropertyShortcutsOptions
   if (menu === null) return null;
   return (
     <RowAnchoredMenu
-      key={menu.label}
       label={menu.label}
       entry={menu.entry}
       anchor={menu.anchor}

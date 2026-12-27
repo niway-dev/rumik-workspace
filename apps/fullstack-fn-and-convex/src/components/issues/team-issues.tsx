@@ -1223,6 +1223,7 @@ function TeamIssuesView({
       (effectiveLayout === "list" || effectiveLayout === "board"),
     blocked: peek !== undefined,
     selectedCount: selection.ids.size,
+    selectedIds: selection.ids,
     selectionProperties: () => bulk.properties(),
     actionsOf: (issueId) => rowActionsOf(issueId),
     focusedKinds: ["row"],

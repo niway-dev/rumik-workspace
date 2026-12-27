@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isPlainEscape } from "../../hooks/use-keyboard-layer";
 import {
   isDialogOpen,
+  isMenuOrLiftedOpen,
   isOverlayOpen,
   isShortcutSuppressed,
   isTypingTarget,
@@ -37,7 +38,7 @@ function ownsEscape(target: EventTarget | null): boolean {
     isTypingTarget(target) ||
     isOverlayOpen(document) ||
     isDialogOpen(document) ||
-    document.querySelector('[role="menu"], [role="listbox"], [data-board-lifted]') !== null
+    isMenuOrLiftedOpen(document)
   );
 }
 

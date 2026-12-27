@@ -33,7 +33,6 @@ type Props = {
   /** Cards whose move waits in the outbox (offline). */
   queuedIds?: ReadonlySet<string>;
   selection?: IssueSelection | undefined;
-  /** S, P and A stand down while the peek is open. */
   shortcutsBlocked?: boolean;
 };
 
