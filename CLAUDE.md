@@ -83,8 +83,8 @@ here):
 - **`bun run verify` is the one definition of green:** lint, format check, `env:check`,
   `tokens:check`, package builds, type-check, tests. The Lefthook pre-push runs it (plus the Tauri app's `verify:rust` when a push
   touches its Rust core or the i18n catalogs), and the desktop release workflow runs the same
-  commands in a Linux `verify` job that the macOS job `needs:`. `verify` is `verify:pr` (everything
-  but the tests) plus `test`. `pr-validation.yml` runs `verify:pr` on every non-draft pull request
+  commands in a Linux `verify` job that the macOS job `needs:`. The list of checks lives in
+  `scripts/verify.ts`, which names and times each one; `verify:pr` is that list without the tests. `pr-validation.yml` runs `verify:pr` on every non-draft pull request
   and the full `verify` on a release pull request (drafts skip it; release-please opens its release
   pull request as a draft, so mark it "Ready for review" before merging); `test-main.yml` runs the
   full `verify` after each merge to `main`, without blocking. `ci-desktop-tauri.yml` is
