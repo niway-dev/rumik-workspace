@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { issueActionsDisabledReason, moveTargetsOf } from "./issue-actions";
+import {
+  issueActionsDisabledReason,
+  issueDeleteDisabledReason,
+  issuePropertiesDisabledReason,
+  moveTargetsOf,
+} from "./issue-actions";
 
 const team = (id: string, key: string, extra: Record<string, unknown> = {}): LocalRow => ({
   table: "teams",
@@ -26,6 +31,41 @@ describe("issueActionsDisabledReason", () => {
     );
     expect(issueActionsDisabledReason({ ...free, unsynced: true })).toBe(
       "This issue is still syncing.",
+    );
+  });
+});
+
+describe("issuePropertiesDisabledReason", () => {
+  const free = { readOnly: false, unsynced: false, draftCreate: false };
+
+  it("is null when the issue can be edited", () => {
+    expect(issuePropertiesDisabledReason(free)).toBeNull();
+  });
+
+  it("names the read-only team first, then the draft create, then an unsynced issue in Draft mode", () => {
+    expect(
+      issuePropertiesDisabledReason({ readOnly: true, unsynced: true, draftCreate: true }),
+    ).toBe("You are not in this team.");
+    expect(issuePropertiesDisabledReason({ ...free, draftCreate: true, unsynced: true })).toBe(
+      "This card is only in your private draft. Publish the draft to edit it.",
+    );
+    expect(issuePropertiesDisabledReason({ ...free, unsynced: true })).toBeNull();
+    expect(issuePropertiesDisabledReason({ ...free, unsynced: true, draftMode: true })).toBe(
+      "This issue is still syncing.",
+    );
+  });
+
+  it("refuses a missing row that is not a draft as still syncing", () => {
+    expect(issuePropertiesDisabledReason({ ...free, missing: true })).toBe(
+      "This issue is still syncing.",
+    );
+  });
+});
+
+describe("issueDeleteDisabledReason", () => {
+  it("keeps Delete off in Draft mode with its own reason", () => {
+    expect(issueDeleteDisabledReason({ readOnly: false, draftMode: true, unsynced: false })).toBe(
+      "Delete is not part of a draft. Turn off My drafts first.",
     );
   });
 });

@@ -178,6 +178,9 @@ describe("copying from the peek", () => {
     expect(await navigator.clipboard.readText()).toBe(window.location.href);
 
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const copy = await screen.findByRole("menuitem", { name: "Copy" });
+    copy.focus();
+    await user.keyboard("{ArrowRight}");
     await user.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
     await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("NIW-1"));
   });
@@ -189,6 +192,9 @@ describe("copying from the peek", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "Issue actions" }));
+    const copy = await screen.findByRole("menuitem", { name: "Copy" });
+    copy.focus();
+    await user.keyboard("{ArrowRight}");
 
     expect(await screen.findByRole("menuitem", { name: "Copy ID" })).toHaveAttribute(
       "aria-disabled",

@@ -34,6 +34,23 @@ export function issueDeleteDisabledReason(state: {
   return null;
 }
 
+export function issuePropertiesDisabledReason(state: {
+  readOnly: boolean;
+  draftCreate?: boolean;
+  draftMode?: boolean;
+  missing?: boolean;
+  unsynced: boolean;
+}): string | null {
+  if (state.readOnly) return "You are not in this team.";
+  if (state.draftCreate === true) {
+    return "This card is only in your private draft. Publish the draft to edit it.";
+  }
+  if (state.missing === true || (state.draftMode === true && state.unsynced)) {
+    return "This issue is still syncing.";
+  }
+  return null;
+}
+
 /** The teams an issue can move to: warm teams (the replica has them) other than its own, by key. */
 export function moveTargetsOf(
   teams: readonly LocalRow[] | undefined,

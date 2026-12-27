@@ -17,14 +17,21 @@ const openPeek = async (user: ReturnType<typeof userEvent.setup>, title: string)
   return screen.findByRole("complementary", { name: "Issue peek" });
 };
 
+const copyFromMenu = async (user: ReturnType<typeof userEvent.setup>, peek: HTMLElement) => {
+  await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+  const copy = await screen.findByRole("menuitem", { name: "Copy" });
+  copy.focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+};
+
 describe("copy branch name (desktop peek)", () => {
   it("copies the branch of the peeked issue with its labels and leaves its status alone", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell();
     const peek = await openPeek(user, "Fix login redirect");
 
-    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    await copyFromMenu(user, peek);
 
     // `Bug` maps to `fix`; the issue is already started, so it is never moved.
     await waitFor(async () => expect(await copied()).toBe("fix/rum-7-fix-login-redirect"));
@@ -49,8 +56,7 @@ describe("copy branch name (desktop peek)", () => {
     await renderShell({ store });
     const peek = await openPeek(user, "Write the docs");
 
-    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    await copyFromMenu(user, peek);
 
     await waitFor(async () => expect(await copied()).toBe("eng/RUM-8-write-the-docs"));
   });
@@ -62,8 +68,7 @@ describe("copy branch name (desktop peek)", () => {
 
     await user.click(within(peek).getByLabelText(/start the issue when i copy/i));
     expect(localStorage.getItem("rumik.autoStartOnBranchCopy")).toBe("true");
-    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    await copyFromMenu(user, peek);
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const call = (engine.write as unknown as { mock: { calls: unknown[][] } }).mock
@@ -84,8 +89,7 @@ describe("copy branch name (desktop peek)", () => {
     const peek = await openPeek(user, "Write the docs");
     await store.applyBatch({ upserts: [], deletes: [{ table: "issues", id: "i2" }] });
 
-    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    await copyFromMenu(user, peek);
 
     await waitFor(async () => expect(await copied()).toBe("feat/rum-8-write-the-docs"));
     await waitFor(() =>
@@ -104,8 +108,7 @@ describe("copy branch name (desktop peek)", () => {
     const peek = await openPeek(user, "Write the docs");
     vi.mocked(engine.write).mockRejectedValueOnce(new Error("disk full"));
 
-    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    await copyFromMenu(user, peek);
 
     await waitFor(async () => expect(await copied()).toBe("feat/rum-8-write-the-docs"));
     await waitFor(() =>
@@ -122,8 +125,7 @@ describe("copy branch name (desktop peek)", () => {
     const { engine } = await renderShell();
     const peek = await openPeek(user, "Fix login redirect");
 
-    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    await copyFromMenu(user, peek);
 
     await waitFor(async () => expect(await copied()).not.toBe(""));
     expect(engine.write).not.toHaveBeenCalled();
@@ -149,6 +151,9 @@ describe("copy branch name (desktop peek)", () => {
     const peek = await openPeek(user, "Offline draft login");
 
     await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    const copy = await screen.findByRole("menuitem", { name: "Copy" });
+    copy.focus();
+    await user.keyboard("{ArrowRight}");
     expect(await screen.findByRole("menuitem", { name: "Copy branch name" })).toHaveAttribute(
       "aria-disabled",
       "true",

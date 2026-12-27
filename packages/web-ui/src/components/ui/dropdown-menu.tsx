@@ -14,6 +14,7 @@ import { popupStyles, usePopupLayer } from "@/components/ui/popup";
 
 const styles = stylex.create({
   icon: {
+    display: "block",
     height: "1rem",
     width: "1rem",
   },

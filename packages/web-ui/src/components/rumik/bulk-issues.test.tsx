@@ -47,11 +47,11 @@ function Harness({ items, writes }: { items: BulkItem[]; writes: BulkWrites }) {
     selection,
     items,
     writes,
-    statuses: [{ id: "s1", name: "Todo" }],
+    statuses: [{ id: "s1", name: "Todo", category: "unstarted" as const }],
     members: [{ id: "m1", name: "Ada" }],
     labels: [
-      { id: "l1", name: "bug" },
-      { id: "l2", name: "perf" },
+      { id: "l1", name: "bug", color: "#e5484d" },
+      { id: "l2", name: "perf", color: "#3e63dd" },
     ],
     failureText: (failure) => failure.reason,
     onRemoved,
@@ -61,10 +61,9 @@ function Harness({ items, writes }: { items: BulkItem[]; writes: BulkWrites }) {
 
 const labelled = [item(1, { labelIds: ["l1"] }), item(2, { assigneeMemberId: "m1" })];
 
-async function pickLabel(submenu: string, label: string) {
+async function openLabels() {
   await userEvent.setup().click(screen.getByRole("button", { name: "Labels: Mixed" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: submenu }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: label }));
+  return screen.findByRole("menuitemcheckbox", { name: "bug" });
 }
 
 beforeEach(() => {
@@ -83,16 +82,53 @@ describe("useBulkIssues", () => {
     expect(screen.getByRole("button", { name: "Labels: Mixed" })).toBeInTheDocument();
   });
 
-  it.each([
-    ["Add label", "perf", { addLabelIds: ["l2"] }],
-    ["Remove label", "bug", { removeLabelIds: ["l1"] }],
-  ])("%s sends only that label, never a whole set", async (submenu, label, patch) => {
+  it("shows labels as checks with a mixed dash, and sends only the toggled label", async () => {
     const writes = fakeWrites();
     render(<Harness items={labelled} writes={writes} />);
 
-    await pickLabel(submenu, label);
+    const bug = await openLabels();
+    expect(bug).toHaveAttribute("aria-checked", "mixed");
+    expect(bug.querySelector("svg.lucide-minus")).not.toBeNull();
+    const perf = screen.getByRole("menuitemcheckbox", { name: "perf" });
+    expect(perf).toHaveAttribute("aria-checked", "false");
 
-    await waitFor(() => expect(writes.updateIssues).toHaveBeenCalledWith(["i1", "i2"], patch));
+    fireEvent.click(perf);
+    await waitFor(() =>
+      expect(writes.updateIssues).toHaveBeenCalledWith(["i1", "i2"], { addLabelIds: ["l2"] }),
+    );
+    expect(screen.getByRole("menuitemcheckbox", { name: "perf" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    fireEvent.click(bug);
+    await waitFor(() =>
+      expect(writes.updateIssues).toHaveBeenCalledWith(["i1", "i2"], { addLabelIds: ["l1"] }),
+    );
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "bug" }));
+    await waitFor(() =>
+      expect(writes.updateIssues).toHaveBeenCalledWith(["i1", "i2"], { removeLabelIds: ["l1"] }),
+    );
+  });
+
+  it("offers the peek's Assignee choices, with Unassigned and the active people", async () => {
+    render(<Harness items={labelled} writes={fakeWrites()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Assignee: Mixed" }));
+    const unassigned = await screen.findByRole("menuitemradio", { name: "Unassigned" });
+    expect(unassigned).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("menuitemradio", { name: "Ada" })).toBeInTheDocument();
+  });
+
+  it("marks a shared choice and picking the current one saves nothing", async () => {
+    const writes = fakeWrites();
+    render(<Harness items={[item(1), item(2)]} writes={writes} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Priority: No priority" }));
+    const current = await screen.findByRole("menuitemradio", { name: "No priority" });
+    expect(current).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(current);
+    await waitFor(() => expect(writes.updateIssues).not.toHaveBeenCalled());
   });
 
   it("names the issues a write skipped or refused, and keeps Undo for the rest", async () => {

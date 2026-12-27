@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
@@ -42,6 +42,11 @@ const seed = (extra: ReturnType<typeof row>[] = []) =>
   seedStore({ scopes: SCOPES, rows: [...ROWS, ...extra] });
 
 const draftSwitch = () => screen.findByRole("switch", { name: "My drafts" });
+
+const openRowMenu = async (title: string) => {
+  fireEvent.contextMenu(await screen.findByText(title));
+  return screen.findByRole("menu");
+};
 
 async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("button", { name: "Fix login redirect" });
@@ -347,6 +352,34 @@ describe("private drafts on the desktop: writing through the outbox", () => {
     // The peek shows the drafted value and flags the issue.
     await within(peek).findByRole("combobox", { name: "Priority: High" });
     expect(within(peek).getByText("Edited")).toBeInTheDocument();
+  });
+
+  it("sends a row menu property change in draft mode as an update op", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({ store: await seed([changeset("c1")]) });
+    await user.click(await draftSwitch());
+    await openRowMenu("Write the docs");
+    const trigger = await screen.findByRole("menuitem", { name: "Priority" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitemradio", { name: "High" }));
+
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "changesets:appendChangesetOp",
+      scopeKey: USER_SCOPE,
+      args: {
+        changesetId: "c1",
+        op: {
+          opType: "update",
+          targetKind: "issue",
+          targetId: "i2",
+          targetScopeKey: "team:t1",
+          baseRev: 1,
+          patch: { priority: 2 },
+        },
+      },
+    });
   });
 
   it("still writes live when Draft mode is off", async () => {

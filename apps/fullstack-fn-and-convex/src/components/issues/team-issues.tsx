@@ -81,6 +81,11 @@ import {
   toastRemoved,
   toastUndoFailed,
   type IssueActionsMenuProps,
+  peekAssigneeOptions,
+  peekLabelChange,
+  peekLabelOptions,
+  peekPriorityOptions,
+  peekStatusOptions,
   useBulkIssues,
   useIssueSelection,
   useUiCopy,
@@ -101,6 +106,7 @@ import { errorMessage } from "@/lib/convex-errors";
 import {
   issueActionsDisabledReason,
   issueDeleteDisabledReason,
+  issuePropertiesDisabledReason,
   moveTargetsOf,
 } from "@/lib/issue-actions";
 import {
@@ -518,6 +524,10 @@ function TeamIssuesView({
 
   const ops = draft?.changeset?.ops ?? EMPTY_OPS;
   const updateOps = useMemo(() => updateOpsOf(ops), [ops]);
+  const statuses = useMemo(
+    () => [...data.statuses].sort((a, b) => a.position - b.position),
+    [data.statuses],
+  );
 
   const builtColumns = useMemo(
     () =>
@@ -1051,10 +1061,12 @@ function TeamIssuesView({
     selection,
     items: bulkItems,
     writes: canWrite ? writes : null,
-    statuses: columns.map((column) => column.status),
-    members: data.members
-      .filter((member) => member.status === "active")
-      .map((member) => ({ id: member.memberId, name: member.displayName })),
+    statuses,
+    members: data.members.map((member) => ({
+      id: member.memberId,
+      name: member.displayName,
+      status: member.status,
+    })),
     labels: data.labels,
     failureText: (failure) =>
       failure.reason === "failed"
@@ -1067,12 +1079,28 @@ function TeamIssuesView({
   });
 
   const rowActionsOf = (issueId: string): IssueActionsMenuProps => {
-    const issue = data.issues.find((row) => row.id === issueId);
-    // See docs/features/issues.md
+    const base = data.issues.find((row) => row.id === issueId);
+    // The menu reads the same draft overlay as the row: docs/features/issues.md
+    const issue =
+      base === undefined ? undefined : ({ ...base, ...mergeOps(updateOps, issueId) } as IssueLike);
+    const card = cardItems.find((item) => item.id === issueId);
+    const draftCreate = base === undefined && card?.draft === true;
     const unsynced = issue === undefined || issue.unsynced === true;
     const actionsReason = actionsReasonOf(unsynced);
     const deleteReason = deleteReasonOf(unsynced);
+    const propertiesReason = issuePropertiesDisabledReason({
+      readOnly: readOnly || writes === null,
+      draftCreate,
+      draftMode,
+      missing: base === undefined && !draftCreate,
+      unsynced: issue?.unsynced === true,
+    });
     const key = issue?.key ?? null;
+    const view = issue ?? card;
+    const save = (patch: Record<string, unknown>) => {
+      if (issue === undefined) return;
+      void saveEdit(issue, patch).catch(() => {});
+    };
     return {
       moveTargets: data.moveTargets,
       onArchive: () => {
@@ -1093,6 +1121,34 @@ function TeamIssuesView({
       disabledReason: actionsReason,
       deleteDisabled: deleteReason !== null,
       deleteDisabledReason: deleteReason,
+      properties: {
+        status: {
+          options: peekStatusOptions(statuses),
+          value: view?.statusId ?? null,
+          onChange: (statusId) => save({ statusId }),
+        },
+        priority: {
+          options: peekPriorityOptions(uiCopy.issues.priorities),
+          value: String(view?.priority ?? 0),
+          onChange: (next) => save({ priority: Number(next) }),
+        },
+        assignee: {
+          options: peekAssigneeOptions(
+            data.members,
+            view?.assigneeMemberId ?? null,
+            uiCopy.issues.peek,
+          ),
+          value: view?.assigneeMemberId ?? "",
+          onChange: (next) => save({ assigneeMemberId: next === "" ? null : next }),
+        },
+        labels: {
+          options: peekLabelOptions(data.labels),
+          value: view?.labelIds ?? [],
+          onChange: (_value, _checked, next, labelBaseIds = view?.labelIds ?? []) =>
+            save({ labelIds: peekLabelChange(labelBaseIds, data.labels, next) }),
+        },
+      },
+      propertiesBlock: propertiesReason,
       selection: bulk.menuOf(issueId) ?? undefined,
     };
   };

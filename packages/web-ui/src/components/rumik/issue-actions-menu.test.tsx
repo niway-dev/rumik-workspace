@@ -1,6 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { UiCopyProvider } from "../../lib/copy/context";
+import { UI_COPY } from "../../lib/copy/ui-copy";
 import {
   IssueActionsMenu,
   IssueContextMenu,
@@ -21,6 +23,17 @@ function setup(props: Partial<IssueActionsMenuProps> = {}) {
   return { onArchive, onMove };
 }
 
+async function pickSubmenu(
+  user: ReturnType<typeof userEvent.setup>,
+  submenu: string,
+  item: string,
+) {
+  const trigger = await screen.findByRole("menuitem", { name: submenu });
+  trigger.focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(await screen.findByRole("menuitem", { name: item }));
+}
+
 describe("IssueActionsMenu", () => {
   it("archives from the menu", async () => {
     const user = userEvent.setup();
@@ -30,11 +43,37 @@ describe("IssueActionsMenu", () => {
     expect(onArchive).toHaveBeenCalledTimes(1);
   });
 
-  it("moves to the chosen team by id", async () => {
+  it("names the property submenus in the app's language and saves labels from the opening set", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const spanish = {
+      ...UI_COPY,
+      issues: { ...UI_COPY.issues, peek: { ...UI_COPY.issues.peek, labels: "Etiquetas" } },
+    };
+    render(
+      <UiCopyProvider copy={spanish} locale="es">
+        <IssueActionsMenu
+          moveTargets={[]}
+          onArchive={vi.fn()}
+          onMove={vi.fn()}
+          properties={{
+            labels: { options: [{ value: "l1", label: "Bug" }], value: ["gone"], onChange },
+          }}
+        />
+      </UiCopyProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    (await screen.findByRole("menuitem", { name: "Etiquetas" })).focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Bug" }));
+    expect(onChange).toHaveBeenCalledWith("l1", true, expect.any(Array), ["gone"]);
+  });
+
+  it("moves to the chosen team through Move to team", async () => {
     const user = userEvent.setup();
     const { onMove } = setup();
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" }));
+    await pickSubmenu(user, "Move to team", "Platform (PLT)");
     expect(onMove).toHaveBeenCalledWith("t2");
   });
 
@@ -64,9 +103,12 @@ describe("IssueActionsMenu", () => {
     expect(archive).toHaveAccessibleDescription("You are offline");
     expect(archive).toHaveTextContent("You are offline");
     expect(archive).not.toHaveTextContent("Keep, hidden from lists");
+    const move = screen.getByRole("menuitem", { name: "Move to team" });
+    expect(move).toHaveAttribute("aria-disabled", "true");
+    expect(move).toHaveAccessibleDescription("You are offline");
     await user.click(archive);
     expect(onArchive).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("menuitem", { name: "Copy link" }));
+    await pickSubmenu(user, "Copy", "Copy link");
     expect(onCopyLink).toHaveBeenCalledTimes(1);
   });
 
@@ -79,18 +121,33 @@ describe("IssueActionsMenu", () => {
     expect(screen.queryByText("No other team to move to")).not.toBeInTheDocument();
   });
 
-  it("lists the copy rows in order, then Move, then Archive", async () => {
+  it("lists Copy and Move to team as submenus, then Archive", async () => {
     const user = userEvent.setup();
     setup({ onCopyLink: vi.fn(), onCopyId: vi.fn(), onCopyBranch: vi.fn() });
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
-    await screen.findByRole("menuitem", { name: "Copy link" });
+    await screen.findByRole("menuitem", { name: "Copy" });
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Copy link",
-      "Copy ID",
-      "Copy branch name",
-      "Move to Platform (PLT)",
+      "Copy",
+      "Move to team",
       "Archive issueKeep, hidden from lists",
     ]);
+    await pickSubmenu(user, "Copy", "Copy branch name");
+  });
+
+  it("puts the three copy rows in one Copy submenu, in order", async () => {
+    const user = userEvent.setup();
+    setup({ onCopyLink: vi.fn(), onCopyId: vi.fn(), onCopyBranch: vi.fn() });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const trigger = await screen.findByRole("menuitem", { name: "Copy" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
+    await screen.findByRole("menuitem", { name: "Copy link" });
+    expect(
+      screen
+        .getAllByRole("menuitem")
+        .slice(-3)
+        .map((item) => item.textContent),
+    ).toEqual(["Copy link", "Copy ID", "Copy branch name"]);
   });
 
   it("runs the copy handlers", async () => {
@@ -99,13 +156,13 @@ describe("IssueActionsMenu", () => {
     const onCopyId = vi.fn();
     const onCopyBranch = vi.fn();
     setup({ onCopyLink, onCopyId, onCopyBranch });
-    const open = async () => user.click(screen.getByRole("button", { name: "Issue actions" }));
-    await open();
-    await user.click(await screen.findByRole("menuitem", { name: "Copy link" }));
-    await open();
-    await user.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
-    await open();
-    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    const pick = async (item: string) => {
+      await user.click(screen.getByRole("button", { name: "Issue actions" }));
+      await pickSubmenu(user, "Copy", item);
+    };
+    await pick("Copy link");
+    await pick("Copy ID");
+    await pick("Copy branch name");
     expect(onCopyLink).toHaveBeenCalledTimes(1);
     expect(onCopyId).toHaveBeenCalledTimes(1);
     expect(onCopyBranch).toHaveBeenCalledTimes(1);
@@ -116,6 +173,9 @@ describe("IssueActionsMenu", () => {
     const onCopyBranch = vi.fn();
     setup({ onCopyBranch, copyBranchDisabled: true });
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const trigger = await screen.findByRole("menuitem", { name: "Copy" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
     const item = await screen.findByRole("menuitem", { name: "Copy branch name" });
     expect(item).toHaveAttribute("aria-disabled", "true");
     await user.click(item);
@@ -127,6 +187,9 @@ describe("IssueActionsMenu", () => {
     const onCopyId = vi.fn();
     setup({ onCopyId, copyIdDisabled: true });
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const trigger = await screen.findByRole("menuitem", { name: "Copy" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
     const item = await screen.findByRole("menuitem", { name: "Copy ID" });
     expect(item).toHaveAttribute("aria-disabled", "true");
     await user.click(item);
@@ -143,10 +206,18 @@ describe("IssueActionsMenu", () => {
 
   it("takes label overrides", async () => {
     const user = userEvent.setup();
-    setup({ labels: { menu: "Acciones", archive: "Archivar", moveTo: (n) => `Mover a ${n}` } });
+    setup({
+      labels: {
+        menu: "Acciones",
+        archive: "Archivar",
+        moveToTeam: "Mover a un equipo",
+        moveTo: (n) => `Mover a ${n}`,
+      },
+    });
     await user.click(screen.getByRole("button", { name: "Acciones" }));
     expect(await screen.findByRole("menuitem", { name: "Archivar" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Mover a Platform" })).toBeInTheDocument();
+    await pickSubmenu(user, "Mover a un equipo", "Mover a Platform");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("adds Delete last, after a separator, and says how it differs from Archive", async () => {
@@ -238,7 +309,10 @@ describe("IssueContextMenu", () => {
     expect(actions).not.toHaveBeenCalled();
     fireEvent.contextMenu(screen.getByRole("button", { name: "RUM-1" }));
     await screen.findByRole("menu", { name: "Issue actions" });
-    expect(screen.getByRole("menuitem", { name: "Copy ID" })).not.toHaveAttribute(
+    const copy = screen.getByRole("menuitem", { name: "Copy" });
+    copy.focus();
+    await userEvent.setup().keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitem", { name: "Copy ID" })).not.toHaveAttribute(
       "aria-disabled",
       "true",
     );
@@ -246,10 +320,10 @@ describe("IssueContextMenu", () => {
       expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
       expect(screen.getByRole("menuitem", { name })).toHaveAccessibleDescription(readOnly);
     }
-    expect(screen.getByRole("menuitem", { name: "Move to Platform (PLT)" })).toHaveAttribute(
-      "title",
-      readOnly,
-    );
+    const move = screen.getByRole("menuitem", { name: "Move to team" });
+    expect(move).toHaveAttribute("aria-disabled", "true");
+    expect(move).toHaveAccessibleDescription(readOnly);
+    expect(within(move).getByText(readOnly)).toBeVisible();
   });
 
   it.each(["{Shift>}{F10}{/Shift}", "{ContextMenu}"])(

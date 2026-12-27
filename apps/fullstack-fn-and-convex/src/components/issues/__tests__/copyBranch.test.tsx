@@ -74,9 +74,11 @@ async function warmTeam(issues = [issueRow("i1", 1, { title: "Sign in on desktop
   return store;
 }
 
-/** Copy branch name is an item of the peek's "…" menu. */
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await screen.findByRole("button", { name: "Issue actions" }));
+  const copy = await screen.findByRole("menuitem", { name: "Copy" });
+  copy.focus();
+  await user.keyboard("{ArrowRight}");
   return screen.findByRole("menuitem", { name: "Copy branch name" });
 };
 const copyFromMenu = async (user: ReturnType<typeof userEvent.setup>) => {

@@ -152,6 +152,13 @@ async function warmTeams(issues = [issueRow("i1", 1, { title: "Sign in", sortKey
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(await screen.findByRole("button", { name: "Issue actions" }));
 
+const moveToTeam = async (user: ReturnType<typeof userEvent.setup>, label = "Platform (PLT)") => {
+  const trigger = await screen.findByRole("menuitem", { name: "Move to team" });
+  trigger.focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(await screen.findByRole("menuitem", { name: label }));
+};
+
 /** Opens the menu and checks that Archive is off, with the reason under it. */
 const expectArchiveOff = async (user: ReturnType<typeof userEvent.setup>, reason: string) => {
   await openMenu(user);
@@ -236,7 +243,7 @@ describe("archive and move from the peek", () => {
     const user = userEvent.setup();
 
     await openMenu(user);
-    await user.click(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" }));
+    await moveToTeam(user);
 
     await waitFor(() => expect(mutations.get("issues:moveIssue")).toHaveBeenCalledTimes(1));
     expect(mutations.get("issues:moveIssue")).toHaveBeenCalledWith({
@@ -256,8 +263,11 @@ describe("archive and move from the peek", () => {
     const user = userEvent.setup();
 
     await openMenu(user);
+    const trigger = await screen.findByRole("menuitem", { name: "Move to team" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
 
-    expect(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Platform (PLT)" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /Core/ })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /Cold/ })).toBeNull();
   });
@@ -271,7 +281,7 @@ describe("archive and move from the peek", () => {
     mutations.get("issues:moveIssue")!.mockRejectedValueOnce(new Error("nope"));
 
     await openMenu(user);
-    await user.click(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" }));
+    await moveToTeam(user);
 
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     expect(onSearchChange).not.toHaveBeenCalled();

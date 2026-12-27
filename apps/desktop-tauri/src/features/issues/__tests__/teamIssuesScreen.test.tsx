@@ -223,7 +223,7 @@ describe("the sidebar and the team", () => {
     expect(within(nav).getByRole("button", { name: /Operations/ })).toBeInTheDocument();
   });
 
-  it("sends no write if the workspace row disappears while the peek is open", async () => {
+  it("shows the no-workspace refusal if the workspace row disappears while the peek is open", async () => {
     const user = userEvent.setup();
     const { engine, store, refresh } = await renderShell();
     await user.click(await issueButton("Write the docs"));
@@ -235,8 +235,9 @@ describe("the sidebar and the team", () => {
     await user.click(await screen.findByRole("option", { name: "Urgent" }));
 
     expect(engine.write).not.toHaveBeenCalled();
-    // Not a failed save either: there was nothing to send.
-    expect(within(peek).queryByRole("alert")).toBeNull();
+    expect(within(peek).getByRole("alert")).toHaveTextContent(
+      "This workspace is not on this device.",
+    );
   });
 
   it("opens a team without the workspace row, because the tabs are keyed by the profile", async () => {

@@ -91,7 +91,7 @@ describe("bulk actions on the desktop", () => {
     expect(within(bar()!).getByRole("button", { name: "Status: Mixed" })).toBeInTheDocument();
 
     await user.click(within(bar()!).getByRole("button", { name: "Status: Mixed" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Done" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Done" }));
 
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]).toMatchObject({

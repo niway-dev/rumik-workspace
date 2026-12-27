@@ -3,10 +3,21 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import { issueRow, renderInSync, seedWarmTeam, team } from "./replicaFixtures";
+import {
+  TEAM_ID,
+  TEAM_SCOPE,
+  issueRow,
+  renderInSync,
+  row,
+  seedWarmTeam,
+  team,
+} from "./replicaFixtures";
 
 let live: Record<string, unknown> = {};
-const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+const { toastSuccess, toastError } = vi.hoisted(() => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => ({
     data: live[getFunctionName(options.queryKey[1] as never)],
@@ -20,7 +31,7 @@ vi.mock("convex/react", async () => {
   const client = { connectionState: () => ({ isWebSocketConnected: true }), mutation: viMock.fn() };
   return { useConvex: () => client, useMutation: () => viMock.fn(async () => undefined) };
 });
-vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => true }));
 
 import { TeamIssues } from "../team-issues";
@@ -48,15 +59,46 @@ const screenOf = (layout: "list" | "board", isAdmin = false) => (
   />
 );
 
-const openRowMenu = async () => {
-  fireEvent.contextMenu(await screen.findByText("Sign out"));
+const openRowMenu = async (title = "Sign out") => {
+  fireEvent.contextMenu(await screen.findByText(title));
   return screen.findByRole("menu");
 };
+
+const openSubmenu = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  const trigger = await screen.findByRole("menuitem", { name });
+  trigger.focus();
+  await user.keyboard("{ArrowRight}");
+};
+
+async function seedProperties() {
+  const store = new MemoryLocalStore();
+  await seedWarmTeam(store, [
+    issueRow("i1", 1, { title: "Sign in", sortKey: "a0" }),
+    issueRow("i2", 2, { title: "Sign out", sortKey: "a1", labelIds: ["l9"] }),
+  ]);
+  await store.applyBatch({
+    upserts: [
+      row("statuses", "s2", TEAM_SCOPE, {
+        teamId: TEAM_ID,
+        name: "Done",
+        category: "completed",
+        position: 1,
+      }),
+      row("labels", "l1", "ws", { name: "Bug", color: "#e5484d" }),
+      row("labels", "l2", "ws", { name: "Docs", color: "#3e63dd" }),
+      row("members", "m1", "ws", { displayName: "Ada Lovelace", status: "active" }),
+      row("members", "m2", "ws", { displayName: "Grace Hopper", status: "active" }),
+    ],
+    deletes: [],
+  });
+  return store;
+}
 
 beforeEach(() => {
   live = { "workspaces:getWorkspace": { me: { memberId: "m1" }, branchNameTemplate: null } };
   onSearchChange.mockClear();
   toastSuccess.mockClear();
+  toastError.mockClear();
 });
 
 describe.each(["list", "board"] as const)("right-click menu on the web %s", (layout) => {
@@ -81,7 +123,8 @@ describe.each(["list", "board"] as const)("right-click menu on the web %s", (lay
     const user = userEvent.setup();
 
     await openRowMenu();
-    await user.click(screen.getByRole("menuitem", { name: "Copy link" }));
+    await openSubmenu(user, "Copy");
+    await user.click(await screen.findByRole("menuitem", { name: "Copy link" }));
 
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Link copied"));
     expect(new URL(await navigator.clipboard.readText()).searchParams.get("peek")).toBe("NIW-2");
@@ -106,14 +149,153 @@ describe.each(["list", "board"] as const)("right-click menu on the web %s", (lay
 
     await openRowMenu();
 
-    expect(screen.getByRole("menuitem", { name: "Copy link" })).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+      expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("menuitem", { name })).toHaveAccessibleDescription(
+        "You are not in this team.",
+      );
+    }
     for (const name of ["Archive issue", "Delete issue"]) {
       const item = screen.getByRole("menuitem", { name });
       expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAccessibleDescription("You are not in this team.");
     }
+    const user = userEvent.setup();
+    await openSubmenu(user, "Copy");
+    expect(await screen.findByRole("menuitem", { name: "Copy link" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+});
+
+describe.each(["list", "board"] as const)("issue property menus on the web %s", (layout) => {
+  it("changes Status, keeping a sortKey on the board, and offers Top and Bottom there", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf(layout), await seedProperties());
+    await openRowMenu();
+    await openSubmenu(user, "Status");
+    if (layout === "board") {
+      expect(await screen.findByRole("menuitem", { name: "Top of this column" })).toBeVisible();
+      expect(screen.getByRole("menuitem", { name: "Bottom of this column" })).toBeVisible();
+    }
+    await user.click(await screen.findByRole("menuitemradio", { name: "Done" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    const call = engine.write.mock.calls[0]![0] as {
+      fn: string;
+      args: { issueId: string; patch: Record<string, unknown> };
+    };
+    expect(call.fn).toBe("issues:updateIssue");
+    expect(call.args).toMatchObject({ issueId: "i2", patch: { statusId: "s2" } });
+    if (layout === "board") expect(typeof call.args.patch.sortKey).toBe("string");
+  });
+
+  it("changes Priority and Assignee from the same builder", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf(layout), await seedProperties());
+    await openRowMenu();
+    await openSubmenu(user, "Priority");
+    await user.click(await screen.findByRole("menuitemradio", { name: "High" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(
+      (engine.write.mock.calls[0]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ priority: 2 });
+
+    await openRowMenu();
+    await openSubmenu(user, "Assignee");
+    await user.click(await screen.findByRole("menuitemradio", { name: "Grace Hopper" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    expect(
+      (engine.write.mock.calls[1]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ assigneeMemberId: "m2" });
+  });
+});
+
+describe("issue property failures on the web", () => {
+  it("shows a failed property save in a toast", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf("list"), await seedProperties());
+    vi.mocked(engine.write).mockRejectedValueOnce(new Error("disk full"));
+    await openRowMenu();
+    await openSubmenu(user, "Priority");
+    await user.click(await screen.findByRole("menuitemradio", { name: "High" }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("Something went wrong. Try again."),
+    );
+  });
+});
+
+describe("issue status order on the web", () => {
+  const reversed = async () => {
+    const store = await seedProperties();
+    await store.applyBatch({
+      upserts: [
+        row("statuses", "s1", TEAM_SCOPE, {
+          teamId: TEAM_ID,
+          name: "Todo",
+          category: "unstarted",
+          position: 1,
+        }),
+        row("statuses", "s2", TEAM_SCOPE, {
+          teamId: TEAM_ID,
+          name: "Done",
+          category: "completed",
+          position: 0,
+        }),
+      ],
+      deletes: [],
+    });
+    return store;
+  };
+
+  it("sorts the ticket menu by position when the replica stores rows out of order", async () => {
+    const user = userEvent.setup();
+    renderInSync(screenOf("list"), await reversed());
+    await openRowMenu();
+    await openSubmenu(user, "Status");
+    expect(
+      (await screen.findAllByRole("menuitemradio")).map(
+        (item) => item.getAttribute("aria-label") ?? item.textContent,
+      ),
+    ).toEqual(["Done", "Todo"]);
+  });
+
+  it("sorts the bulk bar picker by position when the replica stores rows out of order", async () => {
+    const user = userEvent.setup();
+    renderInSync(screenOf("list"), await reversed());
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select NIW-2" }));
+    await user.click(await screen.findByRole("button", { name: /^Status:/ }));
+    expect(
+      (await screen.findAllByRole("menuitemradio")).map(
+        (item) => item.getAttribute("aria-label") ?? item.textContent,
+      ),
+    ).toEqual(["Done", "Todo"]);
+  });
+});
+
+describe("issue label checks on the web", () => {
+  it("keeps an unlisted label and both quick toggles while the first save waits", async () => {
+    const user = userEvent.setup();
+    const store = await seedProperties();
+    const { engine } = renderInSync(screenOf("list"), store);
+    vi.mocked(engine.write).mockImplementationOnce(() => new Promise(() => {}));
+    await openRowMenu();
+    await openSubmenu(user, "Labels");
+    const docs = await screen.findByRole("menuitemcheckbox", { name: "Docs" });
+    expect(docs).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("menuitemcheckbox", { name: "Bug" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(docs);
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Bug" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+
+    const patchOf = (call: number) =>
+      (engine.write.mock.calls[call]![0] as { args: { patch: Record<string, unknown> } }).args
+        .patch;
+    expect(patchOf(0)).toEqual({ labelIds: ["l9", "l2"] });
+    expect(patchOf(1)).toEqual({ labelIds: ["l9", "l1", "l2"] });
   });
 });

@@ -40,7 +40,7 @@ import { TimeZoneField } from "../onboarding/time-zone-field";
 import { TrashView } from "../trash/trash-view";
 import { Rail } from "../rail";
 import { RejectedDrawer } from "../rejected-drawer";
-import { RowContextMenu } from "../row-menu";
+import { RowContextMenu, RowPropertyMenuButton } from "../row-menu";
 import { RumikSidebarSwitcher } from "../sidebar";
 import { SprintCloseDialog } from "../sprint-close-dialog";
 import { WorkspaceSwitcher } from "../workspace-switcher";
@@ -732,6 +732,27 @@ const rows: Row[] = [
       overlay: menu,
       open: (user) => user.keyboard("{Shift>}{F10}{/Shift}"),
     },
+    "packages/web-ui/src/components/rumik/row-menu.tsx",
+  ],
+  [
+    "row property menu",
+    <RowPropertyMenuButton
+      label="Priority: High"
+      entry={() => ({
+        kind: "choice",
+        id: "priority",
+        label: "Priority",
+        value: "2",
+        options: [
+          { value: "1", label: "Urgent" },
+          { value: "2", label: "High" },
+        ],
+        onPick: noop,
+      })}
+    >
+      Priority: High
+    </RowPropertyMenuButton>,
+    { trigger: button("Priority: High"), overlay: menu },
     "packages/web-ui/src/components/rumik/row-menu.tsx",
   ],
   [

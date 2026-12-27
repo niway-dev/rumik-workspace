@@ -106,6 +106,8 @@ export type MenuChoiceEntry = {
   /** `null` means mixed: no option is marked. */
   value: string | null;
   options: MenuChoiceOption[];
+  extra?: MenuEntry[];
+  movesFocus?: boolean;
   onPick(value: string): void;
 };
 
@@ -143,7 +145,7 @@ function useMenuHandoff() {
   const handedOff = useRef(false);
   const pending = useRef<(() => void) | null>(null);
   return {
-    select(entry: MenuItemEntry) {
+    select(entry: { movesFocus?: boolean | undefined; onSelect(): void }) {
       if (!entry.movesFocus) return entry.onSelect();
       handedOff.current = true;
       pending.current = entry.onSelect;
@@ -163,7 +165,7 @@ function useMenuHandoff() {
   };
 }
 
-type Select = (entry: MenuItemEntry) => void;
+type Select = (entry: { movesFocus?: boolean | undefined; onSelect(): void }) => void;
 
 function hasIcon(entry: MenuEntry): boolean {
   return entry.kind !== "separator" && entry.icon !== undefined;
@@ -172,7 +174,7 @@ function hasIcon(entry: MenuEntry): boolean {
 function IconSlot({ icon, hasIcons }: { icon: OptionalField<ReactNode>; hasIcons: boolean }) {
   if (!hasIcons) return null;
   return (
-    <span {...stylex.props(styles.iconSlot)} aria-hidden={icon === undefined ? true : undefined}>
+    <span {...stylex.props(styles.iconSlot)} aria-hidden>
       {icon}
     </span>
   );
@@ -306,14 +308,14 @@ function ChoiceOptionRow({ option, hasIcons }: { option: MenuChoiceOption; hasIc
   );
 }
 
-function ChoiceOptions({ entry }: { entry: MenuChoiceEntry }) {
+function ChoiceOptions({ entry, select }: { entry: MenuChoiceEntry; select: Select }) {
   const hasIcons = entry.options.some((option) => option.icon !== undefined);
   return (
     <DropdownMenuRadioGroup
       value={entry.value}
       onValueChange={(next) => {
         if (typeof next !== "string" || next === entry.value) return;
-        entry.onPick(next);
+        select({ movesFocus: entry.movesFocus, onSelect: () => entry.onPick(next) });
       }}
     >
       {entry.options.map((option) => (
@@ -398,9 +400,11 @@ function ChecksOptions({ entry }: { entry: MenuChecksEntry }) {
 function OptionMenu({
   entry,
   hasIcons,
+  select,
 }: {
   entry: MenuChoiceEntry | MenuChecksEntry;
   hasIcons: boolean;
+  select: Select;
 }) {
   const row = useRowAria(entry.label, entry.hint, entry.trailing);
   const trigger = (
@@ -428,7 +432,10 @@ function OptionMenu({
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent {...stylex.props(styles.menu)}>
         {entry.kind === "choice" ? (
-          <ChoiceOptions entry={entry} />
+          <>
+            <ChoiceOptions entry={entry} select={select} />
+            {entry.extra === undefined ? null : <Entries entries={entry.extra} select={select} />}
+          </>
         ) : (
           <ChecksOptions entry={entry} />
         )}
@@ -476,7 +483,7 @@ function Entries({ entries, select }: { entries: MenuEntry[]; select: Select }) 
       return <Entry key={entry.id} entry={entry} select={select} hasIcons={hasIcons} />;
     }
     if (entry.kind === "choice" || entry.kind === "checks") {
-      return <OptionMenu key={entry.id} entry={entry} hasIcons={hasIcons} />;
+      return <OptionMenu key={entry.id} entry={entry} hasIcons={hasIcons} select={select} />;
     }
     if (entry.disabled) {
       const off: MenuItemEntry = { ...entry, kind: "item", onSelect: () => undefined };
@@ -488,6 +495,15 @@ function Entries({ entries, select }: { entries: MenuEntry[]; select: Select }) 
 
 function LazyEntries({ entries, select }: { entries: () => MenuEntry[]; select: Select }) {
   return <Entries entries={entries()} select={select} />;
+}
+
+function LazyProperty({ entry }: { entry: () => MenuChoiceEntry | MenuChecksEntry }) {
+  const current = entry();
+  return current.kind === "choice" ? (
+    <ChoiceOptions entry={current} select={(picked) => picked.onSelect()} />
+  ) : (
+    <ChecksOptions entry={current} />
+  );
 }
 
 export function RowContextMenu({
@@ -572,6 +588,48 @@ export function RowMenuButton({
         {...stylex.props(styles.menu)}
       >
         <LazyEntries entries={entries} select={handoff.select} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function RowPropertyMenuButton({
+  label,
+  entry,
+  disabled = false,
+  title,
+  tabIndex,
+  size = "sm",
+  onOpenChange,
+  children,
+}: {
+  label: string;
+  entry: () => MenuChoiceEntry | MenuChecksEntry;
+  disabled?: boolean;
+  title?: string | undefined;
+  tabIndex?: number | undefined;
+  size?: "icon-xs" | "icon-sm" | "sm";
+  children?: ReactNode;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  return (
+    <DropdownMenu onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size={size}
+            aria-label={label}
+            title={title}
+            disabled={disabled}
+            tabIndex={tabIndex}
+          />
+        }
+      >
+        {children ?? label}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
+        <LazyProperty entry={entry} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
