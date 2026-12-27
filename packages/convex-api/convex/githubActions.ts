@@ -226,6 +226,7 @@ export const refreshOpenPullRequests = internalAction({
             next: string | null;
           } = await ctx.runQuery(internal.githubInternal.listOpenPullRequestTargets, {
             workspaceId: installation.workspaceId,
+            installationLogicalId: installation.installationLogicalId,
             state,
             cursor,
             limit: REFRESH_PAGE_SIZE,

@@ -6,3 +6,8 @@ declare const process: { env: Record<string, string | undefined> };
 export function deploymentEnv(): Record<string, string | undefined> {
   return process.env;
 }
+
+/** Rumik Cloud runs one official GitHub App, set by its operators: nobody creates an App from the app. */
+export function isCloudInstance(): boolean {
+  return deploymentEnv().RUMIK_INSTANCE_MODE === "cloud";
+}

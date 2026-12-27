@@ -748,31 +748,54 @@ export const listActiveInstallations = internalQuery({
       .withIndex("by_status", (q) => q.eq("status", "active"))
       .collect();
     return rows.map((row) => ({
+      installationLogicalId: row.id,
       workspaceId: row.workspaceId,
       installationId: row.installationId,
     }));
   },
 });
 
-/** One page of an installation's open and draft pull requests (one entry per repository and number). */
+/**
+ * One page of an installation's open and draft pull requests (one entry per repository and number).
+ * A workspace may hold several installations, so a repository cached under another one is left to it.
+ * A repository no cache names (past GitHub's page cap) stays: any installation may try it.
+ */
 export const listOpenPullRequestTargets = internalQuery({
   args: {
     workspaceId: v.string(),
+    installationLogicalId: v.string(),
     state: v.union(v.literal("open"), v.literal("draft")),
     cursor: v.union(v.string(), v.null()),
     limit: v.number(),
   },
-  handler: async (ctx, { workspaceId, state, cursor, limit }) => {
+  handler: async (ctx, { workspaceId, installationLogicalId, state, cursor, limit }) => {
     const page = await ctx.db
       .query("pullRequestLinks")
       .withIndex("by_ws_state", (q) => q.eq("workspaceId", workspaceId).eq("state", state))
       .paginate({ cursor, numItems: limit });
+    const reachable = new Map<string, boolean>();
+    const canRead = async (repoExternalId: string): Promise<boolean> => {
+      const known = reachable.get(repoExternalId);
+      if (known !== undefined) return known;
+      const cached = await ctx.db
+        .query("installationRepos")
+        .withIndex("by_ws_repo", (q) =>
+          q.eq("workspaceId", workspaceId).eq("repoExternalId", repoExternalId),
+        )
+        .collect();
+      const answer =
+        cached.length === 0 ||
+        cached.some((row) => row.installationLogicalId === installationLogicalId);
+      reachable.set(repoExternalId, answer);
+      return answer;
+    };
     const seen = new Set<string>();
     const targets: { repoExternalId: string; number: number }[] = [];
     for (const row of page.page) {
       const key = `${row.repoExternalId}#${row.number}`;
       if (row.unlinkedAt !== undefined || seen.has(key)) continue;
       seen.add(key);
+      if (!(await canRead(row.repoExternalId))) continue;
       targets.push({ repoExternalId: row.repoExternalId, number: row.number });
     }
     return { targets, next: page.isDone ? null : page.continueCursor };

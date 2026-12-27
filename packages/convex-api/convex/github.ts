@@ -8,7 +8,7 @@ import * as rules from "./model/githubRules";
 // agent (governance) and never an addition to `PUBLIC_ALLOWLIST`. The HTTP callbacks and the
 // webhook live in `lib/githubRoutes.ts`; the secrets never leave `githubInternal.ts`.
 
-/** Where GitHub stands for this workspace: the App's source, the manifest gate and the installation. Never a secret. */
+/** Where GitHub stands for this workspace: the App's source, the manifest gate and the installations. Never a secret. */
 export const getSetupStatus = guardedQuery({
   args: {},
   handler: (ctx, args) => model.getSetupStatus(ctx, ctx.access, args),
@@ -42,8 +42,9 @@ export const confirmFlow = guardedMutation({
   handler: (ctx, args) => model.confirmFlow(ctx, ctx.access, args),
 });
 
+/** Owner only: stops using one connected GitHub account; its id is required when there are several. */
 export const disconnectInstallation = guardedMutation({
-  args: {},
+  args: { installationId: v.optional(v.string()) },
   handler: (ctx, args) => model.disconnectInstallation(ctx, ctx.access, args),
 });
 
@@ -57,7 +58,7 @@ export const refreshInstallationRepos = guardedMutation({
   handler: (ctx, args) => repos.refreshInstallationRepos(ctx, ctx.access, args),
 });
 
-/** The repositories the installation can reach (a cache read, no GitHub call). Owner, admin or lead. */
+/** The repositories the workspace's installations can reach (a cache read, no GitHub call). Owner, admin or lead. */
 export const listAvailableRepos = guardedQuery({
   args: {},
   handler: (ctx, args) => repos.listAvailableRepos(ctx, ctx.access, args),

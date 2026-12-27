@@ -3682,7 +3682,6 @@
         "key": "Esa clave de equipo ya está en uso.",
         "githubApp": "Este despliegue ya tiene una GitHub App configurada.",
         "githubInstallation": "Esta instalación de GitHub ya está conectada a otro espacio de trabajo.",
-        "githubWorkspaceInstallation": "Este espacio de trabajo ya tiene una instalación de GitHub. Desconéctala primero.",
         "githubAccount": "Esta cuenta de GitHub ya está vinculada a otro miembro.",
         "githubRepo": "Este repositorio ya está vinculado al equipo."
       }
