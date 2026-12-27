@@ -4,8 +4,8 @@
   "include-component-in-tag": true,
   "include-v-in-tag": true,
   "draft-pull-request": true,
-  "pull-request-title-pattern": "release(desktop): build and release Desktop Tauri v${version}",
-  "pull-request-header": "Desktop app release for macOS (Apple Silicon and Intel). Merging this PR cuts tag desktop-tauri-v<version>, creates a draft GitHub Release, and runs verify -> verify:rust -> signed and notarized macOS builds with updater artifacts. Mark Ready for Review first so pr-validation.yml runs; publish the resulting draft release to update the auto-updater feed.",
+  "pull-request-title-pattern": "release(desktop): build macOS desktop app v${version}",
+  "pull-request-header": "Desktop app release for macOS (Apple Silicon and Intel). It does not deploy the web app or Convex. Merging this PR cuts tag desktop-tauri-v<version>, creates a draft GitHub Release, and runs verify -> verify:rust -> signed and notarized macOS builds with updater artifacts. Mark Ready for Review first so pr-validation.yml runs; publish the resulting draft release to update the auto-updater feed.",
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
     { "type": "fix", "section": "Bug Fixes" },

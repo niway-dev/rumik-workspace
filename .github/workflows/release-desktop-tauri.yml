@@ -1,4 +1,4 @@
-name: Release Desktop (Tauri)
+name: Release desktop app (macOS)
 
 # Maintains an independent release-please draft PR for `apps/desktop-tauri`
 # (tag `desktop-tauri-v<version>`, keeping package.json, tauri.conf.json and
@@ -87,7 +87,7 @@ permissions:
 
 jobs:
   release-please:
-    name: Release PR and tag (Desktop Tauri)
+    name: Release PR and tag (desktop app)
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
