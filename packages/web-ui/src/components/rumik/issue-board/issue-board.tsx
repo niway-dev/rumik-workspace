@@ -705,7 +705,6 @@ export function IssueBoard({
           ...status,
           ...(menu?.movesFocus === true ? { movesFocus: true } : {}),
           block: moveBlock?.(item) ?? status.block ?? null,
-          // Board Status goes through the card move so a manual view keeps a fresh rank.
           onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
           ...(menu?.extra === undefined ? {} : { extra: menu.extra }),
         },
