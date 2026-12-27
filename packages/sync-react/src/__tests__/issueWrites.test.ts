@@ -32,6 +32,7 @@ const baseCreateValues = (overrides: Partial<IssueCreateValues> = {}): IssueCrea
   labelIds: ["l1"],
   projectId: null,
   sprintId: null,
+  parentIssueId: null,
   descriptionJson: null,
   ...overrides,
 });
@@ -161,6 +162,18 @@ describe("createIssueWrites", () => {
       expect(call.optimistic!.data).not.toHaveProperty("descriptionJson");
     });
 
+    it("sends parentIssueId and keeps it on the optimistic row", async () => {
+      const h = makeHarness();
+      const writes = h.build();
+
+      const result = await writes.create(baseCreateValues({ parentIssueId: "i-parent" }));
+
+      expect(result).toEqual({ ok: true });
+      const call = h.engine.write.mock.calls[0]![0];
+      expect(call.args).toMatchObject({ parentIssueId: "i-parent" });
+      expect(call.optimistic!.data).toMatchObject({ parentIssueId: "i-parent" });
+    });
+
     it("omits null optional fields from args and optimistic row", async () => {
       const h = makeHarness();
       const writes = h.build();
@@ -172,10 +185,12 @@ describe("createIssueWrites", () => {
       expect(call.args).not.toHaveProperty("assigneeMemberId");
       expect(call.args).not.toHaveProperty("projectId");
       expect(call.args).not.toHaveProperty("sprintId");
+      expect(call.args).not.toHaveProperty("parentIssueId");
       expect(call.args).not.toHaveProperty("descriptionJson");
       expect(call.optimistic!.data).not.toHaveProperty("assigneeMemberId");
       expect(call.optimistic!.data).not.toHaveProperty("projectId");
       expect(call.optimistic!.data).not.toHaveProperty("sprintId");
+      expect(call.optimistic!.data).not.toHaveProperty("parentIssueId");
       expect(call.optimistic!.data).not.toHaveProperty("descriptionJson");
     });
 
@@ -232,7 +247,11 @@ describe("createIssueWrites", () => {
       const writes = h.build();
 
       const result = await writes.createDraft(
-        baseCreateValues({ projectId: "p1", descriptionJson: '{"type":"doc"}' }),
+        baseCreateValues({
+          projectId: "p1",
+          parentIssueId: "i-parent",
+          descriptionJson: '{"type":"doc"}',
+        }),
       );
 
       expect(result).toEqual({ ok: true });
@@ -249,6 +268,7 @@ describe("createIssueWrites", () => {
           priority: 2,
           labelIds: ["l1"],
           projectId: "p1",
+          parentIssueId: "i-parent",
           descriptionJson: '{"type":"doc"}',
         },
       });

@@ -57,6 +57,7 @@ import {
   IssueBoard,
   IssueCalendar,
   IssueContextMenu,
+  IssueDueDatePicker,
   IssueList as SharedIssueList,
   IssueRow,
   IssuesScreenLayout,
@@ -83,8 +84,11 @@ import {
   peekLabelChange,
   peekLabelOptions,
   peekPriorityOptions,
+  peekProjectOptions,
+  peekSprintOptions,
   peekStatusOptions,
   type BoardMove,
+  type NewIssueParent,
   type NewIssueValues,
   type SubIssue,
   useUiCopy,
@@ -401,10 +405,12 @@ export function TeamIssuesScreen({
   // only when the peeked issue then disappeared; a normal close changes `peekId` and ignores it.
   const [leftDraft, setLeftDraft] = useState<{ id: string; text: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [newIssue, setNewIssue] = useState<{ open: boolean; error: string | null }>({
-    open: false,
-    error: null,
-  });
+  const [newIssue, setNewIssue] = useState<{
+    open: boolean;
+    error: string | null;
+    parent: NewIssueParent | null;
+  }>({ open: false, error: null, parent: null });
+  const [datePicker, setDatePicker] = useState<{ issueId: string } | null>(null);
   // The status a board column or list section asked for with its `+`; `null` takes the team's default.
   const [newIssueStatusId, setNewIssueStatusId] = useState<string | null>(null);
   // The issue just created: it takes focus once the view shows it.
@@ -1037,6 +1043,9 @@ export function TeamIssuesScreen({
     onOpenTrash,
   });
 
+  const today = views.evalState.ctx.today;
+  const weekStartsOn = views.evalState.ctx.weekStartsOn;
+
   const rowActionsOf = (issueId: string): IssueActionsMenuProps => {
     const row = (allIssues ?? []).find((entry) => entry.id === issueId);
     const item =
@@ -1062,6 +1071,14 @@ export function TeamIssuesScreen({
     const save = (patch: IssuePatch) => {
       if (item !== null) void change(item, patch, toastFailed);
     };
+    const createSubIssueReason =
+      reasons.properties ??
+      (item === null || item.issueKey === null || item.unsynced ? uiIssues.writes.syncing : null);
+    const projectId = item?.projectId ?? card?.projectId ?? null;
+    const sprintId = item?.sprintId ?? null;
+    const showSprint = peekSprints.length > 0 || sprintId !== null;
+    const dueDate = item?.dueDate ?? card?.dueDate ?? null;
+    const startDate = item?.startDate ?? card?.startDate ?? null;
     return {
       moveTargets: moveTargetsFrom(item?.teamId ?? teamId),
       onArchive: () => void removeIssue(item, "archive", toastFailed),
@@ -1104,8 +1121,44 @@ export function TeamIssuesScreen({
           onChange: (_value, _checked, next, labelBaseIds = baseLabelIds) =>
             save({ labelIds: peekLabelChange(labelBaseIds, teamLabels, next) }),
         },
+        project: {
+          options: peekProjectOptions(projects, projectId, uiIssues.peek),
+          value: projectId ?? "",
+          onChange: (next) => save({ projectId: next === "" ? null : next }),
+        },
+        ...(showSprint
+          ? {
+              sprint: {
+                options: peekSprintOptions(peekSprints, sprintId, uiIssues.peek),
+                value: sprintId ?? "",
+                onChange: (next) => save({ sprintId: next === "" ? null : next }),
+              },
+            }
+          : {}),
+        dueDate: {
+          dueDate,
+          startDate,
+          today,
+          locale: uiLocale,
+          onChange: (patch) => save(patch),
+          onPickDate: () => {
+            if (item === null) return;
+            setDatePicker({ issueId: item.id });
+          },
+        },
       },
       propertiesBlock: reasons.properties,
+      onCreateSubIssue: () => {
+        if (item === null || item.issueKey === null || createSubIssueReason !== null) return;
+        setNewIssueStatusId(null);
+        setNewIssue({
+          open: true,
+          error: null,
+          parent: { id: item.id, key: item.issueKey, title: item.title },
+        });
+      },
+      createSubIssueDisabled: createSubIssueReason !== null,
+      createSubIssueDisabledReason: createSubIssueReason,
       labels: issueActionLabels(tPeek),
       selection: bulk.menuOf(issueId) ?? undefined,
     };
@@ -1132,7 +1185,7 @@ export function TeamIssuesScreen({
   const openNewIssue = (statusId?: string) => {
     if (!canCreate) return;
     setNewIssueStatusId(statusId ?? null);
-    setNewIssue({ open: true, error: null });
+    setNewIssue({ open: true, error: null, parent: null });
   };
   // A ticket a note proposed waits in memory for this team's screen; taking it opens the dialog
   // with the text filled in. Nothing is created until the member presses Create.
@@ -1144,7 +1197,7 @@ export function TeamIssuesScreen({
       if (value === null) return;
       setNotePrefill(value);
       setNewIssueStatusId(null);
-      setNewIssue({ open: true, error: null });
+      setNewIssue({ open: true, error: null, parent: null });
     };
     take();
     return onTicketPrefill(take);
@@ -1631,7 +1684,11 @@ export function TeamIssuesScreen({
         open={newIssue.open}
         onOpenChange={(open) => {
           if (!open) setNotePrefill(null);
-          setNewIssue({ open, error: null });
+          setNewIssue((prev) => ({
+            open,
+            error: null,
+            parent: open ? prev.parent : null,
+          }));
         }}
         {...(notePrefill === null
           ? {}
@@ -1643,6 +1700,7 @@ export function TeamIssuesScreen({
               },
             })}
         teamName={teamName}
+        {...(newIssue.parent === null ? {} : { parent: newIssue.parent })}
         {...(newIssueSprint === null ? {} : { sprint: newIssueSprint })}
         {...(typeof team?.data.key === "string" ? { teamKey: team.data.key } : {})}
         statuses={newIssueStatuses}
@@ -1664,6 +1722,29 @@ export function TeamIssuesScreen({
           setCreatedId(issueId);
         }}
       />
+      {(() => {
+        if (datePicker === null) return null;
+        const row = (allIssues ?? []).find((entry) => entry.id === datePicker.issueId);
+        const item =
+          row === undefined || !isLive(row)
+            ? null
+            : withDraftedPatch(toItemView(row, workspace, ctx), mergeOps(updateOps, row.id), ctx);
+        return (
+          <IssueDueDatePicker
+            issueId={datePicker.issueId}
+            dueDate={item?.dueDate ?? null}
+            startDate={item?.startDate ?? null}
+            today={today}
+            weekStartsOn={weekStartsOn}
+            locale={uiLocale}
+            onChange={(patch) => {
+              if (item === null) return;
+              void change(item, patch, toastFailed);
+            }}
+            onClose={() => setDatePicker(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

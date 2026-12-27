@@ -215,7 +215,7 @@ export type IssuesScreenContentProps = {
 const FOCUS_ISSUE_TIMEOUT_MS = 1000;
 
 /** The card, row title or calendar chip of an issue. */
-function issueElement(root: HTMLElement | null, issueId: string): HTMLElement | null {
+export function issueElement(root: HTMLElement | null, issueId: string): HTMLElement | null {
   // The id can be the raw `?peek=` of the URL: quoted, so it cannot break the selector.
   const id = JSON.stringify(issueId);
   return (

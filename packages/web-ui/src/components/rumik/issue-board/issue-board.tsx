@@ -192,6 +192,7 @@ export function IssueBoard({
   const ui = useUiCopy().issues;
   const copy = ui.board;
   const propertyCopy = ui.peek;
+  const dueDateCopy = ui.dates;
   const menuText = useIssueMenuText();
   const helpId = useId();
   const boardRef = useRef<HTMLDivElement>(null);
@@ -729,7 +730,7 @@ export function IssueBoard({
     return issueMenuEntries(
       props,
       { ...menuText, ...actions.labels },
-      { propertyCopy, labelsBase },
+      { propertyCopy, dueDateCopy, labelsBase },
     );
   };
 

@@ -35,6 +35,7 @@ export type IssueCreateValues = {
   labelIds: string[];
   projectId: string | null;
   sprintId: string | null;
+  parentIssueId?: string | null;
   descriptionJson: string | null;
 };
 
@@ -150,6 +151,7 @@ function toCreateIssueInput(teamId: string, values: IssueCreateValues): CreateIs
     ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
     ...(values.projectId === null ? {} : { projectId: values.projectId }),
     ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
+    ...(values.parentIssueId == null ? {} : { parentIssueId: values.parentIssueId }),
     ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
   };
 }

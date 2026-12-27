@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
   TEAM_ID,
@@ -64,6 +64,13 @@ const openRowMenu = async (title = "Sign out") => {
   return screen.findByRole("menu");
 };
 
+const openRowMenuFor = async (issueId: string) => {
+  const selector = `[data-board-card="${issueId}"], [data-issue-row="${issueId}"] [data-issue-title]`;
+  await waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+  fireEvent.contextMenu(document.querySelector(selector)!);
+  return screen.findByRole("menu");
+};
+
 const openSubmenu = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   const trigger = await screen.findByRole("menuitem", { name });
   trigger.focus();
@@ -88,6 +95,47 @@ async function seedProperties() {
       row("labels", "l2", "ws", { name: "Docs", color: "#3e63dd" }),
       row("members", "m1", "ws", { displayName: "Ada Lovelace", status: "active" }),
       row("members", "m2", "ws", { displayName: "Grace Hopper", status: "active" }),
+    ],
+    deletes: [],
+  });
+  return store;
+}
+
+async function seedPlanning() {
+  const store = await seedProperties();
+  await store.applyBatch({
+    upserts: [
+      row("projects", "p1", "ws", { name: "Launch" }),
+      row("projects", "p2", "ws", { name: "Docs" }),
+      row("sprints", "sp1", TEAM_SCOPE, {
+        teamId: TEAM_ID,
+        number: 1,
+        startsOn: "2026-12-01",
+        endsOn: "2026-12-31",
+      }),
+      row("sprints", "sp2", TEAM_SCOPE, {
+        teamId: TEAM_ID,
+        number: 2,
+        startsOn: "2026-11-01",
+        endsOn: "2026-11-14",
+        closedAt: 5,
+      }),
+      issueRow("i2", 2, {
+        title: "Sign out",
+        sortKey: "a1",
+        labelIds: ["l9"],
+        projectId: "p1",
+        sprintId: "sp1",
+        startDate: "2026-12-10",
+        dueDate: "2026-12-20",
+      }),
+      issueRow("i1", 1, {
+        title: "Sign in",
+        sortKey: "a0",
+        startDate: "2026-12-24",
+        dueDate: "2026-12-28",
+      }),
+      issueRow("i3", null, { title: "Unsynced one", sortKey: "a3" }),
     ],
     deletes: [],
   });
@@ -149,7 +197,7 @@ describe.each(["list", "board"] as const)("right-click menu on the web %s", (lay
 
     await openRowMenu();
 
-    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+    for (const name of ["Status", "Priority", "Assignee", "Labels", "Project", "Due date"]) {
       expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
       expect(screen.getByRole("menuitem", { name })).toHaveAccessibleDescription(
         "You are not in this team.",
@@ -208,6 +256,191 @@ describe.each(["list", "board"] as const)("issue property menus on the web %s", 
     expect(
       (engine.write.mock.calls[1]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
     ).toEqual({ assigneeMemberId: "m2" });
+  });
+});
+
+describe("issue planning menus on the web", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("clears Project and Sprint through the same builder", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf("list"), await seedPlanning());
+    await openRowMenu();
+    await openSubmenu(user, "Project");
+    expect(await screen.findByRole("menuitemradio", { name: "Launch" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitemradio", { name: "No project" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(
+      (engine.write.mock.calls[0]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ projectId: null });
+
+    await openRowMenu();
+    await openSubmenu(user, "Sprint");
+    expect(await screen.findByRole("menuitemradio", { name: "Sprint 1" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.queryByRole("menuitemradio", { name: "Sprint 2" })).toBeNull();
+    await user.click(screen.getByRole("menuitemradio", { name: "No sprint" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    expect(
+      (engine.write.mock.calls[1]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ sprintId: null });
+  });
+
+  it("runs due date presets with and without a start date, and removes the due date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 16, 12));
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf("list"), await seedPlanning());
+
+    await openRowMenuFor("i2");
+    await openSubmenu(user, "Due date");
+    await user.click(await screen.findByRole("menuitem", { name: "Today" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    const first = engine.write.mock.calls[0]![0] as {
+      args: { patch: Record<string, unknown> };
+      optimistic: { data: Record<string, unknown> };
+    };
+    expect(first.args.patch).toEqual({ dueDate: "2026-12-16" });
+    expect(first.optimistic.data.dueDate).toBe("2026-12-16");
+
+    await openRowMenuFor("i1");
+    await openSubmenu(user, "Due date");
+    await user.click(await screen.findByRole("menuitem", { name: "Today" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    expect(
+      (engine.write.mock.calls[1]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ dueDate: "2026-12-16", startDate: "2026-12-12" });
+
+    await openRowMenuFor("i2");
+    await openSubmenu(user, "Due date");
+    await user.click(await screen.findByRole("menuitem", { name: "Remove due date" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(3));
+    const removed = engine.write.mock.calls[2]![0] as {
+      args: { patch: Record<string, unknown> };
+      optimistic: { data: Record<string, unknown> };
+    };
+    expect(removed.args.patch).toEqual({ dueDate: null });
+    expect(removed.optimistic.data).not.toHaveProperty("dueDate");
+  });
+
+  it("opens the date picker anchored to the row after the menu closes and saves the picked day", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf("list"), await seedPlanning());
+    await openRowMenuFor("i2");
+    await openSubmenu(user, "Due date");
+    await user.click(await screen.findByRole("menuitem", { name: "Pick a date" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(await screen.findByRole("grid")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /December 22nd, 2026/ }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(
+      (engine.write.mock.calls[0]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ dueDate: "2026-12-22" });
+  });
+
+  it("opens the date picker from a board card and saves the picked day", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf("board"), await seedPlanning());
+    await openRowMenuFor("i2");
+    await openSubmenu(user, "Due date");
+    await user.click(await screen.findByRole("menuitem", { name: "Pick a date" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(await screen.findByRole("grid")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /December 22nd, 2026/ }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(
+      (engine.write.mock.calls[0]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ dueDate: "2026-12-22" });
+  });
+
+  it("starts a sub-issue in the team's default status, not the first column", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(
+      <TeamIssues
+        workspaceId="w1"
+        team={{ ...team, defaultStatusId: "s2" }}
+        isAdmin={false}
+        layout="list"
+        peek="NIW-1"
+        onSearchChange={onSearchChange}
+        onOpenIssue={() => {}}
+        onLeave={vi.fn()}
+      />,
+      await seedPlanning(),
+    );
+    await openRowMenuFor("i2");
+    await user.click(screen.getByRole("menuitem", { name: "Create sub-issue" }));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: /^Status:/ })).toHaveAccessibleName(
+      "Status: Done",
+    );
+    await user.type(within(dialog).getByLabelText("Title"), "Child");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect((engine.write.mock.calls[0]![0] as { args: { statusId?: string } }).args.statusId).toBe(
+      "s2",
+    );
+  });
+
+  it("opens Create sub-issue with the parent and sends parentIssueId, then resets for a normal issue", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf("list"), await seedPlanning());
+    await openRowMenuFor("i2");
+    await user.click(screen.getByRole("menuitem", { name: "Create sub-issue" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByText("Sub-issue of NIW-2")).toBeVisible();
+    expect(within(dialog).getByText("Sign out")).toBeVisible();
+    await waitFor(() => expect(within(dialog).getByLabelText("Title")).toHaveFocus());
+    await user.type(within(dialog).getByLabelText("Title"), "Child of sign out");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    const created = engine.write.mock.calls[0]![0] as {
+      fn: string;
+      args: Record<string, unknown>;
+      optimistic: { data: Record<string, unknown> };
+    };
+    expect(created.fn).toBe("issues:createIssue");
+    expect(created.args).toMatchObject({ parentIssueId: "i2" });
+    expect(created.optimistic.data).toMatchObject({ parentIssueId: "i2" });
+
+    await user.click(await screen.findByRole("button", { name: /new issue/i }));
+    const secondDialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(secondDialog).queryByText(/Sub-issue of/)).not.toBeInTheDocument();
+    await user.type(within(secondDialog).getByLabelText("Title"), "Normal issue");
+    await user.click(within(secondDialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    const normal = engine.write.mock.calls[1]![0] as { args: Record<string, unknown> };
+    expect(normal.args).not.toHaveProperty("parentIssueId");
+  });
+
+  it("clears the parent when a sub-issue dialog is closed without creating", async () => {
+    const user = userEvent.setup();
+    renderInSync(screenOf("list"), await seedPlanning());
+    await openRowMenuFor("i2");
+    await user.click(screen.getByRole("menuitem", { name: "Create sub-issue" }));
+    await screen.findByRole("dialog", { name: /New issue/ });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(await screen.findByRole("button", { name: /new issue/i }));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).queryByText(/Sub-issue of/)).not.toBeInTheDocument();
+  });
+
+  it("disables Create sub-issue for an unsynced parent with the syncing reason", async () => {
+    renderInSync(screenOf("list"), await seedPlanning());
+    await openRowMenu("Unsynced one");
+    const entry = screen.getByRole("menuitem", { name: "Create sub-issue" });
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveAccessibleDescription("This issue is still syncing. Try again shortly.");
   });
 });
 

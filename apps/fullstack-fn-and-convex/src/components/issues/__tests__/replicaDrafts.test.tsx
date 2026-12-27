@@ -252,7 +252,15 @@ describe("web private drafts through the replica (AC16)", () => {
     renderInSync(<TeamIssues {...props} peek={undefined} />, store);
 
     fireEvent.contextMenu(await screen.findByText("Plan the migration"));
-    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+    for (const name of [
+      "Status",
+      "Priority",
+      "Assignee",
+      "Labels",
+      "Project",
+      "Due date",
+      "Create sub-issue",
+    ]) {
       const item = await screen.findByRole("menuitem", { name });
       expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAccessibleDescription(
@@ -316,7 +324,15 @@ describe("web private drafts through the replica (AC16)", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     fireEvent.contextMenu(await screen.findByText("Still syncing"));
-    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+    for (const name of [
+      "Status",
+      "Priority",
+      "Assignee",
+      "Labels",
+      "Project",
+      "Due date",
+      "Create sub-issue",
+    ]) {
       const item = await screen.findByRole("menuitem", { name });
       expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAccessibleDescription("This issue is still syncing.");
@@ -352,6 +368,71 @@ describe("web private drafts through the replica (AC16)", () => {
     expect(screen.getByRole("menuitemradio", { name: "No priority" })).toHaveAttribute(
       "aria-checked",
       "false",
+    );
+  });
+
+  it("marks drafted Project and Sprint and reads a drafted due date in the row menu", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Before" })], USER_SCOPE);
+    await store.applyBatch({
+      upserts: [
+        row("projects", "p1", "ws", { name: "Launch" }),
+        row("projects", "p2", "ws", { name: "Docs" }),
+        row("sprints", "sp1", TEAM_SCOPE, {
+          teamId: TEAM_ID,
+          number: 14,
+          startsOn: "2026-12-01",
+          endsOn: "2026-12-31",
+        }),
+        row("sprints", "sp2", TEAM_SCOPE, {
+          teamId: TEAM_ID,
+          number: 15,
+          startsOn: "2027-01-01",
+          endsOn: "2027-01-15",
+        }),
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "update",
+          targetId: "i1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { projectId: "p2", sprintId: "sp2", dueDate: "2026-12-25" },
+        }),
+      ],
+      deletes: [],
+    });
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+    fireEvent.contextMenu(await screen.findByText("Before"));
+
+    const project = await screen.findByRole("menuitem", { name: "Project" });
+    project.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitemradio", { name: "Docs" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}");
+
+    fireEvent.contextMenu(await screen.findByText("Before"));
+    const sprint = await screen.findByRole("menuitem", { name: "Sprint" });
+    sprint.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitemradio", { name: "Sprint 15" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}");
+
+    fireEvent.contextMenu(await screen.findByText("Before"));
+    const due = await screen.findByRole("menuitem", { name: "Due date" });
+    due.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitem", { name: "Remove due date" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
   });
 

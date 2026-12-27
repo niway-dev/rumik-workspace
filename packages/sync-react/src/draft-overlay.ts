@@ -271,6 +271,7 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
   );
   relevant.sort((a, b) => a.seq - b.seq);
   const drafts: BoardItem[] = [];
+  const draftParentIds = new Map<string, string>();
   const createdIds = new Set<string>();
   const touchedIds = new Set<string>();
   const updatePatches = new Map<string, Record<string, unknown>>();
@@ -280,6 +281,10 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
       createdIds.add(op.targetId);
       const patch = op.patch;
       const statusId = typeof patch.statusId === "string" ? patch.statusId : fallback.id;
+      const parentIssueId = typeof patch.parentIssueId === "string" ? patch.parentIssueId : null;
+      if (parentIssueId !== null && parentIssueId !== op.targetId) {
+        draftParentIds.set(op.targetId, parentIssueId);
+      }
       drafts.push(
         toItem(
           lookups,
@@ -349,6 +354,11 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
   });
   // The relations are read from the overlaid rows, so a drafted status or parent shows at once.
   const byId = new Map(overlay.map((entry) => [entry.item.id, entry.item]));
+  const draftItems = drafts.map((item) => {
+    const parentId = draftParentIds.get(item.id);
+    const parent = parentId === undefined || parentId === item.id ? undefined : byId.get(parentId);
+    return parent === undefined ? item : { ...item, parentName: parent.title };
+  });
   const projectsById = new Map((input.projects ?? []).map((row) => [row.id, row]));
   const progress = new Map<string, { done: number; total: number }>();
   for (const { item, parentIssueId } of overlay) {
@@ -375,7 +385,7 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
   return statuses.map((status) => ({
     status,
     items: [
-      ...drafts.filter((item) => item.statusId === status.id),
+      ...draftItems.filter((item) => item.statusId === status.id),
       ...live.filter((item) => item.statusId === status.id),
     ],
   }));

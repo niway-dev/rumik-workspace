@@ -156,6 +156,7 @@ export const ISSUES_COPY = {
     descriptionTooLong:
       "This description is too long for a private draft (64 KB). Shorten it, or turn off Save to private draft to create the issue now.",
     heading: "New issue",
+    subIssueOf: msg("Sub-issue of {key}"),
     reset: "Reset properties",
   },
   toolbar: {
@@ -303,6 +304,8 @@ export const ISSUES_COPY = {
     tomorrow: "Tomorrow",
     nextWeek: "Next week",
     quickPicks: "Quick picks",
+    pickDate: "Pick a date",
+    removeDueDate: "Remove due date",
     clear: "Clear",
     startDate: "Start date",
     start: "Start",
@@ -373,6 +376,7 @@ export const ISSUES_COPY = {
     copyLink: "Copy link",
     copyId: "Copy ID",
     copyBranch: "Copy branch name",
+    createSubIssue: "Create sub-issue",
   },
   comments: {
     title: "Comments",
