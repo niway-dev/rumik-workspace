@@ -657,23 +657,69 @@ describe("AC6: install callback and confirmFlow", () => {
     ).toBe("OK");
   });
 
-  it("a workspace holds one installation: a second, different one is refused", async () => {
+  it("a workspace holds several accounts: each keeps its repositories, status and disconnect", async () => {
     const h = await seed();
     deployment();
     envApp();
+    const w = { workspaceId: h.workspaceId };
+    const connect = async (id: number) => {
+      const state = await callback(
+        h.t,
+        await ownerInstall(h),
+        `installation_id=${id}&setup_action=install`,
+      );
+      await h.olivia.mutation(api.github.confirmFlow, { ...w, state });
+      await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    };
     stubGitHub(...installRoutes(1001));
-    let first = await ownerInstall(h);
-    first = await callback(h.t, first);
-    await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state: first });
+    await connect(1001);
+    const other = installRoutes(2002, "octocat", "User").filter((_, i, all) => i < all.length - 1);
+    const otherRepos = when("GET", "/installation/repositories", {
+      repositories: [{ id: 77, full_name: "octocat/notes", default_branch: "main", private: true }],
+    });
+    stubGitHub(...other, otherRepos);
+    await connect(2002);
 
-    stubGitHub(...installRoutes(2002, "other-org"));
-    let second = await ownerInstall(h);
-    second = await callback(h.t, second, "installation_id=2002&setup_action=install");
+    const status = await h.olivia.query(api.github.getSetupStatus, w);
+    expect(status.installations.map((i) => i.accountLogin)).toEqual(["acme", "octocat"]);
+    expect(status.installation?.accountLogin).toBe("acme");
+    const names = async () =>
+      (await h.carol.query(api.github.listAvailableRepos, w)).map((r) => r.repoFullName);
+    expect(await names()).toEqual(["acme/api", "acme/web", "octocat/notes"]);
+
+    for (const repoExternalId of ["42", "77"]) {
+      await h.carol.mutation(api.github.linkRepo, { ...w, teamId: h.s.teamA, repoExternalId });
+    }
+
+    // Re-confirming an account it holds updates that row instead of adding one.
+    await connect(2002);
+    expect((await h.olivia.query(api.github.getSetupStatus, w)).installations).toHaveLength(2);
+
+    expect(await codeOf(h.olivia.mutation(api.github.disconnectInstallation, w))).toBe(
+      "VALIDATION",
+    );
     expect(
       await codeOf(
-        h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state: second }),
+        h.olivia.mutation(api.github.disconnectInstallation, { ...w, installationId: "9999" }),
       ),
-    ).toBe("CONFLICT");
+    ).toBe("NOT_FOUND");
+    await h.olivia.mutation(api.github.disconnectInstallation, { ...w, installationId: "1001" });
+    expect(await names()).toEqual(["octocat/notes"]);
+    const links = await h.carol.query(api.github.listRepoLinks, { ...w, teamId: h.s.teamA });
+    expect(links.map((l) => l.repoFullName)).toEqual(["octocat/notes"]);
+  });
+
+  it("Rumik Cloud refuses the Manifest Flow even with the flag on", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true", RUMIK_INSTANCE_MODE: "cloud" });
+    const w = { workspaceId: h.workspaceId };
+    expect(await h.olivia.query(api.github.getSetupStatus, w)).toMatchObject({
+      instanceMode: "cloud",
+      manifestSetupAllowed: false,
+    });
+    expect(
+      await codeOf(h.olivia.mutation(api.github.startManifestSetup, { ...w, returnPath: RETURN })),
+    ).toBe("FORBIDDEN");
   });
 
   it("disconnectInstallation is owner only, drops the cache and archives the links", async () => {

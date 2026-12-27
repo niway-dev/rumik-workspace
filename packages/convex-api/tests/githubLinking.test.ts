@@ -1440,22 +1440,45 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     expect(cursor?.lastDeliveryId).toBe("9007199254740993");
   });
 
-  it("the daily refresh tracks quota per installation instead of sharing one counter", async () => {
-    const h = await twoOpenPullRequests();
-    await h.t.run((ctx) =>
-      ctx.db.insert("githubInstallations", {
-        id: newLogicalId(),
+  /** Installation 2002 in the same workspace, with one repository in its cache. */
+  const addSecondInstallation = (h: Awaited<ReturnType<typeof seed>>, repoExternalId: string) =>
+    h.t.run(async (ctx) => {
+      const id = newLogicalId();
+      const now = Date.now();
+      await ctx.db.insert("githubInstallations", {
+        id,
         workspaceId: h.s.workspaceId,
         provider: "github",
         installationId: "2002",
-        accountLogin: "acme",
+        accountLogin: "other",
         accountType: "Organization",
         status: "active",
         installedByMemberId: h.s.olivia.memberId,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      }),
-    );
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert("installationRepos", {
+        workspaceId: h.s.workspaceId,
+        installationLogicalId: id,
+        repoExternalId,
+        repoFullName: "other/repo",
+        defaultBranch: "main",
+        isPrivate: true,
+        syncedAt: now,
+      });
+    });
+
+  it("the daily refresh reads a pull request only through the account that holds its repository", async () => {
+    const h = await twoOpenPullRequests();
+    await addSecondInstallation(h, "555");
+    await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
+    expect(pullFetches()).toBe(2);
+    expect(requests).not.toContain("POST /app/installations/2002/access_tokens");
+  });
+
+  it("the daily refresh tracks quota per installation instead of sharing one counter", async () => {
+    const h = await twoOpenPullRequests();
+    await addSecondInstallation(h, String(REPO_ID));
     // Installation 1001's first successful read reports a low quota: only its own remaining
     // pull requests are skipped; installation 2002 still refreshes both.
     world.remainingByToken.set("Bearer ghs_token_1", "10");
@@ -1468,20 +1491,7 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     const a = await createIssue(h, "A");
     putPr(makePr(7, { title: `${a.key} work` }));
     await process(h, 7);
-    await h.t.run((ctx) =>
-      ctx.db.insert("githubInstallations", {
-        id: newLogicalId(),
-        workspaceId: h.s.workspaceId,
-        provider: "github",
-        installationId: "2002",
-        accountLogin: "acme",
-        accountType: "Organization",
-        status: "active",
-        installedByMemberId: h.s.olivia.memberId,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      }),
-    );
+    await addSecondInstallation(h, String(REPO_ID));
     putPr(
       makePr(7, {
         title: `${a.key} work`,

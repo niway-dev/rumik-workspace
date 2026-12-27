@@ -197,7 +197,7 @@ function TeamGitHubLinks({ workspaceId, slug, isAdmin }: Omit<Props, "isOwner">)
   );
 }
 
-/** Settings → Integrations: the GitHub App's state, the Manifest Flow, and this workspace's installation. */
+/** Settings → Integrations: the GitHub App's state, the Manifest Flow (self-hosted only), and this workspace's connected accounts. */
 export function IntegrationsSettings({ workspaceId, slug, isOwner, isAdmin }: Props) {
   const status = useQuery(convexQuery(api.github.getSetupStatus, { workspaceId }));
   const startManifest = useMutation(api.github.startManifestSetup);
@@ -222,13 +222,18 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner, isAdmin }: Pr
     );
   }
   if (data === undefined) return null;
-  const installation = data.installation;
+  const hasInstallation = data.installations.length > 0;
+  const isCloud = data.instanceMode === "cloud";
   const appLink = isSafePullRequestUrl(data.appHtmlUrl ?? undefined) ? data.appHtmlUrl : null;
 
   return (
     <SettingsGroup title="GitHub" scope="workspace">
       <SettingsRow settingId="github-app" label={appText.label} hint={appText.hint}>
-        {data.problem === "PARTIAL_ENV_CONFIG" ? (
+        {isCloud ? (
+          data.configured ? null : (
+            <Chip>Unavailable</Chip>
+          )
+        ) : data.problem === "PARTIAL_ENV_CONFIG" ? (
           <Chip>Half set up</Chip>
         ) : data.configured ? (
           <>
@@ -246,7 +251,14 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner, isAdmin }: Pr
         )}
       </SettingsRow>
 
-      {data.problem === "PARTIAL_ENV_CONFIG" ? (
+      {isCloud && !data.configured ? (
+        <div {...stylex.props(styles.block)}>
+          <p {...stylex.props(styles.body)}>
+            GitHub is not available on Rumik Cloud right now. Try again later; branch names keep
+            working without it.
+          </p>
+        </div>
+      ) : data.problem === "PARTIAL_ENV_CONFIG" ? (
         <div {...stylex.props(styles.block)}>
           <p {...stylex.props(styles.body)}>
             The deployment sets only some of the GitHub App variables, so the integration is off. An
@@ -262,45 +274,24 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner, isAdmin }: Pr
           </details>
         </div>
       ) : data.configured ? (
-        <SettingsRow
-          label="Installation"
-          hint={
-            installation === null ? (
-              <>
-                The App is not installed for this workspace yet.
-                {isOwner ? null : (
-                  <span {...stylex.props(styles.statusMessage)}>
-                    Only the workspace owner can install it.
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                {installation.accountLogin} ·{" "}
-                {installation.accountType === "Organization" ? "Organization" : "Personal account"}
-                {installation.statusMessage === null ? null : (
-                  <span {...stylex.props(styles.statusMessage)}>{installation.statusMessage}</span>
-                )}
-              </>
-            )
-          }
-        >
-          {installation === null ? (
-            isOwner ? (
-              <Button
-                size="sm"
-                onClick={() =>
-                  void attempt(async () => {
-                    const { installUrl } = await startInstall({ workspaceId, returnPath });
-                    goToGitHub(installUrl);
-                  })
-                }
-              >
-                Install on GitHub
-              </Button>
-            ) : null
-          ) : (
-            <>
+        <>
+          {data.installations.map((installation) => (
+            <SettingsRow
+              key={installation.installationId}
+              label={installation.accountLogin}
+              hint={
+                <>
+                  {installation.accountType === "Organization"
+                    ? "Organization"
+                    : "Personal account"}
+                  {installation.statusMessage === null ? null : (
+                    <span {...stylex.props(styles.statusMessage)}>
+                      {installation.statusMessage}
+                    </span>
+                  )}
+                </>
+              }
+            >
               <Chip dotColor={STATUS_DOT[installation.status]}>
                 {STATUS_LABEL[installation.status]}
               </Chip>
@@ -308,19 +299,50 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner, isAdmin }: Pr
                 <Button
                   variant="outline"
                   size="sm"
+                  aria-label={`Disconnect ${installation.accountLogin}`}
                   onClick={() =>
                     void attempt(async () => {
-                      await disconnect({ workspaceId });
-                      toast.success("GitHub disconnected");
+                      await disconnect({
+                        workspaceId,
+                        installationId: installation.installationId,
+                      });
+                      toast.success(`${installation.accountLogin} disconnected`);
                     })
                   }
                 >
                   Disconnect
                 </Button>
               ) : null}
-            </>
+            </SettingsRow>
+          ))}
+          {hasInstallation && !isOwner ? null : (
+            <SettingsRow
+              label={hasInstallation ? "Another GitHub account" : "GitHub account"}
+              hint={
+                hasInstallation
+                  ? "Add another organization or your personal account."
+                  : isOwner
+                    ? "Choose an organization or your personal account, then the repositories Rumik can read."
+                    : "No GitHub account is connected yet. Only the workspace owner can connect one."
+              }
+            >
+              {isOwner ? (
+                <Button
+                  variant={hasInstallation ? "outline" : "default"}
+                  size="sm"
+                  onClick={() =>
+                    void attempt(async () => {
+                      const { installUrl } = await startInstall({ workspaceId, returnPath });
+                      goToGitHub(installUrl);
+                    })
+                  }
+                >
+                  {hasInstallation ? "Connect another account" : "Connect GitHub"}
+                </Button>
+              ) : null}
+            </SettingsRow>
           )}
-        </SettingsRow>
+        </>
       ) : data.manifestSetupAllowed ? (
         <div {...stylex.props(styles.block)}>
           <Muted>

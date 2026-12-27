@@ -1,10 +1,10 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import { internal } from "../_generated/api";
-import type { DataModel } from "../_generated/dataModel";
+import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { insertDefaultRules, teamHasHadRules } from "../lib/githubDefaultRules";
-import { currentInstallation } from "../lib/githubInstallations";
+import { liveInstallations } from "../lib/githubInstallations";
 import { rateLimit } from "../lib/rateLimits";
 import type { Access, Sys } from "../lib/guard";
 import { requireMemberActor, requireTeamManager } from "./access";
@@ -41,7 +41,7 @@ function requireRepoManager(access: Access): void {
 }
 
 /**
- * Asks GitHub for the installation's repositories again (the cache `linkRepo` validates against).
+ * Asks GitHub for every installation's repositories again (the cache `linkRepo` validates against).
  * Owner, admin or a team lead. The read runs in the background; the cache fills a moment later.
  */
 export async function refreshInstallationRepos(
@@ -51,29 +51,39 @@ export async function refreshInstallationRepos(
 ): Promise<null> {
   requireMemberActor(access);
   requireRepoManager(access);
-  const installation = await currentInstallation(ctx.db, access.workspaceId);
-  if (installation === null)
+  const installations = await liveInstallations(ctx.db, access.workspaceId);
+  if (installations.length === 0)
     throw appError("NOT_FOUND", "No GitHub installation in this workspace");
-  // Each re-read is a call against the App's GitHub quota: a burst of 5, then 10 an hour.
+  // Each re-read is a call against that installation's GitHub quota: a burst of 5, then 10 an hour.
+  // One that spent its budget is skipped; the call is refused only when all of them did.
   const now = Date.now();
-  const limit = await rateLimit(ctx.sys, {
-    name: "githubRepoRefresh",
-    key: installation.id,
-    throws: false,
-  });
-  if (!limit.ok) {
+  let scheduled = 0;
+  let retryAt = Number.POSITIVE_INFINITY;
+  for (const installation of installations) {
+    const limit = await rateLimit(ctx.sys, {
+      name: "githubRepoRefresh",
+      key: installation.id,
+      throws: false,
+    });
+    if (!limit.ok) {
+      retryAt = Math.min(retryAt, limit.retryAt ?? now);
+      continue;
+    }
+    await ctx.scheduler.runAfter(0, internal.githubActions.syncInstallationRepos, {
+      installationLogicalId: installation.id,
+    });
+    scheduled++;
+  }
+  if (scheduled === 0) {
     throw appError("RATE_LIMITED", "The repository list was refreshed too often; try again later", {
-      retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+      retryAfterMs: Math.max(0, retryAt - now),
     });
   }
-  await ctx.scheduler.runAfter(0, internal.githubActions.syncInstallationRepos, {
-    installationLogicalId: installation.id,
-  });
   return null;
 }
 
 /**
- * The repositories the workspace's installation can reach, from the cache (never a live GitHub
+ * The repositories the workspace's installations can reach, from the cache (never a live GitHub
  * call), by name. Owner, admin or a team lead: the list names private repositories.
  */
 export async function listAvailableRepos(
@@ -83,15 +93,21 @@ export async function listAvailableRepos(
 ): Promise<AvailableRepo[]> {
   requireMemberActor(access);
   requireRepoManager(access);
-  const installation = await currentInstallation(ctx.db, access.workspaceId);
-  if (installation === null) return [];
-  const rows = await ctx.sys.db
-    .query("installationRepos")
-    .withIndex("by_ws_installation", (q) =>
-      q.eq("workspaceId", access.workspaceId).eq("installationLogicalId", installation.id),
-    )
-    .collect();
-  return rows
+  // Keyed by repository: one moved between two connected accounts is briefly cached under both.
+  const rows = new Map<string, Doc<"installationRepos">>();
+  for (const installation of await liveInstallations(ctx.db, access.workspaceId)) {
+    const cached = await ctx.sys.db
+      .query("installationRepos")
+      .withIndex("by_ws_installation", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("installationLogicalId", installation.id),
+      )
+      .collect();
+    for (const row of cached) {
+      const known = rows.get(row.repoExternalId);
+      if (known === undefined || known.syncedAt < row.syncedAt) rows.set(row.repoExternalId, row);
+    }
+  }
+  return [...rows.values()]
     .map((row) => ({
       repoExternalId: row.repoExternalId,
       repoFullName: row.repoFullName,
@@ -104,7 +120,7 @@ export async function listAvailableRepos(
 
 /**
  * Links a repository to a team. Admin or the team's lead. The repository must be in the cache of
- * the workspace's own installation (so a repo id typed by hand cannot name someone else's), and
+ * one of the workspace's own installations (so a repo id typed by hand cannot name someone else's), and
  * one team links a repository once; one repository may serve several teams.
  */
 export async function linkRepo(
@@ -124,9 +140,10 @@ export async function linkRepo(
     throw appError("NOT_FOUND", "Team not found");
   }
   requireTeamManager(access, team.id);
-  const installation = await currentInstallation(ctx.db, access.workspaceId);
-  if (installation === null)
-    throw appError("NOT_FOUND", "No GitHub installation in this workspace");
+  const live = new Set(
+    (await liveInstallations(ctx.db, access.workspaceId)).map((installation) => installation.id),
+  );
+  if (live.size === 0) throw appError("NOT_FOUND", "No GitHub installation in this workspace");
   const cached = (
     await ctx.sys.db
       .query("installationRepos")
@@ -134,9 +151,11 @@ export async function linkRepo(
         q.eq("workspaceId", access.workspaceId).eq("repoExternalId", input.repoExternalId!),
       )
       .collect()
-  ).find((row) => row.installationLogicalId === installation.id);
+  )
+    .filter((row) => live.has(row.installationLogicalId))
+    .sort((a, b) => b.syncedAt - a.syncedAt)[0];
   if (cached === undefined) {
-    throw appError("VALIDATION", "This repository is not available to the GitHub installation", {
+    throw appError("VALIDATION", "This repository is not available to a connected GitHub account", {
       field: "repoExternalId",
     });
   }
@@ -157,7 +176,7 @@ export async function linkRepo(
     id,
     workspaceId: access.workspaceId,
     teamId: team.id,
-    installationLogicalId: installation.id,
+    installationLogicalId: cached.installationLogicalId,
     provider: "github",
     repoExternalId: cached.repoExternalId,
     repoFullName: cached.repoFullName,

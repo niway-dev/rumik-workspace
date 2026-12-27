@@ -585,6 +585,8 @@ describe("github:getSetupStatus", () => {
       appHtmlUrl: null,
       problem: null,
       manifestSetupAllowed: false,
+      instanceMode: "self-hosted",
+      installations: [],
       installation: null,
     });
   });

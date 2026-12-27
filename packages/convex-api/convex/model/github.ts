@@ -4,8 +4,8 @@ import { internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { GITHUB_APP_ENV_KEYS } from "../lib/githubCrypto";
-import { deploymentEnv } from "../lib/githubEnv";
-import { currentInstallation } from "../lib/githubInstallations";
+import { deploymentEnv, isCloudInstance } from "../lib/githubEnv";
+import { liveInstallations } from "../lib/githubInstallations";
 import {
   OAUTH_STATE_TTL_MS,
   buildManifest,
@@ -37,33 +37,39 @@ export type GitHubWriteCtx = {
   };
 };
 
+export type GitHubInstallationView = {
+  installationId: string;
+  accountLogin: string;
+  accountType: "Organization" | "User";
+  status: "active" | "suspended" | "degraded";
+  statusMessage: string | null;
+};
+
 export type GitHubSetupStatus = {
   configured: boolean;
+  /** `cloud`: the operators own the App, so the screens never show how to set one up. */
+  instanceMode: "cloud" | "self-hosted";
   /** Where the App's credentials come from; `null` when none are usable. */
   source: "env" | "manifest" | null;
   appSlug: string | null;
   appHtmlUrl: string | null;
   /**
-   * May this member start the Manifest Flow? The deployment flag, the owner role, the member's
+   * May this member start the Manifest Flow? Never on Rumik Cloud; the deployment flag, the owner role, the member's
    * address on the `INSTANCE_OPERATOR_EMAILS` list (when it is set) and the absence of any config:
    * the same gate `startManifestSetup` and `confirmFlow` enforce.
    */
   manifestSetupAllowed: boolean;
   /** Set when the environment is half-configured: the setup is refused until it is whole or empty. */
   problem: "PARTIAL_ENV_CONFIG" | null;
-  /** The workspace's current installation, or `null`. */
-  installation: {
-    installationId: string;
-    accountLogin: string;
-    accountType: "Organization" | "User";
-    status: "active" | "suspended" | "degraded";
-    statusMessage: string | null;
-  } | null;
+  /** The GitHub accounts this workspace connected, oldest first. */
+  installations: GitHubInstallationView[];
+  /** The first of `installations`, or `null`: released desktop apps read only this field. */
+  installation: GitHubInstallationView | null;
 };
 
 /**
  * What the Settings screen needs to show GitHub's state, never a secret: where the App's credentials
- * come from, whether the manifest setup may start, and this workspace's installation. Governance:
+ * come from, whether the manifest setup may start, and this workspace's installations. Governance:
  * any active member reads it, an agent never does. The stored config is read for its public fields
  * only (slug, URL); decrypting it is the webhook's and the client's job.
  */
@@ -113,30 +119,28 @@ export async function getSetupStatus(
     status = { configured: false, source: null, appSlug: null, appHtmlUrl: null, problem: null };
   }
 
-  const installations = await ctx.db
-    .query("githubInstallations")
-    .withIndex("by_ws", (q) => q.eq("workspaceId", access.workspaceId))
-    .collect();
-  const current = installations.find((row) => row.status !== "removed");
+  const installations = (await liveInstallations(ctx.db, access.workspaceId)).map(
+    (row): GitHubInstallationView => ({
+      installationId: row.installationId,
+      accountLogin: row.accountLogin,
+      accountType: row.accountType,
+      status: row.status as GitHubInstallationView["status"],
+      statusMessage: row.statusMessage ?? null,
+    }),
+  );
 
   return {
     ...status,
+    instanceMode: isCloudInstance() ? "cloud" : "self-hosted",
     manifestSetupAllowed:
+      !isCloudInstance() &&
       env.GITHUB_APP_MANIFEST_SETUP_ENABLED === "true" &&
       access.isOwner &&
       isOperatorAllowed(env.INSTANCE_OPERATOR_EMAILS, access.member.email) &&
       !status.configured &&
       status.problem === null,
-    installation:
-      current === undefined
-        ? null
-        : {
-            installationId: current.installationId,
-            accountLogin: current.accountLogin,
-            accountType: current.accountType,
-            status: current.status as "active" | "suspended" | "degraded",
-            statusMessage: current.statusMessage ?? null,
-          },
+    installations,
+    installation: installations[0] ?? null,
   };
 }
 
@@ -205,8 +209,11 @@ function requireReturnPath(value: unknown): string {
   return value;
 }
 
-/** The three checks every Manifest step repeats: the deployment flag, the operator list, the owner's address. */
+/** The checks every Manifest step repeats: not Rumik Cloud, the deployment flag, the operator list. */
 function requireManifestOperator(access: Access): void {
+  if (isCloudInstance()) {
+    throw appError("FORBIDDEN", "Rumik Cloud uses its own GitHub App");
+  }
   const env = deploymentEnv();
   if (env.GITHUB_APP_MANIFEST_SETUP_ENABLED !== "true") {
     throw appError("FORBIDDEN", "Manifest setup is disabled on this deployment");
@@ -422,9 +429,9 @@ export async function confirmFlow(
 
 /**
  * Binds the verified installation to the workspace. One GitHub installation belongs to one
- * workspace on the whole deployment (a `removed` row frees it), and a workspace holds one
- * installation at a time: re-running the install on the same one is an update, a different one is
- * refused until the first is disconnected. A new binding schedules the repository sync.
+ * workspace on the whole deployment (a `removed` row frees it), and a workspace may hold several,
+ * one per GitHub account: re-running the install on one it holds is an update, a different one is
+ * added beside it. Every confirmation schedules that installation's repository sync.
  */
 async function commitInstallation(
   ctx: GitHubWriteCtx,
@@ -444,14 +451,11 @@ async function commitInstallation(
       field: "githubInstallation",
     });
   }
-  const current = await currentInstallation(ctx.db, access.workspaceId);
-  if (current !== null && current.installationId !== installationId) {
-    throw appError("CONFLICT", "This workspace already has a GitHub installation.", {
-      field: "githubWorkspaceInstallation",
-    });
-  }
+  const current = (await liveInstallations(ctx.db, access.workspaceId)).find(
+    (row) => row.installationId === installationId,
+  );
   let logicalId: string;
-  if (current === null) {
+  if (current === undefined) {
     logicalId = newLogicalId();
     await ctx.db.insert("githubInstallations", {
       id: logicalId,
@@ -482,19 +486,29 @@ async function commitInstallation(
 }
 
 /**
- * Owner only: the workspace stops using its installation. The row becomes `removed` (which frees
+ * Owner only: the workspace stops using one installation, named by its GitHub id. The id may be left
+ * out only when the workspace holds a single one (what older clients send). The row becomes `removed` (which frees
  * the GitHub installation for another workspace), its cached repositories are dropped and its
  * repository links archived. Nothing is uninstalled on GitHub: that is the owner's act there.
  */
 export async function disconnectInstallation(
   ctx: GitHubWriteCtx,
   access: Access,
-  _input: unknown,
+  input: { installationId?: string },
 ): Promise<null> {
   requireMemberActor(access);
   requireOwner(access);
-  const current = await currentInstallation(ctx.db, access.workspaceId);
-  if (current === null) throw appError("NOT_FOUND", "No GitHub installation to disconnect");
+  const live = await liveInstallations(ctx.db, access.workspaceId);
+  if (input.installationId === undefined && live.length > 1) {
+    throw appError("VALIDATION", "Name the GitHub installation to disconnect", {
+      field: "installationId",
+    });
+  }
+  const current =
+    input.installationId === undefined
+      ? live[0]
+      : live.find((row) => row.installationId === input.installationId);
+  if (current === undefined) throw appError("NOT_FOUND", "No GitHub installation to disconnect");
   const now = Date.now();
   await ctx.db.patch(current._id, {
     status: "removed",

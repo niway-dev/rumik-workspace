@@ -45,6 +45,8 @@ const status = (overrides: Record<string, unknown> = {}) => ({
   appHtmlUrl: null,
   manifestSetupAllowed: false,
   problem: null,
+  instanceMode: "self-hosted",
+  installations: [],
   installation: null,
   ...overrides,
 });
@@ -208,7 +210,7 @@ describe("Settings → Integrations (AC15)", () => {
       "href",
       "https://github.com/apps/rumik",
     );
-    await user.click(screen.getByRole("button", { name: "Install on GitHub" }));
+    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
     await waitFor(() =>
       expect(nav.goToGitHub).toHaveBeenCalledWith(
         "https://github.com/apps/rumik/installations/new?state=s",
@@ -230,38 +232,79 @@ describe("Settings → Integrations (AC15)", () => {
       }),
     };
     render(<IntegrationsSettings {...props} isOwner={false} />);
-    expect(screen.queryByRole("button", { name: "Install on GitHub" })).toBeNull();
-    expect(screen.getByText("Only the workspace owner can install it.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect GitHub" })).toBeNull();
+    expect(screen.getByText(/Only the workspace owner can connect one/)).toBeInTheDocument();
     // An unsafe App URL never becomes a link.
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("shows the installation, its degraded state and message, and lets only the owner disconnect", async () => {
+  it("lists every connected account with its state, and lets only the owner disconnect one or add another", async () => {
     live = {
       "github:getSetupStatus": status({
         configured: true,
         source: "env",
         appSlug: "rumik",
         appHtmlUrl: "https://github.com/apps/rumik",
-        installation: {
-          installationId: "9",
-          accountLogin: "acme",
-          accountType: "Organization",
-          status: "degraded",
-          statusMessage: "GitHub refused the last request",
-        },
+        installations: [
+          {
+            installationId: "9",
+            accountLogin: "acme",
+            accountType: "Organization",
+            status: "degraded",
+            statusMessage: "GitHub refused the last request",
+          },
+          {
+            installationId: "10",
+            accountLogin: "octocat",
+            accountType: "User",
+            status: "active",
+            statusMessage: null,
+          },
+        ],
       }),
     };
     const user = userEvent.setup();
     const { rerender } = render(<IntegrationsSettings {...props} />);
     expect(screen.getByText("Degraded")).toBeInTheDocument();
     expect(screen.getByText("GitHub refused the last request")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(screen.getByText("octocat")).toBeInTheDocument();
+    expect(screen.getByText("Personal account")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect another account" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Disconnect octocat" }));
     await waitFor(() =>
-      expect(mutation("github:disconnectInstallation")).toHaveBeenCalledWith({ workspaceId: "w1" }),
+      expect(mutation("github:disconnectInstallation")).toHaveBeenCalledWith({
+        workspaceId: "w1",
+        installationId: "10",
+      }),
     );
     rerender(<IntegrationsSettings {...props} isOwner={false} />);
-    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows no App details or setup instructions on Rumik Cloud", () => {
+    live = {
+      "github:getSetupStatus": status({
+        instanceMode: "cloud",
+        configured: true,
+        source: "env",
+        appSlug: "rumik-app",
+        appHtmlUrl: "https://github.com/apps/rumik-app",
+      }),
+    };
+    const { unmount } = render(<IntegrationsSettings {...props} />);
+    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeInTheDocument();
+    expect(screen.queryByText("Environment")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    unmount();
+
+    for (const problem of [null, "PARTIAL_ENV_CONFIG"]) {
+      live = { "github:getSetupStatus": status({ instanceMode: "cloud", problem }) };
+      const view = render(<IntegrationsSettings {...props} />);
+      expect(screen.getByText(/not available on Rumik Cloud right now/)).toBeInTheDocument();
+      expect(screen.queryByText(/instance operators/)).toBeNull();
+      expect(screen.queryByText(/GITHUB_APP_/)).toBeNull();
+      view.unmount();
+    }
   });
 
   it("toasts a server refusal", async () => {
@@ -281,7 +324,7 @@ describe("Settings → Integrations (AC15)", () => {
     );
     const user = userEvent.setup();
     render(<IntegrationsSettings {...props} />);
-    await user.click(screen.getByRole("button", { name: "Install on GitHub" }));
+    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(nav.goToGitHub).not.toHaveBeenCalled();
   });
