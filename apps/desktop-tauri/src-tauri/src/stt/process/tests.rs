@@ -989,3 +989,44 @@ mod real_processes {
         assert!(!path.exists());
     }
 }
+
+/// The worker can reply before the link's writer thread lets go of the stdin lock, so the first
+/// close can find it held.
+#[cfg(unix)]
+#[test]
+fn stop_closes_stdin_once_a_write_in_flight_ends() {
+    let dir = TempDir::new();
+    let spec = SpawnSpec {
+        binary: "/bin/cat".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        cwd: std::env::temp_dir(),
+    };
+    let mut process = SidecarProcess::launch(
+        &SystemSpawner,
+        &SystemInspector,
+        &FsSyncer,
+        &spec,
+        &dir.join("stt-pid.json"),
+    )
+    .unwrap();
+    process.set_grace(Duration::from_secs(10));
+    let (stdin, _stdout) = process.take_pipes().unwrap();
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let _in_flight = stdin.0.lock().unwrap();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    });
+    locked_rx.recv().unwrap();
+
+    let started = Instant::now();
+    process.stop();
+
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "stop waited out the grace: {:?}",
+        started.elapsed()
+    );
+    writer.join().unwrap();
+}
