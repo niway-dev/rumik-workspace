@@ -23,12 +23,10 @@ export const CHECKS: readonly Check[] = [
   { name: "Repository script tests", command: ["bun", "run", "test:scripts"], tests: true },
 ];
 
-/** `verify:pr` is `verify` minus the tests, so the two cannot drift apart. */
 export function selectChecks(withTests: boolean): Check[] {
   return CHECKS.filter((check) => withTests || !check.tests);
 }
 
-/** Runs the checks in order; after a failure the rest are reported as "not run". */
 export function runChecks(
   checks: readonly Check[],
   run: (command: readonly string[]) => number,
