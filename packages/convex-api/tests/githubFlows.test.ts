@@ -691,7 +691,6 @@ describe("AC6: install callback and confirmFlow", () => {
       await h.carol.mutation(api.github.linkRepo, { ...w, teamId: h.s.teamA, repoExternalId });
     }
 
-    // Re-confirming an account it holds updates that row instead of adding one.
     await connect(2002);
     expect((await h.olivia.query(api.github.getSetupStatus, w)).installations).toHaveLength(2);
 

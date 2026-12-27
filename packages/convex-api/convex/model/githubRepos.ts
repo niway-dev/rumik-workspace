@@ -54,8 +54,7 @@ export async function refreshInstallationRepos(
   const installations = await liveInstallations(ctx.db, access.workspaceId);
   if (installations.length === 0)
     throw appError("NOT_FOUND", "No GitHub installation in this workspace");
-  // Each re-read is a call against that installation's GitHub quota: a burst of 5, then 10 an hour.
-  // One that spent its budget is skipped; the call is refused only when all of them did.
+  // See docs/features/github-integration.md (repository list) for the budget per installation.
   const now = Date.now();
   let scheduled = 0;
   let retryAt = Number.POSITIVE_INFINITY;
@@ -93,7 +92,7 @@ export async function listAvailableRepos(
 ): Promise<AvailableRepo[]> {
   requireMemberActor(access);
   requireRepoManager(access);
-  // Keyed by repository: one moved between two connected accounts is briefly cached under both.
+  // See docs/features/github-integration.md (repository list) for why a repository can appear twice.
   const rows = new Map<string, Doc<"installationRepos">>();
   for (const installation of await liveInstallations(ctx.db, access.workspaceId)) {
     const cached = await ctx.sys.db
