@@ -47,6 +47,8 @@ import { useVisibleIds } from "../../../lib/selection/use-visible-ids";
 import { LeaseConfirm } from "./lease-confirm";
 import { MoveMenu, type MenuChoice } from "./move-menu";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { currentOs, type ShortcutApp, type ShortcutOs } from "../../../lib/shortcuts";
+import { useIssuePropertyShortcuts } from "../issue-property-shortcuts";
 
 const styles = stylex.create({
   // Only the columns' card stacks scroll vertically (see `BoardColumn`), so the host must give the
@@ -122,6 +124,9 @@ export type IssueBoardProps = {
   initialScrollLeft?: number;
   /** Told the board's horizontal scroll position, so the host can remember it. */
   onScrollLeft?: (left: number) => void;
+  shortcutsBlocked?: boolean;
+  shortcutApp?: ShortcutApp;
+  shortcutOs?: ShortcutOs;
 };
 
 type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
@@ -187,6 +192,9 @@ export function IssueBoard({
   onAdd,
   initialScrollLeft,
   onScrollLeft,
+  shortcutsBlocked = false,
+  shortcutApp,
+  shortcutOs,
 }: IssueBoardProps) {
   const manual = ordering === "manual";
   const ui = useUiCopy().issues;
@@ -681,6 +689,44 @@ export function IssueBoard({
     } else request(move);
   };
 
+  const movedStatusActions = (
+    item: BoardCardItem,
+    actions: IssueActionsMenuProps,
+    menu?: { movesFocus?: boolean; extra?: MenuEntry[] },
+  ): IssueActionsMenuProps => {
+    const status = actions.properties?.status;
+    if (status === undefined) return actions;
+    return {
+      ...actions,
+      properties: {
+        // See docs/features/issues.md (Row and card menus).
+        ...actions.properties,
+        status: {
+          ...status,
+          ...(menu?.movesFocus === true ? { movesFocus: true } : {}),
+          block: moveBlock?.(item) ?? status.block ?? null,
+          onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
+          ...(menu?.extra === undefined ? {} : { extra: menu.extra }),
+        },
+      },
+    };
+  };
+
+  const shortcutMenu = useIssuePropertyShortcuts({
+    ...(shortcutApp === undefined ? {} : { app: shortcutApp }),
+    os: shortcutOs ?? currentOs(),
+    enabled: !shortcutsBlocked && cardActions !== undefined,
+    selectedCount: selection?.ids.size ?? 0,
+    ...(selection === undefined ? {} : { selectedIds: selection.ids }),
+    selectionProperties: () => null,
+    focusedKinds: ["card"],
+    actionsOf: (issueId) => {
+      if (cardActions === undefined) return null;
+      const item = allItems.find((entry) => entry.id === issueId);
+      return item === undefined ? null : movedStatusActions(item, cardActions(item));
+    },
+  });
+
   const choose = (choice: MenuChoice) => {
     if (menu === null) return;
     setMenu(null);
@@ -711,22 +757,10 @@ export function IssueBoard({
     labelsBase?: readonly string[],
   ): MenuEntry[] => {
     if (actions.selection !== undefined) return actions.selection();
-    const status = actions.properties?.status;
-    const properties =
-      status === undefined
-        ? actions.properties
-        : {
-            // See docs/features/issues.md (Row and card menus).
-            ...actions.properties,
-            status: {
-              ...status,
-              movesFocus: true,
-              block: moveBlock?.(item) ?? null,
-              onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
-              extra: moveEntries(item),
-            },
-          };
-    const props = properties === actions.properties ? actions : { ...actions, properties };
+    const props = movedStatusActions(item, actions, {
+      movesFocus: true,
+      extra: moveEntries(item),
+    });
     return issueMenuEntries(
       props,
       { ...menuText, ...actions.labels },
@@ -936,6 +970,7 @@ export function IssueBoard({
           setConfirm(null);
         }}
       />
+      {shortcutMenu}
       <p id={helpId} {...stylex.props(styles.hidden)}>
         {copy.help}
       </p>

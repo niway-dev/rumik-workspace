@@ -86,9 +86,9 @@ describe.each(["list", "board"] as const)("right-click menu on the desktop %s", 
         .getAllByRole("menuitem")
         .map((item) => item.getAttribute("aria-label") ?? item.textContent),
     ).toEqual([
-      "Status",
-      "Priority",
-      "Assignee",
+      "StatusS",
+      "PriorityP",
+      "AssigneeA",
       "Labels",
       "Project",
       "Due date",

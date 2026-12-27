@@ -91,6 +91,7 @@ import {
   peekSprintOptions,
   peekStatusOptions,
   useBulkIssues,
+  useIssuePropertyShortcuts,
   useIssueSelection,
   useUiCopy,
   useUiLocale,
@@ -1211,6 +1212,23 @@ function TeamIssuesView({
     };
   };
 
+  const propertyShortcutMenu = useIssuePropertyShortcuts({
+    app: "web",
+    os: currentOs(),
+    enabled:
+      canWrite &&
+      !searching &&
+      !data.loading &&
+      rows.status !== "syncing" &&
+      (effectiveLayout === "list" || effectiveLayout === "board"),
+    blocked: peek !== undefined,
+    selectedCount: selection.ids.size,
+    selectedIds: selection.ids,
+    selectionProperties: () => bulk.properties(),
+    actionsOf: (issueId) => rowActionsOf(issueId),
+    focusedKinds: ["row"],
+  });
+
   const run = async (
     action: () => Promise<unknown>,
     success: string,
@@ -1487,6 +1505,7 @@ function TeamIssuesView({
                 ordering={boardOrdering}
                 onMove={canWrite ? moveCard : undefined}
                 moveBlock={(item) => boardMoveBlock({ canWrite, draftMode }, item)}
+                shortcutsBlocked={peek !== undefined}
                 onRefuse={(reason) => toast.error(reason)}
                 canReleaseLease={boardCanRelease}
                 onReleaseLease={(item) => releaseIssueLease(item.id)}
@@ -1510,6 +1529,7 @@ function TeamIssuesView({
           )}
         </IssuesScreenLayout.Content>
       </IssuesScreenLayout>
+      {propertyShortcutMenu}
 
       <NewIssueDialog
         open={dialog.open}

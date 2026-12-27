@@ -12,6 +12,7 @@ import {
 import { createElement, type ReactNode } from "react";
 import { ISSUES_COPY } from "../../lib/copy/issues";
 import { parseIsoDay } from "../../lib/date-iso";
+import { shortcutCrossOsLabel, type ShortcutRef } from "../../lib/shortcuts";
 import type { IssuePeekCopy } from "./issue-peek/peek-options";
 import type {
   MenuCheckOption,
@@ -83,6 +84,23 @@ export type IssueDueDateChoice = {
   onPickDate(): void;
   block?: string | null;
 };
+
+export type IssuePropertyKey = "status" | "priority" | "assignee";
+
+export const ISSUE_PROPERTY_SHORTCUTS = {
+  status: "setStatus",
+  priority: "setPriority",
+  assignee: "setAssignee",
+} as const satisfies Record<IssuePropertyKey, ShortcutRef>;
+
+function propertyShortcut(key: IssuePropertyKey): string | undefined {
+  return shortcutCrossOsLabel(ISSUE_PROPERTY_SHORTCUTS[key], "web") ?? undefined;
+}
+
+function withShortcut(entry: MenuChoiceEntry, key: IssuePropertyKey): MenuChoiceEntry {
+  const shortcut = propertyShortcut(key);
+  return shortcut === undefined ? entry : { ...entry, shortcut };
+}
 
 export type IssueProperties = {
   status?: IssuePropertyChoice;
@@ -164,12 +182,15 @@ export function statusEntry(
   copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
   block: string | null = null,
 ): MenuChoiceEntry {
-  return choiceEntry(
+  return withShortcut(
+    choiceEntry(
+      "status",
+      copy.status,
+      currentIcon(spec.options, spec.value, icon(CircleDashed)),
+      spec,
+      resolveBlock(block, spec.block),
+    ),
     "status",
-    copy.status,
-    currentIcon(spec.options, spec.value, icon(CircleDashed)),
-    spec,
-    resolveBlock(block, spec.block),
   );
 }
 
@@ -178,12 +199,15 @@ export function priorityEntry(
   copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
   block: string | null = null,
 ): MenuChoiceEntry {
-  return choiceEntry(
+  return withShortcut(
+    choiceEntry(
+      "priority",
+      copy.priority,
+      currentIcon(spec.options, spec.value, icon(Gauge)),
+      spec,
+      resolveBlock(block, spec.block),
+    ),
     "priority",
-    copy.priority,
-    currentIcon(spec.options, spec.value, icon(Gauge)),
-    spec,
-    resolveBlock(block, spec.block),
   );
 }
 
@@ -192,7 +216,23 @@ export function assigneeEntry(
   copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
   block: string | null = null,
 ): MenuChoiceEntry {
-  return choiceEntry("assignee", copy.assignee, icon(User), spec, resolveBlock(block, spec.block));
+  return withShortcut(
+    choiceEntry("assignee", copy.assignee, icon(User), spec, resolveBlock(block, spec.block)),
+    "assignee",
+  );
+}
+
+export function issuePropertyEntry(
+  properties: IssueProperties,
+  key: IssuePropertyKey,
+  copy: IssuePropertyCopy = ISSUE_PROPERTY_COPY,
+  block: string | null = null,
+): MenuChoiceEntry | null {
+  const spec = properties[key];
+  if (spec === undefined) return null;
+  if (key === "status") return statusEntry(spec, copy, block);
+  if (key === "priority") return priorityEntry(spec, copy, block);
+  return assigneeEntry(spec, copy, block);
 }
 
 export function labelsEntry(

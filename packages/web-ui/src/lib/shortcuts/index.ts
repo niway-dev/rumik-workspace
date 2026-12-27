@@ -10,6 +10,7 @@ export {
   SHORTCUT_CAPTURE_ATTRIBUTE,
   isDialogOpen,
   isOverlayOpen,
+  isMenuOrLiftedOpen,
   isShortcutSuppressed,
   isTypingTarget,
   type GuardOptions,

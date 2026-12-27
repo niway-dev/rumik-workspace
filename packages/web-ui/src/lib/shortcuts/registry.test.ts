@@ -46,6 +46,9 @@ describe("the shortcut table", () => {
       "peek-previous",
       "toggle-select",
       "select-all",
+      "set-status",
+      "set-priority",
+      "set-assignee",
       "submit",
       "copy-branch",
       "docs-sidebar-toggle",
@@ -93,6 +96,16 @@ describe("the shortcut table", () => {
     expect(shortcutKeys("new-menu", "web", "mac")).toEqual(["N"]);
     expect(shortcutKeys("new-menu", "desktop", "mac")).toEqual(["⌘", "N"]);
     expect(shortcutKeys("new-menu", "desktop", "other")).toEqual(["Ctrl", "N"]);
+  });
+
+  it("binds S, P and A to status, priority and assignee on both apps", () => {
+    for (const app of ["web", "desktop"] as const) {
+      for (const os of ["mac", "other"] as const) {
+        expect(shortcutKeys("set-status", app, os)).toEqual(["S"]);
+        expect(shortcutKeys("set-priority", app, os)).toEqual(["P"]);
+        expect(shortcutKeys("set-assignee", app, os)).toEqual(["A"]);
+      }
+    }
   });
 
   it("binds new-note to Cmd/Ctrl+Shift+N on the desktop only", () => {

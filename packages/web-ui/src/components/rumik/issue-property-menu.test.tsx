@@ -14,6 +14,7 @@ import {
   peekSprintOptions,
   peekStatusOptions,
 } from "./issue-peek/peek-options";
+import { shortcutKeysLabel } from "../../lib/shortcuts";
 import { RowMenuButton } from "./row-menu";
 
 function properties(overrides: Partial<IssueProperties> = {}): IssueProperties {
@@ -104,10 +105,26 @@ describe("issue property menu builder", () => {
       screen
         .getAllByRole("menuitem")
         .map((item) => item.getAttribute("aria-label") ?? item.textContent),
-    ).toEqual(["Status", "Priority", "Assignee", "Labels", "Project", "Sprint", "Due date"]);
+    ).toEqual(["StatusS", "PriorityP", "AssigneeA", "Labels", "Project", "Sprint", "Due date"]);
     expect(
       screen.getByRole("menuitem", { name: "Status" }).querySelector('svg[aria-label="Todo"]'),
     ).not.toBeNull();
+  });
+
+  it("shows S, P and A from the shortcut catalog on Status, Priority and Assignee only", () => {
+    const entries = issuePropertyEntries(properties());
+    const shortcutOf = (id: string) =>
+      entries.find((entry) => entry.kind === "choice" && entry.id === id);
+    expect(shortcutOf("status")).toMatchObject({
+      shortcut: shortcutKeysLabel("setStatus", "web", "other"),
+    });
+    expect(shortcutOf("priority")).toMatchObject({
+      shortcut: shortcutKeysLabel("setPriority", "web", "other"),
+    });
+    expect(shortcutOf("assignee")).toMatchObject({
+      shortcut: shortcutKeysLabel("setAssignee", "web", "other"),
+    });
+    expect(entries.find((entry) => entry.id === "labels")).not.toHaveProperty("shortcut");
   });
 
   it("marks the current choice, ignores picking it, and saves another", async () => {

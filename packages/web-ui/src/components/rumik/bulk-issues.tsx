@@ -23,8 +23,10 @@ import {
   labelsEntry,
   priorityEntry,
   statusEntry,
+  type IssueProperties,
   type IssuePropertyChoice,
   type IssuePropertyChecks,
+  type IssuePropertyKey,
   type IssuePropertyOption,
 } from "./issue-property-menu";
 import {
@@ -91,6 +93,7 @@ export type BulkIssuesOptions = {
 export type BulkIssues = {
   bar: ReactNode;
   menuOf(issueId: string): (() => MenuEntry[]) | null;
+  properties(): IssueProperties | null;
 };
 
 type Action = "archive" | "delete";
@@ -273,16 +276,19 @@ export function useBulkIssues({
     onChange: (value, checked) =>
       void patch(checked ? { addLabelIds: [value] } : { removeLabelIds: [value] }),
   });
-  const propertyEntries = (): MenuEntry[] =>
-    issuePropertyEntries(
-      {
-        status: statusSpec(),
-        priority: prioritySpec(),
-        assignee: assigneeSpec(),
-        labels: labelsSpec(),
-      },
-      ui.peek,
-    );
+  const properties = (): IssueProperties | null =>
+    count === 0 || writes === null
+      ? null
+      : {
+          status: statusSpec(),
+          priority: prioritySpec(),
+          assignee: assigneeSpec(),
+          labels: labelsSpec(),
+        };
+  const propertyEntries = (): MenuEntry[] => {
+    const specs = properties();
+    return specs === null ? [] : issuePropertyEntries(specs, ui.peek);
+  };
 
   const valueText = () => {
     const status = shared(selected.map((i) => i.statusId));
@@ -341,8 +347,12 @@ export function useBulkIssues({
     ];
   };
 
-  const picker = (text: string, entry: () => MenuChoiceEntry | MenuChecksEntry) => (
-    <RowPropertyMenuButton label={text} entry={entry}>
+  const picker = (
+    property: IssuePropertyKey | "labels",
+    text: string,
+    entry: () => MenuChoiceEntry | MenuChecksEntry,
+  ) => (
+    <RowPropertyMenuButton label={text} entry={entry} dataBulkProperty={property}>
       <span {...stylex.props(styles.value)}>{text}</span>
     </RowPropertyMenuButton>
   );
@@ -356,10 +366,10 @@ export function useBulkIssues({
             <span role="status" {...stylex.props(styles.count)}>
               {copy.selected({ count })}
             </span>
-            {picker(text.status, () => statusEntry(statusSpec(), ui.peek))}
-            {picker(text.priority, () => priorityEntry(prioritySpec(), ui.peek))}
-            {picker(text.assignee, () => assigneeEntry(assigneeSpec(), ui.peek))}
-            {picker(text.labels, () => labelsEntry(labelsSpec(), ui.peek))}
+            {picker("status", text.status, () => statusEntry(statusSpec(), ui.peek))}
+            {picker("priority", text.priority, () => priorityEntry(prioritySpec(), ui.peek))}
+            {picker("assignee", text.assignee, () => assigneeEntry(assigneeSpec(), ui.peek))}
+            {picker("labels", text.labels, () => labelsEntry(labelsSpec(), ui.peek))}
             <Button variant="ghost" size="sm" onClick={() => request("archive")}>
               {copy.archive}
             </Button>
@@ -410,7 +420,7 @@ export function useBulkIssues({
   const menuOf = (issueId: string) =>
     count > 0 && writes !== null && selection.ids.has(issueId) ? menuEntries : null;
 
-  return { bar, menuOf };
+  return { bar, menuOf, properties };
 }
 
 function withTrash({

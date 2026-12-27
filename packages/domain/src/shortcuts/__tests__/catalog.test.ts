@@ -10,13 +10,14 @@ import {
   shortcutById,
   shortcutCrossOsLabel,
   shortcutKeys,
+  shortcutKeysLabel,
 } from "..";
 
 const ids = SHORTCUTS.map((definition) => definition.id);
 
 describe("SHORTCUT_CATALOG", () => {
   it("holds every shortcut the apps handle today, in command menu order", () => {
-    expect(SHORTCUT_KEYS).toHaveLength(40);
+    expect(SHORTCUT_KEYS).toHaveLength(43);
     expect(ids).toEqual([
       "command-menu",
       "create-issue",
@@ -47,6 +48,9 @@ describe("SHORTCUT_CATALOG", () => {
       "peek-previous",
       "toggle-select",
       "select-all",
+      "set-status",
+      "set-priority",
+      "set-assignee",
       "submit",
       "copy-branch",
       "docs-sidebar-toggle",
@@ -120,6 +124,15 @@ describe("formatting helpers", () => {
 
   it("keeps the copy-branch tooltip OS-neutral", () => {
     expect(shortcutCrossOsLabel("copyBranch", "web")).toBe("Ctrl/⌘ Shift .");
+  });
+
+  it("gives Status, Priority and Assignee the same labels on web and desktop", () => {
+    for (const ref of ["setStatus", "setPriority", "setAssignee"] as const) {
+      expect(shortcutCrossOsLabel(ref, "desktop")).toBe(shortcutCrossOsLabel(ref, "web"));
+      for (const os of ["mac", "other"] as const) {
+        expect(shortcutKeysLabel(ref, "desktop", os)).toBe(shortcutKeysLabel(ref, "web", os));
+      }
+    }
   });
 
   it("binds New note to Cmd/Ctrl+Shift+N on the desktop only", () => {

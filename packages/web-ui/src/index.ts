@@ -357,6 +357,8 @@ export {
   type IssueSelection,
   type IssueSelectionOptions,
 } from "./lib/selection/use-issue-selection";
+export { useIssuePropertyShortcuts } from "./components/rumik/issue-property-shortcuts";
+export type { IssuePropertyShortcutsOptions } from "./components/rumik/issue-property-shortcuts";
 export { rangeOf, retainVisible } from "./lib/selection/selection";
 export { LeaseChip, formatLeaseTimeLeft, isSafeRunUrl } from "./components/rumik/lease-chip";
 export type { LeaseChipProps } from "./components/rumik/lease-chip";
