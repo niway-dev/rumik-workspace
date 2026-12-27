@@ -3,8 +3,8 @@
   "include-component-in-tag": false,
   "include-v-in-tag": true,
   "draft-pull-request": true,
-  "pull-request-title-pattern": "release(app-and-convex): deploy app and Convex v${version}",
-  "pull-request-header": "Production release for app.rumik.dev + Convex. Merging this PR cuts tag v<version> and runs deploy-production.yml (verify -> sync Convex prod env -> convex deploy -> deploy Cloudflare Worker app.rumik.dev). Mark Ready for Review first so pr-validation.yml runs the full verify.",
+  "pull-request-title-pattern": "release(web): deploy web app and Convex backend v${version}",
+  "pull-request-header": "Production release of the web app (app.rumik.dev) and the Convex backend. It does not build the desktop app. Merging this PR cuts tag v<version> and runs deploy-production.yml (verify -> sync Convex prod env -> convex deploy -> deploy Cloudflare Worker app.rumik.dev). Mark Ready for Review first so pr-validation.yml runs the full verify.",
   "packages": {
     ".": {
       "release-type": "simple",

@@ -1,4 +1,4 @@
-name: Release
+name: Release web app and Convex
 
 # Opens and maintains a release pull request from conventional commits on `main`
 # (release-please, manifest mode, root product only: the web app and Convex).
@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   release-please:
-    name: Release PR and tag
+    name: Release PR and tag (web app and Convex)
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
@@ -47,7 +47,7 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   deploy:
-    name: Deploy release to production
+    name: Deploy web app and Convex to production
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:

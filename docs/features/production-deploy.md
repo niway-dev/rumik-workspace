@@ -1,7 +1,7 @@
 ---
 title: Releases and production deploy
 description: release-please versions the root product from conventional commits; merging its release pull request gates and deploys Convex and the Worker
-lastVerified: 2026-12-23
+lastVerified: 2026-12-26
 paths:
   - release-please-config.json
   - .release-please-manifest.json
@@ -27,7 +27,7 @@ Scope of `release.yml` is the root product (web app and Convex). The desktop app
 - The release pull request stays a draft while release-please updates it, so `pr-validation.yml` skips it. Marking it "Ready for review" runs the full `bun run verify` (a normal pull request runs only `verify:pr`, without the tests) and the web build on a clean Ubuntu install; merge only when that check is green (see [ci-and-release](ci-and-release.md)).
 - `release.yml` runs on every push to `main`. The `release-please` job uses `googleapis/release-please-action@v4.4.1` with `contents: write` and `pull-requests: write`. When its `release_created` output is `true`, the `deploy` job calls `deploy-production.yml` with the new tag as `ref`.
 - `deploy-production.yml` (`workflow_call` and `workflow_dispatch`, environment `production`, one concurrency group `deploy-production` that queues instead of cancelling) does: checkout the ref, install, `bun run verify`, package builds, `bun run env:sync-convex:prod` (syncs auth, Google OAuth, email provider, `SIGNUP_INVITE_ONLY`, `OPS_API_SECRET`, the deployment identity `RUMIK_INSTANCE_NAME` / `RUMIK_INSTANCE_MODE` / `RUMIK_INSTANCE_LOGO_URL` and `TRIAL_*` quota variables from GitHub Environment `production` to the Convex production deployment via `CONVEX_DEPLOY_KEY`, idempotent and fail-closed), `bunx convex deploy --yes` from `packages/convex-api`, web build, then `bun run deploy` in the app (Varlock wraps Wrangler).
-- Manual redeploy: Actions, Deploy to Production, Run workflow, optionally a tag or SHA in `ref`.
+- Manual redeploy: Actions, Deploy web app and Convex to production, Run workflow, optionally a tag or SHA in `ref`.
 
 The `/ops/v1/*` operator HTTP routes are served directly from the Convex deployment's `.convex.site` HTTP actions host (`https://<deployment>.convex.site/ops/v1/<route>`), not proxied through the web app Worker (`app.rumik.dev`), and return the `{ "data": ... }` JSON envelope (matching `/agent/v1/*`).
 

@@ -1,4 +1,4 @@
-name: Deploy to Production
+name: Deploy web app and Convex to production
 
 # Gates, syncs Convex production env vars from GitHub Environment `production`,
 # then deploys the Convex functions and the web app (Cloudflare Worker
