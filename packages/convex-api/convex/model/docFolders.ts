@@ -153,11 +153,13 @@ export async function createDocFolder(
     if (parent.scopeKey !== scope || parent.archivedAt !== undefined) {
       throw appError("VALIDATION", "The parent folder is not in this scope", {
         field: "parentFolderId",
+        reason: "folderScope",
       });
     }
     if ((await depthOf(ctx, access, parent)) >= MAX_FOLDER_DEPTH) {
       throw appError("VALIDATION", `Folders nest at most ${MAX_FOLDER_DEPTH} levels`, {
         field: "parentFolderId",
+        reason: "folderDepth",
       });
     }
   }
@@ -243,16 +245,21 @@ export async function updateDocFolder(
     if (parent.scopeKey !== folder.scopeKey || parent.archivedAt !== undefined) {
       throw appError("VALIDATION", "The parent folder is not in this scope", {
         field: "parentFolderId",
+        reason: "folderScope",
       });
     }
     const chain = await ancestorsOf(ctx, access, parent);
     if (parent.id === folder.id || chain.some((row) => row.id === folder.id)) {
-      throw appError("VALIDATION", "A folder cannot move into itself", { field: "parentFolderId" });
+      throw appError("VALIDATION", "A folder cannot move into itself", {
+        field: "parentFolderId",
+        reason: "folderCycle",
+      });
     }
     const height = await subtreeHeight(ctx, access, folder);
     if (1 + chain.length + 1 + height - 1 > MAX_FOLDER_DEPTH) {
       throw appError("VALIDATION", `Folders nest at most ${MAX_FOLDER_DEPTH} levels`, {
         field: "parentFolderId",
+        reason: "folderDepth",
       });
     }
   }

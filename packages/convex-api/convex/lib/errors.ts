@@ -1,4 +1,5 @@
 import { ConvexError, type Value } from "convex/values";
+import { MAX_FOLDER_DEPTH } from "@rumik/domain/docs";
 
 /** The closed list of application error codes. `INTERNAL` is a broken invariant. */
 export const ERROR_CODES = [
@@ -64,6 +65,11 @@ const REASON_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
     demoteFirst: "Change this owner's role first, then remove them.",
     folderName: "A folder with this name already exists here.",
     notEmpty: "Folder is not empty",
+  },
+  VALIDATION: {
+    folderCycle: "A folder cannot move into itself or a folder inside it.",
+    folderDepth: `Folders nest at most ${MAX_FOLDER_DEPTH} levels`,
+    folderScope: "The parent folder is not in this scope",
   },
 };
 

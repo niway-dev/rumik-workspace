@@ -157,6 +157,39 @@ describe("uploadErrorMessage", () => {
   });
 });
 
+describe("folder refusal reasons", () => {
+  it("words folder refusals by their structured reason", () => {
+    const cycle = appError("VALIDATION", "A folder cannot move into itself", {
+      field: "parentFolderId",
+      reason: "folderCycle",
+    });
+    expect(errorData(cycle)).toEqual({
+      code: "VALIDATION",
+      message: "A folder cannot move into itself",
+      field: "parentFolderId",
+      reason: "folderCycle",
+    });
+    expect(errorMessage(cycle)).toBe("A folder cannot move into itself or a folder inside it.");
+
+    const depth = appError("VALIDATION", "Folders nest at most 8 levels", {
+      field: "parentFolderId",
+      reason: "folderDepth",
+    });
+    expect(errorMessage(depth)).toBe("Folders nest at most 8 levels");
+
+    const scope = appError("VALIDATION", "The parent folder is not in this scope", {
+      field: "parentFolderId",
+      reason: "folderScope",
+    });
+    expect(errorMessage(scope)).toBe("The parent folder is not in this scope");
+
+    const name = appError("CONFLICT", "A folder with this name already exists here", {
+      reason: "folderName",
+    });
+    expect(errorMessage(name)).toBe("A folder with this name already exists here.");
+  });
+});
+
 describe("sprintErrorMessage", () => {
   it("shows the message of a refused sprint write", () => {
     expect(

@@ -149,6 +149,8 @@ export const DOCS_COPY = {
     moveToFolder: "Move to folder",
     noFolder: "No folder",
     noFolders: "There are no folders here yet",
+    hereNow: "Here now",
+    depthLimit: msg("Folders nest at most {max} levels"),
     delete: "Delete",
     deleteHint: "Trash for 30 days",
     newDoc: "New doc",

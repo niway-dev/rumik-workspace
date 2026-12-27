@@ -275,10 +275,16 @@ export function DesktopDocsScreen({
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
-    if (!compact) return explorer.sections;
     return explorer.sections.map((section: ExplorerSection) => ({
       ...section,
-      nodes: compactTree(section.nodes),
+      folders: explorer.folders
+        .filter((folder) => folder.scopeKey === section.scopeKey)
+        .map((folder) => ({
+          id: folder.id,
+          name: folder.name,
+          ...(folder.parentFolderId === undefined ? {} : { parentFolderId: folder.parentFolderId }),
+        })),
+      nodes: compact ? compactTree(section.nodes) : section.nodes,
     }));
   }, [explorer, compact]);
   // The option is offered only when the tree has a chain to join.

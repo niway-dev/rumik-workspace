@@ -64,9 +64,10 @@ describe("useDocRowActions", () => {
       await result.current.onRenameDoc("d1", "New title");
       await result.current.onRenameFolder("f1", "Guides");
       result.current.onMoveDoc("d1", null);
+      result.current.onMoveFolder("f1", "f2");
       result.current.onDeleteFolder("f1");
     });
-    await waitFor(() => expect(syncOnce).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(syncOnce).toHaveBeenCalledTimes(5));
     expect(calls).toEqual([
       {
         fn: "docs:updateDoc",
@@ -77,6 +78,10 @@ describe("useDocRowActions", () => {
         args: expect.objectContaining({ folderId: "f1", name: "Guides" }),
       },
       { fn: "docs:moveDoc", args: expect.objectContaining({ docId: "d1", folderId: null }) },
+      {
+        fn: "docFolders:updateDocFolder",
+        args: expect.objectContaining({ folderId: "f1", parentFolderId: "f2" }),
+      },
       { fn: "docFolders:archiveDocFolder", args: expect.objectContaining({ folderId: "f1" }) },
     ]);
   });
@@ -85,6 +90,9 @@ describe("useDocRowActions", () => {
     const { result, onFailed } = setup({ refuse: "Folder is not empty" });
     await expect(result.current.onRenameFolder("f1", "x")).rejects.toThrow("Folder is not empty");
     act(() => result.current.onDeleteFolder("f1"));
+    await waitFor(() => expect(onFailed).toHaveBeenCalledWith("Folder is not empty"));
+    onFailed.mockClear();
+    act(() => result.current.onMoveFolder("f1", null));
     await waitFor(() => expect(onFailed).toHaveBeenCalledWith("Folder is not empty"));
   });
 

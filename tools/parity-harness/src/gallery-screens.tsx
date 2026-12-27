@@ -12,6 +12,7 @@ import {
   ComposerDescriptionEditor,
   DatePicker,
   DescriptionEditorView,
+  DocsExplorerSidebar,
   DocsLanding,
   DocumentChoiceDialog,
   DraftBadge,
@@ -34,15 +35,21 @@ import {
   SyncFooter,
   SyncStatus,
   TeamMark,
+  UiCopyProvider,
   WorkspaceChooserCard,
   WorkspaceJoinCard,
   WorkspaceSignInCard,
   WorkspaceInviteCard,
   DEFAULT_SPRINTS_COPY,
+  UI_COPY,
+  localizeCopy,
+  type DocsExplorerSectionView,
+  type DocsRowActions,
   type HomeCopy,
   type StepId,
 } from "@rumik/web-ui";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import es from "../../../packages/i18n/messages/es.json";
 
 type Explorer = Extract<ComponentProps<typeof DocsLanding>["explorer"], { state: "ready" }>;
 type DocRow = Explorer["docs"][number];
@@ -597,6 +604,225 @@ function Import() {
   );
 }
 
+const ROW_MENU_FOLDERS = [
+  { id: "architecture", name: "Architecture" },
+  { id: "decisions", name: "Decisions", parentFolderId: "architecture" },
+  { id: "design", name: "Design" },
+  { id: "runbooks", name: "Runbooks" },
+  { id: "releases", name: "Releases", parentFolderId: "runbooks" },
+];
+
+const ROW_MENU_SECTIONS: DocsExplorerSectionView[] = [
+  {
+    kind: "workspace",
+    title: "WORKSPACE",
+    scopeKey: "ws",
+    folders: ROW_MENU_FOLDERS,
+    nodes: [
+      {
+        kind: "folder",
+        id: "architecture",
+        label: "Architecture",
+        children: [
+          { kind: "doc", id: "d1", label: "Sync engine", key: "DOC-1", status: "published" },
+          {
+            kind: "folder",
+            id: "decisions",
+            label: "Decisions",
+            children: [
+              { kind: "doc", id: "d2", label: "Local first", key: "DOC-2", status: "published" },
+              {
+                kind: "doc",
+                id: "d3",
+                label: "One menu builder",
+                key: "DOC-3",
+                status: "draft",
+              },
+            ],
+          },
+        ],
+      },
+      { kind: "folder", id: "design", label: "Design", children: [] },
+      {
+        kind: "folder",
+        id: "runbooks",
+        label: "Runbooks",
+        children: [
+          {
+            kind: "folder",
+            id: "releases",
+            label: "Releases",
+            children: [
+              {
+                kind: "doc",
+                id: "d4",
+                label: "Release steps",
+                key: "DOC-4",
+                status: "published",
+              },
+            ],
+          },
+        ],
+      },
+      { kind: "doc", id: "d5", label: "Welcome", key: "DOC-5", status: "published" },
+    ],
+  },
+];
+
+const ROW_MENU_ACTIONS: DocsRowActions = {
+  writeBlock: null,
+  onRenameDoc: resolved,
+  onMoveDoc: noop,
+  onDeleteDoc: noop,
+  onRenameFolder: resolved,
+  onMoveFolder: noop,
+  onDeleteFolder: noop,
+};
+
+function RowMenus() {
+  return (
+    <div style={{ display: "flex", gap: 32, padding: 24 }}>
+      <div style={{ width: 280, height: 620 }}>
+        <DocsExplorerSidebar
+          sections={ROW_MENU_SECTIONS}
+          selectedDocId={null}
+          compact={false}
+          canCompact={false}
+          onCompactChange={noop}
+          sort="name"
+          onSortChange={noop}
+          onSelectDoc={noop}
+          onNewDoc={noop}
+          onCreateFolder={noop}
+          rowActions={ROW_MENU_ACTIONS}
+        />
+      </div>
+    </div>
+  );
+}
+
+function esUiText(key: string): string {
+  const value = key
+    .split(".")
+    .reduce<unknown>(
+      (node, part) =>
+        node !== null && typeof node === "object"
+          ? (node as Record<string, unknown>)[part]
+          : undefined,
+      es.ui,
+    );
+  return typeof value === "string" ? value : key;
+}
+
+function formatIcu(message: string, values: Record<string, string | number> = {}): string {
+  const plural = /^\{(\w+), plural, one \{([\s\S]*?)\} other \{([\s\S]*?)\}\}$/.exec(message);
+  if (plural !== null) {
+    const count = Number(values[plural[1]!]);
+    const branch = count === 1 ? plural[2]! : plural[3]!;
+    return branch
+      .replace(/#/g, String(count))
+      .replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
+  }
+  return message.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
+}
+
+const ES_COPY = localizeCopy(UI_COPY, {
+  text: esUiText,
+  format: (key, values) => formatIcu(esUiText(key), values),
+});
+
+const FIX_SECTIONS: DocsExplorerSectionView[] = [
+  {
+    kind: "workspace",
+    title: "WORKSPACE",
+    scopeKey: "ws",
+    folders: [
+      { id: "architecture", name: "Architecture" },
+      { id: "design", name: "Design" },
+    ],
+    nodes: [
+      {
+        kind: "folder",
+        id: "architecture",
+        label: "Architecture",
+        children: [
+          { kind: "doc", id: "d1", label: "Sync engine", key: "DOC-1", status: "published" },
+        ],
+      },
+      { kind: "folder", id: "design", label: "Design", children: [] },
+    ],
+  },
+];
+
+const DEPTH_CHAIN = Array.from({ length: 8 }, (_, index) => ({
+  id: `l${index}`,
+  name: `L${index}`,
+  ...(index === 0 ? {} : { parentFolderId: `l${index - 1}` }),
+}));
+
+const depthNode = (index: number): DocsExplorerSectionView["nodes"][number] => ({
+  kind: "folder",
+  id: `l${index}`,
+  label: `L${index}`,
+  children: index < 7 ? [depthNode(index + 1)] : [],
+});
+
+const DEPTH_SECTIONS: DocsExplorerSectionView[] = [
+  {
+    kind: "workspace",
+    title: "WORKSPACE",
+    scopeKey: "ws",
+    folders: [...DEPTH_CHAIN, { id: "other", name: "Other" }],
+    nodes: [depthNode(0), { kind: "folder", id: "other", label: "Other", children: [] }],
+  },
+];
+
+function RowMenuFixes() {
+  const state = new URLSearchParams(window.location.search).get("state");
+  const sections = state === "depth" ? DEPTH_SECTIONS : FIX_SECTIONS;
+  const actions: DocsRowActions =
+    state === "offline"
+      ? { ...ROW_MENU_ACTIONS, writeBlock: "Changing docs needs a connection." }
+      : state === "admin" || state === "spanish"
+        ? {
+            ...ROW_MENU_ACTIONS,
+            folderBlock: () => "Only an admin can change workspace folders.",
+          }
+        : ROW_MENU_ACTIONS;
+  const spanishActions: DocsRowActions = {
+    ...ROW_MENU_ACTIONS,
+    folderBlock: () => "Solo un administrador puede cambiar las carpetas del espacio de trabajo.",
+  };
+  const sidebar = (
+    <div style={{ width: 300, height: 560 }}>
+      <DocsExplorerSidebar
+        sections={sections}
+        selectedDocId={null}
+        compact={false}
+        canCompact={state === "options"}
+        onCompactChange={noop}
+        sort="name"
+        onSortChange={noop}
+        onSelectDoc={noop}
+        onNewDoc={noop}
+        onCreateFolder={noop}
+        rowActions={state === "spanish" ? spanishActions : actions}
+      />
+    </div>
+  );
+  return (
+    <div style={{ display: "flex", gap: 32, padding: 24 }}>
+      {state === "spanish" ? (
+        <UiCopyProvider copy={ES_COPY} locale="es">
+          {sidebar}
+        </UiCopyProvider>
+      ) : (
+        sidebar
+      )}
+    </div>
+  );
+}
+
 function Choice() {
   const entry = (id: string, scopeLabel: string) => ({
     id,
@@ -842,6 +1068,8 @@ export const GALLERY = {
   "gallery-members": Members,
   "gallery-docs-landing": () => <Landing />,
   "gallery-docs-empty": () => <Landing empty />,
+  "gallery-row-menus": RowMenus,
+  "gallery-row-menu-fixes": RowMenuFixes,
   "gallery-import": Import,
   "gallery-choice": Choice,
   "gallery-handoff": Handoff,

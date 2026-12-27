@@ -260,10 +260,9 @@ describe("DocsExplorerSidebar", () => {
     const props = sidebar();
     await user.click(screen.getByRole("button", { name: "Sort and view options" }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getByRole("menuitemradio", { name: "Name" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    const nameItem = within(menu).getByRole("menuitemradio", { name: "Name" });
+    expect(nameItem).toHaveAttribute("aria-checked", "true");
+    expect(nameItem.querySelector("svg.lucide-circle")).not.toBeNull();
     await user.click(within(menu).getByRole("menuitemradio", { name: "Last edited" }));
     expect(props.onSortChange).toHaveBeenCalledWith("updated");
   });
