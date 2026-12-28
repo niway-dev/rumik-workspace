@@ -55,7 +55,7 @@ function main(): void {
   for (const pr of untagged) {
     console.error(
       `::error::Release pull request #${pr.number} was merged but not tagged, so nothing was released. ` +
-        `Make its title "${pr.title}" match pull-request-title-pattern, then re-run this workflow: ${pr.html_url}`,
+        `Make its title "${pr.title}" match pull-request-title-pattern, then choose "Re-run all jobs" (not only the failed one): ${pr.html_url}`,
     );
   }
   if (untagged.length > 0) process.exit(1);
