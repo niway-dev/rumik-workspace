@@ -78,6 +78,32 @@ jobs:
           config-file: release-please-cli-config.json
           manifest-file: .release-please-cli-manifest.json
 
+  # Its own job, so a red result never blocks a release that was tagged in the same run.
+  release-tagged:
+    name: Check that merged releases were tagged
+    needs: release-please
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Look for merged release pull requests without a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bun scripts/check-release-tagged.ts
+          release-please--branches--main--components--rumik-cli
+          release-please--branches--main--components--rumik-mcp
+
   verify:
     name: Check everything before publishing
     needs: release-please
