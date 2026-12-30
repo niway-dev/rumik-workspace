@@ -119,6 +119,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             note_audio::note_audio_delete,
             note_audio::note_audio_retranscribe,
             updater::update_status,
+            updater::update_check,
             updater::update_restart,
             window::hide_main_window,
             window::open_note_peek_pending,

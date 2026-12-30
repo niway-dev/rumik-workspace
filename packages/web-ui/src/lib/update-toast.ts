@@ -22,3 +22,23 @@ export function toastUpdate({
     action: { label: restartLabel, onClick: () => onRestart() },
   });
 }
+
+/**
+ * Follows a check for updates the member asked for. `loading` stays until the next state replaces
+ * it; an answer goes away by itself.
+ */
+export function toastUpdateCheck({
+  tone,
+  message,
+}: {
+  tone: "loading" | "success" | "info" | "error";
+  message: string;
+}): void {
+  toast[tone](message, {
+    id: UPDATE_TOAST_ID,
+    // A toast shown again under its id keeps the options it is not given.
+    duration: tone === "loading" ? Number.POSITIVE_INFINITY : 5000,
+    closeButton: true,
+    action: undefined,
+  });
+}

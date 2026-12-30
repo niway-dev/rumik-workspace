@@ -213,6 +213,8 @@ export const commands = {
 	noteAudioDelete: (profileKey: string, noteId: string) => __TAURI_INVOKE<number | null>("note_audio_delete", { profileKey, noteId }),
 	noteAudioRetranscribe: (profileKey: string, audioId: string) => __TAURI_INVOKE<RetranscribedLine[]>("note_audio_retranscribe", { profileKey, audioId }),
 	updateStatus: () => __TAURI_INVOKE<UpdateStatus>("update_status"),
+	/**  The "Check for updates" button in Settings. The answer comes as [`UpdateStatusChanged`]. */
+	updateCheck: () => __TAURI_INVOKE<void>("update_check"),
 	updateRestart: () => __TAURI_INVOKE<void>("update_restart"),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
@@ -901,8 +903,25 @@ export type SystemAudioSupport = {
 /**  "system" follows the OS; the renderer resolves it through `prefers-color-scheme`. */
 export type ThemePreference = "system" | "light" | "dark";
 
+/**  What the last check for updates came to. */
+export type UpdateCheck = 
+/**  Nothing to say: not checked yet, or an update is ready. */
+"idle" | "checking" | "downloading" | "upToDate" | 
+/**  A check the member asked for did not finish. A failed check on the timer goes back to `Idle`. */
+"failed" | 
+/**  This copy does not update itself: a debug build, or one with no published bundle. */
+"unsupported";
+
 /**  What the renderer shows about updates. Also the payload of [`UpdateStatusChanged`]. */
 export type UpdateStatus = {
+	/**  The version that is running. */
+	currentVersion: string,
+	check: UpdateCheck,
+	/**
+	 *  The member asked and has no other place to read the answer, so the window says it now, even
+	 *  when nothing changed.
+	 */
+	announce: boolean,
 	/**  The version a restart brings, once it is ready. */
 	readyVersion: string | null,
 	/**

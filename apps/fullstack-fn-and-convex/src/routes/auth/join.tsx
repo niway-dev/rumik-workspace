@@ -11,7 +11,7 @@ import { WorkspaceJoinCard, type JoinFoundResult, type JoinLookupResult } from "
 import { env } from "@/env/client";
 import { PublicThemeFrame } from "@/components/auth/public-theme-frame";
 
-const DOWNLOAD_URL = "https://github.com/niway-dev/rumik-workspace/releases";
+const DOWNLOAD_URL = "https://rumik.dev/download";
 
 type FoundConfig = {
   continueLabel?: string;

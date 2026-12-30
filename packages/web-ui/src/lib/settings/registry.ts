@@ -390,6 +390,15 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scope: "device",
   },
   {
+    id: "app-updates",
+    page: "preferences",
+    label: "App updates",
+    hint: "Rumik checks by itself every few hours.",
+    aliases: "version upgrade release restart actualizar versión nueva",
+    scope: "device",
+    apps: DESKTOP,
+  },
+  {
     id: "time-zone",
     page: "preferences",
     label: "Time zone",

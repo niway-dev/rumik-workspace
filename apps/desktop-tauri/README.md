@@ -76,7 +76,7 @@ src-tauri/src/
 ├── replica/      # the per-profile replica: SQLite schema, store, and the replica_* commands
 ├── settings.rs   # settings.json store, theme, the settings_* commands, "settings-changed"
 ├── tray.rs       # native menu, translated from packages/i18n/messages/*.json
-└── updater.rs    # background update check (release builds only)
+└── updater.rs    # update checks, download and install (release builds only)
 src/
 ├── bindings.ts                               # GENERATED — do not edit
 ├── api/                                      # DesktopApi: settings over the bindings
@@ -158,7 +158,8 @@ OS signature, so SmartScreen warns on the first install; it needs Windows 10 ver
 variables, and its gate fails when `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` or `VITE_WEB_URL` is
 unset. Updates reach users once the draft is published: that runs
 `publish-desktop-update-feed.yml`, which copies `latest.json` to the fixed `desktop-tauri-latest`
-release the app polls.
+release the app polls, and the installers with it under names that never change
+(`Rumik_aarch64.dmg`), for download links.
 
 **Locally:** `bun run bundle` builds unsigned installers for the system it runs on. On Windows, run
 `scripts/stage-vc-runtime.ps1` first and add `--config src-tauri/tauri.windows-installer.conf.json`;
@@ -166,10 +167,11 @@ without them the installer lacks the C++ runtime and the app does not open on a 
 `tauri.conf.json` (`createUpdaterArtifacts: false`) so this works without the private key; the
 workflows turn them on.
 
-In release builds the app checks for an update on launch and downloads it in the background. When it
-is ready, the window and the tray menu offer the restart that brings it. macOS and the AppImage also
+In release builds the app checks for an update on launch, every 6 hours and when asked (`Check for
+Updates…` in the macOS app menu, or Settings → Preferences → App updates), and downloads it in the
+background. When it is ready, the window and the tray menu offer the restart that brings it. macOS and the AppImage also
 run it from the next launch; Windows, `.deb` and `.rpm` install it only on that restart. A failed
-check is logged, never fatal. Dev builds skip it.
+check is logged, never fatal. Dev builds never check.
 
 ## Invariants
 
