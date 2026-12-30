@@ -102,6 +102,15 @@ jobs:
         working-directory: apps/desktop-tauri
         run: bun run test
 
+      # ort-sys 2.0.0-rc.12 (pinned by transcribe-rs) links DirectML.dll into folders that Cargo
+      # 1.100 stopped creating, and panics. Remove with ort-sys rc.15 or newer. The app itself
+      # loads the DirectML.dll of Windows.
+      - name: Create the folders ort-sys expects
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: apps/desktop-tauri/src-tauri
+        run: mkdir -p target/{debug,release}/build/{examples,deps}
+
       # fmt, clippy -D warnings, cargo test, and the stale-bindings check — the same
       # script the pre-push and the release gate run.
       - name: Check Rust format, lints, tests and bindings
@@ -154,6 +163,15 @@ jobs:
 
       - name: Build workspace packages
         run: bun run build --filter='./packages/*'
+
+      # ort-sys 2.0.0-rc.12 (pinned by transcribe-rs) links DirectML.dll into folders that Cargo
+      # 1.100 stopped creating, and panics. Remove with ort-sys rc.15 or newer. The app itself
+      # loads the DirectML.dll of Windows.
+      - name: Create the folders ort-sys expects
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: apps/desktop-tauri/src-tauri
+        run: mkdir -p target/{debug,release}/build/{examples,deps}
 
       - name: Make an updater key for this run
         shell: bash

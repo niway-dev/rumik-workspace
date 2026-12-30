@@ -430,6 +430,15 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # ort-sys 2.0.0-rc.12 (pinned by transcribe-rs) links DirectML.dll into folders that Cargo
+      # 1.100 stopped creating, and panics. Remove with ort-sys rc.15 or newer. The app itself
+      # loads the DirectML.dll of Windows.
+      - name: Create the folders ort-sys expects
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: apps/desktop-tauri/src-tauri
+        run: mkdir -p target/{debug,release}/build/{examples,deps}
+
       # The packages' dist/ is not committed, and Tauri's beforeBuildCommand builds only the app.
       - name: Build workspace packages
         run: bun run build --filter='./packages/*'
