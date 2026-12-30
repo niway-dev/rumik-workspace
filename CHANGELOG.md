@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/niway-dev/rumik-workspace/compare/v0.2.0...v0.3.0) (2026-12-30)
+
+
+### Features
+
+* **github:** connect several GitHub accounts per workspace ([#407](https://github.com/niway-dev/rumik-workspace/issues/407)) ([b1a209b](https://github.com/niway-dev/rumik-workspace/commit/b1a209bf47323ed08236820cc83d4e0225c88d4b))
+
+
+### Bug Fixes
+
+* **desktop:** fit the onboarding in the window ([#411](https://github.com/niway-dev/rumik-workspace/issues/411)) ([5257686](https://github.com/niway-dev/rumik-workspace/commit/52576864b5c49eb1f1c3e1559e42a36b02ccf454))
+
 ## [0.2.0](https://github.com/niway-dev/rumik-workspace/compare/v0.1.0...v0.2.0) (2026-12-27)
 
 
