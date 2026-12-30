@@ -16,7 +16,7 @@ jq -e --arg v "$version" '.version == $v or .version == ("v" + $v)' "$feed" > /d
 
 assets="$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
 platforms="darwin-aarch64 darwin-x86_64"
-has() { grep -q "$1\$" <<< "$assets"; }
+has() { grep -q -e "$1\$" <<< "$assets"; }
 if has '-setup\.exe'; then platforms="$platforms windows-x86_64"; fi
 if has '\.AppImage'; then platforms="$platforms linux-x86_64"; fi
 if has '\.deb'; then platforms="$platforms linux-x86_64-deb"; fi

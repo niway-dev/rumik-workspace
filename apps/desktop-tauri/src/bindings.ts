@@ -905,7 +905,10 @@ export type ThemePreference = "system" | "light" | "dark";
 export type UpdateStatus = {
 	/**  The version a restart brings, once it is ready. */
 	readyVersion: string | null,
-	/**  True after an install the member asked for did not happen (a cancelled password). */
+	/**
+	 *  True after an install the member asked for did not happen (a cancelled password, or a
+	 *  Windows installer that did not finish before this start).
+	 */
 	installFailed: boolean,
 };
 

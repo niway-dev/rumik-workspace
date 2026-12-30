@@ -15,6 +15,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test --no-fail-fast
 
 cd "$APP_DIR"
+# A git hook in a linked worktree sets GIT_DIR, and git then takes this folder for the repository
+# root, finds no such file and reports no difference.
+unset GIT_DIR
 if ! git diff --quiet -- src/bindings.ts; then
   git --no-pager diff --stat -- src/bindings.ts
   echo "verify-rust: src/bindings.ts is stale — the Rust commands changed. It has been" >&2
