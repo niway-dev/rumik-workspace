@@ -41,8 +41,8 @@ import { TimeZoneField } from "./time-zone-field";
 
 const styles = stylex.create({
   split: { display: "flex", flexWrap: "wrap", gap: "14px" },
-  narrow: { flexBasis: "120px", flexGrow: 1, flexShrink: 1 },
-  wide: { flexBasis: "200px", flexGrow: 2, flexShrink: 1, minWidth: 0 },
+  narrow: { flexBasis: "96px", flexGrow: 0, flexShrink: 1 },
+  wide: { flexBasis: "160px", flexGrow: 2, flexShrink: 1, minWidth: 0 },
   fieldset: {
     borderWidth: 0,
     display: "flex",
@@ -62,7 +62,7 @@ const styles = stylex.create({
     alignItems: "center",
     display: "grid",
     gap: "8px",
-    gridTemplateColumns: "minmax(0, 1fr) 116px auto",
+    gridTemplateColumns: "minmax(0, 1fr) 104px auto",
   },
   bigMark: {
     borderRadius: radii.control,

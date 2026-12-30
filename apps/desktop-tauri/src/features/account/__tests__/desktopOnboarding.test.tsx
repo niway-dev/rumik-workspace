@@ -54,6 +54,16 @@ describe("desktop onboarding, GitHub step", () => {
     expect(screen.getByText(/to connect the GitHub App/)).toBeInTheDocument();
   });
 
+  // The window can be 600 px tall: the buttons must not scroll away with a long step.
+  it("keeps the step's buttons outside the box that scrolls", async () => {
+    await renderGithubStep({ configured: true, manifestSetupAllowed: false });
+    const fields = document.querySelector("[data-flow-fields]");
+    expect(fields).toContainElement(screen.getByRole("heading", { name: "Connect GitHub" }));
+    for (const name of ["Back", "Skip for now", "Continue"]) {
+      expect(fields).not.toContainElement(screen.getByRole("button", { name }));
+    }
+  });
+
   it("keeps the plain link when the server cannot answer the query", async () => {
     await renderGithubStep(new Error("Could not find public function"));
     expect(screen.queryByText(NOT_SET_UP)).toBeNull();

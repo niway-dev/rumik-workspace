@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -190,6 +190,32 @@ describe("onboarding shortcuts per app", () => {
       />,
     );
     expect(container).toHaveTextContent("Welcome to Rumik");
+  });
+
+  it("opens each step at the top of its fields", () => {
+    const { container } = render(
+      <OnboardingFlowView
+        sessionName="Cristian"
+        host="app.rumik.dev"
+        webUrl="https://app.rumik.dev"
+        siteUrl="https://x.convex.site"
+        inviteLinkForToken={(token) => `https://rumik.dev/join#x/${token}`}
+        actions={{
+          createWorkspace: async () => ({ workspaceId: "ws", slug: "rumik-core" }),
+          createTeam: async () => null,
+          createInvitation: async () => ({ token: "tok" }),
+          updateGettingStarted: async () => null,
+        }}
+        onNotify={() => undefined}
+        onNavigateStep={() => undefined}
+        onComplete={() => undefined}
+      />,
+    );
+    const fields = container.querySelector<HTMLElement>("[data-flow-fields]")!;
+    fields.scrollTop = 120;
+    fireEvent.submit(container.querySelector("form")!);
+    expect(screen.getByRole("heading", { name: "Create your workspace" })).toBeInTheDocument();
+    expect(fields.scrollTop).toBe(0);
   });
 
   it("keeps the shared onboarding modules free of Convex and TanStack Router imports", () => {

@@ -19,6 +19,10 @@ import {
 } from "./flow-model";
 import { ICONS, Icon, ui } from "./flow-ui";
 
+/* Two-line steps need a tall window; a shorter one keeps the second line on the current step. */
+const SHORT = "@media (max-height: 979px)";
+const COMPACT = "@media (max-width: 899px)";
+
 const styles = stylex.create({
   rail: {
     backgroundColor: v5.side,
@@ -26,15 +30,21 @@ const styles = stylex.create({
     borderRightStyle: "solid",
     borderRightWidth: "1px",
     boxSizing: "border-box",
-    display: { default: "flex", "@media (max-width: 760px)": "none" },
+    display: { default: "flex", [COMPACT]: "none" },
     flexDirection: "column",
-    flexShrink: 0,
-    gap: "18px",
-    paddingBlock: "24px",
-    paddingInline: "14px",
-    width: "240px",
+    gap: "14px",
+    minHeight: 0,
+    overflowY: "auto",
+    paddingBlock: "16px",
+    paddingInline: "10px",
   },
-  head: { alignItems: "center", display: "flex", gap: "12px", paddingInline: "8px" },
+  head: {
+    alignItems: "center",
+    display: "flex",
+    flexShrink: 0,
+    gap: "10px",
+    paddingInline: "8px",
+  },
   headFlush: { paddingInline: 0 },
   headText: { display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 },
   wsName: {
@@ -63,15 +73,14 @@ const styles = stylex.create({
     cursor: { default: "pointer", ":disabled": "default" },
     display: "flex",
     font: "inherit",
-    gap: "12px",
+    gap: "10px",
     opacity: { default: 1, ":disabled": 0.55 },
     outlineColor: v5Accent.acc,
     outlineOffset: "1px",
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineWidth: "2px",
-    paddingBlock: "7px",
-    paddingLeft: "8px",
-    paddingRight: "10px",
+    paddingBlock: { default: "6px", [SHORT]: "4px" },
+    paddingInline: "8px",
     textAlign: "left",
     width: "100%",
   },
@@ -108,15 +117,25 @@ const styles = stylex.create({
   labelStrong: { color: v5.ink },
   sub: { color: v5.ink3, fontSize: typeScale.small },
   subSkipped: { color: v5.dink },
+  // Out of sight on a short window, still part of the step's accessible name.
+  subQuiet: {
+    clipPath: { default: "none", [SHORT]: "inset(50%)" },
+    height: { default: "auto", [SHORT]: "1px" },
+    overflow: { default: "visible", [SHORT]: "hidden" },
+    position: { default: "static", [SHORT]: "absolute" },
+    whiteSpace: { default: "normal", [SHORT]: "nowrap" },
+    width: { default: "auto", [SHORT]: "1px" },
+  },
   foot: {
     borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
-    display: "flex",
+    display: { default: "flex", "@media (max-height: 679px)": "none" },
     flexDirection: "column",
-    gap: "8px",
+    flexShrink: 0,
+    gap: "6px",
     marginTop: "auto",
-    paddingInline: "10px",
+    paddingInline: "8px",
     paddingTop: "12px",
   },
   mobile: {
@@ -125,12 +144,12 @@ const styles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",
     boxSizing: "border-box",
-    display: { default: "none", "@media (max-width: 760px)": "flex" },
-    flexBasis: "100%",
+    display: { default: "none", [COMPACT]: "flex" },
     flexDirection: "column",
     gap: "10px",
-    paddingBlock: "16px",
-    paddingInline: "20px",
+    gridColumn: "1 / -1",
+    paddingBlock: "12px",
+    paddingInline: "16px",
   },
   segments: { display: "grid", gap: "3px", gridTemplateColumns: "repeat(11, minmax(0, 1fr))" },
   segment: { backgroundColor: v5.line2, borderRadius: "2px", height: "3px" },
@@ -174,7 +193,11 @@ export function FlowRail({ current, records, workspaceName, canVisit, onVisit }:
   return (
     <nav aria-label="Setup steps" {...stylex.props(styles.rail)}>
       <div {...stylex.props(styles.head)}>
-        <StoneProgress states={stoneStates(current, records)} label={placedLabel(records)} />
+        <StoneProgress
+          states={stoneStates(current, records)}
+          size={40}
+          label={placedLabel(records)}
+        />
         <span {...stylex.props(styles.headText)}>
           <span {...stylex.props(styles.wsName)}>{workspaceName || "Your workspace"}</span>
           <span {...stylex.props(ui.mono, styles.progress)}>{progressText(current, records)}</span>
@@ -210,7 +233,13 @@ export function FlowRail({ current, records, workspaceName, canVisit, onVisit }:
                   >
                     {copy.label}
                   </span>
-                  <span {...stylex.props(styles.sub, status === "skipped" && styles.subSkipped)}>
+                  <span
+                    {...stylex.props(
+                      styles.sub,
+                      status === "skipped" && styles.subSkipped,
+                      !isCurrent && styles.subQuiet,
+                    )}
+                  >
                     {status === "skipped" ? "Skipped · in Getting started" : copy.sub}
                   </span>
                 </span>
