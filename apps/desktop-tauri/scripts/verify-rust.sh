@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Rust half of "verified" for this app. The Lefthook pre-push runs it when a push
 # touches the Rust core or the i18n catalogs the tray embeds; the release gate and the
-# on-demand CI run it on Linux. One script, so the three can never drift.
+# on-demand CI (Linux and Windows) run it. One script, so the three can never drift.
 #
 # Measured 2026-09-26 on the owner's machine: ~7 s with a warm target/.
 set -euo pipefail
@@ -12,7 +12,7 @@ cd "$APP_DIR/src-tauri"
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 # The suite includes `export_bindings`, which rewrites ../src/bindings.ts.
-cargo test
+cargo test --no-fail-fast
 
 cd "$APP_DIR"
 if ! git diff --quiet -- src/bindings.ts; then
