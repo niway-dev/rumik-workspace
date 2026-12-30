@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { isMac, onFullscreenChange } from "./native-window";
 import { useTranslations } from "@rumik/i18n";
-import { Button, RumikMark } from "@rumik/web-ui";
+import { Button, DevBadge, RumikMark } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 
@@ -142,7 +142,13 @@ export function useWindowChrome(): WindowChromeApi | null {
  * The always-on strip above everything the app shows. Signed out it carries the app name and a
  * Settings button, so Settings stays reachable without an account; signed in it holds the tab bar.
  */
-export function WindowChrome() {
+export function WindowChrome({
+  deploymentUrl,
+  replaying = false,
+}: {
+  deploymentUrl?: string;
+  replaying?: boolean;
+} = {}) {
   const chrome = useWindowChrome();
   const t = useTranslations();
   const inset = useTitleBarInset();
@@ -157,7 +163,7 @@ export function WindowChrome() {
       {...stylex.props(styles.chrome, inset > 0 ? styles.startForTrafficLights : styles.start)}
     >
       {tabBarPresent ? null : <h1 {...stylex.props(styles.brand)}>{t("common.appName")}</h1>}
-      <div ref={setSlot} {...stylex.props(styles.slot)} />
+      <div ref={setSlot} inert={replaying ? true : undefined} {...stylex.props(styles.slot)} />
       {tabBarPresent ? null : (
         <>
           <span {...stylex.props(styles.spacer)} />
@@ -166,6 +172,7 @@ export function WindowChrome() {
             variant="ghost"
             size="sm"
             aria-pressed={settingsOpen}
+            inert={replaying ? true : undefined}
             onClick={toggleSettings}
             style={[styles.settings, settingsOpen && styles.settingsOn]}
           >
@@ -173,6 +180,9 @@ export function WindowChrome() {
           </Button>
         </>
       )}
+      {import.meta.env.DEV && deploymentUrl !== undefined ? (
+        <DevBadge deploymentUrl={deploymentUrl} />
+      ) : null}
     </header>
   );
 }

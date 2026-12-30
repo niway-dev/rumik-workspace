@@ -1,10 +1,12 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
 import { AppShellSkeleton } from "@/features/boot/boot-splash";
 import { installFakeApi } from "@/test/fake-api";
-import { WindowChrome, WindowChromeProvider } from "../window-chrome";
+import { ChromeTabBarSlot, WindowChrome, WindowChromeProvider } from "../window-chrome";
+
+const DEPLOYMENT = "https://acme.convex.cloud";
 
 const native = vi.hoisted(() => ({
   mac: true,
@@ -30,12 +32,12 @@ beforeEach(() => {
 });
 
 const strip = () => screen.getByRole("banner");
-const renderStrip = () =>
+const renderStrip = (props: { deploymentUrl?: string; replaying?: boolean } = {}) =>
   render(
     <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
       <I18nRoot>
         <WindowChromeProvider>
-          <WindowChrome />
+          <WindowChrome {...props} />
         </WindowChromeProvider>
       </I18nRoot>
     </SettingsProvider>,
@@ -114,6 +116,51 @@ describe("the window chrome as a macOS overlay title bar", () => {
     expect(native.listeners.size).toBe(1);
     view.unmount();
     expect(native.listeners.size).toBe(0);
+  });
+});
+
+describe("the dev badge in the strip", () => {
+  it("shows the deployment badge with the prop and without a tab bar", () => {
+    renderStrip({ deploymentUrl: DEPLOYMENT });
+    const badge = screen.getByText("DEV · acme");
+    expect(badge).toHaveAttribute("title", DEPLOYMENT);
+    expect(within(strip()).getByText("DEV · acme")).toBeInTheDocument();
+  });
+
+  it("shows no badge without the prop or with an empty strip", () => {
+    renderStrip();
+    expect(screen.queryByText(/^DEV/)).toBeNull();
+  });
+
+  it("keeps the badge trailing the tab bar in the strip, outside its slot", () => {
+    render(
+      <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
+        <I18nRoot>
+          <WindowChromeProvider>
+            <WindowChrome deploymentUrl={DEPLOYMENT} />
+            <ChromeTabBarSlot>
+              <div role="tablist" aria-label="Tabs" />
+            </ChromeTabBarSlot>
+          </WindowChromeProvider>
+        </I18nRoot>
+      </SettingsProvider>,
+    );
+    const banner = screen.getByRole("banner");
+    const tabs = within(banner).getByRole("tablist", { name: "Tabs" });
+    const badge = within(banner).getByText("DEV · acme");
+    expect(tabs.parentElement).not.toContainElement(badge);
+    expect(tabs.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("inerts the slot and Settings button while replaying, keeping the badge and drag region", () => {
+    renderStrip({ deploymentUrl: DEPLOYMENT, replaying: true });
+    const banner = screen.getByRole("banner");
+    expect(banner).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(within(banner).getByText("DEV · acme")).toBeInTheDocument();
+    const settings = within(banner).getByRole("button", { name: "Settings" });
+    expect(settings).toHaveAttribute("inert");
+    const slot = banner.querySelector("header > div");
+    expect(slot).toHaveAttribute("inert");
   });
 });
 

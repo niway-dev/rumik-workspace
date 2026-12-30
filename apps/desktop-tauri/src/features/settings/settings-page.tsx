@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -43,7 +43,18 @@ import { useSettingsCopy } from "./settings-copy";
 import type { SettingsShell } from "./settings-shell";
 
 /** Pages that live on this computer: they work before the replica is here. */
-const DEVICE_PAGES: readonly SettingsPageId[] = ["preferences", "shortcuts", "notes", "ai", "docs"];
+const DEVICE_PAGES: readonly SettingsPageId[] = [
+  "preferences",
+  "shortcuts",
+  "notes",
+  "ai",
+  "docs",
+  "developer",
+];
+
+const DeveloperSettingsPage = import.meta.env.DEV
+  ? lazy(() => import("@/features/dev/developer-settings-page"))
+  : null;
 
 const styles = stylex.create({
   notice: {
@@ -198,6 +209,14 @@ function PageBody({
         <AiProvidersCard />
         <AdeSettingsCard />
       </>
+    );
+  }
+  if (page.id === "developer") {
+    if (DeveloperSettingsPage === null) return null;
+    return (
+      <Suspense fallback={null}>
+        <DeveloperSettingsPage />
+      </Suspense>
     );
   }
   if (shell === undefined) return null;

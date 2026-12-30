@@ -17,6 +17,7 @@ export function useSignedOutSettings(): VisibleSettings {
         signedIn: false,
         role: null,
         teams: [],
+        developer: import.meta.env.DEV,
         copy: registry,
       }),
     [registry],
@@ -52,6 +53,7 @@ export function useSignedInSettings(): {
       signedIn: true,
       role: ready?.viewer.role ?? null,
       teams,
+      developer: import.meta.env.DEV,
       copy: registry,
     }),
     data: {

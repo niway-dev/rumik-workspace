@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useKeyboardLayer } from "@rumik/web-ui";
 import {
   AccountGate,
@@ -6,6 +6,7 @@ import {
   type GateConvexClient,
   type GateSessionStore,
 } from "@/features/account/account-gate";
+import { OnboardingReplayContext } from "@/features/dev/onboarding-replay-context";
 import { InviteAcceptor } from "@/features/servers/invite-acceptor";
 import { PreSessionScreens } from "@/features/servers/pre-session-screens";
 import { useServers } from "@/features/servers/servers-context";
@@ -18,6 +19,10 @@ import { getDefaultConvexClient } from "@/lib/convex";
 import { serverHost, type ServerProfile } from "@/lib/server-profile";
 import { SignedOutSettings } from "@/features/settings/signed-out-settings";
 import styles from "./app.module.css";
+
+const OnboardingReplayOverlay = import.meta.env.DEV
+  ? lazy(() => import("@/features/dev/onboarding-replay-overlay"))
+  : null;
 
 export interface AppProps {
   serverProfile?: ServerProfile;
@@ -40,18 +45,40 @@ export function App({
   sessionStore = defaultServerAuth.sessionStore,
   onClearSession = defaultServerAuth.clearSession,
 }: AppProps = {}) {
+  const [replaying, setReplaying] = useState(false);
+  const openOnboardingReplay = useCallback(() => setReplaying(true), []);
+  const closeOnboardingReplay = useCallback(() => setReplaying(false), []);
   return (
     <WindowChromeProvider>
-      <div className={styles.shell}>
-        <WindowChrome />
-        <AppBody
-          serverProfile={serverProfile}
-          authClient={authClient}
-          convexClient={convexClient}
-          sessionStore={sessionStore}
-          onClearSession={onClearSession}
-        />
-      </div>
+      <OnboardingReplayContext.Provider value={openOnboardingReplay}>
+        <div className={styles.shell}>
+          <WindowChrome deploymentUrl={serverProfile.convexUrl} replaying={replaying} />
+          <div className={styles.body}>
+            <div
+              className={styles.bodyLayer}
+              inert={replaying ? true : undefined}
+              aria-hidden={replaying ? "true" : undefined}
+            >
+              <AppBody
+                serverProfile={serverProfile}
+                authClient={authClient}
+                convexClient={convexClient}
+                sessionStore={sessionStore}
+                onClearSession={onClearSession}
+              />
+            </div>
+            {replaying && OnboardingReplayOverlay !== null ? (
+              <Suspense fallback={null}>
+                <OnboardingReplayOverlay
+                  className={styles.replayOverlay}
+                  host={serverHost(serverProfile)}
+                  onExit={closeOnboardingReplay}
+                />
+              </Suspense>
+            ) : null}
+          </div>
+        </div>
+      </OnboardingReplayContext.Provider>
     </WindowChromeProvider>
   );
 }
