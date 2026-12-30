@@ -30,6 +30,8 @@ export const getRouter = () => {
     }),
     queryClient,
   );
+  // Browser only: the server builds a router for every request.
+  if (typeof window !== "undefined") console.info("Rumik web is running");
   return router;
 };
 
