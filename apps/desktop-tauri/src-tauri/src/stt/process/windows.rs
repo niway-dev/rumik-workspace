@@ -6,8 +6,7 @@
 //! every process in it. If the job cannot be created or the child cannot be assigned, the child
 //! is killed and the start fails: an unjobbed sidecar is never left running.
 //!
-//! NOT COMPILED where it was written (only the Linux target was available): every signature was
-//! checked by hand against windows-sys 0.61.2.
+//! Only a dispatch of `ci-desktop-tauri.yml` compiles and runs this file.
 
 use std::ffi::{c_void, OsString};
 use std::io;

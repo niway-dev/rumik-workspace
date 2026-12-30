@@ -45,8 +45,8 @@
 //!
 //! Process creation, process inspection and fsync sit behind traits ([`Spawner`], [`Child`],
 //! [`ProcessInspector`], [`Syncer`]) so tests inject fakes; the `#[cfg(unix)]` tests also spawn
-//! real `/bin/sh` and `sleep` processes. The Windows code lives in `process/windows.rs` and the
-//! macOS inspector below is small on purpose: neither could be compiled where they were written.
+//! real `/bin/sh` and `sleep` processes. The Windows code lives in `process/windows.rs`, compiled and
+//! tested only by a dispatch of `ci-desktop-tauri.yml`.
 
 use std::ffi::OsString;
 use std::fs;

@@ -58,7 +58,7 @@ tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Free disk space before a download (`GetDiskFreeSpaceExW`), and the sidecar's Job Object and process queries (`stt/process/windows.rs`); this branch is not compiled on Linux/macOS CI.
+# Free disk space before a download (`GetDiskFreeSpaceExW`), and the sidecar's Job Object and process queries (`stt/process/windows.rs`); only `ci-desktop-tauri.yml` compiles this branch before a release.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
