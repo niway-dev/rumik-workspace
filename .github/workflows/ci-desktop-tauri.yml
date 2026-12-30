@@ -5,11 +5,17 @@ name: Desktop CI (Tauri)
 # Not triggered by pull requests. The Lefthook pre-push runs `bun run verify` (~3 s warm)
 # and, when the push touches the Rust core or the i18n catalogs, `verify:rust` (~7 s
 # warm). release-desktop-tauri.yml runs both on the tagged SHA before anything is signed
-# or published. Run this from the Actions tab to rehearse a release on Linux — the one
-# platform the owner's machine does not cover, which is how a macOS-only import once
-# reached main (PR #25).
+# or published. Run this from the Actions tab to check the platforms the machine at hand
+# does not cover (a macOS-only import once reached main that way), and always before a release
+# that changes Rust code for Windows: no developer machine and no other workflow tests it.
 #
-# Cost: one Linux job. A cold Rust build is several minutes, so the Rust cache matters.
+# - `verify` runs the renderer and Rust checks on Linux and on Windows.
+# - `installers` builds the Windows and Linux installers with the release's own steps and keeps
+#   them as workflow artifacts to install by hand. Their updates are signed with a key made for
+#   the run, and no feed serves them.
+#
+# Cost: four jobs, free on this public repository. A cold Rust build is several minutes, so the
+# Rust cache matters.
 # It is SAVED only when this runs on main and RESTORED everywhere else: a branch or a tag
 # can read main's caches, but nothing can read a branch's or a tag's. So dispatching on a
 # branch never mints a multi-hundred-MB entry, and after a Cargo.lock change one dispatch
@@ -27,9 +33,21 @@ concurrency:
 
 jobs:
   verify:
-    name: Check desktop app (TypeScript + Rust)
-    runs-on: ubuntu-latest
+    name: Check desktop app (TypeScript + Rust, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
+      # Files are embedded and compared byte for byte, so Windows must not turn LF into CRLF.
+      - name: Keep LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - name: Checkout code
         uses: actions/checkout@v4
 
@@ -37,6 +55,7 @@ jobs:
       # compile tests. https://v2.tauri.app/start/prerequisites/#linux
       # cmake builds the bundled libopus the `opus` crate links statically (no libopus-dev).
       - name: Install Linux webview dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
@@ -70,6 +89,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # The packages' dist/ is not committed.
+      - name: Build workspace packages
+        run: bun run build --filter='./packages/*'
+
       # The renderer: type-check, Vite build, Vitest. The Rust build embeds dist/.
       - name: Build renderer
         working-directory: apps/desktop-tauri
@@ -84,3 +107,70 @@ jobs:
       - name: Check Rust format, lints, tests and bindings
         working-directory: apps/desktop-tauri
         run: bun run verify:rust
+
+  installers:
+    name: Build installers (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The matrix of release-desktop-tauri.yml's release-win-linux job; keep the two equal.
+        include:
+          - name: Windows x64
+            os: windows-latest
+            bundles: nsis
+          - name: Linux x64
+            os: ubuntu-24.04
+            bundles: appimage,deb,rpm
+    steps:
+      - name: Keep LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # gstreamer: the AppImage carries it to play saved recordings (bundleMediaFramework).
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            libasound2-dev cmake patchelf xdg-utils \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build workspace packages
+        run: bun run build --filter='./packages/*'
+
+      - name: Make an updater key for this run
+        shell: bash
+        working-directory: apps/desktop-tauri
+        run: |
+          bun run tauri signer generate --ci --password rehearsal --write-keys "$RUNNER_TEMP/updater.key" > /dev/null
+          echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/updater.key")" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=rehearsal" >> "$GITHUB_ENV"
+
+      - name: Build the installers
+        uses: tauri-apps/tauri-action@v1
+        env:
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+          VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
+          VITE_WEB_URL: ${{ vars.VITE_WEB_URL }}
+        with:
+          projectPath: apps/desktop-tauri
+          tauriScript: bun run tauri
+          args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json
+          uploadWorkflowArtifacts: true

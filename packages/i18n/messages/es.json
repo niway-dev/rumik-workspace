@@ -132,6 +132,7 @@
   "tray": {
     "show": "Mostrar ventana",
     "quit": "Salir",
+    "restartToUpdate": "Reiniciar para actualizar a {version}",
     "recordingVoice": "Voz",
     "recordingMeeting": "Reunión",
     "paused": "En pausa",
@@ -143,6 +144,11 @@
     "stopRecording": "Detener grabación",
     "tooltipRecording": "Rumik — Grabando {mode} ({clock})",
     "tooltipPaused": "Rumik — En pausa ({clock})"
+  },
+  "desktopUpdate": {
+    "ready": "Rumik {version} está listo.",
+    "restart": "Reiniciar para actualizar",
+    "failed": "La actualización no se instaló. Rumik sigue en la versión que tenías."
   },
   "issuePeek": {
     "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",

@@ -1,11 +1,12 @@
-name: Release desktop app (macOS)
+name: Release desktop app
 
 # Maintains an independent release-please draft PR for `apps/desktop-tauri`
 # (tag `desktop-tauri-v<version>`, keeping package.json, tauri.conf.json and
 # Cargo.toml in sync). Merging that PR cuts the tag and a draft prerelease
 # GitHub Release, then gates on Linux (`bun run verify` + `verify:rust`) before
-# building, signing (Apple Developer ID), notarizing and attaching the macOS
-# DMGs and updater artifacts (signed .app.tar.gz and latest.json) to that draft.
+# building and attaching to that draft the macOS DMGs (signed with the Apple
+# Developer ID and notarized), the Windows installer, the Linux AppImage, .deb and
+# .rpm, and the updater artifacts of all of them (their .sig files and latest.json).
 # Publishing the draft release triggers `publish-desktop-update-feed.yml`, which
 # moves the auto-updater feed (`desktop-tauri-latest/latest.json`).
 #
@@ -16,10 +17,10 @@ name: Release desktop app (macOS)
 #   PRs (`publish-npm.yml`).
 # - `draft: true` + `force-tag-creation: true` creates the Git tag immediately
 #   while keeping the release a draft so `publish-desktop-update-feed.yml` never
-#   fires before macOS finishes uploading `latest.json`.
+#   fires before the builds finish uploading `latest.json`.
 # - Chaining the build directly after `release-please` works identically with
 #   either `GITHUB_TOKEN` or `RELEASE_PLEASE_TOKEN` (PAT), and omitting
-#   `push: tags:` prevents a PAT-created tag from triggering a duplicate macOS run.
+#   `push: tags:` prevents a PAT-created tag from triggering a duplicate build.
 #
 # Trigger:
 # - `push` to `main` (paths scoped to `apps/desktop-tauri/**` and release config):
@@ -47,8 +48,10 @@ name: Release desktop app (macOS)
 #   VITE_WEB_URL                            the production web app, for the browser sign-in
 # Inventory: docs/features/env-config.md.
 #
-# Until those secrets exist this workflow fails, which is the intended
-# behaviour: releasing an unsigned desktop app is worse than not releasing one.
+# Until those secrets exist the macOS jobs fail, which is the intended behaviour: macOS
+# refuses to open an unsigned download. The Windows installer is NOT signed with a
+# certificate yet, so SmartScreen warns on the first install (docs/features/desktop-tauri.md,
+# Decisions). Updates are signed on every platform with the updater key above.
 #
 # Auto-update: the app reads `plugins.updater.endpoints` in tauri.conf.json, which
 # points at latest.json on the fixed `desktop-tauri-latest` release, never at
@@ -58,8 +61,8 @@ name: Release desktop app (macOS)
 # users only then.
 #
 # Tier: release (docs/features/ci-and-release.md). A Linux `verify` job — `bun run
-# verify` plus `verify:rust` — gates both macOS jobs with `needs:`, and checks the tag
-# against package.json, tauri.conf.json and Cargo.toml once, before any macOS minute is spent.
+# verify` plus `verify:rust` — gates every build job with `needs:`, and checks the tag
+# against package.json, tauri.conf.json and Cargo.toml once, before any build starts.
 # ---------------------------------------------------------------------------
 
 on:
@@ -370,10 +373,86 @@ jobs:
           uploadUpdaterJson: true
           uploadWorkflowArtifacts: ${{ needs.verify.outputs.release_tag == '' }}
 
-# ---------------------------------------------------------------------------
-# Windows and Linux are NOT built here, because their signing story is not validated.
-# tauri-action builds both from the same step — add `windows-latest` / `ubuntu-22.04` runners
-# to a matrix keyed on the OS, install the Linux webview packages on Ubuntu (see
-# ci-desktop-tauri.yml), and add the Windows signing configuration
-# (bundle.windows.certificateThumbprint or a custom sign command).
-# ---------------------------------------------------------------------------
+  # The Windows and Linux installers. Its own job, so a failure here never blocks macOS: the
+  # draft then has no installer for that platform, and the feed check only asks for the
+  # platforms the release holds (publish-desktop-update-feed.yml).
+  release-win-linux:
+    name: Build installers (${{ matrix.name }})
+    needs: verify
+    # Keep this condition: docs/features/ci-and-release.md (Gotchas).
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    environment: production # the updater signing key lives in this Environment
+    permissions:
+      contents: write # attach assets and latest.json to the draft GitHub Release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            bundles: nsis
+          # Not 22.04: the prebuilt ONNX Runtime needs glibc 2.38 or newer, so an older runner
+          # cannot link it. The result runs on Ubuntu 24.04, Debian 13, Fedora 39 and newer.
+          - name: Linux x64
+            os: ubuntu-24.04
+            bundles: appimage,deb,rpm
+    steps:
+      # Files are embedded and compared byte for byte, so Windows must not turn LF into CRLF.
+      - name: Keep LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.checkout_ref }}
+
+      # The list of ci-desktop-tauri.yml's installers job; keep the two equal.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            libasound2-dev cmake patchelf xdg-utils \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # The packages' dist/ is not committed, and Tauri's beforeBuildCommand builds only the app.
+      - name: Build workspace packages
+        run: bun run build --filter='./packages/*'
+
+      - name: Build & release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+          VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
+          VITE_WEB_URL: ${{ vars.VITE_WEB_URL }}
+        with:
+          projectPath: apps/desktop-tauri
+          tauriScript: bun run tauri
+          # A file, not inline JSON as on macOS: quoted JSON does not survive every Windows shell.
+          args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json
+          # The same release inputs as release-mac.
+          releaseId: ${{ needs.verify.outputs.release_id }}
+          tagName: ${{ needs.verify.outputs.release_tag }}
+          releaseName: ${{ needs.verify.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.verify.outputs.release_tag) || '' }}
+          releaseDraft: true
+          prerelease: true
+          uploadUpdaterJson: true
+          uploadWorkflowArtifacts: ${{ needs.verify.outputs.release_tag == '' }}

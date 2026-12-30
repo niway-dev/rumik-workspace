@@ -70,6 +70,7 @@ import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { useCreatePrivateDoc } from "@/features/docs/use-create-private-doc";
 import { useNoteActionRequests, type OpenNoteRequest } from "@/features/notes/note-action-bus";
 import { useOpenNoteRequests } from "@/features/notes/use-open-note-requests";
+import { useUpdateNotice } from "@/features/updates/use-update-notice";
 import { useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { RecorderPanelBridge } from "@/features/recorder-panel/recorder-panel-bridge";
 import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
@@ -370,6 +371,7 @@ function DesktopShellBody() {
   // says so; the microphone is never touched without the setting and a press.
   const toggleRecord = useRecordAction({ openNewNote: createNote, recordNewNote: recordNote });
   useOpenNoteRequests(profileKey);
+  useUpdateNotice();
   // Quick Notes from a global shortcut or a `rumik://notes/*` link, and an open-note request
   // from the tray: `go` focuses the tab already showing that note, else moves this tab to it.
   // An open note request must belong to the active profile and be within its original expiry.
@@ -705,7 +707,7 @@ function DesktopShellBody() {
           },
         }}
       >
-        {/* The toasts of delete and archive, with their Undo. */}
+        {/* The toasts of delete and archive, with their Undo, and of a ready update. */}
         <Toaster />
         <CommandMenu
           open={menuOpen}

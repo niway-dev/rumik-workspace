@@ -6,6 +6,7 @@ const ROOT = join(import.meta.dir, "..");
 const CONFIG_PATH = ".github/release-please/desktop-config.json";
 const MANIFEST_PATH = ".github/release-please/desktop-manifest.json";
 const WORKFLOW_PATH = ".github/workflows/release-desktop-tauri.yml";
+const CI_PATH = ".github/workflows/ci-desktop-tauri.yml";
 
 type ExtraFile =
   | string
@@ -62,6 +63,16 @@ function unescapedRegexMetacharacters(pattern: string): string[] {
 
 function readJson<T>(relativePath: string): T {
   return JSON.parse(readFileSync(join(ROOT, relativePath), "utf8")) as T;
+}
+
+/** The text of one job of a workflow, up to the next job. */
+function jobOf(workflowPath: string, name: string): string {
+  const workflow = readFileSync(join(ROOT, workflowPath), "utf8");
+  const start = workflow.indexOf(`\n  ${name}:\n`);
+  expect(start).toBeGreaterThan(-1);
+  const rest = workflow.slice(start + 1);
+  const next = rest.slice(1).search(/^ {2}[\w-]+:$/m);
+  return next === -1 ? rest : rest.slice(0, next + 1);
 }
 
 describe("desktop release-please configuration", () => {
@@ -136,17 +147,33 @@ describe("desktop release-please configuration", () => {
     expect(workflow).toContain("tagName: ${{ needs.verify.outputs.release_tag }}");
   });
 
-  test("release-mac runs on a manual dispatch, where release-please is skipped", () => {
-    const workflow = readFileSync(join(ROOT, WORKFLOW_PATH), "utf8");
-    const releaseMac = workflow.slice(workflow.indexOf("\n  release-mac:"));
-    expect(releaseMac).toContain("if: ${{ !cancelled() && needs.verify.result == 'success' }}");
+  describe.each(["release-mac", "release-win-linux"])("%s", (name) => {
+    const job = jobOf(WORKFLOW_PATH, name);
+
+    test("runs on a manual dispatch, where release-please is skipped", () => {
+      expect(job).toContain("if: ${{ !cancelled() && needs.verify.result == 'success' }}");
+    });
+
+    test("builds the workspace packages before the app", () => {
+      const packages = job.indexOf("run: bun run build --filter='./packages/*'");
+      expect(packages).toBeGreaterThan(-1);
+      expect(packages).toBeLessThan(job.indexOf("uses: tauri-apps/tauri-action"));
+    });
+
+    test("signs the updates and adds them to the feed of the draft", () => {
+      expect(job).toContain("TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}");
+      expect(job).toContain("uploadUpdaterJson: true");
+      expect(job).toContain("releaseDraft: true");
+      expect(job).toMatch(/createUpdaterArtifacts":true|tauri\.updater\.conf\.json/);
+    });
   });
 
-  test("release-mac builds the workspace packages before the app", () => {
-    const workflow = readFileSync(join(ROOT, WORKFLOW_PATH), "utf8");
-    const releaseMac = workflow.slice(workflow.indexOf("\n  release-mac:"));
-    const packages = releaseMac.indexOf("run: bun run build --filter='./packages/*'");
-    expect(packages).toBeGreaterThan(-1);
-    expect(packages).toBeLessThan(releaseMac.indexOf("uses: tauri-apps/tauri-action"));
+  test("the installers the desktop CI rehearses are the ones a release builds", () => {
+    const matrixOf = (job: string) => job.match(/^ +(?:- name|os|bundles): .+$/gm)?.slice(0, 6);
+    const released = matrixOf(
+      jobOf(WORKFLOW_PATH, "release-win-linux").split("strategy:")[1] ?? "",
+    );
+    expect(released).toHaveLength(6);
+    expect(matrixOf(jobOf(CI_PATH, "installers").split("strategy:")[1] ?? "")).toEqual(released);
   });
 });

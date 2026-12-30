@@ -289,6 +289,7 @@ export {
   toastUndoFailed,
   UNDO_TOAST_MS,
 } from "./lib/removed-toast";
+export { toastUpdate } from "./lib/update-toast";
 export {
   SIDEBAR_LIMITS,
   clampSidebarWidth,

@@ -61,8 +61,9 @@ use serde::{Deserialize, Serialize};
 use super::download::Syncer;
 use super::{SttError, SttResult};
 
+/// Also ties the AI CLI to the app (`crate::ade`).
 #[cfg(windows)]
-mod windows;
+pub mod windows;
 
 /// How much of the sidecar's stderr is kept for error messages.
 pub const STDERR_TAIL_BYTES: usize = 8 * 1024;

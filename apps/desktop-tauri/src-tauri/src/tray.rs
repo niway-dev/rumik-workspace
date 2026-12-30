@@ -39,6 +39,7 @@ const OPEN_RECORDER_ID: &str = "open-recorder";
 const PAUSE_ID: &str = "pause";
 const RESUME_ID: &str = "resume";
 const STOP_ID: &str = "stop";
+const UPDATE_ID: &str = "update";
 const LOCALE_PREFIX: &str = "locale:";
 
 /// How often the active recording clock ticks while `Listening`.
@@ -136,10 +137,11 @@ struct MenuKey {
     note_id: Option<String>,
     silence_warning: bool,
     locale: Locale,
+    update: Option<String>,
 }
 
 impl MenuKey {
-    fn of(dictation: &TrayDictation, locale: Locale) -> Self {
+    fn of(dictation: &TrayDictation, locale: Locale, update: Option<&str>) -> Self {
         Self {
             active: is_active_phase(dictation.phase),
             phase: dictation.phase,
@@ -147,6 +149,7 @@ impl MenuKey {
             note_id: dictation.note_id.clone(),
             silence_warning: dictation.silence_active(),
             locale,
+            update: update.map(str::to_owned),
         }
     }
 }
@@ -324,6 +327,7 @@ fn menu_slots(
     dictation: &TrayDictation,
     now: Instant,
     surface: Surface,
+    update: Option<&str>,
 ) -> Vec<MenuSlot> {
     let t = |key: &str| translate(locale, key);
     let mut slots = Vec::new();
@@ -365,8 +369,14 @@ fn menu_slots(
         MenuSlot::Separator,
         MenuSlot::Language,
         MenuSlot::Separator,
-        MenuSlot::Quit,
     ]);
+    if let Some(version) = update {
+        slots.push(MenuSlot::Action {
+            id: UPDATE_ID,
+            label: fill_template(&t("tray.restartToUpdate"), &[("version", version)]),
+        });
+    }
+    slots.push(MenuSlot::Quit);
     slots
 }
 
@@ -452,6 +462,8 @@ struct TrayState {
 struct TrayInner {
     locale: Locale,
     dictation: TrayDictation,
+    /// The version a restart brings, once an update is ready.
+    update: Option<String>,
     next_ticker_id: u64,
     ticker_id: Option<u64>,
 }
@@ -466,11 +478,12 @@ enum TickerChange {
 impl TrayState {
     fn new(locale: Locale, now: Instant) -> Self {
         let dictation = TrayDictation::idle(now);
-        let menu_key = MenuKey::of(&dictation, locale);
+        let menu_key = MenuKey::of(&dictation, locale, None);
         Self {
             inner: Mutex::new(TrayInner {
                 locale,
                 dictation,
+                update: None,
                 next_ticker_id: 0,
                 ticker_id: None,
             }),
@@ -489,6 +502,10 @@ impl TrayState {
     fn snapshot(&self) -> (Locale, TrayDictation) {
         let inner = lock(&self.inner);
         (inner.locale, inner.dictation.clone())
+    }
+
+    fn update(&self) -> Option<String> {
+        lock(&self.inner).update.clone()
     }
 
     fn set_locale(&self, locale: Locale) {
@@ -680,10 +697,11 @@ fn render(app: &AppHandle, state: &TrayState) {
         return;
     };
     let (locale, dictation) = state.snapshot();
+    let update = state.update();
     let now = Instant::now();
-    let menu_key = MenuKey::of(&dictation, locale);
+    let menu_key = MenuKey::of(&dictation, locale, update.as_deref());
     let surface = surface();
-    let slots = menu_slots(locale, &dictation, now, surface);
+    let slots = menu_slots(locale, &dictation, now, surface, update.as_deref());
     let status = status_text(locale, &dictation, now).filter(|_| surface == Surface::Menu);
     let glyph = glyph_for(&dictation);
 
@@ -891,14 +909,33 @@ fn run_quit_sequence(
     exit();
 }
 
-fn exit_from_tray(app: &AppHandle) {
+/// How the app leaves once the recording is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Leave {
+    Quit,
+    Restart,
+}
+
+fn exit_from_tray(app: &AppHandle, leave: Leave) {
     shutdown(app);
-    app.exit(0);
+    match leave {
+        Leave::Quit => app.exit(0),
+        Leave::Restart => app.request_restart(),
+    }
 }
 
 pub fn quit_from_tray(app: &AppHandle) {
+    leave_from_tray(app, Leave::Quit);
+}
+
+/// Quits like [`quit_from_tray`], then opens the app again.
+pub fn restart_from_tray(app: &AppHandle) {
+    leave_from_tray(app, Leave::Restart);
+}
+
+fn leave_from_tray(app: &AppHandle, leave: Leave) {
     let Some(state) = app.try_state::<TrayState>() else {
-        exit_from_tray(app);
+        exit_from_tray(app, leave);
         return;
     };
     let deadline = Instant::now() + QUIT_FLUSH_TIMEOUT;
@@ -913,7 +950,7 @@ pub fn quit_from_tray(app: &AppHandle) {
             .try_state::<Arc<DictationService>>()
             .map(|service| Arc::clone(&service))
         else {
-            exit_from_tray(&app);
+            exit_from_tray(&app, leave);
             return;
         };
         let wait_service = Arc::clone(&service);
@@ -927,7 +964,7 @@ pub fn quit_from_tray(app: &AppHandle) {
                     eprintln!("could not stop dictation before quitting from the tray: {error}");
                 }
             },
-            move || exit_from_tray(&exit_app),
+            move || exit_from_tray(&exit_app, leave),
         );
     }));
 }
@@ -953,7 +990,7 @@ pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
     let (menu, _) = build_menu(
         app,
         locale,
-        &menu_slots(locale, &dictation, Instant::now(), surface()),
+        &menu_slots(locale, &dictation, Instant::now(), surface(), None),
     )?;
     app.manage(state);
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -981,6 +1018,8 @@ pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
                 show_main_window(app);
             } else if id == QUIT_ID {
                 quit_from_tray(app);
+            } else if id == UPDATE_ID {
+                crate::updater::restart_to_update(app);
             } else if id == OPEN_NOTE_ID {
                 open_recording_note(app);
             } else if id == PAUSE_ID {
@@ -1029,6 +1068,14 @@ pub fn sync_dictation(app: &AppHandle, event: &DictationStateChanged) {
         TickerChange::None => {}
     }
     request_render(app);
+}
+
+/// Offers the restart that brings `version`, or takes the offer away.
+pub fn sync_update(app: &AppHandle, version: Option<String>) {
+    if let Some(state) = app.try_state::<TrayState>() {
+        lock(&state.inner).update = version;
+        request_render(app);
+    }
 }
 
 /// Sets or clears the silence warning shown in the tray status line and badge.
@@ -1271,6 +1318,7 @@ mod tests {
             &at(0.0, DictationPhase::Idle, SessionMode::Dictation, None),
             now,
             Surface::Menu,
+            None,
         );
         assert_eq!(
             slots,
@@ -1287,6 +1335,30 @@ mod tests {
     }
 
     #[test]
+    fn a_ready_update_is_offered_right_above_quit_on_every_surface() {
+        let now = Instant::now();
+        let idle = at(0.0, DictationPhase::Idle, SessionMode::Dictation, None);
+        for surface in [Surface::Menu, Surface::Panel] {
+            let slots = menu_slots(Locale::En, &idle, now, surface, Some("0.2.0"));
+            assert_eq!(
+                slots[slots.len() - 2..],
+                [
+                    MenuSlot::Action {
+                        id: UPDATE_ID,
+                        label: "Restart to update to 0.2.0".into(),
+                    },
+                    MenuSlot::Quit,
+                ]
+            );
+        }
+        // The menu is rebuilt only when its key changes, so the update has to be part of it.
+        assert_ne!(
+            MenuKey::of(&idle, Locale::En, None),
+            MenuKey::of(&idle, Locale::En, Some("0.2.0"))
+        );
+    }
+
+    #[test]
     fn listening_menu_shows_status_open_pause_stop_above_the_rest() {
         let now = Instant::now();
         let slots = menu_slots(
@@ -1299,6 +1371,7 @@ mod tests {
             ),
             now,
             Surface::Menu,
+            None,
         );
         let summary: Vec<String> = slots
             .iter()
@@ -1339,7 +1412,7 @@ mod tests {
             SessionMode::Meeting,
             Some("n2"),
         );
-        let slots = menu_slots(Locale::En, &paused, now, Surface::Menu);
+        let slots = menu_slots(Locale::En, &paused, now, Surface::Menu, None);
         assert_eq!(slots[2], MenuSlot::Status("⏸ Paused · 01:00".into()));
         assert!(slots.contains(&MenuSlot::Action {
             id: RESUME_ID,
@@ -1355,7 +1428,7 @@ mod tests {
             SessionMode::Meeting,
             Some("n2"),
         );
-        let slots = menu_slots(Locale::En, &draining, now, Surface::Menu);
+        let slots = menu_slots(Locale::En, &draining, now, Surface::Menu, None);
         assert_eq!(slots[2], MenuSlot::Status("● Meeting · 01:00".into()));
         assert!(slots.contains(&MenuSlot::Action {
             id: STOP_ID,
@@ -1380,7 +1453,7 @@ mod tests {
             None,
         );
         warning.silence_warning = true;
-        let slots = menu_slots(Locale::En, &warning, now, Surface::Menu);
+        let slots = menu_slots(Locale::En, &warning, now, Surface::Menu, None);
         assert_eq!(slots[2], MenuSlot::Status("⚠ Silence · 05:00".into()));
         assert!(!slots.iter().any(|slot| matches!(
             slot,
@@ -1401,12 +1474,12 @@ mod tests {
             Some("n1"),
         );
         assert_eq!(
-            menu_slots(Locale::Es, &dictation, now, Surface::Menu)[2],
+            menu_slots(Locale::Es, &dictation, now, Surface::Menu, None)[2],
             MenuSlot::Status("● Voz · 01:21".into())
         );
         assert_ne!(
-            menu_slots(Locale::Es, &dictation, now, Surface::Menu),
-            menu_slots(Locale::En, &dictation, now, Surface::Menu)
+            menu_slots(Locale::Es, &dictation, now, Surface::Menu, None),
+            menu_slots(Locale::En, &dictation, now, Surface::Menu, None)
         );
     }
 
@@ -1593,7 +1666,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                menu_slots(Locale::En, &dictation, now, Surface::Panel),
+                menu_slots(Locale::En, &dictation, now, Surface::Panel, None),
                 vec![
                     MenuSlot::Show,
                     MenuSlot::Separator,
@@ -1610,7 +1683,7 @@ mod tests {
         let now = Instant::now();
         let idle = at(0.0, DictationPhase::Idle, SessionMode::Dictation, None);
         assert_eq!(
-            menu_slots(Locale::Es, &idle, now, Surface::Menu)[0],
+            menu_slots(Locale::Es, &idle, now, Surface::Menu, None)[0],
             MenuSlot::Action {
                 id: OPEN_RECORDER_ID,
                 label: "Abrir grabadora".into(),
@@ -1832,7 +1905,7 @@ mod tests {
         assert_eq!(dictation.phase, DictationPhase::Listening);
         assert_eq!(dictation.note_id.as_deref(), Some("n1"));
         assert_eq!(
-            menu_slots(locale, &dictation, now, Surface::Menu)[2],
+            menu_slots(locale, &dictation, now, Surface::Menu, None)[2],
             MenuSlot::Status("● Voz · 01:21".into())
         );
     }

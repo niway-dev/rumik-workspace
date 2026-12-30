@@ -1,5 +1,5 @@
-//! Windows only: the Job Object that ties the sidecar's life to Rumik's, and the process queries
-//! the orphan reaper needs.
+//! Windows only: the Job Object that ties a child's life to Rumik's (the speech-to-text sidecar and
+//! the AI CLI of `crate::ade`), and the process queries the orphan reaper needs.
 //!
 //! The child is assigned to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: when the last
 //! handle to the job closes (the [`Job`] is dropped, or Rumik dies by any means) the kernel kills
@@ -47,7 +47,7 @@ impl Drop for Handle {
     }
 }
 
-/// The Job Object holding the sidecar.
+/// The Job Object holding a child and everything it starts.
 pub struct Job(Handle);
 
 impl Job {

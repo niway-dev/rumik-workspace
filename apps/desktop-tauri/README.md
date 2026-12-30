@@ -32,14 +32,16 @@ bun run bundle         # tauri build: release binary + .app/.dmg (repo root: bun
 ([ci-and-release](../../docs/features/ci-and-release.md)):
 
 - **pre-push** (Lefthook), when the push touches `src-tauri/` or `packages/i18n/messages/`;
-- **the release gate** — the Linux `verify` job that `release-desktop-tauri.yml`'s macOS jobs
+- **the release gate** — the Linux `verify` job that `release-desktop-tauri.yml`'s build jobs
   `needs:`;
-- **on demand** — `ci-desktop-tauri.yml`, dispatched from the Actions tab. Dispatch it on `main`
+- **on demand** — `ci-desktop-tauri.yml`, dispatched from the Actions tab, on Linux and Windows. It also
+  builds the Windows and Linux installers and keeps them as workflow artifacts. Dispatch it on `main`
   after a `Cargo.lock` change: that run is the only one that saves the Rust cache, and the release
   gate restores it.
 
 Run it before pushing Rust that was only compiled on macOS: `cfg(target_os = …)` code is the
-classic way a change passes locally and fails clippy on Linux.
+classic way a change passes locally and fails clippy on Linux. Windows code is compiled only by that
+dispatch.
 
 ## Why this app exists
 
@@ -148,23 +150,24 @@ stop accepting updates.
 
 **In CI:** `.github/workflows/release-desktop-tauri.yml` runs `verify` and `verify:rust` on Linux
 against the tagged SHA (and fails if the tag does not match the `version` in `tauri.conf.json`),
-then builds macOS arm64 and x64,
-signs with a Developer ID, notarizes, and attaches the DMGs, the signed updater bundles and
-`latest.json` to a draft prerelease GitHub Release. The workflow header lists the secrets and
+then builds macOS arm64 and x64 (signed with a Developer ID and notarized), Windows x64 (`.exe`
+installer) and Linux x64 (`.AppImage`, `.deb`, `.rpm`), and attaches the installers, the signed
+updater bundles and `latest.json` to a draft prerelease GitHub Release. The Windows installer has no
+OS signature, so SmartScreen warns on the first install. Linux needs glibc 2.38 or newer (Ubuntu
+24.04, Debian 13, Fedora 39). The workflow header lists the secrets and
 variables, and its gate fails when `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` or `VITE_WEB_URL` is
 unset. Updates reach users once the draft is published: that runs
 `publish-desktop-update-feed.yml`, which copies `latest.json` to the fixed `desktop-tauri-latest`
 release the app polls.
 
-**Locally:** `bun run bundle` builds an unsigned `.app` and `.dmg`. Updater artifacts are off in
+**Locally:** `bun run bundle` builds unsigned installers for the system it runs on. Updater artifacts are off in
 `tauri.conf.json` (`createUpdaterArtifacts: false`) so this works without the private key; the
-release workflow turns them on.
+workflows turn them on.
 
-In release builds the app checks for an update on launch, downloads and installs it in the
-background, and runs the new version from the next launch. A failed check is logged, never
-fatal. Dev builds skip it.
-
-Windows and Linux are not released; the workflow ends with notes on adding them.
+In release builds the app checks for an update on launch and downloads it in the background. When it
+is ready, the window and the tray menu offer the restart that brings it. macOS and the AppImage also
+run it from the next launch; Windows, `.deb` and `.rpm` install it only on that restart. A failed
+check is logged, never fatal. Dev builds skip it.
 
 ## Invariants
 

@@ -10,8 +10,9 @@
 //! - **Tools are disabled** by the preset's flags (verified per CLI, see [`AdePreset`]).
 //! - **An empty temporary working directory** outside any repository, removed afterwards.
 //! - **A hard timeout and a stdout cap.** The child is killed when either is hit.
-//! - **No CLI outlives the app.** Exit cancels every run and waits for it; on Linux the kernel
-//!   also kills the CLI when the app dies without running its exit.
+//! - **No CLI outlives the app.** Exit cancels every run and waits for it; on Linux (parent-death
+//!   signal) and Windows (Job Object) the kernel also kills the CLI when the app dies without
+//!   running its exit.
 //! - **Only the configured binary.** The renderer sends a prompt and nothing else; the binary
 //!   must be an absolute path to an executable file named like the preset's CLI.
 //!
@@ -371,28 +372,50 @@ fn inside_repository(path: &Path) -> bool {
     path.ancestors().any(|dir| dir.join(".git").exists())
 }
 
-/// Kills the child and everything in its process group (on Unix the child leads it), so what it
-/// started does not keep running.
-fn kill_tree(child: &mut Child) {
-    kill_group(child);
+/// What reaches every process the CLI starts: on Unix the group the child leads, so nothing more
+/// is held; on Windows the kill-on-close Job Object it was put in.
+#[cfg(unix)]
+type Tree = ();
+#[cfg(windows)]
+type Tree = crate::stt::process::windows::Job;
+
+#[cfg(unix)]
+fn spawn_tree(mut command: Command) -> std::io::Result<(Child, Tree)> {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+    #[cfg(target_os = "linux")]
+    die_with_parent(&mut command);
+    Ok((command.spawn()?, ()))
+}
+
+/// Without a console window: the app has none, so Windows would open one for the CLI.
+#[cfg(windows)]
+fn spawn_tree(command: Command) -> std::io::Result<(Child, Tree)> {
+    crate::stt::process::windows::spawn_in_job(command)
+}
+
+/// Kills the child and everything it started, so nothing of it keeps running.
+fn kill_tree(child: &mut Child, tree: &Tree) {
+    kill_group(child, tree);
     let _ = child.kill();
     let _ = child.wait();
 }
 
-/// Kills the process group the child leads (Unix only; Windows has no job object here, so a
-/// grandchild that outlives its parent there is not reached).
-fn kill_group(child: &Child) {
-    #[cfg(unix)]
-    {
-        let pid = child.id() as libc::pid_t;
-        // SAFETY: `kill` takes plain integers and has no memory effects; a negative pid
-        // addresses the process group the child leads.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
+/// Kills the process group the child leads.
+#[cfg(unix)]
+fn kill_group(child: &Child, _tree: &Tree) {
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: `kill` takes plain integers and has no memory effects; a negative pid
+    // addresses the process group the child leads.
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
     }
-    #[cfg(not(unix))]
-    let _ = child;
+}
+
+/// Kills every process in the child's job.
+#[cfg(windows)]
+fn kill_group(_child: &Child, tree: &Tree) {
+    tree.terminate();
 }
 
 /// True once the child has exited but not been waited for yet (`waitid` with `WNOWAIT` leaves
@@ -431,19 +454,24 @@ fn exited_unreaped(child: &Child) -> std::io::Result<bool> {
 
 /// The exit status once the child has exited, `None` while it runs.
 #[cfg(unix)]
-fn try_finish(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
+fn try_finish(child: &mut Child, tree: &Tree) -> std::io::Result<Option<ExitStatus>> {
     if !exited_unreaped(child)? {
         return Ok(None);
     }
     // What the CLI left behind is killed while its zombie still holds the pid (and so the group
     // id), which therefore cannot belong to an unrelated process.
-    kill_group(child);
+    kill_group(child, tree);
     child.wait().map(Some)
 }
 
-#[cfg(not(unix))]
-fn try_finish(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
-    child.try_wait()
+#[cfg(windows)]
+fn try_finish(child: &mut Child, tree: &Tree) -> std::io::Result<Option<ExitStatus>> {
+    let status = child.try_wait()?;
+    if status.is_some() {
+        // What the CLI left behind would keep its pipes open.
+        kill_group(child, tree);
+    }
+    Ok(status)
 }
 
 /// Has the kernel kill the child when the thread that spawns it dies, which covers an app that
@@ -499,7 +527,7 @@ pub fn run_cli(
     )
 }
 
-/// [`run_cli`] that also stops, killing the process group, once `cancel` is set.
+/// [`run_cli`] that also stops, killing the whole process tree, once `cancel` is set.
 pub fn run_cli_until(
     binary: &Path,
     args: &[&str],
@@ -524,14 +552,7 @@ pub fn run_cli_until(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(target_os = "linux")]
-    die_with_parent(&mut command);
-    let mut child = command.spawn().map_err(|e| AdeError::Io(e.to_string()))?;
+    let (mut child, tree) = spawn_tree(command).map_err(|e| AdeError::Io(e.to_string()))?;
 
     // The pipes are drained on their own threads so a full pipe never blocks the child, and
     // the prompt is written on a thread so a child that never reads cannot block the timeout.
@@ -555,26 +576,26 @@ pub fn run_cli_until(
     let status = loop {
         if cancel.load(Ordering::Acquire) {
             outcome = Some(AdeError::Cancelled);
-            kill_tree(&mut child);
+            kill_tree(&mut child, &tree);
             break None;
         }
         if overflow.load(Ordering::Acquire) {
             outcome = Some(AdeError::OutputTooLarge);
-            kill_tree(&mut child);
+            kill_tree(&mut child, &tree);
             break None;
         }
-        match try_finish(&mut child) {
+        match try_finish(&mut child, &tree) {
             Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(e) => {
                 outcome = Some(AdeError::Io(e.to_string()));
-                kill_tree(&mut child);
+                kill_tree(&mut child, &tree);
                 break None;
             }
         }
         if started.elapsed() >= timeout {
             outcome = Some(AdeError::Timeout(timeout.as_secs()));
-            kill_tree(&mut child);
+            kill_tree(&mut child, &tree);
             break None;
         }
         std::thread::sleep(Duration::from_millis(10));

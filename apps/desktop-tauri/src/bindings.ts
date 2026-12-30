@@ -212,6 +212,8 @@ export const commands = {
 	noteAudioPath: (profileKey: string, audioId: string) => __TAURI_INVOKE<string | null>("note_audio_path", { profileKey, audioId }),
 	noteAudioDelete: (profileKey: string, noteId: string) => __TAURI_INVOKE<number | null>("note_audio_delete", { profileKey, noteId }),
 	noteAudioRetranscribe: (profileKey: string, audioId: string) => __TAURI_INVOKE<RetranscribedLine[]>("note_audio_retranscribe", { profileKey, audioId }),
+	updateStatus: () => __TAURI_INVOKE<UpdateStatus>("update_status"),
+	updateRestart: () => __TAURI_INVOKE<void>("update_restart"),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
@@ -271,6 +273,7 @@ export const events = {
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
+	updateStatusChanged: makeEvent<UpdateStatusChanged>("update-status-changed"),
 };
 
 /* Types */
@@ -897,6 +900,17 @@ export type SystemAudioSupport = {
 
 /**  "system" follows the OS; the renderer resolves it through `prefers-color-scheme`. */
 export type ThemePreference = "system" | "light" | "dark";
+
+/**  What the renderer shows about updates. Also the payload of [`UpdateStatusChanged`]. */
+export type UpdateStatus = {
+	/**  The version a restart brings, once it is ready. */
+	readyVersion: string | null,
+	/**  True after an install the member asked for did not happen (a cancelled password). */
+	installFailed: boolean,
+};
+
+/**  The update state changed. */
+export type UpdateStatusChanged = UpdateStatus;
 
 /**  The hashes of a file just written. */
 export type WriteResult = {

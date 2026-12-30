@@ -54,12 +54,23 @@ jobs:
         run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
 
       - name: Check the feed
-        # Both macOS jobs write latest.json; a lost write would drop one architecture.
+        # Every build job writes latest.json, so a lost write would drop a platform. macOS is
+        # always required; Windows and Linux only when the release holds their installer, so a
+        # rollback to a release from before they existed still works. An app whose platform is
+        # not in the feed finds no update.
         run: |
           VERSION="${TAG#desktop-tauri-v}"
           jq -e --arg v "$VERSION" '.version == $v or .version == ("v" + $v)' feed/latest.json > /dev/null \
             || { echo "::error::latest.json is not version $VERSION"; exit 1; }
-          for platform in darwin-aarch64 darwin-x86_64; do
+          PLATFORMS="darwin-aarch64 darwin-x86_64"
+          ASSETS="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          has() { grep -q "$1\$" <<< "$ASSETS"; }
+          if has '-setup\.exe'; then PLATFORMS="$PLATFORMS windows-x86_64"; fi
+          if has '\.AppImage'; then PLATFORMS="$PLATFORMS linux-x86_64"; fi
+          if has '\.deb'; then PLATFORMS="$PLATFORMS linux-x86_64-deb"; fi
+          if has '\.rpm'; then PLATFORMS="$PLATFORMS linux-x86_64-rpm"; fi
+          echo "Checking: $PLATFORMS"
+          for platform in $PLATFORMS; do
             jq -e --arg p "$platform" '.platforms[$p].url and .platforms[$p].signature' feed/latest.json > /dev/null \
               || { echo "::error::latest.json has no signed $platform entry"; exit 1; }
           done

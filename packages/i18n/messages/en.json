@@ -132,6 +132,7 @@
   "tray": {
     "show": "Show window",
     "quit": "Quit",
+    "restartToUpdate": "Restart to update to {version}",
     "recordingVoice": "Voice",
     "recordingMeeting": "Meeting",
     "paused": "Paused",
@@ -143,6 +144,11 @@
     "stopRecording": "Stop recording",
     "tooltipRecording": "Rumik — Recording {mode} ({clock})",
     "tooltipPaused": "Rumik — Paused ({clock})"
+  },
+  "desktopUpdate": {
+    "ready": "Rumik {version} is ready.",
+    "restart": "Restart to update",
+    "failed": "The update was not installed. Rumik still runs the version you had."
   },
   "issuePeek": {
     "unavailableBanner": "This issue is no longer available: it was archived, deleted, or you lost access. Copy your text before closing.",
