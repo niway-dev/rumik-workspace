@@ -31,6 +31,16 @@ describe("auth login", () => {
     );
   });
 
+  it("does not replace a custom profile with Cloud even without verification", async () => {
+    const env = makeEnv({ env: {} });
+    await env.rumik(["auth", "login", "--url", BASE, "--key", KEY, "--no-verify"]);
+    const result = await env.rumik(["auth", "login", "--key", KEY, "--no-verify"]);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("--url");
+    expect(JSON.parse(readFileSync(configFile(env.home), "utf8")).profiles.default.url).toBe(BASE);
+    expect(env.server.calls).toHaveLength(0);
+  });
+
   it("respects XDG_CONFIG_HOME", async () => {
     const env = makeEnv({ env: { XDG_CONFIG_HOME: "/placeholder" } });
     const xdg = join(env.root, "xdg");
@@ -61,18 +71,11 @@ describe("auth login", () => {
     expect(env.server.calls).toHaveLength(0);
 
     const keyOnly = await env.rumik(["auth", "login", "--key", otherKey]);
-    expect(keyOnly.code).toBe(0);
-    const cloud = "https://adamant-lion-638.convex.site";
-    expect(env.server.calls).toMatchObject([
-      { url: cloud + "/agent/v1/agent.whoami", authorization: `Bearer ${otherKey}` },
-    ]);
-    expect(JSON.parse(readFileSync(configFile(env.home), "utf8")).profiles.default).toEqual({
-      url: cloud,
-      apiKey: otherKey,
-    });
+    expect(keyOnly.code).toBe(2);
+    expect(keyOnly.err).toContain("--url");
     expect(keyOnly.out + keyOnly.err).not.toContain(otherKey);
     expect(keyOnly.out + keyOnly.err).not.toContain(KEY);
-    env.server.calls.length = 0;
+    expect(env.server.calls).toHaveLength(0);
 
     const explicitBoth = await env.rumik(["auth", "login", "--url", otherUrl, "--key", otherKey]);
     expect(explicitBoth.code).toBe(0);

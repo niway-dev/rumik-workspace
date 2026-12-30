@@ -45,10 +45,9 @@ const login: Command = {
     if (hasFlagUrl || hasFlagKey) {
       if (flagUrl === undefined || flagKey === undefined) {
         const missing = flagUrl === undefined ? "url" : "key";
-        throw usageError(
-          `Missing --${missing}. Pass --key <key> for Rumik Cloud. For another server, also pass --url <url>.`,
-          { field: missing },
-        );
+        throw usageError(`Missing --${missing}. Provide a non-empty --${missing} value.`, {
+          field: missing,
+        });
       }
       url = flagUrl;
       apiKey = flagKey;
@@ -64,7 +63,7 @@ const login: Command = {
             ? ["RUMIK_API_KEY", "RUMIK_URL", "url"]
             : ["RUMIK_URL", "RUMIK_API_KEY", "key"];
         throw usageError(
-          `${setName} is set without ${missingName}. Set ${missingName} too, unset ${setName}, or pass both --url <url> and --key <key>.`,
+          `${setName} is set without ${missingName}. Set ${missingName} too, or unset ${setName} and pass --key <key> for Cloud (add --url <url> for another server).`,
           { field },
         );
       } else {
@@ -84,6 +83,18 @@ const login: Command = {
           field: "profile",
         },
       );
+    }
+    if (hasFlagKey && !hasFlagUrl) {
+      const envUrl = nonEmpty(ctx.rt.env.RUMIK_URL);
+      const storedUrl = readConfig(ctx.rt)?.profiles[profileName]?.url;
+      if (
+        [envUrl, storedUrl].some((site) => site && normalizeBaseUrl(site) !== RUMIK_CLOUD_SITE_URL)
+      ) {
+        throw usageError(
+          "RUMIK_URL or this profile points to another server. Pass --url <url> with --key to confirm the destination.",
+          { field: "url" },
+        );
+      }
     }
     const client = new RumikClient({
       baseUrl: normalized,

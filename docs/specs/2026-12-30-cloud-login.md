@@ -2,7 +2,7 @@
 
 The owner wants to connect without looking up the official backend URL.
 Use the production site in [environment configuration](../features/env-config.md).
-Only an omitted URL with an explicit key selects Cloud. Never retry a key on another host.
+Only an omitted URL with an explicit key selects Cloud. If RUMIK_URL or the target profile points elsewhere, require an explicit URL. Never retry a key on another host.
 Verification, permissions, sync, request count and storage stay unchanged.
 
 ## Backlog and validation
