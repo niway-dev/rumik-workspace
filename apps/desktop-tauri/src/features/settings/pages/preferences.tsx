@@ -18,6 +18,7 @@ import {
 import { THEME_PREFERENCES, isThemePreference } from "@/api/types";
 import { useSettings } from "@/app/settings-context";
 import { ZonePicker } from "../zone-picker";
+import { AppUpdateRow } from "@/features/updates/app-update-row";
 import { rowOf } from "./row";
 
 /** Message keys, mapped explicitly so a new value fails to compile until translated. */
@@ -103,6 +104,9 @@ export function PreferencesSettings({ page }: { page: VisibleSettingsPage }) {
       </SettingsGroup>
       {/* Dates are synced with the account, so signed out there is nothing to read them from. */}
       {signedIn ? <DatesGroup page={page} /> : null}
+      <SettingsGroup title={t("settingsDesktop.groups.updates")} scope="device">
+        <AppUpdateRow row={row("app-updates")} />
+      </SettingsGroup>
     </>
   );
 }

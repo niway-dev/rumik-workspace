@@ -63,6 +63,7 @@ describe("the settings registry", () => {
       "language",
       "text-size",
       "reading-font",
+      "app-updates",
     ]);
     expect(visible.teams).toEqual([]);
   });

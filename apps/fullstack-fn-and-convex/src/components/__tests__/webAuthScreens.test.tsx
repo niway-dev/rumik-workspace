@@ -488,7 +488,7 @@ describe("auth/join route", () => {
     );
     expect(screen.getByRole("link", { name: "Download Rumik" })).toHaveAttribute(
       "href",
-      "https://github.com/niway-dev/rumik-workspace/releases",
+      "https://rumik.dev/download",
     );
     expect(navigate).not.toHaveBeenCalled();
   });

@@ -3,6 +3,8 @@ name: Publish Desktop Update Feed
 # Copies latest.json from a published desktop release to the fixed release
 # `desktop-tauri-latest`, the one URL every installed app polls
 # (plugins.updater.endpoints in apps/desktop-tauri/src-tauri/tauri.conf.json).
+# The installers go with it under names without a version (Rumik_aarch64.dmg),
+# so a download link on a website never changes between releases.
 #
 # Why a fixed release and not `releases/latest`: release-please marks every web
 # release as the repository's latest, and those carry no latest.json, so the
@@ -63,6 +65,23 @@ jobs:
       - name: Check the feed
         run: apps/desktop-tauri/scripts/check-update-feed.sh "$TAG" feed/latest.json
 
+      - name: Download the installers
+        # The two .dmg files are always there; the others only since the release builds them.
+        run: |
+          VERSION="${TAG#desktop-tauri-v}"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir installers \
+            --pattern '*.dmg' --pattern '*-setup.exe' --pattern '*.AppImage' --pattern '*.deb' --pattern '*.rpm'
+          for file in installers/*; do
+            # An .rpm is named Rumik-<version>-1.x86_64.rpm, every other one Rumik_<version>_<arch>.
+            name="${file/_"$VERSION"/}"
+            name="${name/-"$VERSION"-1/}"
+            if [ "$name" != "$file" ]; then mv "$file" "$name"; fi
+          done
+          for name in Rumik_aarch64.dmg Rumik_x64.dmg; do
+            test -s "installers/$name" || { echo "::error::$TAG has no $name"; exit 1; }
+          done
+          ls -l installers
+
       - name: Publish to the feed release
         # A prerelease that is never marked latest, so it cannot take `releases/latest`
         # from the web product.
@@ -71,8 +90,16 @@ jobs:
             gh release create "$FEED" -R "$GITHUB_REPOSITORY" \
               --target "${{ github.event.repository.default_branch }}" \
               --title "Desktop update feed" \
-              --notes "latest.json for the desktop updater. Moved by publish-desktop-update-feed.yml; do not edit by hand." \
+              --notes "latest.json for the desktop updater and the installers of the version it serves. Moved by publish-desktop-update-feed.yml; do not edit by hand." \
               --prerelease --latest=false
           fi
+          gh release upload "$FEED" installers/* -R "$GITHUB_REPOSITORY" --clobber
           gh release upload "$FEED" feed/latest.json -R "$GITHUB_REPOSITORY" --clobber
+          # A rollback to a release with fewer installers must not leave the newer ones behind.
+          gh release view "$FEED" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > served.txt
+          while read -r name; do
+            if [ "$name" != latest.json ] && [ ! -e "installers/$name" ]; then
+              gh release delete-asset "$FEED" "$name" -R "$GITHUB_REPOSITORY" --yes < /dev/null
+            fi
+          done < served.txt
           echo "Feed now serves $TAG"

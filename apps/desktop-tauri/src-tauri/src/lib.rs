@@ -89,7 +89,9 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             app.manage(auth_session::AuthSessionStore::os_keyring());
             app.manage(ade::AdeStore::load(config_dir.join("ade.json")));
-            app.manage(updater::UpdateStore::default());
+            app.manage(updater::UpdateStore::new(
+                app.package_info().version.to_string(),
+            ));
             // Bring-your-own-key AI: the provider list holds no secret; each key is its own keychain
             // item (a user-only file in debug builds, like the sessions above).
             #[cfg(debug_assertions)]
@@ -231,7 +233,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             menu::install(app.handle(), initial.locale)?;
 
-            updater::spawn_background_check(app.handle().clone());
+            updater::spawn_background_checks(app.handle().clone());
 
             Ok(())
         })

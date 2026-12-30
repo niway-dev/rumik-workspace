@@ -1195,6 +1195,7 @@ mod tests {
                 "tray.restartToUpdate",
                 "language.label",
                 "common.appName",
+                "menu.checkForUpdates",
                 "menu.file",
                 "menu.edit",
                 "menu.view",

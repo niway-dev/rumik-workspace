@@ -148,7 +148,14 @@
   "desktopUpdate": {
     "ready": "Rumik {version} está listo.",
     "restart": "Reiniciar para actualizar",
-    "failed": "La actualización no se instaló. Rumik sigue en la versión que tenías."
+    "failed": "La actualización no se instaló. Rumik sigue en la versión que tenías.",
+    "version": "Versión {version}",
+    "check": "Buscar actualizaciones",
+    "checking": "Buscando actualizaciones…",
+    "downloading": "Descargando la actualización…",
+    "upToDate": "Rumik {version} está actualizado.",
+    "checkFailed": "Rumik no se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.",
+    "unsupported": "Esta copia de Rumik no se actualiza sola."
   },
   "issuePeek": {
     "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",
@@ -270,6 +277,7 @@
     }
   },
   "menu": {
+    "checkForUpdates": "Buscar actualizaciones…",
     "file": "Archivo",
     "edit": "Edición",
     "view": "Visualización",
@@ -1261,6 +1269,10 @@
         "label": "Fuente",
         "hint": "Descripciones de incidencias y docs."
       },
+      "app-updates": {
+        "label": "Actualizaciones de la app",
+        "hint": "Rumik las busca solo cada pocas horas."
+      },
       "time-zone": {
         "label": "Zona horaria",
         "hint": "Decide qué significan Hoy y Esta semana para ti."
@@ -1441,6 +1453,7 @@
   },
   "settingsDesktop": {
     "groups": {
+      "updates": "Actualizaciones",
       "appearance": "Apariencia",
       "reading": "Lectura",
       "dates": "Fechas",

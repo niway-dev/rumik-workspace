@@ -9,6 +9,9 @@
 //! `Close Tab` (`Cmd+W`) emits [`CloseTabRequested`](crate::window::CloseTabRequested)
 //! to the renderer, which owns the tabs. Windows and Linux have no app menu: the
 //! webview handles `Ctrl+W` itself.
+//!
+//! `Check for Updates…` sits under the app's name, where macOS apps put it. The other systems find
+//! it in Settings.
 
 use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Wry};
@@ -16,16 +19,20 @@ use tauri::{AppHandle, Wry};
 use crate::error::Result;
 use crate::settings::Locale;
 use crate::tray::translate;
-use crate::window;
+use crate::{updater, window};
 
 const CLOSE_TAB_ID: &str = "close-tab";
+const CHECK_FOR_UPDATES_ID: &str = "check-for-updates";
 
 fn build(app: &AppHandle, locale: Locale) -> Result<Menu<Wry>> {
     let t = |key: &str| translate(locale, key);
 
+    let check_for_updates =
+        MenuItemBuilder::with_id(CHECK_FOR_UPDATES_ID, t("menu.checkForUpdates")).build(app)?;
     // macOS shows the first submenu under the app's name whatever its title is.
     let application = SubmenuBuilder::new(app, t("common.appName"))
         .about(None)
+        .item(&check_for_updates)
         .separator()
         .services()
         .separator()
@@ -74,10 +81,10 @@ fn build(app: &AppHandle, locale: Locale) -> Result<Menu<Wry>> {
 /// Install the menu and route its events. Called once from `setup`.
 pub fn install(app: &AppHandle, locale: Locale) -> Result<()> {
     app.set_menu(build(app, locale)?)?;
-    app.on_menu_event(|app, event| {
-        if event.id().as_ref() == CLOSE_TAB_ID {
-            window::request_close_tab(app);
-        }
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        CLOSE_TAB_ID => window::request_close_tab(app),
+        CHECK_FOR_UPDATES_ID => updater::check_from_menu(app),
+        _ => {}
     });
     Ok(())
 }
