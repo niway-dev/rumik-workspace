@@ -50,6 +50,16 @@ import { ICONS, Icon, Keys, ui } from "./flow-ui";
 import { StepForm, type OnboardingGithubSetup } from "./step-forms";
 import { StepPreview } from "./step-previews";
 
+/* Phones stack the columns and scroll the page; wider windows fill the height and scroll inside. */
+const PHONE = "@media (max-width: 760px)";
+/* No room for the step rail: the phone header takes its place over the form and the preview.
+   The fraction leaves no gap after PHONE when browser zoom makes the width fractional. */
+const NARROW = "@media (min-width: 760.02px) and (max-width: 899px)";
+
+/* Nothing in these forms takes focus, and WebKit does not focus a scroll box by itself: without a
+   tab stop the keyboard could not scroll them. */
+const READ_ONLY_STEPS: ReadonlySet<StepId> = new Set(["docs", "done"]);
+
 const styles = stylex.create({
   page: {
     backgroundColor: v5.bg,
@@ -58,8 +68,10 @@ const styles = stylex.create({
     flexDirection: "column",
     fontFamily: v5.fontUi,
     fontSize: typeScale.ui,
+    height: { default: "100svh", [PHONE]: "auto" },
     lineHeight: 1.5,
-    minHeight: "100svh",
+    minHeight: { default: 0, [PHONE]: "100svh" },
+    overflowY: { default: "auto", [PHONE]: "visible" },
   },
   header: {
     alignItems: "center",
@@ -67,23 +79,24 @@ const styles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",
     display: "flex",
+    flexShrink: 0,
     flexWrap: "wrap",
-    gap: "8px 12px",
-    minHeight: "56px",
-    paddingBlock: "8px",
-    paddingInline: "clamp(16px, 2.5vw, 28px)",
+    gap: "4px 12px",
+    minHeight: "48px",
+    paddingBlock: "6px",
+    paddingInline: "clamp(16px, 2vw, 22px)",
   },
   brand: { alignItems: "center", display: "flex", gap: "9px", whiteSpace: "nowrap" },
   brandName: { fontSize: typeScale.body, fontWeight: 600, letterSpacing: "-0.01em" },
   divider: {
     backgroundColor: v5.line2,
-    display: { default: "block", "@media (max-width: 760px)": "none" },
+    display: { default: "block", [PHONE]: "none" },
     height: "16px",
     width: "1px",
   },
   context: {
     color: v5.ink2,
-    display: { default: "inline", "@media (max-width: 760px)": "none" },
+    display: { default: "inline", [PHONE]: "none" },
     fontSize: typeScale.ui,
   },
   grow: { flexGrow: 1 },
@@ -113,7 +126,7 @@ const styles = stylex.create({
     minHeight: 0,
     overflowY: "auto",
   },
-  bar: { backgroundColor: v5.line, height: "2px" },
+  bar: { backgroundColor: v5.line, flexShrink: 0, height: "2px" },
   fill: {
     backgroundColor: v5Accent.acc,
     height: "100%",
@@ -121,23 +134,50 @@ const styles = stylex.create({
     transitionProperty: "width",
     transitionTimingFunction: "cubic-bezier(.2,.7,.2,1)",
   },
-  body: { display: "flex", flexGrow: 1, flexWrap: "wrap", minHeight: 0 },
+  body: {
+    display: "grid",
+    flexBasis: { default: 0, [PHONE]: "auto" },
+    flexGrow: 1,
+    flexShrink: { default: 1, [PHONE]: 0 },
+    gridTemplateColumns: {
+      default: "200px clamp(352px, 33vw, 400px) minmax(0, 1fr)",
+      [NARROW]: "clamp(352px, 46vw, 400px) minmax(0, 1fr)",
+      [PHONE]: "minmax(0, 1fr)",
+    },
+    gridTemplateRows: {
+      default: "minmax(0, 1fr)",
+      [NARROW]: "auto minmax(0, 1fr)",
+      [PHONE]: "auto",
+    },
+    // Below this the page scrolls, so a very short window never squeezes the form to nothing.
+    minHeight: { default: "420px", [PHONE]: 0 },
+  },
   formCol: {
     borderRightColor: v5.line,
     borderRightStyle: "solid",
-    borderRightWidth: { default: "1px", "@media (max-width: 760px)": "0" },
+    borderRightWidth: { default: "1px", [PHONE]: "0" },
     boxSizing: "border-box",
     display: "flex",
-    flexBasis: "430px",
     flexDirection: "column",
-    flexGrow: { default: 0, "@media (max-width: 760px)": 1 },
-    flexShrink: 1,
+    minHeight: 0,
     minWidth: 0,
-    paddingBlock: { default: "40px 28px", "@media (max-width: 760px)": "24px 20px" },
-    paddingInline: { default: "40px", "@media (max-width: 760px)": "16px" },
   },
-  form: { display: "flex", flexDirection: "column", flexGrow: 1, gap: "24px" },
-  head: { display: "flex", flexDirection: "column", gap: "10px" },
+  form: { display: "flex", flexDirection: "column", flexGrow: 1, minHeight: 0 },
+  fields: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    gap: "20px",
+    minHeight: 0,
+    outlineColor: v5Accent.acc,
+    outlineOffset: "-2px",
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: "2px",
+    overflowY: { default: "auto", [PHONE]: "visible" },
+    paddingBlock: "24px 20px",
+    paddingInline: { default: "24px", [PHONE]: "16px" },
+  },
+  head: { display: "flex", flexDirection: "column", gap: "8px" },
   capRow: { alignItems: "center", display: "flex", gap: "8px" },
   optional: { fontSize: typeScale.caption, height: "18px" },
   title: {
@@ -156,14 +196,18 @@ const styles = stylex.create({
     borderTopStyle: "solid",
     borderTopWidth: "1px",
     display: "flex",
+    flexShrink: 0,
     flexWrap: "wrap",
-    gap: "10px 8px",
-    marginTop: "auto",
-    paddingTop: "18px",
+    gap: "8px",
+    paddingBlock: "12px",
+    // The ghost Back button has its own 12 px inset, so its text lines up with the fields.
+    paddingInlineEnd: { default: "24px", [PHONE]: "16px" },
+    paddingInlineStart: { default: "12px", [PHONE]: "4px" },
   },
+  advance: { display: "flex", gap: "4px", marginInlineStart: "auto" },
   hint: {
     color: v5.ink3,
-    display: { default: "flex", "@media (max-width: 760px)": "none" },
+    display: { default: "flex", [PHONE]: "none", "@media (max-height: 759px)": "none" },
     flexBasis: "100%",
     fontSize: typeScale.small,
     gap: "6px",
@@ -335,10 +379,15 @@ export function OnboardingFlowView({
   const keysWritten = useRef(false);
   // Set synchronously, so a second Enter before React re-renders cannot create twice.
   const inFlight = useRef(false);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   // A reload loses the skips made before it: the done step then stops claiming every step is done.
   const [wasResumed, setWasResumed] = useState(false);
 
   const touched = current !== "welcome" || created !== null || busy;
+  // The fields' scroll box outlives a step, so the next one would open halfway down.
+  useEffect(() => {
+    if (fieldsRef.current !== null) fieldsRef.current.scrollTop = 0;
+  }, [current]);
   useEffect(() => {
     onTouchedChange?.(touched);
   }, [touched, onTouchedChange]);
@@ -792,48 +841,57 @@ export function OnboardingFlowView({
         <FlowMobileHeader current={current} records={records} />
         <section {...stylex.props(styles.formCol)} aria-labelledby="flow-step-title">
           <form noValidate onSubmit={onSubmit} {...stylex.props(styles.form)}>
-            <div key={current} {...stylex.props(styles.head, ui.enter)}>
-              <span {...stylex.props(styles.capRow)}>
-                <span {...stylex.props(ui.cap)}>
-                  Step {index + 1} of {STEP_IDS.length}
+            <div
+              ref={fieldsRef}
+              data-flow-fields=""
+              {...(READ_ONLY_STEPS.has(current)
+                ? { role: "group", tabIndex: 0, "aria-labelledby": "flow-step-title" }
+                : {})}
+              {...stylex.props(styles.fields)}
+            >
+              <div key={current} {...stylex.props(styles.head, ui.enter)}>
+                <span {...stylex.props(styles.capRow)}>
+                  <span {...stylex.props(ui.cap)}>
+                    Step {index + 1} of {STEP_IDS.length}
+                  </span>
+                  {canSkip(current) && (
+                    <span {...stylex.props(ui.chip, styles.optional)}>Optional</span>
+                  )}
                 </span>
-                {canSkip(current) && (
-                  <span {...stylex.props(ui.chip, styles.optional)}>Optional</span>
-                )}
-              </span>
-              <h1 id="flow-step-title" {...stylex.props(styles.title)}>
-                {title}
-              </h1>
-              <p {...stylex.props(styles.lead)}>{lead}</p>
+                <h1 id="flow-step-title" {...stylex.props(styles.title)}>
+                  {title}
+                </h1>
+                <p {...stylex.props(styles.lead)}>{lead}</p>
+              </div>
+              <StepForm
+                step={current}
+                draft={draft}
+                set={set}
+                created={created}
+                githubSetup={githubSetup}
+                issue={issue}
+                deviceZone={deviceZone}
+                host={host}
+                webUrl={webUrl}
+                app={app}
+                siteUrl={siteUrl}
+                records={records}
+                resumed={wasResumed}
+                onName={onName}
+                onSlug={onSlug}
+                onPrefix={onPrefix}
+                onTeam={onTeam}
+                onAddTeam={onAddTeam}
+                onRemoveTeam={onRemoveTeam}
+                onInvite={onInvite}
+                onAddInvite={onAddInvite}
+                onRemoveInvite={onRemoveInvite}
+                onCreateLinks={() => void createLinks()}
+                linksBusy={linksBusy}
+                onShortcut={onShortcut}
+                onDraftAction={() => onDraftAction()}
+              />
             </div>
-            <StepForm
-              step={current}
-              draft={draft}
-              set={set}
-              created={created}
-              githubSetup={githubSetup}
-              issue={issue}
-              deviceZone={deviceZone}
-              host={host}
-              webUrl={webUrl}
-              app={app}
-              siteUrl={siteUrl}
-              records={records}
-              resumed={wasResumed}
-              onName={onName}
-              onSlug={onSlug}
-              onPrefix={onPrefix}
-              onTeam={onTeam}
-              onAddTeam={onAddTeam}
-              onRemoveTeam={onRemoveTeam}
-              onInvite={onInvite}
-              onAddInvite={onAddInvite}
-              onRemoveInvite={onRemoveInvite}
-              onCreateLinks={() => void createLinks()}
-              linksBusy={linksBusy}
-              onShortcut={onShortcut}
-              onDraftAction={() => onDraftAction()}
-            />
             <div {...stylex.props(styles.footer)}>
               {index > 0 && (
                 <Button type="button" variant="ghost" disabled={busy} onClick={back}>
@@ -841,16 +899,17 @@ export function OnboardingFlowView({
                   Back
                 </Button>
               )}
-              <span {...stylex.props(styles.grow)} />
-              {canSkip(current) && (
-                <Button type="button" variant="ghost" disabled={busy || linksBusy} onClick={skip}>
-                  Skip for now
+              <span {...stylex.props(styles.advance)}>
+                {canSkip(current) && (
+                  <Button type="button" variant="ghost" disabled={busy || linksBusy} onClick={skip}>
+                    Skip for now
+                  </Button>
+                )}
+                <Button type="submit" disabled={!valid || busy || linksBusy}>
+                  {label}
+                  <Icon d={ICONS.arrowRight} size={13} />
                 </Button>
-              )}
-              <Button type="submit" disabled={!valid || busy || linksBusy}>
-                {label}
-                <Icon d={ICONS.arrowRight} size={13} />
-              </Button>
+              </span>
               <span {...stylex.props(styles.hint)} aria-hidden="true">
                 <Keys keys={["Enter"]} /> to continue
               </span>

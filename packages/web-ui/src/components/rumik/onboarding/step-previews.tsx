@@ -74,21 +74,26 @@ const ping = stylex.keyframes({
 
 const blink = stylex.keyframes({ "50%": { opacity: 0 } });
 
+/* The preview answers to its own column, not the window: the rail and the form share that width.
+   The narrow layout is the default because macOS 11 and 12 have no container queries. */
+const ROOMY = "@container (min-width: 641px)";
+const PHONE = "@media (max-width: 760px)";
+
 const s = stylex.create({
   column: {
     backgroundColor: v5.col,
     boxSizing: "border-box",
+    containerType: "inline-size",
     display: "flex",
-    flexBasis: "520px",
     flexDirection: "column",
-    flexGrow: 999,
-    flexShrink: 1,
-    gap: "14px",
+    gap: "12px",
+    minHeight: 0,
     minWidth: 0,
-    paddingBlock: { default: "32px 36px", "@media (max-width: 760px)": "20px 32px" },
-    paddingInline: { default: "40px", "@media (max-width: 760px)": "16px" },
+    overflowY: { default: "auto", [PHONE]: "visible" },
+    paddingBlock: { default: "20px", [PHONE]: "20px 32px" },
+    paddingInline: { default: "20px", [PHONE]: "16px" },
   },
-  head: { alignItems: "center", display: "flex", gap: "8px", minHeight: "22px" },
+  head: { alignItems: "center", display: "flex", flexShrink: 0, gap: "8px", minHeight: "22px" },
   pinging: {
     animationDuration: "2s",
     animationIterationCount: "infinite",
@@ -106,15 +111,16 @@ const s = stylex.create({
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
-    gap: "26px",
+    flexShrink: 0,
+    gap: "18px",
     justifyContent: "center",
-    minHeight: { default: "560px", "@media (max-width: 760px)": "420px" },
+    minHeight: { default: 0, [PHONE]: "420px" },
     overflow: "hidden",
-    paddingBlock: "32px",
+    paddingBlock: "20px",
     paddingInline: "20px",
     position: "relative",
   },
-  hero: { width: "min(300px, 70vw)" },
+  hero: { width: "min(280px, 60%, 30vh)" },
   heroText: {
     alignItems: "center",
     display: "flex",
@@ -124,7 +130,7 @@ const s = stylex.create({
   },
   heroTitle: {
     color: v5.ink,
-    fontSize: "30px",
+    fontSize: "26px",
     fontWeight: 600,
     letterSpacing: "-0.04em",
     lineHeight: 1.1,
@@ -158,8 +164,12 @@ const s = stylex.create({
     boxShadow: `${v5.sheen}, ${v5.shadow}`,
     display: "flex",
     flexDirection: "column",
+    flexGrow: 1,
+    flexShrink: 1,
     fontSize: "12.5px",
     lineHeight: 1.45,
+    maxHeight: { default: "640px", [PHONE]: "none" },
+    minHeight: { default: "360px", [PHONE]: 0 },
     overflow: "hidden",
   },
   chrome: {
@@ -202,8 +212,8 @@ const s = stylex.create({
   },
   body: {
     display: "flex",
-    height: { default: "540px", "@media (max-width: 760px)": "auto" },
-    minHeight: { default: 0, "@media (max-width: 760px)": "420px" },
+    flexGrow: 1,
+    minHeight: { default: 0, [PHONE]: "420px" },
     position: "relative",
   },
   rail: {
@@ -227,7 +237,7 @@ const s = stylex.create({
     borderRadius: "8px",
     color: v5.ink2,
     display: "flex",
-    height: "36px",
+    height: { default: "36px", "@media (max-height: 719px)": "30px" },
     justifyContent: "center",
     position: "relative",
     width: "36px",
@@ -248,7 +258,7 @@ const s = stylex.create({
     borderRightWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
-    display: { default: "flex", "@media (max-width: 980px)": "none" },
+    display: { default: "none", [ROOMY]: "flex" },
     flexBasis: "148px",
     flexDirection: "column",
     flexShrink: 0,
@@ -308,6 +318,8 @@ const s = stylex.create({
   panelIcon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
   panelChevron: { color: v5.ink3, flexShrink: 0 },
   main: { display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0 },
+  // The one preview with a real button, so a short window must be able to reach it.
+  mainScroll: { minHeight: 0, overflowY: "auto" },
   whead: {
     alignItems: "center",
     borderBottomColor: v5.line,
@@ -334,7 +346,8 @@ const s = stylex.create({
     flexDirection: "column",
     flexGrow: 1,
     gap: "22px",
-    padding: "28px 28px 24px",
+    flexShrink: 0,
+    padding: { default: "18px", [ROOMY]: "28px 28px 24px" },
   },
   board: {
     alignContent: "start",
@@ -342,10 +355,19 @@ const s = stylex.create({
     display: "grid",
     flexGrow: 1,
     gap: "10px",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    // A column stays readable and the last one runs off the edge, as on a real board.
+    gridTemplateColumns: "repeat(3, minmax(132px, 1fr))",
+    overflow: "hidden",
     padding: "14px",
   },
-  board2: { gap: "12px", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", padding: "16px" },
+  board2: { gap: "12px", gridTemplateColumns: "repeat(2, minmax(110px, 1fr))", padding: "14px" },
+  draftBody: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+    position: "relative",
+  },
   draftBar: {
     alignItems: "center",
     borderBottomColor: v5.line,
@@ -366,6 +388,7 @@ const s = stylex.create({
     gap: "7px",
     paddingBlock: "2px",
     paddingInline: "4px",
+    whiteSpace: "nowrap",
   },
   card: {
     backgroundColor: v5.surf,
@@ -391,7 +414,7 @@ const s = stylex.create({
   },
   cardFocus: { borderColor: v5Accent.acc, boxShadow: `0 0 0 3px ${v5Accent.accSoft}` },
   cardTop: { alignItems: "center", display: "flex", gap: "6px" },
-  id: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px" },
+  id: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", whiteSpace: "nowrap" },
   title: { color: v5.ink, fontWeight: 500 },
   badge: {
     alignItems: "center",
@@ -445,6 +468,7 @@ const s = stylex.create({
     borderWidth: "1px",
     display: "flex",
     flexDirection: "column",
+    flexShrink: 0,
     overflow: "hidden",
   },
   boxRow: {
@@ -1151,7 +1175,7 @@ function AppWindow(props: StepPreviewProps) {
       <div {...stylex.props(s.body)}>
         <PreviewRail area={area} app={app} />
         <PreviewPanel model={model} ws={ws} team={team} />
-        <div {...stylex.props(s.main)}>
+        <div {...stylex.props(s.main, step === "done" && s.mainScroll)}>
           {step === "workspace" && <WorkspaceHome {...props} />}
           {step === "teams" && <TeamBoard {...props} />}
           {step === "invite" && <MembersPane {...props} />}
@@ -1176,7 +1200,10 @@ function DonePane({ draft, created, records, replayKey, onReplay }: StepPreviewP
   return (
     <div {...stylex.props(s.homePane)}>
       <span {...stylex.props(ui.cap)}>{ws} · Home</span>
-      <div {...stylex.props(s.hero)} style={{ width: "min(200px, 70%)", marginInline: "auto" }}>
+      <div
+        {...stylex.props(s.hero)}
+        style={{ width: "min(200px, 70%, 20vh)", marginInline: "auto" }}
+      >
         <StoneProgress
           size="fill"
           states={stoneStates("done", records)}
@@ -1551,7 +1578,7 @@ function DraftPane({ draft, created, onDraftAction }: StepPreviewProps) {
           ) : null
         }
       />
-      <div {...stylex.props(s.body)} style={{ height: "auto", flexGrow: 1 }}>
+      <div {...stylex.props(s.draftBody)}>
         <div {...stylex.props(s.draftBar)}>
           <DraftsToggle
             checked={drafting}
