@@ -72,7 +72,7 @@ export const DEFAULT_GIT_RULE_COPY: GitRuleCopy = {
   save: "Save rule",
   when: "When",
   repository: "Repository",
-  anyRepository: "Any linked repository",
+  anyRepository: "Any repository",
   branch: "Base branch (optional)",
   branchExample: "main or release/*",
   thenLabel: "Then",

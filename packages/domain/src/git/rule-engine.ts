@@ -50,7 +50,10 @@ export type EngineRule = {
 export type EvaluateRulesInput = {
   /** The issue's active pull request links. */
   links: readonly RuleLink[];
-  /** The issue's current team's active repository links. A link to any other repository fires nothing. */
+  /**
+   * The repositories the issue's current team limited itself to. Empty means no limit: every
+   * connected repository counts. Otherwise a pull request in any other repository fires nothing.
+   */
   repoLinks: readonly { id: string; repoExternalId: string }[];
   /** Enabled, non-archived rules of the issue's current team. */
   rules: readonly EngineRule[];
@@ -128,7 +131,7 @@ export function evaluateGitHubRules(input: EvaluateRulesInput): EvaluateRulesRes
     if (target !== undefined && input.statusesById.has(target) && filterRepo !== null) {
       const filtered = input.links.filter(
         (link) =>
-          linkedRepos.has(link.repoExternalId) &&
+          (linkedRepos.size === 0 || linkedRepos.has(link.repoExternalId)) &&
           (filterRepo === undefined || link.repoExternalId === filterRepo) &&
           (rule.targetBranchGlob === undefined ||
             matchBranchGlob(rule.targetBranchGlob, link.targetBranch)),

@@ -635,7 +635,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     id: "github-repositories",
     page: "integrations",
     label: "Repositories and rules",
-    hint: "Each team links its own repositories.",
+    hint: "Every connected repository counts. A team can limit its own and edit its rules.",
     aliases: "repo automation",
     scope: "workspace",
   },

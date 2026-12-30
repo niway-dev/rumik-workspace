@@ -1,6 +1,7 @@
 /**
- * A team's GitHub settings: the repositories whose pull requests move its issues, and the rules
- * that say how. Everyone in the team reads them; leads and admins change them. Plain props, no app.
+ * A team's GitHub settings: the repositories its rules are limited to (none means every connected
+ * one), and the rules that say how a pull request moves an issue. Everyone in the team reads them;
+ * leads and admins change them. Plain props, no app.
  */
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -57,6 +58,8 @@ export type TeamGitHubSettingsCopy = {
   loading: string;
   notConnected: string;
   noRepositories: string;
+  /** Shown under the linked repositories: they are a limit, not a requirement. */
+  limited: string;
   defaultBranch(branch: string): string;
   linkRepository: string;
   link: string;
@@ -90,7 +93,9 @@ export const DEFAULT_TEAM_GITHUB_COPY: TeamGitHubSettingsCopy = {
   notConnected:
     "GitHub is not connected for this workspace. The workspace owner installs the App in Settings → Integrations.",
   noRepositories:
-    "No repository is linked. Pull requests only move this team's issues once their repository is linked here.",
+    "All connected repositories. A pull request from any of them can move this team's issues. Link one to limit the team to the repositories you link.",
+  limited:
+    "Only pull requests from these repositories move this team's issues. Unlink them all to use every connected repository.",
   defaultBranch: (branch) => `Default branch: ${branch}`,
   linkRepository: "Link repository",
   link: "Link",
@@ -103,7 +108,7 @@ export const DEFAULT_TEAM_GITHUB_COPY: TeamGitHubSettingsCopy = {
   privateRepository: (repo) => `${repo} (private)`,
   refresh: "Refresh repos",
   noRules:
-    "No rules. Without them a pull request never moves an issue. Linking the team's first repository adds the defaults.",
+    "No rules, so a pull request never moves an issue. A team that never had rules gets the defaults with its first pull request.",
   addDefaults: "Add default rules",
   footnote:
     "A rule moves an issue only forward, and an issue that is completed or canceled never moves. Rules react when a pull request changes, so a status you set by hand stays put.",
@@ -262,25 +267,28 @@ export function TeamGitHubSettings(props: TeamGitHubSettingsProps) {
         ) : links.length === 0 ? (
           <SettingsLine>{copy.noRepositories}</SettingsLine>
         ) : (
-          links.map((link) => (
-            <SettingsRow
-              key={link.id}
-              label={link.repoFullName}
-              hint={copy.defaultBranch(link.defaultBranch)}
-            >
-              {canManage ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={copy.unlinkName(link.repoFullName)}
-                  onClick={() => props.onUnlink(link.id)}
-                >
-                  {copy.unlink}
-                </Button>
-              ) : null}
-            </SettingsRow>
-          ))
+          <>
+            {links.map((link) => (
+              <SettingsRow
+                key={link.id}
+                label={link.repoFullName}
+                hint={copy.defaultBranch(link.defaultBranch)}
+              >
+                {canManage ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={copy.unlinkName(link.repoFullName)}
+                    onClick={() => props.onUnlink(link.id)}
+                  >
+                    {copy.unlink}
+                  </Button>
+                ) : null}
+              </SettingsRow>
+            ))}
+            <SettingsLine>{copy.limited}</SettingsLine>
+          </>
         )}
       </SettingsGroup>
       {links === undefined ? null : (

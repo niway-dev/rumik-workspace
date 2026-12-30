@@ -2,6 +2,8 @@ import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { ensureDefaultRules } from "../lib/githubDefaultRules";
+import { liveInstallations } from "../lib/githubInstallations";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
 import { requireAdmin, requireMemberActor, requireTeamManager } from "./access";
 import { insertDefaultStatuses, mintDefaultStatusIds } from "./defaultStatuses";
@@ -184,7 +186,7 @@ export async function listTeams(ctx: ReadCtx, access: Access) {
     }));
 }
 
-/** Admin only. The creator becomes the lead. */
+/** Admin only. The creator becomes the lead. With GitHub connected, the team starts with its rules. */
 export async function createTeam(
   ctx: WriteCtx,
   access: Access,
@@ -201,6 +203,13 @@ export async function createTeam(
     access.actor,
     { name, key, leadMemberId: access.member.id },
   );
+  if ((await liveInstallations(ctx.db, access.workspaceId)).length > 0) {
+    await ensureDefaultRules(ctx.db, {
+      workspaceId: access.workspaceId,
+      teamId,
+      actor: access.actor,
+    });
+  }
   await bumpMember(ctx, access.member);
   return { teamId };
 }

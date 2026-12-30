@@ -1364,7 +1364,7 @@
       },
       "github-repositories": {
         "label": "Repositories and rules",
-        "hint": "Each team links its own repositories."
+        "hint": "Every connected repository counts. A team can limit its own and edit its rules."
       },
       "usage-agent-writes": {
         "label": "Agent writes"
@@ -1922,7 +1922,8 @@
       "loading": "Loading…",
       "notConnected": "GitHub is not connected for this workspace. The workspace owner installs the App in Settings → Integrations.",
       "openIntegrations": "Open Integrations",
-      "noRepositories": "No repository is linked. Pull requests only move this team’s issues once their repository is linked here.",
+      "noRepositories": "All connected repositories. A pull request from any of them can move this team’s issues. Link one to limit the team to the repositories you link.",
+      "limited": "Only pull requests from these repositories move this team’s issues. Unlink them all to use every connected repository.",
       "defaultBranch": "Default branch: {branch}",
       "linkRepository": "Link repository",
       "link": "Link",
@@ -1935,7 +1936,7 @@
       "privateRepository": "{repo} (private)",
       "refresh": "Refresh repos",
       "refreshing": "Refreshing the repository list from GitHub.",
-      "noRules": "No rules. Without them a pull request never moves an issue. Linking the team’s first repository adds the defaults.",
+      "noRules": "No rules, so a pull request never moves an issue. A team that never had rules gets the defaults with its first pull request.",
       "addDefaults": "Add default rules",
       "defaultsAdded": "Default rules added.",
       "hasRules": "The team already has rules.",
@@ -1964,7 +1965,7 @@
       "save": "Save rule",
       "when": "When",
       "repository": "Repository",
-      "anyRepository": "Any linked repository",
+      "anyRepository": "Any repository",
       "branch": "Base branch (optional)",
       "branchExample": "main or release/*",
       "then": "Then",

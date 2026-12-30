@@ -5,6 +5,7 @@ import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { GITHUB_APP_ENV_KEYS } from "../lib/githubCrypto";
 import { deploymentEnv, isCloudInstance } from "../lib/githubEnv";
+import { ensureDefaultRules } from "../lib/githubDefaultRules";
 import { liveInstallations } from "../lib/githubInstallations";
 import {
   OAUTH_STATE_TTL_MS,
@@ -431,7 +432,8 @@ export async function confirmFlow(
  * Binds the verified installation to the workspace. One GitHub installation belongs to one
  * workspace on the whole deployment (a `removed` row frees it), and a workspace may hold several,
  * one per GitHub account: re-running the install on one it holds is an update, a different one is
- * added beside it. Every confirmation schedules that installation's repository sync.
+ * added beside it. Every confirmation schedules that installation's repository sync and gives the
+ * default rules to each team that never had any, so connecting is the whole setup.
  */
 async function commitInstallation(
   ctx: GitHubWriteCtx,
@@ -477,6 +479,18 @@ async function commitInstallation(
       status: "active",
       statusMessage: undefined,
       updatedAt: now,
+    });
+  }
+  const teams = await ctx.db
+    .query("teams")
+    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId))
+    .collect();
+  for (const team of teams) {
+    if (team.archivedAt !== undefined) continue;
+    await ensureDefaultRules(ctx.db, {
+      workspaceId: access.workspaceId,
+      teamId: team.id,
+      actor: access.actor,
     });
   }
   await ctx.scheduler.runAfter(0, internal.githubActions.syncInstallationRepos, {

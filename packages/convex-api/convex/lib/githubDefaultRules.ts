@@ -55,8 +55,20 @@ export async function insertDefaultRules(
   return rules.length;
 }
 
+/**
+ * Gives a team the default rules unless it ever had one, so connecting GitHub is all the setup a
+ * team needs and a team that archived its rules on purpose does not get them back.
+ */
+export async function ensureDefaultRules(
+  db: GenericDatabaseWriter<DataModel>,
+  input: { workspaceId: string; teamId: string; actor: Actor },
+): Promise<void> {
+  if (await teamHasHadRules(db, input.workspaceId, input.teamId)) return;
+  await insertDefaultRules(db, input);
+}
+
 /** Has the team ever had an automation rule? An archived one counts: switching them all off is kept. */
-export async function teamHasHadRules(
+async function teamHasHadRules(
   db: GenericDatabaseWriter<DataModel>,
   workspaceId: string,
   teamId: string,

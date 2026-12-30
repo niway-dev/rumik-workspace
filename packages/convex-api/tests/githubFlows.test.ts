@@ -560,6 +560,45 @@ describe("AC6: install callback and confirmFlow", () => {
     expect(cached.map((r) => r.repoFullName).sort()).toEqual(["acme/api", "acme/web"]);
   });
 
+  it("connecting gives every team the default rules, and so does creating a team afterwards", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const w = { workspaceId: h.workspaceId };
+    const triggers = async (teamId: string) =>
+      (await h.olivia.query(api.github.listRules, { ...w, teamId })).map((rule) => rule.trigger);
+    const before = await h.olivia.mutation(api.teams.createTeam, { ...w, name: "Pre", key: "PRE" });
+    expect(await triggers(before.teamId)).toEqual([]);
+
+    stubGitHub(...installRoutes());
+    const connect = async () => {
+      const state = await callback(h.t, await ownerInstall(h));
+      await h.olivia.mutation(api.github.confirmFlow, { ...w, state });
+      await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    };
+    await connect();
+    const defaults = [
+      "all_draft",
+      "any_open",
+      "any_in_review",
+      "all_closing_merged",
+      "all_closed_unmerged",
+    ];
+    for (const teamId of [h.s.teamA, h.s.teamB, before.teamId]) {
+      expect(await triggers(teamId)).toEqual(defaults);
+    }
+    const after = await h.olivia.mutation(api.teams.createTeam, { ...w, name: "Post", key: "PST" });
+    expect(await triggers(after.teamId)).toEqual(defaults);
+
+    // Connecting again neither doubles the rules nor brings back archived ones.
+    for (const rule of await h.olivia.query(api.github.listRules, { ...w, teamId: h.s.teamB })) {
+      await h.olivia.mutation(api.github.archiveRule, { ...w, ruleId: rule.id });
+    }
+    await connect();
+    expect(await triggers(h.s.teamA)).toEqual(defaults);
+    expect(await triggers(h.s.teamB)).toEqual([]);
+  });
+
   it("blocks cross-user theft: another member's session cannot finish the owner's state", async () => {
     const h = await seed();
     deployment();

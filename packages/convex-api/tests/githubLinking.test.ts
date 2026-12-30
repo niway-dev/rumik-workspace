@@ -915,11 +915,88 @@ describe("rule edits and opt-outs", () => {
 
 // ---- AC12: scope and trust ----------------------------------------------------------------------
 
-describe("AC12: only linked repositories and trusted authors fire rules", () => {
-  it("a repository the team did not link fires nothing", async () => {
+/** Limits team B to a repository that is not the one the tests' pull requests come from. */
+async function limitTeamBToAnotherRepo(h: Harness) {
+  await h.t.run((ctx) =>
+    ctx.db.insert("installationRepos", {
+      workspaceId: h.s.workspaceId,
+      installationLogicalId: h.installationLogicalId,
+      repoExternalId: "4343",
+      repoFullName: "acme/other",
+      defaultBranch: "main",
+      isPrivate: true,
+      syncedAt: Date.now(),
+    }),
+  );
+  return await h.olivia.mutation(api.github.linkRepo, {
+    ...h.w,
+    teamId: h.s.teamB,
+    repoExternalId: "4343",
+  });
+}
+
+describe("AC12: the team's repositories and trusted authors fire rules", () => {
+  it("a team with no setup gets the default rules with its first pull request, from any repository", async () => {
     const h = await seed();
-    // Team B has the default rules but never linked the repository.
-    await h.olivia.mutation(api.github.seedDefaultRules, { ...h.w, teamId: h.s.teamB });
+    const rulesOfB = () => h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamB });
+    expect(await rulesOfB()).toEqual([]);
+    const b = await createIssue(h, "In B", h.s.teamB);
+    const statuses = await h.olivia.query(api.statuses.listStatuses, {
+      ...h.w,
+      teamId: h.s.teamB,
+    });
+    const named = (name: string) => statuses.find((status) => status.name === name)!.id;
+
+    putPr(makePr(7, { title: `${b.key} work` }));
+    await process(h, 7);
+    expect(await statusOf(h, b.issueId)).toBe(named("In Progress"));
+    expect(await rulesOfB()).toHaveLength(5);
+
+    putPr(
+      makePr(7, {
+        title: `${b.key} work`,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    await process(h, 7, "pull_request", "closed");
+    expect(await statusOf(h, b.issueId)).toBe(named("Done"));
+    expect(await rulesOfB()).toHaveLength(5);
+  });
+
+  it("a pull request does not bring back rules a manager archived", async () => {
+    const h = await seed();
+    const scope = { ...h.w, teamId: h.s.teamA };
+    for (const rule of await h.olivia.query(api.github.listRules, scope)) {
+      await h.olivia.mutation(api.github.archiveRule, { ...h.w, ruleId: rule.id });
+    }
+    const a = await createIssue(h, "A");
+    const backlog = await statusOf(h, a.issueId);
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    expect(await activeLinks(h)).toHaveLength(1);
+    expect(await statusOf(h, a.issueId)).toBe(backlog);
+    expect(await h.olivia.query(api.github.listRules, scope)).toEqual([]);
+  });
+
+  it("unlinking the last repository makes every connected one count again", async () => {
+    const h = await seed();
+    const { repoLinkId } = await limitTeamBToAnotherRepo(h);
+    const b = await createIssue(h, "In B", h.s.teamB);
+    const backlog = await statusOf(h, b.issueId);
+    putPr(makePr(7, { title: `${b.key} work` }));
+    await process(h, 7);
+    expect(await statusOf(h, b.issueId)).toBe(backlog);
+
+    await h.olivia.mutation(api.github.unlinkRepo, { ...h.w, repoLinkId });
+    await process(h, 7, "pull_request", "edited");
+    expect(await statusOf(h, b.issueId)).not.toBe(backlog);
+  });
+
+  it("a repository outside the ones the team linked fires nothing", async () => {
+    const h = await seed();
+    await limitTeamBToAnotherRepo(h);
     expect(
       (await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamB })).length,
     ).toBeGreaterThan(0);
@@ -971,6 +1048,7 @@ describe("AC12: only linked repositories and trusted authors fire rules", () => 
 
   it("a moved issue keeps its links and is judged by its new team", async () => {
     const h = await seed();
+    await limitTeamBToAnotherRepo(h);
     const a = await createIssue(h, "A");
     putPr(makePr(7, { title: `${a.key} work` }));
     await process(h, 7);
@@ -985,7 +1063,7 @@ describe("AC12: only linked repositories and trusted authors fire rules", () => 
     putPr(makePr(7, { title: `${a.key} work` }));
     await process(h, 7, "pull_request", "edited");
     expect(await linksOf(h)).toHaveLength(linksBefore.length);
-    // Team B never linked the repository, so the merge must not fire its rules on the moved issue.
+    // Team B is limited to another repository, so the merge must not fire its rules on the moved issue.
     const before = await statusOf(h, a.issueId);
     putPr(
       makePr(7, {
