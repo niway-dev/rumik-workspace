@@ -86,6 +86,7 @@ fn the_real_stack_probes_decodes_and_stops_gracefully() {
     let program = std::path::Path::new(env!("CARGO_BIN_EXE_desktop-tauri"));
 
     let mut stack = Stack::launch(program, &dir, &record).expect("launch the worker");
+    #[cfg(unix)]
     let pid = stack.pid();
     assert!(record.exists(), "the pid record is written on launch");
 

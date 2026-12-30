@@ -27,7 +27,6 @@ import {
   RumikSidebarThemeToggle,
   Skeleton,
   SyncFooter,
-  Toaster,
   buildAreaPanel,
   menuShortcuts,
   PENDING_MS,
@@ -705,8 +704,6 @@ function DesktopShellBody() {
           },
         }}
       >
-        {/* The toasts of delete and archive, with their Undo. */}
-        <Toaster />
         <CommandMenu
           open={menuOpen}
           onOpenChange={setMenuOpen}

@@ -20,6 +20,7 @@ use crate::replica::commands as replica;
 use crate::settings;
 use crate::shortcuts;
 use crate::stt::commands as stt;
+use crate::updater;
 use crate::window;
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -117,6 +118,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             note_audio::note_audio_path,
             note_audio::note_audio_delete,
             note_audio::note_audio_retranscribe,
+            updater::update_status,
+            updater::update_restart,
             window::hide_main_window,
             window::open_note_peek_pending,
             window::open_note_ack_pending,
@@ -130,6 +133,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         ])
         .events(collect_events![
             settings::SettingsChanged,
+            updater::UpdateStatusChanged,
             window::CloseTabRequested,
             window::OpenNoteRequested,
             recorder_panel::RecorderPanelVisibility,

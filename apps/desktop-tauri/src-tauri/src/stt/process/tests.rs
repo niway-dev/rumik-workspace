@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
+#[cfg(unix)]
 use crate::stt::download::FsSyncer;
 
 // ---------------------------------------------------------------------------------------------

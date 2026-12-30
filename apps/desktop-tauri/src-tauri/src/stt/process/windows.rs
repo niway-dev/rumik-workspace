@@ -1,13 +1,12 @@
-//! Windows only: the Job Object that ties the sidecar's life to Rumik's, and the process queries
-//! the orphan reaper needs.
+//! Windows only: the Job Object that ties a child's life to Rumik's (the speech-to-text sidecar and
+//! the AI CLI of `crate::ade`), and the process queries the orphan reaper needs.
 //!
 //! The child is assigned to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: when the last
 //! handle to the job closes (the [`Job`] is dropped, or Rumik dies by any means) the kernel kills
 //! every process in it. If the job cannot be created or the child cannot be assigned, the child
 //! is killed and the start fails: an unjobbed sidecar is never left running.
 //!
-//! NOT COMPILED where it was written (only the Linux target was available): every signature was
-//! checked by hand against windows-sys 0.61.2.
+//! Only a dispatch of `ci-desktop-tauri.yml` compiles and runs this file.
 
 use std::ffi::{c_void, OsString};
 use std::io;
@@ -47,7 +46,7 @@ impl Drop for Handle {
     }
 }
 
-/// The Job Object holding the sidecar.
+/// The Job Object holding a child and everything it starts.
 pub struct Job(Handle);
 
 impl Job {

@@ -19,7 +19,6 @@ mod shortcuts;
 mod stt;
 mod tray;
 mod tray_icon;
-#[cfg(not(debug_assertions))]
 mod updater;
 mod window;
 
@@ -90,6 +89,7 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             app.manage(auth_session::AuthSessionStore::os_keyring());
             app.manage(ade::AdeStore::load(config_dir.join("ade.json")));
+            app.manage(updater::UpdateStore::default());
             // Bring-your-own-key AI: the provider list holds no secret; each key is its own keychain
             // item (a user-only file in debug builds, like the sessions above).
             #[cfg(debug_assertions)]
@@ -231,7 +231,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             menu::install(app.handle(), initial.locale)?;
 
-            #[cfg(not(debug_assertions))]
             updater::spawn_background_check(app.handle().clone());
 
             Ok(())
@@ -283,6 +282,8 @@ pub fn run() {
             if let Some(stt) = app.try_state::<Arc<stt::service::SttService>>() {
                 stt.shutdown();
             }
+            // Last, because on Windows the installer it may start ends the process.
+            updater::finish_on_exit(app);
         }
         // macOS: clicking the Dock icon brings the hidden window back. `RunEvent::Reopen` only
         // exists on macOS, so the match stays behind the cfg.

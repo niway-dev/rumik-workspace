@@ -45,8 +45,8 @@
 //!
 //! Process creation, process inspection and fsync sit behind traits ([`Spawner`], [`Child`],
 //! [`ProcessInspector`], [`Syncer`]) so tests inject fakes; the `#[cfg(unix)]` tests also spawn
-//! real `/bin/sh` and `sleep` processes. The Windows code lives in `process/windows.rs` and the
-//! macOS inspector below is small on purpose: neither could be compiled where they were written.
+//! real `/bin/sh` and `sleep` processes. The Windows code lives in `process/windows.rs`, compiled and
+//! tested only by a dispatch of `ci-desktop-tauri.yml`.
 
 use std::ffi::OsString;
 use std::fs;
@@ -61,8 +61,9 @@ use serde::{Deserialize, Serialize};
 use super::download::Syncer;
 use super::{SttError, SttResult};
 
+/// Also ties the AI CLI to the app (`crate::ade`).
 #[cfg(windows)]
-mod windows;
+pub mod windows;
 
 /// How much of the sidecar's stderr is kept for error messages.
 pub const STDERR_TAIL_BYTES: usize = 8 * 1024;
