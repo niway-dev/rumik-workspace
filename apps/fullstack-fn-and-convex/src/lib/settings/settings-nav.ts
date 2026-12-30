@@ -26,6 +26,7 @@ const PAGE_PATHS = {
   preferences: "/w/$slug/preferences",
   shortcuts: "/w/$slug/settings/shortcuts",
   accounts: "/w/$slug/settings/accounts",
+  developer: "/w/$slug/settings/developer",
   issues: "/w/$slug/settings/issues",
   docs: "/w/$slug/settings/docs",
   general: "/w/$slug/settings/general",

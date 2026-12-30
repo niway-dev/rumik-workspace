@@ -15,6 +15,8 @@ import { convexAuthClient } from "@/lib/auth/auth-client";
 import { ThemeDocument, ThemeEffect, ThemedToaster } from "@/components/theme/theme-document";
 import { getThemePreference } from "@/lib/theme/request-preference";
 import { ServerThemeProvider } from "@/lib/theme/store";
+import { env } from "@/env/client";
+import { DevBadge, FeatureFlagsProvider } from "@rumik/web-ui";
 
 export interface RouterAppContext {
   queryClient: QueryClient;
@@ -92,14 +94,17 @@ function RootDocument() {
       <ServerThemeProvider value={renderedTheme}>
         <ThemeDocument preference={renderedTheme} head={<HeadContent />}>
           <ThemeEffect />
-          <div {...stylex.props(styles.shell)}>
-            <div>
-              <Outlet />
+          <FeatureFlagsProvider enabled={import.meta.env.DEV}>
+            <div {...stylex.props(styles.shell)}>
+              <div>
+                <Outlet />
+              </div>
             </div>
-          </div>
-          <ThemedToaster />
-          <TanStackRouterDevtools position="bottom-left" />
-          <ReactQueryDevtools position="bottom" buttonPosition="bottom-right" />
+            <ThemedToaster />
+            <TanStackRouterDevtools position="bottom-left" />
+            <ReactQueryDevtools position="bottom" buttonPosition="bottom-right" />
+            {import.meta.env.DEV ? <DevBadge floating deploymentUrl={env.VITE_CONVEX_URL} /> : null}
+          </FeatureFlagsProvider>
           <Scripts />
         </ThemeDocument>
       </ServerThemeProvider>

@@ -29,10 +29,10 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   floating: {
-    bottom: "10px",
-    left: "10px",
+    bottom: "12px",
     pointerEvents: "none",
     position: "fixed",
+    right: "68px",
     zIndex: layers.chrome,
   },
 });
@@ -40,7 +40,7 @@ const styles = stylex.create({
 export type DevBadgeProps = {
   /** The Convex deployment URL; its host or deployment name is shown beside DEV. */
   deploymentUrl?: string;
-  /** Pins the badge to a bottom corner without blocking clicks. */
+  /** Pins the badge beside the bottom-right query devtools button without blocking clicks. */
   floating?: boolean;
 };
 

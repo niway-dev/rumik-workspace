@@ -36,6 +36,21 @@ describe("settingsDestinationOf", () => {
     }
   });
 
+  it("gives the Developer page a web address for a developer", () => {
+    const visible = visibleSettings({
+      app: "web",
+      signedIn: true,
+      role: "admin",
+      teams: [{ id: "t1", key: "ENG", name: "Engineering", isMember: true, canManage: false }],
+      developer: true,
+    });
+    expect(visible.pages.map((page) => page.id)).toContain("developer");
+    expect(settingsDestinationOf("acme", { page: "developer" }, teams)).toEqual({
+      to: "/w/$slug/settings/developer",
+      params: { slug: "acme" },
+    });
+  });
+
   it("keeps the URLs that already shipped", () => {
     expect(settingsDestinationOf("acme", { page: "preferences" }, teams)).toEqual({
       to: "/w/$slug/preferences",
@@ -106,6 +121,7 @@ describe("currentSettingsOf", () => {
 
   it("reads the page from the address", () => {
     expect(current("/w/acme/preferences")).toEqual({ page: "preferences" });
+    expect(current("/w/acme/settings/developer")).toEqual({ page: "developer" });
     expect(current("/w/acme/settings/teams/")).toEqual({ page: "teams" });
     expect(current("/w/acme/team/ENG/settings")).toEqual({ page: "team-general", teamId: "t1" });
     expect(current("/w/acme/team/ENG/settings/")).toEqual({ page: "team-general", teamId: "t1" });

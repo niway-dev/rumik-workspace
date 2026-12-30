@@ -29,6 +29,7 @@ export function WebSettingsPanel({
         signedIn: true,
         role: isAdmin ? "admin" : "member",
         teams,
+        developer: import.meta.env.DEV,
       }),
     [isAdmin, teams],
   );

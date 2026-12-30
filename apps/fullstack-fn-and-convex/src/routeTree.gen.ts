@@ -14,6 +14,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
+import { Route as DevOnboardingRouteImport } from './routes/dev/onboarding'
 import { Route as DevMarkdownRouteImport } from './routes/dev/markdown'
 import { Route as AuthSignupRouteImport } from './routes/auth/signup'
 import { Route as AuthResetPasswordRouteImport } from './routes/auth/reset-password'
@@ -44,6 +45,7 @@ import { Route as AuthenticatedWSlugSettingsIssuesRouteImport } from './routes/_
 import { Route as AuthenticatedWSlugSettingsIntegrationsRouteImport } from './routes/_authenticated/w/$slug/settings/integrations'
 import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/_authenticated/w/$slug/settings/general'
 import { Route as AuthenticatedWSlugSettingsDocsRouteImport } from './routes/_authenticated/w/$slug/settings/docs'
+import { Route as AuthenticatedWSlugSettingsDeveloperRouteImport } from './routes/_authenticated/w/$slug/settings/developer'
 import { Route as AuthenticatedWSlugSettingsAgentsRouteImport } from './routes/_authenticated/w/$slug/settings/agents'
 import { Route as AuthenticatedWSlugSettingsAccountsRouteImport } from './routes/_authenticated/w/$slug/settings/accounts'
 import { Route as AuthenticatedWSlugTeamTeamKeyIndexRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/index'
@@ -80,6 +82,11 @@ const IndexRoute = IndexRouteImport.update({
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevOnboardingRoute = DevOnboardingRouteImport.update({
+  id: '/dev/onboarding',
+  path: '/dev/onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevMarkdownRoute = DevMarkdownRouteImport.update({
@@ -245,6 +252,12 @@ const AuthenticatedWSlugSettingsDocsRoute =
     path: '/settings/docs',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugSettingsDeveloperRoute =
+  AuthenticatedWSlugSettingsDeveloperRouteImport.update({
+    id: '/settings/developer',
+    path: '/settings/developer',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugSettingsAgentsRoute =
   AuthenticatedWSlugSettingsAgentsRouteImport.update({
     id: '/settings/agents',
@@ -336,6 +349,7 @@ export interface FileRoutesByFullPath {
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
+  '/dev/onboarding': typeof DevOnboardingRoute
   '/invite/$token': typeof InviteTokenRoute
   '/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -352,6 +366,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/accounts': typeof AuthenticatedWSlugSettingsAccountsRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/w/$slug/settings/developer': typeof AuthenticatedWSlugSettingsDeveloperRoute
   '/w/$slug/settings/docs': typeof AuthenticatedWSlugSettingsDocsRoute
   '/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
@@ -385,6 +400,7 @@ export interface FileRoutesByTo {
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
+  '/dev/onboarding': typeof DevOnboardingRoute
   '/invite/$token': typeof InviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/w/$slug/calendar': typeof AuthenticatedWSlugCalendarRoute
@@ -400,6 +416,7 @@ export interface FileRoutesByTo {
   '/w/$slug': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/accounts': typeof AuthenticatedWSlugSettingsAccountsRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/w/$slug/settings/developer': typeof AuthenticatedWSlugSettingsDeveloperRoute
   '/w/$slug/settings/docs': typeof AuthenticatedWSlugSettingsDocsRoute
   '/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
@@ -435,6 +452,7 @@ export interface FileRoutesById {
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
+  '/dev/onboarding': typeof DevOnboardingRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_authenticated/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -451,6 +469,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/_authenticated/w/$slug/settings/accounts': typeof AuthenticatedWSlugSettingsAccountsRoute
   '/_authenticated/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/_authenticated/w/$slug/settings/developer': typeof AuthenticatedWSlugSettingsDeveloperRoute
   '/_authenticated/w/$slug/settings/docs': typeof AuthenticatedWSlugSettingsDocsRoute
   '/_authenticated/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/_authenticated/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
@@ -486,6 +505,7 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/signup'
     | '/dev/markdown'
+    | '/dev/onboarding'
     | '/invite/$token'
     | '/w/$slug'
     | '/api/auth/$'
@@ -502,6 +522,7 @@ export interface FileRouteTypes {
     | '/w/$slug/'
     | '/w/$slug/settings/accounts'
     | '/w/$slug/settings/agents'
+    | '/w/$slug/settings/developer'
     | '/w/$slug/settings/docs'
     | '/w/$slug/settings/general'
     | '/w/$slug/settings/integrations'
@@ -535,6 +556,7 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/signup'
     | '/dev/markdown'
+    | '/dev/onboarding'
     | '/invite/$token'
     | '/api/auth/$'
     | '/w/$slug/calendar'
@@ -550,6 +572,7 @@ export interface FileRouteTypes {
     | '/w/$slug'
     | '/w/$slug/settings/accounts'
     | '/w/$slug/settings/agents'
+    | '/w/$slug/settings/developer'
     | '/w/$slug/settings/docs'
     | '/w/$slug/settings/general'
     | '/w/$slug/settings/integrations'
@@ -584,6 +607,7 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/signup'
     | '/dev/markdown'
+    | '/dev/onboarding'
     | '/invite/$token'
     | '/_authenticated/w/$slug'
     | '/api/auth/$'
@@ -600,6 +624,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/'
     | '/_authenticated/w/$slug/settings/accounts'
     | '/_authenticated/w/$slug/settings/agents'
+    | '/_authenticated/w/$slug/settings/developer'
     | '/_authenticated/w/$slug/settings/docs'
     | '/_authenticated/w/$slug/settings/general'
     | '/_authenticated/w/$slug/settings/integrations'
@@ -634,6 +659,7 @@ export interface RootRouteChildren {
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthSignupRoute: typeof AuthSignupRoute
   DevMarkdownRoute: typeof DevMarkdownRoute
+  DevOnboardingRoute: typeof DevOnboardingRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
@@ -673,6 +699,13 @@ declare module '@tanstack/react-router' {
       path: '/invite/$token'
       fullPath: '/invite/$token'
       preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dev/onboarding': {
+      id: '/dev/onboarding'
+      path: '/dev/onboarding'
+      fullPath: '/dev/onboarding'
+      preLoaderRoute: typeof DevOnboardingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dev/markdown': {
@@ -885,6 +918,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugSettingsDocsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/settings/developer': {
+      id: '/_authenticated/w/$slug/settings/developer'
+      path: '/settings/developer'
+      fullPath: '/w/$slug/settings/developer'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsDeveloperRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/settings/agents': {
       id: '/_authenticated/w/$slug/settings/agents'
       path: '/settings/agents'
@@ -993,6 +1033,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugIndexRoute: typeof AuthenticatedWSlugIndexRoute
   AuthenticatedWSlugSettingsAccountsRoute: typeof AuthenticatedWSlugSettingsAccountsRoute
   AuthenticatedWSlugSettingsAgentsRoute: typeof AuthenticatedWSlugSettingsAgentsRoute
+  AuthenticatedWSlugSettingsDeveloperRoute: typeof AuthenticatedWSlugSettingsDeveloperRoute
   AuthenticatedWSlugSettingsDocsRoute: typeof AuthenticatedWSlugSettingsDocsRoute
   AuthenticatedWSlugSettingsGeneralRoute: typeof AuthenticatedWSlugSettingsGeneralRoute
   AuthenticatedWSlugSettingsIntegrationsRoute: typeof AuthenticatedWSlugSettingsIntegrationsRoute
@@ -1030,6 +1071,8 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
   AuthenticatedWSlugSettingsAccountsRoute:
     AuthenticatedWSlugSettingsAccountsRoute,
   AuthenticatedWSlugSettingsAgentsRoute: AuthenticatedWSlugSettingsAgentsRoute,
+  AuthenticatedWSlugSettingsDeveloperRoute:
+    AuthenticatedWSlugSettingsDeveloperRoute,
   AuthenticatedWSlugSettingsDocsRoute: AuthenticatedWSlugSettingsDocsRoute,
   AuthenticatedWSlugSettingsGeneralRoute:
     AuthenticatedWSlugSettingsGeneralRoute,
@@ -1096,6 +1139,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthSignupRoute: AuthSignupRoute,
   DevMarkdownRoute: DevMarkdownRoute,
+  DevOnboardingRoute: DevOnboardingRoute,
   InviteTokenRoute: InviteTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
