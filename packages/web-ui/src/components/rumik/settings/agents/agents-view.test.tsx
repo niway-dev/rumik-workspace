@@ -318,6 +318,14 @@ describe("minting a key", () => {
 });
 
 describe("connecting the CLI", () => {
+  it("omits the URL from the Cloud login command", async () => {
+    setup({ siteUrl: "https://adamant-lion-638.convex.site" });
+    await userEvent.click(screen.getByText("Connect the Rumik CLI"));
+    expect(screen.getByLabelText("CLI setup commands")).toHaveTextContent(
+      "rumik auth login --key rmk_...",
+    );
+  });
+
   it("is always on the screen, closed, with a placeholder and never a stored key", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

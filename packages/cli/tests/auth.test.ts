@@ -20,6 +20,27 @@ describe("auth login", () => {
     expect(env.server.calledRoutes()).toEqual(["agent.whoami"]);
   });
 
+  it("defaults to Cloud only when the URL is omitted", async () => {
+    const env = makeEnv({ env: {} });
+    const blank = await env.rumik(["auth", "login", "--url", "  ", "--key", KEY]);
+    expect(blank.code).toBe(2);
+    expect(env.server.calls).toHaveLength(0);
+    expect((await env.rumik(["auth", "login", "--key", KEY])).code).toBe(0);
+    expect(env.server.calls[0]?.url).toBe(
+      "https://adamant-lion-638.convex.site/agent/v1/agent.whoami",
+    );
+  });
+
+  it("does not replace a custom profile with Cloud even without verification", async () => {
+    const env = makeEnv({ env: {} });
+    await env.rumik(["auth", "login", "--url", BASE, "--key", KEY, "--no-verify"]);
+    const result = await env.rumik(["auth", "login", "--key", KEY, "--no-verify"]);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("--url");
+    expect(JSON.parse(readFileSync(configFile(env.home), "utf8")).profiles.default.url).toBe(BASE);
+    expect(env.server.calls).toHaveLength(0);
+  });
+
   it("respects XDG_CONFIG_HOME", async () => {
     const env = makeEnv({ env: { XDG_CONFIG_HOME: "/placeholder" } });
     const xdg = join(env.root, "xdg");

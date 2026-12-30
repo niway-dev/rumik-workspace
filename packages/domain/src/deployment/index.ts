@@ -1,6 +1,8 @@
 // Deployment identity published by `GET /.well-known/rumik.json` and the same-origin logo rule.
 // Pure TypeScript: no React, no DOM, no I/O. Exposed as `@rumik/domain/deployment`.
 
+export const RUMIK_CLOUD_SITE_URL = "https://adamant-lion-638.convex.site";
+
 export type DeploymentMode = "cloud" | "self-hosted";
 export type AuthMethod = "password" | "google";
 export type SignupPolicy = "open" | "invite-only";

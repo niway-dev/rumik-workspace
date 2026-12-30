@@ -1,5 +1,6 @@
 import type { ChecklistItemId, MemberRole } from "@rumik/domain/onboarding";
 
+import { loginCommand } from "./login-command";
 import type { AppId } from "../../../lib/navigation/areas";
 import {
   lessonShortcuts,
@@ -351,7 +352,7 @@ export function importAgentPrompt({
     "     workspace, or lacks `publish`, ask me for a Rumik agent key (rmk_...)",
     `     with the publish scope from Settings → Agents (/w/${workspaceSlug}/settings/agents).`,
     "   - Authenticate with:",
-    `     rumik auth login --url ${siteUrl} --key <key>`,
+    `     ${loginCommand(siteUrl, "<key>")}`,
     "     or, for this shell only, set:",
     `     RUMIK_URL=${siteUrl} RUMIK_API_KEY=<key>`,
     "   - The publish scope is required for live issues and comments: without it,",

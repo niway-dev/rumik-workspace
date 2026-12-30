@@ -265,6 +265,16 @@ describe("OnboardingFlow", () => {
     expect(mutations["invitations:createInvitation"]).not.toHaveBeenCalled();
   });
 
+  it("uses key-only login for Rumik Cloud imports", () => {
+    const prompt = importAgentPrompt({
+      siteUrl: "https://adamant-lion-638.convex.site/",
+      teamKey: "CORE",
+      workspaceSlug: "demo",
+    });
+    expect(prompt).toContain("rumik auth login --key <key>");
+    expect(prompt).not.toContain("--url");
+  });
+
   it("generates the AI import prompt with workspace values and no secrets", () => {
     const prompt = importAgentPrompt({
       siteUrl: "https://x.convex.site",

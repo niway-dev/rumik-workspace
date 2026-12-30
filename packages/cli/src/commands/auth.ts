@@ -1,4 +1,5 @@
 import { RumikClient, normalizeBaseUrl } from "@rumik/agent-sdk";
+import { RUMIK_CLOUD_SITE_URL } from "@rumik/domain/deployment";
 import type { Command } from "../ctx";
 import {
   DEFAULT_PROFILE,
@@ -15,21 +16,20 @@ import { authError, usageError } from "../errors";
 const login: Command = {
   path: ["auth", "login"],
   summary: "Store a URL and API key as a profile (verified with agent.whoami first).",
-  usage: "auth login --url <url> --key <key> [--profile <name>] [--no-verify]",
-  example:
-    "rumik auth login --url https://happy-otter-123.convex.site --key rmk_... --profile work",
+  usage: "auth login --key <key> [--url <url>] [--profile <name>] [--no-verify]",
+  example: "rumik auth login --key rmk_...",
   options: {
     url: {
       type: "string",
       placeholder: "url",
       description:
-        "The Convex site URL (with --key; or set both RUMIK_URL and RUMIK_API_KEY). https only, http for localhost.",
+        "Override Rumik Cloud with your Convex site URL (requires --key). HTTPS only, HTTP for localhost.",
     },
     key: {
       type: "string",
       placeholder: "key",
       description:
-        "The agent API key, rmk_ plus 43 characters (with --url; or set both RUMIK_URL and RUMIK_API_KEY).",
+        "The agent API key, rmk_ plus 43 characters (defaults to Rumik Cloud; or set both RUMIK_URL and RUMIK_API_KEY).",
     },
     default: { type: "boolean", description: "Make this profile the default even if another is." },
     "no-verify": { type: "boolean", description: "Store without calling the server." },
@@ -38,17 +38,16 @@ const login: Command = {
   async run(ctx) {
     const hasFlagUrl = ctx.opts.has("url");
     const hasFlagKey = ctx.opts.has("key");
-    const flagUrl = nonEmpty(ctx.opts.str("url"));
+    const flagUrl = hasFlagUrl ? nonEmpty(ctx.opts.str("url")) : RUMIK_CLOUD_SITE_URL;
     const flagKey = nonEmpty(ctx.opts.str("key"));
     let url: string;
     let apiKey: string;
     if (hasFlagUrl || hasFlagKey) {
       if (flagUrl === undefined || flagKey === undefined) {
         const missing = flagUrl === undefined ? "url" : "key";
-        throw usageError(
-          `Missing --${missing}. Pass both --url <url> and --key <key> together (flags never mix with RUMIK_URL or RUMIK_API_KEY). Mint a key in Settings > Agents; the URL is your Convex site, https://<deployment>.convex.site.`,
-          { field: missing },
-        );
+        throw usageError(`Missing --${missing}. Provide a non-empty --${missing} value.`, {
+          field: missing,
+        });
       }
       url = flagUrl;
       apiKey = flagKey;
@@ -64,13 +63,13 @@ const login: Command = {
             ? ["RUMIK_API_KEY", "RUMIK_URL", "url"]
             : ["RUMIK_URL", "RUMIK_API_KEY", "key"];
         throw usageError(
-          `${setName} is set without ${missingName}. Set ${missingName} too, unset ${setName}, or pass both --url <url> and --key <key>.`,
+          `${setName} is set without ${missingName}. Set ${missingName} too, or unset ${setName} and pass --key <key> for Cloud (add --url <url> for another server).`,
           { field },
         );
       } else {
         throw usageError(
-          "Missing --url and --key. Pass --url <url> --key <key> (or set both RUMIK_URL and RUMIK_API_KEY). Mint a key in Settings > Agents; the URL is your Convex site, https://<deployment>.convex.site.",
-          { field: "url" },
+          "Missing --key. Mint a key in Settings > Agents. Pass --key <key> for Rumik Cloud, add --url <url> for another server, or set both RUMIK_URL and RUMIK_API_KEY.",
+          { field: "key" },
         );
       }
     }
@@ -84,6 +83,18 @@ const login: Command = {
           field: "profile",
         },
       );
+    }
+    if (hasFlagKey && !hasFlagUrl) {
+      const envUrl = nonEmpty(ctx.rt.env.RUMIK_URL);
+      const storedUrl = readConfig(ctx.rt)?.profiles[profileName]?.url;
+      if (
+        [envUrl, storedUrl].some((site) => site && normalizeBaseUrl(site) !== RUMIK_CLOUD_SITE_URL)
+      ) {
+        throw usageError(
+          "RUMIK_URL or this profile points to another server. Pass --url <url> with --key to confirm the destination.",
+          { field: "url" },
+        );
+      }
     }
     const client = new RumikClient({
       baseUrl: normalized,

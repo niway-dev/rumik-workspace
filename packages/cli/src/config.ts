@@ -75,7 +75,7 @@ export function writeConfig(rt: Runtime, config: ConfigFile): string {
 }
 
 const NO_CREDENTIALS =
-  "No credentials. Set RUMIK_URL and RUMIK_API_KEY, or run `rumik auth login --url <url> --key <key>`.";
+  "No credentials. Set RUMIK_URL and RUMIK_API_KEY, or run `rumik auth login --key <key>` for Rumik Cloud (add --url <url> for another server).";
 
 /** Order of precedence and the all-or-nothing rule: docs/features/cli.md, Decisions. */
 export function resolveCredentials(rt: Runtime, profileFlag?: string): Credentials {

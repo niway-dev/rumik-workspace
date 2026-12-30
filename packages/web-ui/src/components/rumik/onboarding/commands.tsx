@@ -3,6 +3,7 @@ import { useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { loginCommand } from "./login-command";
 
 import { Button } from "../../ui/button";
 
@@ -60,7 +61,7 @@ export function connectCliCommands({
     "bun add -g rumik-cli",
     "",
     `# ${comments.connect}`,
-    `rumik auth login --url ${siteUrl} --key ${apiKey}`,
+    loginCommand(siteUrl, apiKey),
     `# ${comments.noDisk}`,
     `# export RUMIK_URL=${siteUrl} RUMIK_API_KEY=${apiKey}`,
     "",
