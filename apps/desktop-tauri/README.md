@@ -153,8 +153,8 @@ against the tagged SHA (and fails if the tag does not match the `version` in `ta
 then builds macOS arm64 and x64 (signed with a Developer ID and notarized), Windows x64 (`.exe`
 installer) and Linux x64 (`.AppImage`, `.deb`, `.rpm`), and attaches the installers, the signed
 updater bundles and `latest.json` to a draft prerelease GitHub Release. The Windows installer has no
-OS signature, so SmartScreen warns on the first install. Linux needs glibc 2.38 or newer (Ubuntu
-24.04, Debian 13, Fedora 39). The workflow header lists the secrets and
+OS signature, so SmartScreen warns on the first install. Linux needs glibc 2.39 or newer (Ubuntu
+24.04, Debian 13, Fedora 40). The workflow header lists the secrets and
 variables, and its gate fails when `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` or `VITE_WEB_URL` is
 unset. Updates reach users once the draft is published: that runs
 `publish-desktop-update-feed.yml`, which copies `latest.json` to the fixed `desktop-tauri-latest`

@@ -509,7 +509,7 @@ fn pipe_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> 
 /// Spawns `binary` with `args` in a fresh empty directory, writes `prompt` to its stdin and
 /// returns its stdout. The caller picks the binary and the argv; neither depends on the prompt.
 /// The app always runs [`run_cli_until`]; this uncancellable form is what most tests need.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub fn run_cli(
     binary: &Path,
     args: &[&str],

@@ -394,7 +394,7 @@ jobs:
             os: windows-latest
             bundles: nsis
           # Not 22.04: the prebuilt ONNX Runtime needs glibc 2.38 or newer, so an older runner
-          # cannot link it. The result runs on Ubuntu 24.04, Debian 13, Fedora 39 and newer.
+          # cannot link it. A build made here needs 2.39: Ubuntu 24.04, Debian 13, Fedora 40 or newer.
           - name: Linux x64
             os: ubuntu-24.04
             bundles: appimage,deb,rpm

@@ -93,14 +93,10 @@ jobs:
       - name: Build workspace packages
         run: bun run build --filter='./packages/*'
 
-      # The renderer: type-check, Vite build, Vitest. The Rust build embeds dist/.
+      # Type-check and Vite build. The Rust build embeds dist/.
       - name: Build renderer
         working-directory: apps/desktop-tauri
         run: bun run build
-
-      - name: Test renderer
-        working-directory: apps/desktop-tauri
-        run: bun run test
 
       # ort-sys 2.0.0-rc.12 (pinned by transcribe-rs) links DirectML.dll into folders that Cargo
       # 1.100 stopped creating, and panics. Remove with ort-sys rc.15 or newer. The app itself
@@ -116,6 +112,11 @@ jobs:
       - name: Check Rust format, lints, tests and bindings
         working-directory: apps/desktop-tauri
         run: bun run verify:rust
+
+      # Last: it takes about 9 minutes on Windows.
+      - name: Test renderer
+        working-directory: apps/desktop-tauri
+        run: bun run test
 
   installers:
     name: Build installers (${{ matrix.name }})
