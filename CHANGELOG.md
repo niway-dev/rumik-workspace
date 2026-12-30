@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/niway-dev/rumik-workspace/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **cli:** default key-only login to Rumik Cloud ([#413](https://github.com/niway-dev/rumik-workspace/issues/413)) ([6af5c90](https://github.com/niway-dev/rumik-workspace/commit/6af5c9048355168d6aa04479f577122eef7823cc))
+* **github:** connecting GitHub is the only setup step ([#416](https://github.com/niway-dev/rumik-workspace/issues/416)) ([fd3744a](https://github.com/niway-dev/rumik-workspace/commit/fd3744aee3137e94bbd5bb1ebff03eb51af977b2))
+
 ## [0.3.0](https://github.com/niway-dev/rumik-workspace/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
