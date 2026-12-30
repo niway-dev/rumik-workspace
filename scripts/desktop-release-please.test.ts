@@ -65,7 +65,6 @@ function readJson<T>(relativePath: string): T {
   return JSON.parse(readFileSync(join(ROOT, relativePath), "utf8")) as T;
 }
 
-/** The text of one job of a workflow, up to the next job. */
 function jobOf(workflowPath: string, name: string): string {
   const workflow = readFileSync(join(ROOT, workflowPath), "utf8");
   const start = workflow.indexOf(`\n  ${name}:\n`);

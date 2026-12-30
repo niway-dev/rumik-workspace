@@ -928,18 +928,29 @@ pub fn quit_from_tray(app: &AppHandle) {
     leave_from_tray(app, Leave::Quit);
 }
 
+/// Whether a quit or a restart is already on its way.
+pub fn is_leaving(app: &AppHandle) -> bool {
+    app.try_state::<TrayState>()
+        .is_some_and(|state| state.quitting.load(Ordering::SeqCst))
+}
+
 /// Quits like [`quit_from_tray`], then opens the app again.
 pub fn restart_from_tray(app: &AppHandle) {
     leave_from_tray(app, Leave::Restart);
 }
 
 fn leave_from_tray(app: &AppHandle, leave: Leave) {
-    let Some(state) = app.try_state::<TrayState>() else {
-        exit_from_tray(app, leave);
-        return;
-    };
     let deadline = Instant::now() + QUIT_FLUSH_TIMEOUT;
-    if !state.begin_quit() {
+    let state = app.try_state::<TrayState>();
+    if state.as_ref().is_some_and(|state| !state.begin_quit()) {
+        return;
+    }
+    // Before anything can exit: only the request that got here first decides how the app leaves.
+    if leave == Leave::Restart {
+        crate::updater::restart_won(app);
+    }
+    if state.is_none() {
+        exit_from_tray(app, leave);
         return;
     }
     // The clock stops at the click; the stop and the bounded wait run off the main thread.
@@ -1181,6 +1192,7 @@ mod tests {
                 "tray.stopRecording",
                 "tray.tooltipRecording",
                 "tray.tooltipPaused",
+                "tray.restartToUpdate",
                 "language.label",
                 "common.appName",
                 "menu.file",

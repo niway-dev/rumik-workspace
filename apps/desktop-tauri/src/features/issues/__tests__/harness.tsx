@@ -8,6 +8,7 @@ import { vi } from "vitest";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
+import { Toaster } from "@rumik/web-ui";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
 import {
@@ -420,7 +421,7 @@ export async function renderShell(
   const closeProfile = options.closeProfile ?? vi.fn(async () => {});
   const servers = testServersApi(options.servers);
   const switchWorkspace = options.switchWorkspace ?? vi.fn();
-  const tree = (
+  const shell = (
     <ConvexProvider client={convexClient}>
       <DesktopSyncProvider
         profile={PROFILE}
@@ -447,6 +448,13 @@ export async function renderShell(
         </ServersContext.Provider>
       </DesktopSyncProvider>
     </ConvexProvider>
+  );
+  // The app mounts its one toast host beside the session, outside the shell.
+  const tree = (
+    <>
+      {shell}
+      <Toaster />
+    </>
   );
   // The shell reads translated labels, so every render has an i18n provider. The chrome strip
   // brings the app's own (settings-backed) one; the rest use a plain English provider.

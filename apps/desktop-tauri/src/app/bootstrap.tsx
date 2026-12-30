@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
 import { createTauriDesktopApi } from "../api/tauri-desktop-api";
 import { ServerSessionProvider } from "../features/servers/server-session-provider";
+import { AppToasts } from "../features/updates/app-toasts";
 import { createServerRegistry } from "../lib/server-registry";
 import { createServerRuntimeManager } from "../lib/server-runtime";
 import { App } from "./app";
@@ -44,6 +45,7 @@ export async function bootstrap(): Promise<void> {
               </ConvexBetterAuthProvider>
             )}
           </ServerSessionProvider>
+          <AppToasts />
         </I18nRoot>
       </SettingsProvider>
     </StrictMode>,

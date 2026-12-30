@@ -282,8 +282,8 @@ pub fn run() {
             if let Some(stt) = app.try_state::<Arc<stt::service::SttService>>() {
                 stt.shutdown();
             }
-            // Last, because it ends the process: the installer of an update asked for on Windows.
-            updater::start_installer_on_exit(app);
+            // Last, because on Windows the installer it may start ends the process.
+            updater::finish_on_exit(app);
         }
         // macOS: clicking the Dock icon brings the hidden window back. `RunEvent::Reopen` only
         // exists on macOS, so the match stays behind the cfg.

@@ -470,3 +470,26 @@ jobs:
           prerelease: true
           uploadUpdaterJson: true
           uploadWorkflowArtifacts: ${{ needs.verify.outputs.release_tag == '' }}
+
+  # The build jobs write latest.json at the same time, and a lost write drops a platform without
+  # failing any of them. Red here means: re-run the build of the platform it names, then this job.
+  check-feed:
+    name: Check the draft's update feed
+    needs: [verify, release-mac, release-win-linux]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only a writer can read a draft release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.verify.outputs.release_tag }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.checkout_ref }}
+
+      - name: Check every platform is in latest.json
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
+          apps/desktop-tauri/scripts/check-update-feed.sh "$TAG" feed/latest.json

@@ -7,7 +7,7 @@
 //!   installed at once and the new version runs from the next start.
 //! - **Windows installer**: the updater starts the installer and ends this process, so nothing is
 //!   installed until the member asks. The installer then starts from `RunEvent::Exit`
-//!   ([`start_installer_on_exit`]), after the same cleanup as any other quit.
+//!   ([`finish_on_exit`]), after the same cleanup as any other quit.
 //! - **`.deb` and `.rpm`**: the system asks for an administrator password, so this waits for the
 //!   member too.
 //!
@@ -19,7 +19,10 @@
 //! desktop release is published. A failed check is logged, never fatal. See the README's
 //! "Auto-update" section.
 
+use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -30,13 +33,21 @@ use tauri_specta::Event;
 
 use crate::tray;
 
+/// How long the exit waits for an install that is running. It is long enough to replace the app or
+/// for the package manager to finish, and ends a password prompt nobody answers.
+const INSTALL_ON_EXIT_TIMEOUT: Duration = Duration::from_secs(10);
+const INSTALL_POLL: Duration = Duration::from_millis(50);
+/// Holds the version a Windows installer was started for, until the next start reads it.
+const ATTEMPT_FILE: &str = "update-attempt.txt";
+
 /// What the renderer shows about updates. Also the payload of [`UpdateStatusChanged`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStatus {
     /// The version a restart brings, once it is ready.
     pub ready_version: Option<String>,
-    /// True after an install the member asked for did not happen (a cancelled password).
+    /// True after an install the member asked for did not happen (a cancelled password, or a
+    /// Windows installer that did not finish before this start).
     pub install_failed: bool,
 }
 
@@ -79,6 +90,14 @@ struct Inner {
     package: Option<Package>,
     /// The member asked for the restart; a second request is ignored until it fails.
     restarting: bool,
+    /// The app is leaving through that restart, not through a quit that came first.
+    restart_won: bool,
+    /// The app or its package is being replaced on disk. The exit waits for it.
+    installing: bool,
+    /// The app is exiting: nothing may be installed from here on, except by the exit itself.
+    exiting: bool,
+    /// The last start asked a Windows installer for a newer version and this is still the old one.
+    last_install_failed: bool,
 }
 
 #[derive(Default)]
@@ -93,7 +112,7 @@ impl UpdateStore {
         let mut inner = self.lock();
         inner.status = UpdateStatus {
             ready_version: Some(version),
-            install_failed: false,
+            install_failed: std::mem::take(&mut inner.last_install_failed),
         };
         inner.package = package;
         inner.status.clone()
@@ -118,11 +137,36 @@ impl UpdateStore {
         inner.status.clone()
     }
 
+    /// Claims the replacement of the app on disk. `false` once the app is exiting.
+    fn begin_install(&self) -> bool {
+        let mut inner = self.lock();
+        inner.installing = !inner.exiting;
+        inner.installing
+    }
+
+    fn end_install(&self) {
+        self.lock().installing = false;
+    }
+
+    /// Stops new installs and waits for the one that is running, so the exit never cuts it in half.
+    /// `false` when it did not end in time.
+    fn wait_for_install(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        self.lock().exiting = true;
+        while self.lock().installing {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(INSTALL_POLL);
+        }
+        true
+    }
+
     /// The package to install while the app exits, only when the exit is the restart the member
     /// asked for. A plain quit or an OS shutdown must never start an installer.
     fn take_for_exit(&self) -> Option<Package> {
         let mut inner = self.lock();
-        inner.restarting.then(|| inner.package.take()).flatten()
+        inner.restart_won.then(|| inner.package.take()).flatten()
     }
 }
 
@@ -138,11 +182,37 @@ pub fn spawn_background_check(app: AppHandle) {
     if cfg!(debug_assertions) {
         return;
     }
+    if let Some(attempted) = take_attempt(&app) {
+        let failed = is_older(&app.package_info().version, &attempted);
+        app.state::<UpdateStore>().lock().last_install_failed = failed;
+    }
     tauri::async_runtime::spawn(async move {
         if let Err(error) = check(&app).await {
             eprintln!("update check failed: {error}");
         }
     });
+}
+
+fn attempt_path(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_data_dir().ok()?.join(ATTEMPT_FILE))
+}
+
+/// The version the last exit started an installer for, once.
+fn take_attempt(app: &AppHandle) -> Option<String> {
+    let path = attempt_path(app)?;
+    let attempted = std::fs::read_to_string(&path).ok()?;
+    if let Err(error) = std::fs::remove_file(&path) {
+        eprintln!("could not remove {}: {error}", path.display());
+    }
+    Some(attempted)
+}
+
+/// Whether `current` is older than the version in `other`. Text that is no version is not newer.
+fn is_older<V: FromStr + PartialOrd>(current: &V, other: &str) -> bool {
+    other
+        .trim()
+        .parse::<V>()
+        .is_ok_and(|other| *current < other)
 }
 
 async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
@@ -156,13 +226,19 @@ async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     };
     let bytes = update.download(|_chunk, _total| {}, || {}).await?;
     let version = update.version.clone();
+    let store = app.state::<UpdateStore>();
     let package = if policy == Policy::InBackground {
-        update.install(&bytes)?;
+        if !store.begin_install() {
+            return Ok(());
+        }
+        let installed = update.install(&bytes);
+        store.end_install();
+        installed?;
         None
     } else {
         Some(Package { update, bytes })
     };
-    let status = app.state::<UpdateStore>().ready(version, package);
+    let status = store.ready(version, package);
     publish(app, status);
     Ok(())
 }
@@ -170,6 +246,10 @@ async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
 /// Installs the ready update if it still has to be, then restarts through the tray's quit flow,
 /// which first stops and saves a recording.
 pub fn restart_to_update(app: &AppHandle) {
+    // A quit that is saving a recording is already on its way out.
+    if tray::is_leaving(app) {
+        return;
+    }
     let Some(package) = app.state::<UpdateStore>().begin_restart() else {
         return;
     };
@@ -181,11 +261,17 @@ pub fn restart_to_update(app: &AppHandle) {
     let app = app.clone();
     // The password prompt blocks until it is answered.
     drop(tauri::async_runtime::spawn_blocking(move || {
-        match package.update.install(&package.bytes) {
+        let store = app.state::<UpdateStore>();
+        if !store.begin_install() {
+            return;
+        }
+        let installed = package.update.install(&package.bytes);
+        store.end_install();
+        match installed {
             Ok(()) => tray::restart_from_tray(&app),
             Err(error) => {
                 eprintln!("could not install the update: {error}");
-                let status = app.state::<UpdateStore>().restart_failed();
+                let status = store.restart_failed();
                 // The tray menu has closed and the window may be hidden: say it where it is read.
                 tray::show_main_window(&app);
                 publish(&app, status);
@@ -194,19 +280,35 @@ pub fn restart_to_update(app: &AppHandle) {
     }));
 }
 
-/// Windows only: starts the installer of the update the member asked for, which ends the process
-/// and opens the new version. Call it last in `RunEvent::Exit`. When the installer cannot start
-/// this returns, and the restart opens the current version again.
-pub fn start_installer_on_exit(app: &AppHandle) {
+/// The tray's quit flow accepted the restart: a quit that came first would have refused it.
+pub fn restart_won(app: &AppHandle) {
+    if let Some(store) = app.try_state::<UpdateStore>() {
+        store.lock().restart_won = true;
+    }
+}
+
+/// Call it last in `RunEvent::Exit`. It waits for an install that is running. On Windows it then
+/// starts the installer of the update the member asked for, which ends the process and opens the
+/// new version. When the installer cannot start this returns, and the restart opens the current
+/// version again, which says so ([`take_attempt`]).
+pub fn finish_on_exit(app: &AppHandle) {
+    let Some(store) = app.try_state::<UpdateStore>() else {
+        return;
+    };
+    if !store.wait_for_install(INSTALL_ON_EXIT_TIMEOUT) {
+        eprintln!("the update did not finish installing before the exit deadline; exiting anyway");
+    }
     if !cfg!(windows) {
         return;
     }
-    let Some(package) = app
-        .try_state::<UpdateStore>()
-        .and_then(|store| store.take_for_exit())
-    else {
+    let Some(package) = store.take_for_exit() else {
         return;
     };
+    // Written before, because a started installer ends this process.
+    let written = attempt_path(app).map(|path| std::fs::write(path, &package.update.version));
+    if let Some(Err(error)) = written {
+        eprintln!("could not note the update attempt: {error}");
+    }
     if let Err(error) = package.update.install(&package.bytes) {
         eprintln!("could not start the update installer: {error}");
     }
@@ -266,6 +368,36 @@ mod tests {
 
         assert!(store.begin_restart().is_some());
         assert!(!store.lock().status.install_failed);
+    }
+
+    #[test]
+    fn the_exit_waits_for_a_running_install_and_allows_no_new_one() {
+        let store = std::sync::Arc::new(UpdateStore::default());
+        assert!(store.begin_install());
+        assert!(!store.wait_for_install(Duration::ZERO), "still installing");
+
+        let installer = std::sync::Arc::clone(&store);
+        let install = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            installer.end_install();
+        });
+        assert!(store.wait_for_install(Duration::from_secs(10)));
+        install.join().expect("installer thread");
+        assert!(!store.begin_install(), "the app is exiting");
+    }
+
+    #[test]
+    fn a_start_on_the_old_version_after_an_installer_offers_another_try() {
+        // Any ordered type that parses from text; the app passes its semver version.
+        assert!(is_older(&2_u32, "3\n"));
+        assert!(!is_older(&2_u32, "2"));
+        assert!(!is_older(&2_u32, "1"));
+        assert!(!is_older(&2_u32, "not a version"));
+
+        let store = UpdateStore::default();
+        store.lock().last_install_failed = true;
+        assert!(store.ready("999.0.0".into(), None).install_failed);
+        assert!(!store.ready("999.0.0".into(), None).install_failed, "once");
     }
 
     #[test]
