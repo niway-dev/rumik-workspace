@@ -74,8 +74,9 @@ const ping = stylex.keyframes({
 
 const blink = stylex.keyframes({ "50%": { opacity: 0 } });
 
-/* The preview answers to its own column, not the window: the rail and the form share that width. */
-const TIGHT = "@container (max-width: 640px)";
+/* The preview answers to its own column, not the window: the rail and the form share that width.
+   The narrow layout is the default because macOS 11 and 12 have no container queries. */
+const ROOMY = "@container (min-width: 641px)";
 const PHONE = "@media (max-width: 760px)";
 
 const s = stylex.create({
@@ -119,7 +120,7 @@ const s = stylex.create({
     paddingInline: "20px",
     position: "relative",
   },
-  hero: { width: "min(280px, 60cqw, 30svh)" },
+  hero: { width: "min(280px, 60%, 30vh)" },
   heroText: {
     alignItems: "center",
     display: "flex",
@@ -168,7 +169,7 @@ const s = stylex.create({
     fontSize: "12.5px",
     lineHeight: 1.45,
     maxHeight: { default: "640px", [PHONE]: "none" },
-    minHeight: { default: "340px", [PHONE]: 0 },
+    minHeight: { default: "360px", [PHONE]: 0 },
     overflow: "hidden",
   },
   chrome: {
@@ -257,7 +258,7 @@ const s = stylex.create({
     borderRightWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
-    display: { default: "flex", [TIGHT]: "none" },
+    display: { default: "none", [ROOMY]: "flex" },
     flexBasis: "148px",
     flexDirection: "column",
     flexShrink: 0,
@@ -317,6 +318,8 @@ const s = stylex.create({
   panelIcon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
   panelChevron: { color: v5.ink3, flexShrink: 0 },
   main: { display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0 },
+  // The one preview with a real button, so a short window must be able to reach it.
+  mainScroll: { minHeight: 0, overflowY: "auto" },
   whead: {
     alignItems: "center",
     borderBottomColor: v5.line,
@@ -343,7 +346,8 @@ const s = stylex.create({
     flexDirection: "column",
     flexGrow: 1,
     gap: "22px",
-    padding: { default: "28px 28px 24px", [TIGHT]: "18px" },
+    flexShrink: 0,
+    padding: { default: "18px", [ROOMY]: "28px 28px 24px" },
   },
   board: {
     alignContent: "start",
@@ -357,7 +361,6 @@ const s = stylex.create({
     padding: "14px",
   },
   board2: { gap: "12px", gridTemplateColumns: "repeat(2, minmax(110px, 1fr))", padding: "14px" },
-  // The switch sits over the board; the review panel covers both.
   draftBody: {
     display: "flex",
     flexDirection: "column",
@@ -1172,7 +1175,7 @@ function AppWindow(props: StepPreviewProps) {
       <div {...stylex.props(s.body)}>
         <PreviewRail area={area} app={app} />
         <PreviewPanel model={model} ws={ws} team={team} />
-        <div {...stylex.props(s.main)}>
+        <div {...stylex.props(s.main, step === "done" && s.mainScroll)}>
           {step === "workspace" && <WorkspaceHome {...props} />}
           {step === "teams" && <TeamBoard {...props} />}
           {step === "invite" && <MembersPane {...props} />}
@@ -1197,7 +1200,10 @@ function DonePane({ draft, created, records, replayKey, onReplay }: StepPreviewP
   return (
     <div {...stylex.props(s.homePane)}>
       <span {...stylex.props(ui.cap)}>{ws} · Home</span>
-      <div {...stylex.props(s.hero)} style={{ width: "min(200px, 70%)", marginInline: "auto" }}>
+      <div
+        {...stylex.props(s.hero)}
+        style={{ width: "min(200px, 70%, 20vh)", marginInline: "auto" }}
+      >
         <StoneProgress
           size="fill"
           states={stoneStates("done", records)}

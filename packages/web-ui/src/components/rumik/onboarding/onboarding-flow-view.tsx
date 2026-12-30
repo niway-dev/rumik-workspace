@@ -52,8 +52,13 @@ import { StepPreview } from "./step-previews";
 
 /* Phones stack the columns and scroll the page; wider windows fill the height and scroll inside. */
 const PHONE = "@media (max-width: 760px)";
-/* No room for the step rail: the phone header takes its place over the form and the preview. */
-const NARROW = "@media (min-width: 761px) and (max-width: 899px)";
+/* No room for the step rail: the phone header takes its place over the form and the preview.
+   The fraction leaves no gap after PHONE when browser zoom makes the width fractional. */
+const NARROW = "@media (min-width: 760.02px) and (max-width: 899px)";
+
+/* Nothing in these forms takes focus, and WebKit does not focus a scroll box by itself: without a
+   tab stop the keyboard could not scroll them. */
+const READ_ONLY_STEPS: ReadonlySet<StepId> = new Set(["docs", "done"]);
 
 const styles = stylex.create({
   page: {
@@ -158,13 +163,16 @@ const styles = stylex.create({
     minWidth: 0,
   },
   form: { display: "flex", flexDirection: "column", flexGrow: 1, minHeight: 0 },
-  // Only the fields scroll: the footer under them keeps the next step in sight.
   fields: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     gap: "20px",
     minHeight: 0,
+    outlineColor: v5Accent.acc,
+    outlineOffset: "-2px",
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: "2px",
     overflowY: { default: "auto", [PHONE]: "visible" },
     paddingBlock: "24px 20px",
     paddingInline: { default: "24px", [PHONE]: "16px" },
@@ -833,7 +841,14 @@ export function OnboardingFlowView({
         <FlowMobileHeader current={current} records={records} />
         <section {...stylex.props(styles.formCol)} aria-labelledby="flow-step-title">
           <form noValidate onSubmit={onSubmit} {...stylex.props(styles.form)}>
-            <div ref={fieldsRef} data-flow-fields="" {...stylex.props(styles.fields)}>
+            <div
+              ref={fieldsRef}
+              data-flow-fields=""
+              {...(READ_ONLY_STEPS.has(current)
+                ? { role: "group", tabIndex: 0, "aria-labelledby": "flow-step-title" }
+                : {})}
+              {...stylex.props(styles.fields)}
+            >
               <div key={current} {...stylex.props(styles.head, ui.enter)}>
                 <span {...stylex.props(styles.capRow)}>
                   <span {...stylex.props(ui.cap)}>

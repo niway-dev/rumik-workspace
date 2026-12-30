@@ -81,6 +81,7 @@ const styles = stylex.create({
     outlineWidth: "2px",
     paddingBlock: { default: "6px", [SHORT]: "4px" },
     paddingInline: "8px",
+    position: "relative",
     textAlign: "left",
     width: "100%",
   },

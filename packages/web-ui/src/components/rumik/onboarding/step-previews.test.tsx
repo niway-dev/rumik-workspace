@@ -218,6 +218,45 @@ describe("onboarding shortcuts per app", () => {
     expect(fields.scrollTop).toBe(0);
   });
 
+  it.each([
+    ["docs", true],
+    ["done", true],
+    ["github", false],
+  ] as const)("%s: the fields are a tab stop only when nothing in them is", (step, stop) => {
+    const { container } = render(
+      <OnboardingFlowView
+        sessionName="Cristian"
+        step={step}
+        host="app.rumik.dev"
+        webUrl="https://app.rumik.dev"
+        siteUrl="https://x.convex.site"
+        inviteLinkForToken={(token) => `https://rumik.dev/join#x/${token}`}
+        resumeWorkspace={{
+          workspaceId: "ws",
+          slug: "rumik-core",
+          name: "Rumik Core",
+          issuePrefix: "RMK",
+          timezone: "America/Lima",
+          me: { displayName: "Cristian" },
+        }}
+        teams={[{ teamId: "t1", name: "Engineering", key: "ENG" }]}
+        actions={{
+          createWorkspace: async () => ({ workspaceId: "ws", slug: "rumik-core" }),
+          createTeam: async () => null,
+          createInvitation: async () => ({ token: "tok" }),
+          updateGettingStarted: async () => null,
+        }}
+        onNotify={() => undefined}
+        onNavigateStep={() => undefined}
+        onComplete={() => undefined}
+      />,
+    );
+    const fields = container.querySelector<HTMLElement>("[data-flow-fields]")!;
+    const inside = fields.querySelectorAll("button, input, select, textarea, a[href], [tabindex]");
+    expect(fields.tabIndex === 0).toBe(stop);
+    expect(inside.length === 0).toBe(stop);
+  });
+
   it("keeps the shared onboarding modules free of Convex and TanStack Router imports", () => {
     const candidates = [
       join(process.cwd(), "src/components/rumik/onboarding"),
