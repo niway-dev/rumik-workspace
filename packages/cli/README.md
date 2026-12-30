@@ -46,7 +46,7 @@ Credential sources are all or nothing (each provides both URL and key; first mat
 3. A single leftover `RUMIK_URL` or `RUMIK_API_KEY` is now an error (exit `3`) rather than falling through to a profile — set the missing variable, unset the leftover one, or pass `--profile <name>`.
 4. With neither variable set, `RUMIK_PROFILE` selects a stored profile, otherwise the stored default profile is used.
 
-With `--key`, login uses Rumik Cloud by default. If RUMIK*URL or the destination profile names another server, confirm the destination with `--url`. For another server, run `rumik auth login --url https://your-rumik-site.convex.site --key rmk*...`. Without either flag, login requires both environment variables.
+With `--key`, login uses Rumik Cloud by default. If `RUMIK_URL` or the destination profile names another server, confirm the destination with `--url`. For another server, run `rumik auth login --url https://your-rumik-site.convex.site --key rmk_...`. Without either flag, login requires both environment variables.
 
 Teach your coding agent the CLI (Claude Code, Codex, Cursor, or `.agents/skills`):
 
