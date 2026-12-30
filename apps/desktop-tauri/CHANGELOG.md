@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/niway-dev/rumik-workspace/compare/desktop-tauri-v0.1.0...desktop-tauri-v0.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** fit the onboarding in the window ([#411](https://github.com/niway-dev/rumik-workspace/issues/411)) ([5257686](https://github.com/niway-dev/rumik-workspace/commit/52576864b5c49eb1f1c3e1559e42a36b02ccf454))
+
 ## 0.1.0 (2026-12-27)
 
 
