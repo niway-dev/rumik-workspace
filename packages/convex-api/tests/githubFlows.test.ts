@@ -560,6 +560,54 @@ describe("AC6: install callback and confirmFlow", () => {
     expect(cached.map((r) => r.repoFullName).sort()).toEqual(["acme/api", "acme/web"]);
   });
 
+  it("connecting gives every team the default rules, and so does creating a team afterwards", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const w = { workspaceId: h.workspaceId };
+    // Each rule with the name of the status it sets: a rule seeded blind would be `no_action`.
+    const rulesOf = async (teamId: string) => {
+      const statuses = await h.olivia.query(api.statuses.listStatuses, { ...w, teamId });
+      const rules = await h.olivia.query(api.github.listRules, { ...w, teamId });
+      return rules.map(({ trigger, action }) => [
+        trigger,
+        action.kind === "set_status"
+          ? statuses.find((status) => status.id === action.statusId)?.name
+          : null,
+      ]);
+    };
+    const before = await h.olivia.mutation(api.teams.createTeam, { ...w, name: "Pre", key: "PRE" });
+    expect(await rulesOf(before.teamId)).toEqual([]);
+
+    stubGitHub(...installRoutes());
+    const connect = async () => {
+      const state = await callback(h.t, await ownerInstall(h));
+      await h.olivia.mutation(api.github.confirmFlow, { ...w, state });
+      await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    };
+    await connect();
+    const defaults = [
+      ["all_draft", null],
+      ["any_open", "In Progress"],
+      ["any_in_review", "In Review"],
+      ["all_closing_merged", "Done"],
+      ["all_closed_unmerged", null],
+    ];
+    for (const teamId of [h.s.teamA, h.s.teamB, before.teamId]) {
+      expect(await rulesOf(teamId)).toEqual(defaults);
+    }
+    const after = await h.olivia.mutation(api.teams.createTeam, { ...w, name: "Post", key: "PST" });
+    expect(await rulesOf(after.teamId)).toEqual(defaults);
+
+    // Connecting again neither doubles the rules nor brings back archived ones.
+    for (const rule of await h.olivia.query(api.github.listRules, { ...w, teamId: h.s.teamB })) {
+      await h.olivia.mutation(api.github.archiveRule, { ...w, ruleId: rule.id });
+    }
+    await connect();
+    expect(await rulesOf(h.s.teamA)).toEqual(defaults);
+    expect(await rulesOf(h.s.teamB)).toEqual([]);
+  });
+
   it("blocks cross-user theft: another member's session cannot finish the owner's state", async () => {
     const h = await seed();
     deployment();

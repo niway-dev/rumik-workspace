@@ -1364,7 +1364,7 @@
       },
       "github-repositories": {
         "label": "Repositorios y reglas",
-        "hint": "Cada equipo vincula sus propios repositorios."
+        "hint": "Cuentan todos los repositorios conectados. Un equipo puede limitar los suyos y editar sus reglas."
       },
       "usage-agent-writes": {
         "label": "Escrituras de agentes"
@@ -1922,7 +1922,8 @@
       "loading": "Cargando…",
       "notConnected": "GitHub no está conectado en este espacio de trabajo. El propietario instala la App en Ajustes → Integraciones.",
       "openIntegrations": "Abrir Integraciones",
-      "noRepositories": "No hay ningún repositorio vinculado. Los pull requests solo mueven las incidencias de este equipo cuando su repositorio está vinculado aquí.",
+      "noRepositories": "Todos los repositorios conectados. Un pull request de cualquiera de ellos puede mover las incidencias de este equipo. Vincula uno para limitar el equipo a los que vincules.",
+      "limited": "Solo los pull requests de estos repositorios mueven las incidencias de este equipo. Desvincúlalos todos para usar cualquier repositorio conectado.",
       "defaultBranch": "Rama principal: {branch}",
       "linkRepository": "Vincular repositorio",
       "link": "Vincular",
@@ -1935,7 +1936,7 @@
       "privateRepository": "{repo} (privado)",
       "refresh": "Actualizar repositorios",
       "refreshing": "Actualizando la lista de repositorios desde GitHub.",
-      "noRules": "No hay reglas. Sin ellas, un pull request nunca mueve una incidencia. Al vincular el primer repositorio del equipo se añaden las predeterminadas.",
+      "noRules": "No hay reglas, así que un pull request nunca mueve una incidencia. Las predeterminadas llegan con el primer pull request, salvo que este equipo haya archivado sus reglas.",
       "addDefaults": "Añadir reglas predeterminadas",
       "defaultsAdded": "Reglas predeterminadas añadidas.",
       "hasRules": "El equipo ya tiene reglas.",
@@ -1964,7 +1965,7 @@
       "save": "Guardar regla",
       "when": "Cuando",
       "repository": "Repositorio",
-      "anyRepository": "Cualquier repositorio vinculado",
+      "anyRepository": "Cualquier repositorio",
       "branch": "Rama base (opcional)",
       "branchExample": "main o release/*",
       "then": "Entonces",

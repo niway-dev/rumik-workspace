@@ -109,7 +109,17 @@ describe("evaluateGitHubRules", () => {
     expect(reopened.nextStatusId).toBe("doing");
   });
 
-  it("ignores links to a repository the team has not linked", () => {
+  it("counts every repository when the team has linked none", () => {
+    const result = run({ repoLinks: [], links: [link({ repoExternalId: "other" })] });
+    expect(result.nextStatusId).toBe("doing");
+  });
+
+  it("a rule that names a missing repository link stays inert when the team has linked none", () => {
+    const rules = [{ ...set("r1", 10, "any_open", "doing"), repoLinkId: "gone" }];
+    expect(run({ rules, repoLinks: [], links: [link()] }).nextStatusId).toBeNull();
+  });
+
+  it("ignores other repositories once the team has linked one", () => {
     expect(run({ links: [link({ repoExternalId: "other" })] }).nextStatusId).toBeNull();
   });
 

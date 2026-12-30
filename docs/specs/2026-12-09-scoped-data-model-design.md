@@ -170,7 +170,7 @@ None of these has been observed: the product is not built. They are risks found 
 - [ ] **AC14** An issue is in at most one sprint; closing a sprint at its end in the team's time zone moves unfinished issues to the next sprint, or out of any sprint when there is none; running the close twice changes nothing.
 - [ ] **AC15** A webhook with a bad signature is rejected; a processed delivery id is not processed again, a failed one is; any order of the same deliveries ends with the same pull request link state, proven by replaying permutations.
 - [ ] **AC16** With the default rules, opening a linked pull request moves the issue to started and merging the last open closing one moves it to completed; a closed unmerged pull request does not block completion; a rule set to "no action" moves nothing; a status changed by hand is not reverted until a rule's target changes.
-- [ ] **AC17** A pull request in a repository not linked to the issue's current team fires no rule; one from a fork by an author with no linked member fires no rule before it is merged; an installation already bound to one workspace cannot be bound to another.
+- [ ] **AC17** A pull request in any connected repository fires the rules of the issue's current team, unless that team linked repositories and this is not one of them; one from a fork by an author with no linked member fires no rule before it is merged; an installation already bound to one workspace cannot be bound to another.
 - [ ] **AC18** Pull request events ignore issues that are still private drafts and never write into changesets; once the issue is published, the next event for its key links it.
 - [ ] **AC19** A member can request to join a team; the request is visible only to the requester, the team's lead and admins; approving it adds the member and raises their access version.
 - [ ] **AC20** Publishing a personal document moves it to the chosen team or `ws` scope and folder, records its author, exposes only the published revision, and readers of that scope receive it through an enter event.
@@ -620,8 +620,9 @@ table" wording (shipped in Layer 9b, see [github-integration](../features/github
 
 A workspace owner installs the app on a GitHub organization. The install callback carries a signed,
 short-lived state tied to that workspace, and Rumik verifies with the owner's own GitHub
-authorization that they can reach that installation. One installation binds to one workspace. A
-team lead then links repositories to the team (`repoLinks`). The app asks for read access to pull
+authorization that they can reach that installation. One installation binds to one workspace. Every
+repository of the installation then counts for every team; a team lead can limit a team to some of
+them (`repoLinks`). The app asks for read access to pull
 requests and metadata only.
 
 Members link their GitHub account (`externalIdentities`) exclusively through verified GitHub OAuth
@@ -671,8 +672,9 @@ issues in several teams, one row each.
      directives before capping at **10 issues per pull request**, ordered **branch → title → body**.
   6. **Unlinking:** removing a key or adding `skip`/`ignore` in a later PR edit marks the link
      `unlinkedAt` and re-evaluates rules on the affected issue.
-- **Repository:** a link fires rules only while its repository is linked to the issue's current
-  team. After a move to a team without that repository, the link stays visible and fires nothing.
+- **Repository:** a link fires rules from any connected repository, unless the issue's current team
+  links repositories: then only those count. After a move to a team limited to other repositories,
+  the link stays visible and fires nothing.
 - **Trust:** a link is trusted when the pull request does not come from a fork, or its author is an
   active OAuth-linked member of the issue's team. An untrusted link is shown on the issue, its title
   is marked as external, and it fires no rule until it is merged; a merge by someone with write

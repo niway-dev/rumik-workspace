@@ -16,6 +16,7 @@ import { newLogicalId, type ScopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { completionFor } from "../model/issues";
+import { ensureDefaultRules } from "./githubDefaultRules";
 import { appendOperationWith } from "./guard";
 
 /** Active pull request links per issue. */
@@ -202,6 +203,12 @@ async function evaluateIssue(
       .withIndex("by_ws_team", (q) => q.eq("workspaceId", workspaceId).eq("teamId", issue.teamId))
       .collect()
   ).filter((row) => row.archivedAt === undefined);
+  // Workspaces that connected GitHub before connecting seeded the rules get them here.
+  await ensureDefaultRules(db, {
+    workspaceId,
+    teamId: issue.teamId,
+    actor: { kind: "integration", id: "github" },
+  });
   const ruleRows = (
     await db
       .query("automationRules")
@@ -265,8 +272,8 @@ async function evaluateIssue(
     patch.canceledAt = canceledAt ?? null;
   }
   await db.patch(issue._id, { ...set, rev, updatedAt: now });
-  // The delegator is recorded only when that person can read the issue's team: a pull request in a
-  // repository the team linked can name an issue of a team its author does not belong to.
+  // The delegator is recorded only when that person can read the issue's team: a pull request in
+  // any connected repository can name an issue of a team its author does not belong to.
   const onBehalfOf =
     authorMemberId !== null &&
     (await isActiveTeamMember(db, workspaceId, authorMemberId, issue.teamId))

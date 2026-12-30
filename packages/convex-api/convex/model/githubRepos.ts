@@ -3,7 +3,7 @@ import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import { internal } from "../_generated/api";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
-import { insertDefaultRules, teamHasHadRules } from "../lib/githubDefaultRules";
+import { ensureDefaultRules } from "../lib/githubDefaultRules";
 import { liveInstallations } from "../lib/githubInstallations";
 import { rateLimit } from "../lib/rateLimits";
 import type { Access, Sys } from "../lib/guard";
@@ -118,8 +118,9 @@ export async function listAvailableRepos(
 }
 
 /**
- * Links a repository to a team. Admin or the team's lead. The repository must be in the cache of
- * one of the workspace's own installations (so a repo id typed by hand cannot name someone else's), and
+ * Links a repository to a team, which limits the team's rules to the repositories it linked (with
+ * none, every connected repository counts). Admin or the team's lead. The repository must be in
+ * the cache of one of the workspace's own installations (so a repo id typed by hand cannot name someone else's), and
  * one team links a repository once; one repository may serve several teams.
  */
 export async function linkRepo(
@@ -184,19 +185,18 @@ export async function linkRepo(
     createdAt: now,
     updatedAt: now,
   });
-  // A team's first repository starts it with the default rules, so linking is enough to get status
-  // automation. A team that archived its rules on purpose does not get them back.
-  if (!(await teamHasHadRules(ctx.db, access.workspaceId, team.id))) {
-    await insertDefaultRules(ctx.db, {
-      workspaceId: access.workspaceId,
-      teamId: team.id,
-      actor: access.actor,
-    });
-  }
+  await ensureDefaultRules(ctx.db, {
+    workspaceId: access.workspaceId,
+    teamId: team.id,
+    actor: access.actor,
+  });
   return { repoLinkId: id };
 }
 
-/** Admin or the team's lead: archives a repository link. */
+/**
+ * Admin or the team's lead: archives a repository link. Once the last one is gone, every connected
+ * repository counts again.
+ */
 export async function unlinkRepo(
   ctx: RepoWriteCtx,
   access: Access,

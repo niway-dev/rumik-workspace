@@ -19,7 +19,8 @@ export const DEFAULT_STATUSES: readonly { name: string; category: StatusCategory
 /**
  * Inserts the default statuses of a team through `writers.rows` and their `create` operations
  * through `writers.ops` (see `createTeamRows`). `ids` are minted by the caller so the team row can
- * already point at Backlog.
+ * already point at Backlog. Returns the statuses: a guarded `ctx.db` cannot read back a team created
+ * in the same call, because its readable scopes were computed before the team existed.
  */
 export async function insertDefaultStatuses(
   writers: {
@@ -30,7 +31,7 @@ export async function insertDefaultStatuses(
   actor: Actor,
   teamId: string,
   ids: readonly string[],
-): Promise<void> {
+): Promise<{ id: string; category: StatusCategory }[]> {
   const now = Date.now();
   for (const [position, preset] of DEFAULT_STATUSES.entries()) {
     const id = ids[position]!;
@@ -59,6 +60,7 @@ export async function insertDefaultStatuses(
       patch: row,
     });
   }
+  return DEFAULT_STATUSES.map(({ category }, position) => ({ id: ids[position]!, category }));
 }
 
 /** The mint of the seven status ids, in the order of `DEFAULT_STATUSES`. */

@@ -200,7 +200,7 @@ describe("team GitHub page (AC15)", () => {
     await ruleMenu(user, "Every closing pull request is merged", "Edit");
     await user.clear(screen.getByLabelText("Base branch (optional)"));
     await choose(user, /^When:/, "A pull request is in review");
-    await choose(user, /^Repository:/, "Any linked repository");
+    await choose(user, /^Repository:/, "Any repository");
     await choose(user, /^Then:/, "Set status");
     await choose(user, /^Status:/, "In Progress");
     await click(user, "Save rule");

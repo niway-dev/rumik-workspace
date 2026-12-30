@@ -265,6 +265,7 @@ export function useTeamSettingsCopy() {
       loading: t("github.loading"),
       notConnected: t("github.notConnected"),
       noRepositories: t("github.noRepositories"),
+      limited: t("github.limited"),
       defaultBranch: (branch) => t("github.defaultBranch", { branch }),
       linkRepository: t("github.linkRepository"),
       link: t("github.link"),

@@ -57,9 +57,21 @@ describe("TeamGitHubSettings", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("says every connected repository counts until one is linked", () => {
+    github({ links: [], rules: [] });
+    expect(screen.getByText(/All connected repositories/)).toBeInTheDocument();
+    expect(screen.queryByText(/Only pull requests from these/)).not.toBeInTheDocument();
+  });
+
+  it("says linked repositories limit the team", () => {
+    github();
+    expect(screen.getByText(/Only pull requests from these/)).toBeInTheDocument();
+    expect(screen.queryByText(/All connected repositories/)).not.toBeInTheDocument();
+  });
+
   it("does not offer default rules to a member", () => {
     github({ canManage: false, rules: [] });
-    expect(screen.getByText(/No rules\./)).toBeInTheDocument();
+    expect(screen.getByText(/No rules,/)).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -78,7 +90,7 @@ describe("TeamGitHubSettings", () => {
     expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: /^Repository:/ }));
-    await user.click(await screen.findByRole("menuitemradio", { name: "Any linked repository" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Any repository" }));
     await user.click(screen.getByRole("button", { name: "Save rule" }));
 
     expect(onUpdateRule).toHaveBeenCalledWith("r1", {
