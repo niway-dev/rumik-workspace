@@ -11,6 +11,8 @@ export default defineConfig({
     // Every keyboard shortcut (catalog, conflict checker, formatter, pure matcher), consumed as
     // `@rumik/domain/shortcuts`.
     shortcuts: "src/shortcuts/index.ts",
+    // Dev-build feature flags, consumed as `@rumik/domain/flags`.
+    flags: "src/flags/index.ts",
     types: "src/types/index.ts",
     schemas: "src/schemas/index.ts",
     repositories: "src/repositories/index.ts",

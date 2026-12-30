@@ -115,4 +115,29 @@ describe("the settings registry", () => {
       "Core",
     );
   });
+
+  it("hides the Developer page by default and lists it last in Account for a developer", () => {
+    for (const app of ["web", "desktop"] as const) {
+      const hidden = view({ app, role: "owner" });
+      expect(hidden.pages.map((page) => page.id)).not.toContain("developer");
+      expect(
+        hidden.pages.flatMap((page) => page.settings.map((setting) => setting.id)),
+      ).not.toContain("developer-flags");
+      expect(findSettingsPage(hidden, { page: "developer" })).toBeNull();
+
+      const shown = view({ app, developer: true, role: "owner" });
+      expect(shown.pages.filter((page) => page.group === "account").map((page) => page.id)).toEqual(
+        ["preferences", "shortcuts", "accounts", "developer"],
+      );
+      expect(
+        findSettingsPage(shown, { page: "developer" })?.page.settings.map((s) => s.id),
+      ).toEqual(["developer-flags", "developer-onboarding"]);
+      expect(findSettingsPage(shown, { page: "developer" })?.team).toBeNull();
+    }
+  });
+
+  it("lists the Developer page for a signed-out desktop developer too", () => {
+    const shown = view({ app: "desktop", signedIn: false, role: null, developer: true });
+    expect(shown.pages.map((page) => page.id)).toContain("developer");
+  });
 });

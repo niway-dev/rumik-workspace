@@ -17,6 +17,7 @@ import {
   Sparkles,
   Tag,
   Users,
+  Wrench,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SettingsIcon } from "../../../lib/settings/registry";
@@ -25,6 +26,7 @@ export const SETTINGS_ICONS: Record<SettingsIcon, ReactNode> = {
   preferences: <SlidersHorizontal size={14} />,
   shortcuts: <Keyboard size={14} />,
   accounts: <Link2 size={14} />,
+  developer: <Wrench size={14} />,
   issues: <CircleDot size={14} />,
   docs: <FileText size={14} />,
   notes: <PencilLine size={14} />,

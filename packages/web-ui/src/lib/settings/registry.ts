@@ -20,6 +20,7 @@ export const SETTINGS_PAGE_IDS = [
   "preferences",
   "shortcuts",
   "accounts",
+  "developer",
   "issues",
   "docs",
   "notes",
@@ -57,6 +58,7 @@ export type SettingsIcon =
   | "preferences"
   | "shortcuts"
   | "accounts"
+  | "developer"
   | "issues"
   | "docs"
   | "notes"
@@ -84,6 +86,8 @@ export type SettingsPageDefinition = {
   needs: SettingsNeeds;
   /** Apps where the page's actions live on the web, so its row is marked as opening the browser. */
   opensBrowser?: readonly SettingsApp[];
+  /** Only listed when the viewer is a developer (a dev build); hidden by default. */
+  devOnly?: boolean;
 };
 
 export type SettingDefinition = {
@@ -143,6 +147,17 @@ export const SETTINGS_PAGES: readonly SettingsPageDefinition[] = [
     apps: BOTH,
     needs: "session",
     opensBrowser: DESKTOP,
+  },
+  {
+    id: "developer",
+    group: "account",
+    icon: "developer",
+    title: "Developer",
+    description: "Feature flags and the onboarding replay, on dev builds only.",
+    aliases: "dev debug flags feature experiment replay desarrollo banderas",
+    apps: BOTH,
+    needs: "none",
+    devOnly: true,
   },
   {
     id: "issues",
@@ -427,6 +442,23 @@ export const SETTINGS: readonly SettingDefinition[] = [
     hint: "Connect it so pull requests you open are credited to you.",
     aliases: "git login oauth pull request cuenta",
     scope: "account",
+  },
+
+  {
+    id: "developer-flags",
+    page: "developer",
+    label: "Feature flags",
+    hint: "Each flag is off or on for this device only.",
+    aliases: "flag feature toggle experiment bandera función",
+    scope: "device",
+  },
+  {
+    id: "developer-onboarding",
+    page: "developer",
+    label: "Replay onboarding",
+    hint: "Walk through the first-run flow from Welcome. Nothing is created or saved.",
+    aliases: "onboarding replay walkthrough tutorial repetir bienvenida",
+    scope: "device",
   },
 
   {
@@ -797,6 +829,8 @@ export type SettingsViewer = {
   role: SettingsRole | null;
   /** Every team the app knows. Only those the viewer is in or manages are listed. */
   teams: readonly SettingsTeam[];
+  /** Whether the app is a dev build; dev-only pages stay hidden unless true. */
+  developer?: boolean;
   copy?: SettingsRegistryCopy;
 };
 
@@ -851,7 +885,7 @@ export function settingDefaults(id: string): { label: string; hint: string } {
 
 /** What this viewer can open, in the app's language. */
 export function visibleSettings(viewer: SettingsViewer): VisibleSettings {
-  const { app, signedIn, role, copy } = viewer;
+  const { app, signedIn, role, developer, copy } = viewer;
   const isAdmin = role === "owner" || role === "admin";
 
   const allows = (needs: SettingsNeeds, admin: boolean): boolean =>
@@ -863,6 +897,7 @@ export function visibleSettings(viewer: SettingsViewer): VisibleSettings {
       (page) =>
         (page.group === "team") === (team !== null) &&
         page.apps.includes(app) &&
+        (page.devOnly !== true || developer === true) &&
         allows(page.needs, admin),
     ).map((page) => ({
       id: page.id,
