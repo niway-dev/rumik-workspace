@@ -8,20 +8,28 @@ type Action = Doc<"automationRules">["action"];
 /**
  * The starting rules of a team, in position order: a draft moves nothing, an open pull request
  * starts the issue, a reviewed one moves it to review, a closing merge completes it, a closed
- * unmerged one moves nothing. A step the team has no status for is `no_action`.
+ * unmerged one moves nothing. A step the team has no status for is `no_action`. The caller passes
+ * `statuses` for a team it just created, whose statuses a guarded `db` cannot read yet.
  */
 export async function insertDefaultRules(
   db: GenericDatabaseWriter<DataModel>,
-  input: { workspaceId: string; teamId: string; actor: Actor },
+  input: {
+    workspaceId: string;
+    teamId: string;
+    actor: Actor;
+    statuses?: readonly Pick<Doc<"statuses">, "id" | "category">[];
+  },
 ): Promise<number> {
-  const statuses = (
-    await db
-      .query("statuses")
-      .withIndex("by_ws_team", (q) =>
-        q.eq("workspaceId", input.workspaceId).eq("teamId", input.teamId),
-      )
-      .collect()
-  ).filter((status) => status.archivedAt === undefined);
+  const statuses =
+    input.statuses ??
+    (
+      await db
+        .query("statuses")
+        .withIndex("by_ws_team", (q) =>
+          q.eq("workspaceId", input.workspaceId).eq("teamId", input.teamId),
+        )
+        .collect()
+    ).filter((status) => status.archivedAt === undefined);
   const first = (category: Doc<"statuses">["category"]): Action => {
     const status = statuses.find((row) => row.category === category);
     return status === undefined

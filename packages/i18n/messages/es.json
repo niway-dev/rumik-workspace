@@ -1936,7 +1936,7 @@
       "privateRepository": "{repo} (privado)",
       "refresh": "Actualizar repositorios",
       "refreshing": "Actualizando la lista de repositorios desde GitHub.",
-      "noRules": "No hay reglas, así que un pull request nunca mueve una incidencia. Un equipo que nunca tuvo reglas recibe las predeterminadas con su primer pull request.",
+      "noRules": "No hay reglas, así que un pull request nunca mueve una incidencia. Las predeterminadas llegan con el primer pull request, salvo que este equipo haya archivado sus reglas.",
       "addDefaults": "Añadir reglas predeterminadas",
       "defaultsAdded": "Reglas predeterminadas añadidas.",
       "hasRules": "El equipo ya tiene reglas.",

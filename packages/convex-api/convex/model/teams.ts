@@ -2,11 +2,15 @@ import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
-import { ensureDefaultRules } from "../lib/githubDefaultRules";
+import { insertDefaultRules } from "../lib/githubDefaultRules";
 import { liveInstallations } from "../lib/githubInstallations";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
 import { requireAdmin, requireMemberActor, requireTeamManager } from "./access";
-import { insertDefaultStatuses, mintDefaultStatusIds } from "./defaultStatuses";
+import {
+  insertDefaultStatuses,
+  mintDefaultStatusIds,
+  type StatusCategory,
+} from "./defaultStatuses";
 import {
   validateDescription,
   validateName,
@@ -40,7 +44,7 @@ export async function createTeamRows(
   workspaceId: string,
   actor: Actor,
   input: { name: string; key: string; leadMemberId: string },
-): Promise<{ teamId: string }> {
+): Promise<{ teamId: string; statuses: { id: string; category: StatusCategory }[] }> {
   const now = Date.now();
   const teamId = newLogicalId();
   const teamMemberId = newLogicalId();
@@ -94,9 +98,9 @@ export async function createTeamRows(
     patch: teamMember,
   });
 
-  await insertDefaultStatuses(writers, workspaceId, actor, teamId, statusIds);
+  const statuses = await insertDefaultStatuses(writers, workspaceId, actor, teamId, statusIds);
 
-  return { teamId };
+  return { teamId, statuses };
 }
 
 /** The team of this workspace, else `NOT_FOUND`. */
@@ -197,17 +201,18 @@ export async function createTeam(
   const name = validateName(input.name, "name");
   const key = validateUppercaseKey(input.key, "key");
   await assertKeyFree(ctx, access, key);
-  const { teamId } = await createTeamRows(
+  const { teamId, statuses } = await createTeamRows(
     { rows: ctx.db, ops: ctx.sys.db },
     access.workspaceId,
     access.actor,
     { name, key, leadMemberId: access.member.id },
   );
   if ((await liveInstallations(ctx.db, access.workspaceId)).length > 0) {
-    await ensureDefaultRules(ctx.db, {
+    await insertDefaultRules(ctx.db, {
       workspaceId: access.workspaceId,
       teamId,
       actor: access.actor,
+      statuses,
     });
   }
   await bumpMember(ctx, access.member);

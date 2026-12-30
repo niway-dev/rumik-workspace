@@ -1936,7 +1936,7 @@
       "privateRepository": "{repo} (private)",
       "refresh": "Refresh repos",
       "refreshing": "Refreshing the repository list from GitHub.",
-      "noRules": "No rules, so a pull request never moves an issue. A team that never had rules gets the defaults with its first pull request.",
+      "noRules": "No rules, so a pull request never moves an issue. The defaults arrive with the first pull request, unless this team archived its rules.",
       "addDefaults": "Add default rules",
       "defaultsAdded": "Default rules added.",
       "hasRules": "The team already has rules.",

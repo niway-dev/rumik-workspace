@@ -294,8 +294,8 @@ export async function archiveRule(
 }
 
 /**
- * Admin or the team's lead: adds the five starting rules to a team that has none (linking a team's
- * first repository does this too). A team that already has rules is left alone: `created` is 0.
+ * Admin or the team's lead: adds the five starting rules to a team that has none (connecting
+ * GitHub does this too, unless the team ever had one). A team that already has rules is left alone: `created` is 0.
  */
 export async function seedDefaultRules(
   ctx: RuleWriteCtx,

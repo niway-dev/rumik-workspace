@@ -9,8 +9,8 @@ import type { TeamSettingsContext } from "@/components/team-settings/team-settin
 import { attempt } from "@/lib/attempt";
 
 /**
- * A team's GitHub page: the repositories whose pull requests move its issues, and the rules that
- * decide how. Anyone who can read the team sees them; an admin or a team lead edits. Rules only
+ * A team's GitHub page: the rules that decide how pull requests move its issues, and the
+ * repositories they are limited to (none linked means every connected one). Anyone who can read the team sees them; an admin or a team lead edits. Rules only
  * move an issue forward, so none of this can drag work backwards.
  */
 export function TeamGitHub({ workspaceId, team, canManage, canRead }: TeamSettingsContext) {

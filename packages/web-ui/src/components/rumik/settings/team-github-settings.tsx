@@ -108,7 +108,7 @@ export const DEFAULT_TEAM_GITHUB_COPY: TeamGitHubSettingsCopy = {
   privateRepository: (repo) => `${repo} (private)`,
   refresh: "Refresh repos",
   noRules:
-    "No rules, so a pull request never moves an issue. A team that never had rules gets the defaults with its first pull request.",
+    "No rules, so a pull request never moves an issue. The defaults arrive with the first pull request, unless this team archived its rules.",
   addDefaults: "Add default rules",
   footnote:
     "A rule moves an issue only forward, and an issue that is completed or canceled never moves. Rules react when a pull request changes, so a status you set by hand stays put.",

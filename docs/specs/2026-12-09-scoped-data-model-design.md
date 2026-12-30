@@ -672,8 +672,9 @@ issues in several teams, one row each.
      directives before capping at **10 issues per pull request**, ordered **branch → title → body**.
   6. **Unlinking:** removing a key or adding `skip`/`ignore` in a later PR edit marks the link
      `unlinkedAt` and re-evaluates rules on the affected issue.
-- **Repository:** a link fires rules only while its repository is linked to the issue's current
-  team. After a move to a team without that repository, the link stays visible and fires nothing.
+- **Repository:** a link fires rules from any connected repository, unless the issue's current team
+  links repositories: then only those count. After a move to a team limited to other repositories,
+  the link stays visible and fires nothing.
 - **Trust:** a link is trusted when the pull request does not come from a fork, or its author is an
   active OAuth-linked member of the issue's team. An untrusted link is shown on the issue, its title
   is marked as external, and it fires no rule until it is merged; a merge by someone with write
