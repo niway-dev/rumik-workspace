@@ -153,14 +153,16 @@ against the tagged SHA (and fails if the tag does not match the `version` in `ta
 then builds macOS arm64 and x64 (signed with a Developer ID and notarized), Windows x64 (`.exe`
 installer) and Linux x64 (`.AppImage`, `.deb`, `.rpm`), and attaches the installers, the signed
 updater bundles and `latest.json` to a draft prerelease GitHub Release. The Windows installer has no
-OS signature, so SmartScreen warns on the first install. Linux needs glibc 2.39 or newer (Ubuntu
+OS signature, so SmartScreen warns on the first install; it needs Windows 10 version 2004 or newer. Linux needs glibc 2.39 or newer (Ubuntu
 24.04, Debian 13, Fedora 40). The workflow header lists the secrets and
 variables, and its gate fails when `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` or `VITE_WEB_URL` is
 unset. Updates reach users once the draft is published: that runs
 `publish-desktop-update-feed.yml`, which copies `latest.json` to the fixed `desktop-tauri-latest`
 release the app polls.
 
-**Locally:** `bun run bundle` builds unsigned installers for the system it runs on. Updater artifacts are off in
+**Locally:** `bun run bundle` builds unsigned installers for the system it runs on. On Windows, run
+`scripts/stage-vc-runtime.ps1` first and add `--config src-tauri/tauri.windows-installer.conf.json`;
+without them the installer lacks the C++ runtime and the app does not open on a clean machine. Updater artifacts are off in
 `tauri.conf.json` (`createUpdaterArtifacts: false`) so this works without the private key; the
 workflows turn them on.
 

@@ -10,9 +10,10 @@ name: Desktop CI (Tauri)
 # that changes Rust code for Windows: no developer machine and no other workflow tests it.
 #
 # - `verify` runs the renderer and Rust checks on Linux and on Windows.
-# - `installers` builds the Windows and Linux installers with the release's own steps and keeps
-#   them as workflow artifacts to install by hand. Their updates are signed with a key made for
-#   the run, and no feed serves them.
+# - `installers` builds the Windows and Linux installers with the release's own steps, installs
+#   and opens the app once on each system, and keeps the installers as workflow artifacts to
+#   install by hand. Their updates are signed with a key made for the run, and no feed serves
+#   them.
 #
 # Cost: four jobs, free on this public repository. A cold Rust build is several minutes, so the
 # Rust cache matters.
@@ -130,6 +131,7 @@ jobs:
           - name: Windows x64
             os: windows-latest
             bundles: nsis
+            args: --config src-tauri/tauri.windows-installer.conf.json
           - name: Linux x64
             os: ubuntu-24.04
             bundles: appimage,deb,rpm
@@ -174,6 +176,10 @@ jobs:
         working-directory: apps/desktop-tauri/src-tauri
         run: mkdir -p target/{debug,release}/build/{examples,deps}
 
+      - name: Stage the C++ runtime
+        if: runner.os == 'Windows'
+        run: apps/desktop-tauri/scripts/stage-vc-runtime.ps1
+
       - name: Make an updater key for this run
         shell: bash
         working-directory: apps/desktop-tauri
@@ -191,5 +197,16 @@ jobs:
         with:
           projectPath: apps/desktop-tauri
           tauriScript: bun run tauri
-          args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json
+          args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json ${{ matrix.args }}
           uploadWorkflowArtifacts: true
+
+      # Opened, not only built: a missing DLL or library shows up nowhere else.
+      - name: Install and open the app (Windows)
+        if: runner.os == 'Windows'
+        run: apps/desktop-tauri/scripts/smoke-windows.ps1
+
+      - name: Install and open the app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb dbus
+          apps/desktop-tauri/scripts/smoke-linux.sh

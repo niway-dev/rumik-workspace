@@ -393,6 +393,7 @@ jobs:
           - name: Windows x64
             os: windows-latest
             bundles: nsis
+            args: --config src-tauri/tauri.windows-installer.conf.json
           # Not 22.04: the prebuilt ONNX Runtime needs glibc 2.38 or newer, so an older runner
           # cannot link it. A build made here needs 2.39: Ubuntu 24.04, Debian 13, Fedora 40 or newer.
           - name: Linux x64
@@ -439,6 +440,10 @@ jobs:
         working-directory: apps/desktop-tauri/src-tauri
         run: mkdir -p target/{debug,release}/build/{examples,deps}
 
+      - name: Stage the C++ runtime
+        if: runner.os == 'Windows'
+        run: apps/desktop-tauri/scripts/stage-vc-runtime.ps1
+
       # The packages' dist/ is not committed, and Tauri's beforeBuildCommand builds only the app.
       - name: Build workspace packages
         run: bun run build --filter='./packages/*'
@@ -456,7 +461,7 @@ jobs:
           projectPath: apps/desktop-tauri
           tauriScript: bun run tauri
           # A file, not inline JSON as on macOS: quoted JSON does not survive every Windows shell.
-          args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json
+          args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json ${{ matrix.args }}
           # The same release inputs as release-mac.
           releaseId: ${{ needs.verify.outputs.release_id }}
           tagName: ${{ needs.verify.outputs.release_tag }}
