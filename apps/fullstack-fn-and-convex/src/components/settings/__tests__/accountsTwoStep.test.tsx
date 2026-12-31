@@ -6,6 +6,7 @@ import { AccountsPage } from "@/components/settings/accounts-page";
 
 const mocks = vi.hoisted(() => ({
   user: { twoFactorEnabled: false },
+  sessionLoading: false,
   listAccounts: vi.fn(),
   enable: vi.fn(),
   verifyTotp: vi.fn(),
@@ -22,7 +23,10 @@ vi.mock("@/lib/auth/auth-client", () => {
   };
   return {
     authClient: {
-      useSession: () => ({ data: { user: mocks.user }, isPending: false }),
+      useSession: () =>
+        mocks.sessionLoading
+          ? { data: null, isPending: true }
+          : { data: { user: mocks.user }, isPending: false },
       listAccounts: mocks.listAccounts,
       twoFactor,
     },
@@ -39,6 +43,7 @@ beforeEach(() => {
     if (typeof value === "function") value.mockReset();
   }
   mocks.user = { twoFactorEnabled: false };
+  mocks.sessionLoading = false;
   mocks.listAccounts.mockResolvedValue({ data: [{ providerId: "credential" }], error: null });
   mocks.enable.mockResolvedValue({
     data: {
@@ -63,6 +68,13 @@ async function givePassword(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("web Accounts page: two-step sign-in", () => {
+  it("offers nothing until the session has loaded", async () => {
+    mocks.sessionLoading = true;
+    renderPage();
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+  });
+
   it("turns it on: password, QR code and key, a code, then the recovery codes", async () => {
     const user = userEvent.setup();
     renderPage();

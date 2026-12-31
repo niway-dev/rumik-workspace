@@ -97,7 +97,7 @@ function messageOf(error: TwoStepError, words: UiCopy["twoStep"]): string {
 
 export type TwoStepSettingsProps = {
   client: TwoStepSettingsClient;
-  enabled: boolean;
+  enabled: boolean | null;
   label: string;
   settingId?: string;
 };
@@ -228,6 +228,8 @@ export function TwoStepSettings({ client, enabled, label, settingId }: TwoStepSe
         </Button>
       </>
     );
+  } else if (!googleOnly && enabled === null) {
+    control = <span {...stylex.props(styles.status)}>{copy.common.loading}</span>;
   } else if (!googleOnly) {
     control = (
       <>

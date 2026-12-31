@@ -30,7 +30,7 @@ export const AccountIdentityContext = createContext<AccountIdentity | null>(null
 
 export const useAccountIdentity = () => useContext(AccountIdentityContext);
 
-export type TwoStepAccount = { client: TwoStepSettingsClient; enabled: boolean };
+export type TwoStepAccount = { client: TwoStepSettingsClient; enabled: boolean | null };
 
 export const TwoStepAccountContext = createContext<TwoStepAccount | null>(null);
 

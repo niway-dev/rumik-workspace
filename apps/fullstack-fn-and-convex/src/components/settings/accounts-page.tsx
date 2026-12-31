@@ -14,7 +14,7 @@ export function AccountsPage({ slug, workspaceId }: { slug: string; workspaceId:
         <GitHubAccountCard slug={slug} workspaceId={workspaceId} />
         <TwoStepSettings
           client={authClient}
-          enabled={session.data?.user.twoFactorEnabled === true}
+          enabled={session.data ? session.data.user.twoFactorEnabled === true : null}
           settingId="two-step-sign-in"
           label={settingText("two-step-sign-in").label}
         />

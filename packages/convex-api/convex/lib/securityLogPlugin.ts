@@ -17,11 +17,7 @@ type FoundUser = { user: { id: string } };
 type ResetVerification = { value: string; expiresAt: Date | string | number };
 type TwoFactorEvent = { action: AccountAuditAction; outcome: AuditOutcome; userId: string };
 
-const VERIFY_CODE_PATHS = [
-  "/two-factor/verify-totp",
-  "/two-factor/verify-backup-code",
-  "/two-factor/verify-otp",
-];
+const VERIFY_CODE_PATHS = ["/two-factor/verify-totp", "/two-factor/verify-backup-code"];
 const BACKUP_CODE_PATH = "/two-factor/verify-backup-code";
 const DISABLE_PATH = "/two-factor/disable";
 const REGENERATE_PATH = "/two-factor/generate-backup-codes";

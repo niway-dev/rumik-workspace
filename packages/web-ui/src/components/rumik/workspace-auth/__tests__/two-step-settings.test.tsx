@@ -56,6 +56,15 @@ describe("TwoStepSettings", () => {
     await expectNoAxeViolations(document.body);
   });
 
+  it("offers nothing until it knows whether it is on", async () => {
+    const client = fakeClient();
+    render(<TwoStepSettings client={client} enabled={null} label="Two-step sign-in" />);
+    await waitFor(() => expect(client.listAccounts).toHaveBeenCalled());
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+    expect(screen.queryByText("Off")).toBeNull();
+  });
+
   it("says why it is not offered to a Google-only account", async () => {
     renderPanel({ client: fakeClient(["google"]) });
     expect(

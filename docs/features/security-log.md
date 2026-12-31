@@ -49,7 +49,8 @@ with load more; plain members, agents and other workspaces' admins are refused.
 - Two-step sign-in adds `account.two_factor_enabled`, `account.two_factor_disabled`,
   `account.two_factor_failed`, `account.recovery_codes_regenerated` and
   `account.recovery_code_used`. A sign-in that needs a code writes `account.signed_in` only when
-  the code is accepted. A wrong code is `failure`, a code refused because the account is locked is
+  the code is accepted. The server ignores `disableSession` on the code checks, so no recovery code
+  is used up without its event (see [auth](auth.md#how-it-works)). A wrong code is `failure`, a code refused because the account is locked is
   `denied`, and both name the account of the pending sign-in. A code sent with an expired attempt,
   or after the attempt ran out of tries, writes nothing: the failures before it are already
   recorded.

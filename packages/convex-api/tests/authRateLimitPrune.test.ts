@@ -104,6 +104,7 @@ describe("auth rate-limit bucket pruning", () => {
       [...AUTH_RATE_LIMIT_NAMES].sort(),
     );
     expect(AUTH_IP_BUCKET_NAMES).toContain("opsAuthFailures");
+    expect(AUTH_IP_BUCKET_NAMES).toContain("authTwoFactorPassword");
     for (const name of AUTH_IP_BUCKET_NAMES) {
       const config = RATE_LIMIT_CONFIGS[name];
       expect(["token bucket", "fixed window"]).toContain(config.kind);

@@ -65,7 +65,11 @@ describe("Connected accounts page", () => {
     ).toHaveTextContent("Copy link");
   });
 
-  const account = (providers: string[], enabled: boolean, twoFactor = fakeTwoStepClient()) => ({
+  const account = (
+    providers: string[],
+    enabled: boolean | null,
+    twoFactor = fakeTwoStepClient(),
+  ) => ({
     enabled,
     client: {
       listAccounts: async () => ({
@@ -111,6 +115,16 @@ describe("Connected accounts page", () => {
     );
     expect(await screen.findByRole("button", { name: action })).toBeInTheDocument();
     expect(screen.getByText("Two-step sign-in")).toBeInTheDocument();
+  });
+
+  it("offers no two-step action until the session has loaded", async () => {
+    renderWithProviders(
+      <TwoStepAccountContext.Provider value={account(["credential"], null)}>
+        <AccountsSettings page={page} />
+      </TwoStepAccountContext.Provider>,
+    );
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
   });
 
   it("says why two-step sign-in is not offered to a Google-only account", async () => {

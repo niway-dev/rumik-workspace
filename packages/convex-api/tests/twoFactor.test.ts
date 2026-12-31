@@ -71,6 +71,7 @@ describe("plugin order", () => {
     const { options } = createAuth({} as never, { optionsOnly: true });
     expect(options.plugins?.map((plugin) => plugin.id)).toEqual([
       "convex",
+      "two-step-guard",
       "two-factor",
       "security-log",
       "cross-domain",
@@ -197,7 +198,7 @@ describe("two-step sign-in", () => {
     expect(await response.json()).toMatchObject({ code: "ACCOUNT_TEMPORARILY_LOCKED" });
   });
 
-  it.each(["/two-factor/verify-totp", "/two-factor/verify-backup-code", "/two-factor/verify-otp"])(
+  it.each(["/two-factor/verify-totp", "/two-factor/verify-backup-code"])(
     "limits %s to ten calls per address in one shared bucket",
     async (path) => {
       const { t } = setup();
@@ -214,6 +215,137 @@ describe("two-step sign-in", () => {
       expect((await elsewhere.post(path, { code: "000000" })).status).not.toBe(429);
     },
   );
+});
+
+const TRUST_COOKIE = "trust_device";
+const PENDING = { twoFactorRedirect: true };
+
+async function signedValue(value: string, encoding: "base64" | "base64url"): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("s".repeat(32)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return Buffer.from(mac).toString(encoding);
+}
+
+async function plantTrustCookie(t: TestConvex, userId: string): Promise<string> {
+  const identifier = "trust-device-AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+  await t.run(async (ctx) => {
+    const auth = await createAuth(ctx as never).$context;
+    await auth.internalAdapter.createVerificationValue({
+      identifier,
+      value: userId,
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+  });
+  const value = `${await signedValue(`${userId}!${identifier}`, "base64url")}!${identifier}`;
+  const signed = `${value}.${await signedValue(value, "base64")}`;
+  return `better-auth.${TRUST_COOKIE}=${encodeURIComponent(signed)}`;
+}
+
+describe("two-step sign-in cannot be remembered", () => {
+  it.each(["/two-factor/verify-totp", "/two-factor/verify-backup-code"])(
+    "issues no trust cookie from %s, so the next sign-in asks for a code",
+    async (path) => {
+      const { t, email, totpURI, backupCodes } = await enrolled();
+      const visitor = browser(t);
+      await visitor.signIn(email);
+      const code = path.endsWith("totp") ? await totpFrom(totpURI) : backupCodes[0];
+      const verified = await visitor.post(path, { code, trustDevice: true });
+      expect(verified.status).toBe(200);
+      expect([...visitor.jar.keys()].filter((name) => name.includes(TRUST_COOKIE))).toEqual([]);
+      expect(await (await visitor.signIn(email)).json()).toMatchObject(PENDING);
+    },
+  );
+
+  it.each(["cookie", "better-auth-cookie"])(
+    "asks for a code when a trust record is presented in the %s header",
+    async (header) => {
+      const { t, email, owner } = await enrolled();
+      const userId = ((await owner.session()) as { user: { id: string } }).user.id;
+      const response = await t.fetch("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: {
+          origin: ORIGIN,
+          "content-type": "application/json",
+          "x-forwarded-for": "198.51.100.30",
+          [header]: await plantTrustCookie(t, userId),
+        },
+        body: JSON.stringify({ email, password: PASSWORD }),
+      });
+      expect(await response.json()).toMatchObject(PENDING);
+    },
+  );
+
+  it.each(["/two-factor/send-otp", "/two-factor/verify-otp"])(
+    "does not serve %s, since no codes are sent",
+    async (path) => {
+      const { t, email } = await enrolled();
+      const visitor = browser(t);
+      await visitor.signIn(email);
+      expect((await visitor.post(path, { code: "000000" })).status).toBe(404);
+    },
+  );
+
+  it("signs in and records it when a recovery code is sent asking for no session", async () => {
+    const { t, email, backupCodes } = await enrolled();
+    const visitor = browser(t);
+    await visitor.signIn(email);
+    const before = await eventCount(t);
+    const response = await visitor.post("/two-factor/verify-backup-code", {
+      code: backupCodes[0],
+      disableSession: true,
+    });
+    expect(response.status).toBe(200);
+    expect(await visitor.session()).toMatchObject({ user: { email } });
+    expect((await actionsSince(t, before)).sort()).toEqual([
+      "account.recovery_code_used:success",
+      "account.signed_in:success",
+    ]);
+  });
+});
+
+describe("two-step settings of a signed-in account", () => {
+  const PASSWORD_PATHS = [
+    "/two-factor/enable",
+    "/two-factor/disable",
+    "/two-factor/generate-backup-codes",
+    "/two-factor/get-totp-uri",
+  ];
+
+  it.each(PASSWORD_PATHS)("limits the password check of %s in one shared bucket", async (path) => {
+    const { t, email, backupCodes } = await enrolled();
+    const holder = browser(t, "198.51.100.60");
+    await holder.signIn(email);
+    await holder.post("/two-factor/verify-backup-code", { code: backupCodes[0] });
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const guess = await holder.post(PASSWORD_PATHS[attempt % 4]!, { password: "nope-nope" });
+      expect(guess.status).not.toBe(429);
+    }
+    const blocked = await holder.post(path, { password: PASSWORD });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBeTruthy();
+  });
+
+  it("does not replace the secret or the recovery codes of an enrolled account", async () => {
+    const { t, email, owner, totpURI, backupCodes } = await enrolled();
+    const again = await owner.post("/two-factor/enable", { password: PASSWORD });
+    expect(again.status).toBe(400);
+    expect(await again.json()).toMatchObject({ code: "TOTP_ALREADY_ENABLED" });
+
+    const first = browser(t);
+    await first.signIn(email);
+    const code = await totpFrom(totpURI);
+    expect((await first.post("/two-factor/verify-totp", { code })).status).toBe(200);
+    const second = browser(t);
+    await second.signIn(email);
+    const recovery = await second.post("/two-factor/verify-backup-code", { code: backupCodes[0] });
+    expect(recovery.status).toBe(200);
+  });
 });
 
 describe("two-step sign-in from the desktop webview", () => {

@@ -164,7 +164,10 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
       "/api/auth/sign-in/email": 10,
       "/api/auth/two-factor/verify-totp": 10,
       "/api/auth/two-factor/verify-backup-code": 10,
-      "/api/auth/two-factor/verify-otp": 10,
+      "/api/auth/two-factor/enable": 10,
+      "/api/auth/two-factor/disable": 10,
+      "/api/auth/two-factor/generate-backup-codes": 10,
+      "/api/auth/two-factor/get-totp-uri": 10,
     };
     let address = 0;
     for (const route of AUTH_RATE_LIMITED_ROUTES.filter((r) => r.limit !== "authSignUp")) {

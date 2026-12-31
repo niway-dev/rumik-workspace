@@ -10,7 +10,8 @@ export type AuthLimitName =
   | "authVerificationEmail"
   | "authPasswordReset"
   | "authSignInEmail"
-  | "authTwoFactor";
+  | "authTwoFactor"
+  | "authTwoFactorPassword";
 
 export type AuthRateLimitedRoute = {
   path: string;
@@ -20,8 +21,9 @@ export type AuthRateLimitedRoute = {
 const BASE = "/api/auth";
 
 /**
- * The unauthenticated Better Auth routes that cost something when scripted: account creation, the
- * two that send an email, the password check and the three that check a second-step code. Each
+ * The Better Auth routes that cost something when scripted: account creation, the two that send an
+ * email, the password check, the two that check a second-step code and the four that ask a
+ * signed-in caller for the password before touching two-step sign-in. Each
  * gets an exact `POST` route that takes a token for the caller's address, then hands the request on
  * to Better Auth's own handler; a path match beats the `/api/auth/` prefix route, so nothing else
  * about the routing changes. Reading a session and the social sign-in redirect stay on the prefix
@@ -34,7 +36,10 @@ export const AUTH_RATE_LIMITED_ROUTES: readonly AuthRateLimitedRoute[] = [
   { path: `${BASE}/sign-in/email`, limit: "authSignInEmail" },
   { path: `${BASE}/two-factor/verify-totp`, limit: "authTwoFactor" },
   { path: `${BASE}/two-factor/verify-backup-code`, limit: "authTwoFactor" },
-  { path: `${BASE}/two-factor/verify-otp`, limit: "authTwoFactor" },
+  { path: `${BASE}/two-factor/enable`, limit: "authTwoFactorPassword" },
+  { path: `${BASE}/two-factor/disable`, limit: "authTwoFactorPassword" },
+  { path: `${BASE}/two-factor/generate-backup-codes`, limit: "authTwoFactorPassword" },
+  { path: `${BASE}/two-factor/get-totp-uri`, limit: "authTwoFactorPassword" },
 ];
 
 /**

@@ -59,6 +59,31 @@ describe("TwoStepCodeCard", () => {
     expect(screen.getByLabelText("Code")).toBeInTheDocument();
   });
 
+  it("keeps a failure after a right code apart from a lost connection", async () => {
+    const data = { user: { id: "u1" } };
+    const onVerified = vi.fn().mockRejectedValueOnce(new Error("boom"));
+    render(
+      <TwoStepCodeCard
+        client={{ twoFactor: fakeClient({ data, error: null }) }}
+        onVerified={onVerified}
+        onBack={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your code was accepted, but signing in did not finish.",
+    );
+    expect(screen.queryByLabelText("Code")).toBeNull();
+    await expectNoAxeViolations(document.body);
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onVerified).toHaveBeenCalledTimes(2);
+    expect(onVerified).toHaveBeenLastCalledWith(data);
+  });
+
   it("goes back to sign in", async () => {
     const { onBack, user } = renderCard();
     await user.click(screen.getByRole("button", { name: "Back to sign in" }));

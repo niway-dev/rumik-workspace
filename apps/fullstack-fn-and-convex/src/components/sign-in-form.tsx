@@ -85,11 +85,9 @@ export default function SignInForm({
   }, []);
 
   const finishSignIn = async (data: unknown) => {
-    // A sign-out in this browser retired the member's local replica; a fresh sign-in
-    // lifts that marker so the next workspace mount opens it again.
+    // Keep these two steps: docs/features/auth.md, "Gotchas".
     const userId = (data as { user?: { id?: unknown } } | null | undefined)?.user?.id;
     if (typeof userId === "string") await liftRetiredMarker(env.VITE_CONVEX_URL, userId);
-    // The header reads the name from this cached query, which holds `null` from before sign-in.
     await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
     await router.invalidate();
     toast.success("Sign in successful");

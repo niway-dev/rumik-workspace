@@ -37,6 +37,7 @@ const WRONG_CODE: Record<string, string> = {
 const TOO_MANY = "Too many attempts. Wait a few minutes and try again.";
 const FAILED = "Something went wrong. Try again.";
 const OFFLINE = "Can't reach the server. Check your connection and try again.";
+const UNFINISHED = "Your code was accepted, but signing in did not finish.";
 
 export type TwoStepCodeCardProps = {
   // Pass the auth client itself, never its `twoFactor`: docs/features/auth.md, "Gotchas".
@@ -52,6 +53,7 @@ export function TwoStepCodeCard({ client, onVerified, onBack, notice }: TwoStepC
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [accepted, setAccepted] = useState<{ data: unknown } | null>(null);
   const headingId = useId();
   const codeId = useId();
 
@@ -65,21 +67,41 @@ export function TwoStepCodeCard({ client, onVerified, onBack, notice }: TwoStepC
     setError(WRONG_CODE[refusal.code ?? ""] ?? (refusal.status === 429 ? TOO_MANY : FAILED));
   };
 
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
+  const finish = async (data: unknown): Promise<void> => {
+    try {
+      await onVerified(data);
+    } catch {
+      setAccepted({ data });
+    }
+  };
+
+  const verify = async (): Promise<void> => {
+    let answer: TwoStepAnswer;
+    try {
+      answer = recovery
+        ? await client.twoFactor.verifyBackupCode({ code: code.trim() })
+        : await client.twoFactor.verifyTotp({ code });
+    } catch {
+      setError(OFFLINE);
+      return;
+    }
+    if (answer.error) refuse(answer.error);
+    else await finish(answer.data);
+  };
+
+  const whileBusy = async (work: () => Promise<void>): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
-      const answer = recovery
-        ? await client.twoFactor.verifyBackupCode({ code: code.trim() })
-        : await client.twoFactor.verifyTotp({ code });
-      if (answer.error) refuse(answer.error);
-      else await onVerified(answer.data);
-    } catch {
-      setError(OFFLINE);
+      await work();
     } finally {
       setBusy(false);
     }
+  };
+
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    void whileBusy(verify);
   };
 
   const useRecovery = (next: boolean): void => {
@@ -88,6 +110,9 @@ export function TwoStepCodeCard({ client, onVerified, onBack, notice }: TwoStepC
     setError(null);
   };
 
+  const asking = over === null && accepted === null;
+  const alert = over ?? (accepted === null ? error : UNFINISHED);
+
   return (
     <AuthScreenFrame>
       <section {...stylex.props(authStyles.card)} aria-labelledby={headingId}>
@@ -95,7 +120,7 @@ export function TwoStepCodeCard({ client, onVerified, onBack, notice }: TwoStepC
           <h2 id={headingId} {...stylex.props(authStyles.heading)}>
             Two-step sign-in
           </h2>
-          {over === null ? (
+          {asking ? (
             <p {...stylex.props(authStyles.note)}>
               {recovery
                 ? "Enter one of the recovery codes you saved. Each code works once."
@@ -104,8 +129,8 @@ export function TwoStepCodeCard({ client, onVerified, onBack, notice }: TwoStepC
           ) : null}
         </div>
         {notice}
-        {over === null ? (
-          <form {...stylex.props(authStyles.form)} onSubmit={(event) => void submit(event)}>
+        {asking ? (
+          <form {...stylex.props(authStyles.form)} onSubmit={submit}>
             <div {...stylex.props(authStyles.field)}>
               <label htmlFor={codeId} {...stylex.props(authStyles.fieldLabel)}>
                 {recovery ? "Recovery code" : "Code"}
@@ -137,12 +162,23 @@ export function TwoStepCodeCard({ client, onVerified, onBack, notice }: TwoStepC
             </Button>
           </form>
         ) : null}
-        {over === null && error === null ? null : (
+        {alert === null ? null : (
           <p role="alert" {...stylex.props(authStyles.errorText)}>
-            {over ?? error}
+            {alert}
           </p>
         )}
-        {over === null ? (
+        {accepted === null ? null : (
+          <Button
+            size="lg"
+            type="button"
+            disabled={busy}
+            style={authStyles.buttonFull}
+            onClick={() => void whileBusy(() => finish(accepted.data))}
+          >
+            Try again
+          </Button>
+        )}
+        {asking ? (
           <button
             type="button"
             {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}

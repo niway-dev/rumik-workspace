@@ -23,6 +23,7 @@ import {
 } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
 import { securityLogPlugin } from "./lib/securityLogPlugin";
+import { twoStepGuardPlugin } from "./lib/twoStepGuardPlugin";
 import {
   SIGNUP_WAITLIST_MESSAGE,
   SIGNUP_WAITLIST_ONLY,
@@ -98,6 +99,7 @@ export const createAuth = (
       ? [siteUrl, ...desktopOrigins(siteUrl), ...(bridgeOrigin ? [bridgeOrigin] : [])]
       : [],
     database: authComponent.adapter(ctx),
+    disabledPaths: ["/two-factor/send-otp", "/two-factor/verify-otp"],
     databaseHooks: {
       user: {
         create: {
@@ -167,6 +169,7 @@ export const createAuth = (
         },
       }),
       // Plugin order is load-bearing: see docs/features/auth.md, "How it works".
+      twoStepGuardPlugin(),
       twoFactor({ issuer: "Rumik" }),
       securityLogPlugin((event) =>
         canRunMutations(ctx)

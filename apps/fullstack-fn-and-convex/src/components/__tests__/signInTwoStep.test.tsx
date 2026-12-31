@@ -120,6 +120,20 @@ describe("web sign-in with two-step sign-in", () => {
     await waitFor(expectSignedIn);
   });
 
+  it("says the code was accepted when finishing fails, and finishes on a retry", async () => {
+    mocks.liftRetiredMarker.mockRejectedValueOnce(new Error("boom"));
+    const user = await reachCodeStep();
+    await user.type(screen.getByLabelText("Code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your code was accepted, but signing in did not finish.",
+    );
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith("Sign in successful"));
+  });
+
   it("goes back to the email form", async () => {
     const user = await reachCodeStep();
     await user.click(screen.getByRole("button", { name: "Back to sign in" }));
