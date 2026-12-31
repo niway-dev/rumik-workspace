@@ -84,8 +84,10 @@ export async function refreshPullRequest(
         reviewerId: review.user === null ? null : String(review.user.id),
         state: review.state,
         submittedAt: review.submitted_at,
+        isBot: review.user?.type === "Bot",
       })),
-      (pr.requested_reviewers?.length ?? 0) > 0 || (pr.requested_teams?.length ?? 0) > 0,
+      (pr.requested_reviewers ?? []).some((reviewer) => reviewer.type !== "Bot") ||
+        (pr.requested_teams?.length ?? 0) > 0,
       pr.user === null ? null : String(pr.user.id),
     );
     await ctx.runMutation(internal.githubInternal.applyPullRequestSnapshot, {

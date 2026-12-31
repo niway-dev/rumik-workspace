@@ -7,6 +7,7 @@ export type GitHubReviewInput = {
   state: string;
   /** ISO timestamp; a `PENDING` review has none and is ignored. */
   submittedAt: string | null;
+  isBot?: boolean;
 };
 
 /**
@@ -16,7 +17,8 @@ export type GitHubReviewInput = {
  * verdict. Any open `changes_requested` wins over `approved`. With no verdict, a pending review
  * request or any comment-only review reads `requested`, so a `COMMENTED` review (which GitHub
  * removes from `requested_reviewers`) does not flip the badge back to `none`. The author's own
- * reviews (replying to inline comments creates one) are not reviews of their work and are ignored.
+ * reviews (replying to inline comments creates one) are not reviews of their work and are ignored,
+ * and so is a bot's comment-only review (see docs/features/github-integration.md).
  */
 export function deriveReviewState(
   reviews: readonly GitHubReviewInput[],
@@ -49,7 +51,7 @@ export function deriveReviewState(
         latest.set(reviewer, null);
         break;
       case "COMMENTED":
-        hasCommentReview = true;
+        if (!review.isBot) hasCommentReview = true;
         break;
     }
   }

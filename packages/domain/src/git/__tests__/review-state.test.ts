@@ -99,3 +99,29 @@ describe("the author's own reviews", () => {
     expect(deriveReviewState([review(1, "11", "COMMENTED")], false, "10")).toBe("requested");
   });
 });
+
+describe("reviews left by a bot", () => {
+  const review = (id: number, state: string, isBot: boolean) => ({
+    id,
+    reviewerId: String(id),
+    state,
+    submittedAt: `2026-01-01T00:00:0${id}Z`,
+    isBot,
+  });
+
+  it("ignores a comment, which every automatic reviewer leaves", () => {
+    expect(deriveReviewState([review(1, "COMMENTED", true)], false)).toBe("none");
+  });
+
+  it("still counts a person's comment beside it", () => {
+    const reviews = [review(1, "COMMENTED", true), review(2, "COMMENTED", false)];
+    expect(deriveReviewState(reviews, false)).toBe("requested");
+  });
+
+  it("keeps a verdict, which is a decision", () => {
+    expect(deriveReviewState([review(1, "APPROVED", true)], false)).toBe("approved");
+    expect(deriveReviewState([review(1, "CHANGES_REQUESTED", true)], false)).toBe(
+      "changes_requested",
+    );
+  });
+});
