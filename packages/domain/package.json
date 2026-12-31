@@ -32,6 +32,7 @@
     "./types": "./src/types/index.ts",
     "./views": "./src/views/index.ts",
     "./views/calendar": "./src/views/calendar.ts",
+    "./workflow": "./src/workflow/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -52,6 +53,7 @@
       "./types": "./dist/types.mjs",
       "./views": "./dist/views.mjs",
       "./views/calendar": "./dist/views/calendar.mjs",
+      "./workflow": "./dist/workflow.mjs",
       "./package.json": "./package.json"
     }
   },
