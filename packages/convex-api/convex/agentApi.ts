@@ -47,6 +47,7 @@ import { requireKeyScope } from "./model/access";
 import { getIssueByKey } from "./model/issues";
 import { releaseAgentLease, renewLease, type LeaseView } from "./model/leases";
 import { requireLogicalId, type WriteCtx } from "./model/shared";
+import { applyWorkflow, getWorkflow, type WorkflowShowResult } from "./model/workflow";
 
 // The internal handlers behind `/agent/v1/*` (the route table is `lib/agentRoutes.ts`). Each one is
 // built by `agentQuery` or `agentMutation`, which resolve the key hash into an `Access` and never
@@ -388,6 +389,30 @@ export const projectsList = agentQuery({
   handler: async (ctx, args) => {
     requireRouteScope(ctx.access, "projects.list");
     return await listProjectsForAgent(ctx, ctx.access, args);
+  },
+});
+
+export const workflowGet = agentQuery({
+  args: teamArgs,
+  handler: async (ctx, args): Promise<WorkflowShowResult> => {
+    requireRouteScope(ctx.access, "workflow.get");
+    return await getWorkflow(ctx, ctx.access, args);
+  },
+});
+
+export const workflowApply = agentMutation({
+  args: {
+    teamKey: v.string(),
+    document: v.any(),
+    dryRun: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "workflow.apply");
+    return await applyWorkflow(ctx as WriteCtx, ctx.access, {
+      teamKey: args.teamKey,
+      document: args.document,
+      ...(args.dryRun === undefined ? {} : { dryRun: args.dryRun }),
+    });
   },
 });
 

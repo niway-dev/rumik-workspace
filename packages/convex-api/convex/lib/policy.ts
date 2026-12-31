@@ -344,8 +344,16 @@ export const policy: Policy = {
   statuses: {
     mode: "rule",
     read: (a, row) => canRead(a, row.scopeKey),
-    insert: (a, row) => allow(canWriteStatus(a, row.teamId), "Team lead role required"),
-    modify: (a, row) => allow(canWriteStatus(a, row.teamId), "Team lead role required"),
+    insert: (a, row) =>
+      allow(
+        canWriteStatus(a, row.teamId) || a.workflowTeamIds.has(row.teamId),
+        "Team lead role required",
+      ),
+    modify: (a, row) =>
+      allow(
+        canWriteStatus(a, row.teamId) || a.workflowTeamIds.has(row.teamId),
+        "Team lead role required",
+      ),
   },
   labels: {
     mode: "rule",
@@ -589,12 +597,14 @@ export const policy: Policy = {
     read: (a, row) => canRead(a, `team:${row.teamId}`),
     insert: (a, row) =>
       allow(
-        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        (a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId))) ||
+          a.workflowTeamIds.has(row.teamId),
         "Team lead or admin required",
       ),
     modify: (a, row) =>
       allow(
-        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        (a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId))) ||
+          a.workflowTeamIds.has(row.teamId),
         "Team lead or admin required",
       ),
   },

@@ -32,8 +32,8 @@ describe("the SDK route manifest", () => {
   });
 });
 
-type Scope = "read" | "drafts:write" | "publish" | "lease";
-const ALL: Scope[] = ["read", "drafts:write", "publish", "lease"];
+type Scope = "read" | "drafts:write" | "publish" | "lease" | "workflow:write";
+const ALL: Scope[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
 
 /** The SDK's `fetch`, pointed at the Convex test HTTP router. */
 const viaTest = (t: TestConvex, seen: Headers[] = []) =>
@@ -177,6 +177,31 @@ describe("the SDK against /agent/v1", () => {
     expect((await x.client.docs.list({ teamKey: "TMA" })).docs.map((d) => d.key)).toContain(
       created.key,
     );
+  });
+
+  it("gets and applies a workflow document through the SDK", async () => {
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    const agent = await seedAgent(t, {
+      workspaceId: s.workspaceId,
+      memberId: s.olivia.memberId,
+      scopes: ["read", "workflow:write"],
+    });
+    const client = new RumikClient({
+      baseUrl: "https://example.convex.site",
+      apiKey: agent.key,
+      fetch: viaTest(t),
+    });
+    const shown = await client.workflow.get({ teamKey: "TMA" });
+    expect(shown.statuses.map((status) => status.name)).toContain("In Review");
+    const document = {
+      statuses: [{ name: "Triage", category: "backlog" as const }],
+      rules: [{ on: "all_draft" as const, moveTo: null }],
+    };
+    const first = await client.workflow.apply({ teamKey: "tma", document });
+    expect(first.changes.length).toBeGreaterThan(0);
+    const second = await client.workflow.apply({ teamKey: "TMA", document });
+    expect(second.changes).toEqual([]);
   });
 
   it("raises typed errors the caller can branch on", async () => {

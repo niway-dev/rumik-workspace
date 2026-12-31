@@ -725,6 +725,7 @@ const testAccess = {
   writableScopes: new Set(["team:t1"]),
   teamIds: new Set(["t1"]),
   leadTeamIds: new Set(),
+  workflowTeamIds: new Set(),
   isAdmin: false,
   isOwner: false,
   actor: { kind: "member", id: "m1" },

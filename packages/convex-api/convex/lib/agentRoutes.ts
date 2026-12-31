@@ -15,7 +15,13 @@ import {
   rateLimitedResponse,
 } from "./agentTransport";
 
-export type AgentRouteScope = "any" | "read" | "drafts:write" | "publish" | "lease";
+export type AgentRouteScope =
+  | "any"
+  | "read"
+  | "drafts:write"
+  | "publish"
+  | "lease"
+  | "workflow:write";
 export type AgentRouteScopeSpec = AgentRouteScope | readonly Exclude<AgentRouteScope, "any">[];
 
 type QueryRef = FunctionReference<"query", "internal", any, AgentReadEnvelope>;
@@ -401,6 +407,36 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     handler: internal.agentApi.projectsList,
     handlerName: "agentApi:projectsList",
     models: ["model/access:requireKeyScope", "model/agentTracker:listProjectsForAgent"],
+  },
+  {
+    name: "workflow.get",
+    summary:
+      "A team's statuses and GitHub rules as a workflow document, plus rules whose repository was unlinked.",
+    args: [TEAM_KEY],
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.workflowGet,
+    handlerName: "agentApi:workflowGet",
+    models: ["model/access:requireKeyScope", "model/workflow:getWorkflow"],
+  },
+  {
+    name: "workflow.apply",
+    summary:
+      "Applies a workflow document (statuses and GitHub rules) to a team; dryRun reports the changes without writing.",
+    args: [
+      TEAM_KEY,
+      required(
+        "document",
+        "object",
+        "{ statuses?: [{ name, category, renameFrom? }], rules?: [{ on, moveTo, repo?, branch?, allowBackward?, enabled? }] }",
+      ),
+      optional("dryRun", "boolean", "Report the changes without writing anything"),
+    ],
+    kind: "write",
+    scope: "workflow:write",
+    handler: internal.agentApi.workflowApply,
+    handlerName: "agentApi:workflowApply",
+    models: ["model/access:requireKeyScope", "model/workflow:applyWorkflow"],
   },
   {
     name: "docs.list",

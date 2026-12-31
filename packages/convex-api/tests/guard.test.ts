@@ -52,17 +52,15 @@ const BARE_ERROR = { isAppError: false, code: null };
 
 async function authFor(t: ReturnType<typeof newTest>, user = USER_1, workspaceId = WORKSPACE_ID) {
   return await t.run(async (ctx) => {
-    const { readableScopes, writableScopes, teamIds, leadTeamIds, ...rest } = await computeAuth(
-      ctx.db,
-      identityOf(user),
-      workspaceId,
-    );
+    const { readableScopes, writableScopes, teamIds, leadTeamIds, workflowTeamIds, ...rest } =
+      await computeAuth(ctx.db, identityOf(user), workspaceId);
     return {
       ...rest,
       readableScopes: sorted(readableScopes),
       writableScopes: sorted(writableScopes),
       teamIds: sorted(teamIds),
       leadTeamIds: sorted(leadTeamIds),
+      workflowTeamIds: sorted(workflowTeamIds),
     };
   });
 }
