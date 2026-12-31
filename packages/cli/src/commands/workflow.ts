@@ -9,6 +9,7 @@ import type { Command, Ctx } from "../ctx";
 import { usageError } from "../errors";
 import { readTextFile } from "../files";
 import { metaLines, resolveMeta } from "../meta";
+import { resolveTeam } from "../link";
 import { requireTeam } from "../suggest";
 
 function ruleText(rule: WorkflowRuleDocument): string {
@@ -58,14 +59,18 @@ function renderChange(change: WorkflowChange): string {
 const show: Command = {
   path: ["workflow", "show"],
   summary: "Show a team's statuses and GitHub rules as a workflow document.",
-  usage: "workflow show --team <KEY> [--json]",
+  usage: "workflow show [--team <KEY>] [--json]",
   example: "rumik workflow show --team CORE",
   options: {
-    team: { type: "string", placeholder: "KEY", description: "Team key (required)." },
+    team: {
+      type: "string",
+      placeholder: "KEY",
+      description: "Team key (default: the linked team).",
+    },
   },
   positionals: [],
   async run(ctx) {
-    const teamInput = await requireTeam(ctx, "rumik workflow show --team CORE");
+    const { team: teamInput } = await resolveTeam(ctx, "rumik workflow show --team CORE");
     const meta = await resolveMeta(ctx, teamInput);
     const result = await ctx.client().workflow.get({ teamKey: teamInput });
     const value = { ...meta, ...result };

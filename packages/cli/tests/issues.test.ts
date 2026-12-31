@@ -650,7 +650,6 @@ describe("issues next", () => {
     expect(r.out).toContain("  Mind the edge case.");
     expect(env.server.calledRoutes()).toEqual([
       "agent.whoami",
-      "agent.whoami",
       "issues.list",
       "issues.start",
       "issues.get",

@@ -148,6 +148,8 @@ export function writeSnapshot(rt: Runtime, snapshot: Snapshot): string {
   assertSessionDirSafe(rt, snapshot.key);
   const path = sessionPath(rt, snapshot.key);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const ignore = join(dirname(dirname(path)), ".gitignore");
+  if (!existsSync(ignore)) writePrivateFile(ignore, "*\n");
   writePrivateFile(path, `${JSON.stringify(sorted(snapshot), null, 2)}\n`);
   return path;
 }

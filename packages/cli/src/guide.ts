@@ -4,14 +4,13 @@ Add --json for deterministic JSON (warnings on stderr). Exit codes: 0 ok, 1 erro
 
 SETUP    rumik auth login --key rmk_...   (Cloud; add --url <site> for other servers; or both RUMIK_URL and RUMIK_API_KEY; --profile wins)
 CHECK    rumik doctor | rumik whoami | rumik context --json     (teams, statuses, labels, projects; errors list valid names)
+REPO     rumik link --team CORE [--project P] [--queue S]   writes rumik.json; with it, omit --team
 
 WORKFLOW on an issue
- 1. rumik issues next --team CORE --status "Ready for Agent work" --start   claims next unleased issue, prints it with comments, saves .rumik/sessions/<KEY>.json
+ 1. rumik issues next --start   (unlinked: --team CORE --status "Ready for Agent work")   claims and prints the next issue, saves .rumik/sessions/<KEY>.json
  2. rumik leases renew CORE-11              before 15 min lease ends
- 3. rumik issues diff CORE-11               what changed since start; run before writing back
- 4. rumik issues update CORE-11 --status "In Review" --body-file description.md
- 5. rumik comments add CORE-11 --body "..."; rumik leases release CORE-11
- Also: issues start <KEY>, issues get <KEY> --comments, issues list --team CORE --status <name>, issues history, comments list, drafts publish <changesetId>.
+ 3. rumik issues finish CORE-11 --status "In Review" --comment "..."   exit 4 = people changed it: issues diff CORE-11 --accept, repeat
+ Also: issues start <KEY>, issues get <KEY> --comments, issues update, issues list --status <name>, issues history, comments add, leases release, drafts publish <changesetId>.
 
 DOCS     rumik docs list --team CORE | docs get DOC-3 --md | docs create --team CORE --title T --file f.md [--spec-for CORE-11]
          rumik docs update DOC-3 --file f.md | docs publish DOC-3 --team CORE
@@ -29,7 +28,7 @@ MARKDOWN (the editor's dialect; anything else is refused with its line number, n
  4. Callouts are upper case: > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION] (no table inside).
  5. Link issues and docs with backlinks [[CORE-11]] or [[DOC-3]]; no YAML frontmatter in issue bodies.
 
-SKILL    rumik skill install [--target claude|codex|cursor|agents|all]   teaches your agent all of this
+SKILL    rumik skill install [--target claude|codex|cursor|agents|all]   teaches your agent this
 
 NEW WORK rumik issues create --team CORE --title T --body-file d.md --comments-file c.json
          rumik docs create --team CORE --title T --file spec.md --spec-for CORE-12   (spec.md holds [[CORE-12]]: both link each other)

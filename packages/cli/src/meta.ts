@@ -1,4 +1,5 @@
 import type { Ctx } from "./ctx";
+import { identityOf } from "./link";
 
 export type Meta = {
   profile: string | null;
@@ -13,7 +14,7 @@ export type Meta = {
 
 export async function resolveMeta(ctx: Ctx, teamInput: string): Promise<Meta> {
   const creds = ctx.creds();
-  const who = await ctx.client().whoami();
+  const who = await identityOf(ctx);
   const wanted = teamInput.trim().toLowerCase();
   const team = who.teams.find(
     (row) => row.key.toLowerCase() === wanted || row.id === teamInput.trim(),
