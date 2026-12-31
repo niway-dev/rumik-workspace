@@ -1,6 +1,6 @@
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Doc, TableNames } from "./_generated/dataModel";
+import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
@@ -54,29 +54,15 @@ export const countPage = internalQuery({
   ): Promise<{ count: number; cursor: string | null; isDone: boolean }> => {
     const table = args.table as TableNames;
     const { workspaceId } = args;
-    const options = { ...COUNT_PAGE, cursor: args.cursor };
     const rule = ruleOf(table);
-    const result =
-      "rows" in rule
-        ? await rule.rows(ctx.db, workspaceId).paginate(options)
-        : await ctx.db.query(table).paginate(options);
-    let count = 0;
-    for (const row of result.page) {
-      if (table === "rateLimits") {
-        const { key } = row as Doc<"rateLimits">;
-        if (key === workspaceId || key?.startsWith(`${workspaceId}:`)) count += 1;
-      } else if (table === "githubInstallationTokens") {
-        const { installationId } = row as Doc<"githubInstallationTokens">;
-        const users = await ctx.db
-          .query("githubInstallations")
-          .withIndex("by_installation_id", (q) => q.eq("installationId", installationId))
-          .collect();
-        if (users.every((user) => user.workspaceId === workspaceId)) count += 1;
-      } else if ("workspaceId" in row && row.workspaceId === workspaceId) {
-        count += 1;
-      }
+    if (rule.kind === "shared") {
+      return { count: await rule.count(ctx.db, workspaceId), cursor: null, isDone: true };
     }
-    return { count, cursor: result.continueCursor, isDone: result.isDone };
+    if (!("rows" in rule)) return { count: 0, cursor: null, isDone: true };
+    const result = await rule
+      .rows(ctx.db, workspaceId)
+      .paginate({ ...COUNT_PAGE, cursor: args.cursor });
+    return { count: result.page.length, cursor: result.continueCursor, isDone: result.isDone };
   },
 });
 
@@ -208,6 +194,17 @@ export const markRequested = internalMutation({
   },
 });
 
+async function rereadInstallations(ctx: MutationCtx, workspaceId: string) {
+  const installations = await ctx.db
+    .query("githubInstallations")
+    .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
+    .collect();
+  for (const { installationId, status } of installations) {
+    if (status === "removed") continue;
+    await ctx.scheduler.runAfter(0, internal.githubActions.rereadInstallation, { installationId });
+  }
+}
+
 export const markCancelled = internalMutation({
   args: markArgs,
   handler: async (ctx, { workspaceId, operatorEmail }): Promise<null> => {
@@ -219,20 +216,27 @@ export const markCancelled = internalMutation({
       throw appError("CONFLICT", "The purge has started and cannot be cancelled");
     }
     await ctx.db.patch(workspace._id, { deletion: undefined });
+    await rereadInstallations(ctx, workspaceId);
     await recordDeletionEvent(ctx, workspaceId, "workspace.deletion_cancelled", operatorEmail);
     return null;
   },
 });
 
+async function isLive(ctx: MutationCtx, jobId: Id<"_scheduled_functions"> | undefined) {
+  if (jobId === undefined) return false;
+  const kind = (await ctx.db.system.get(jobId))?.state.kind;
+  return kind === "pending" || kind === "inProgress";
+}
+
+/** See docs/features/data-export-and-deletion.md. */
 async function beginPurge(ctx: MutationCtx, workspace: Doc<"workspaces">) {
   const { deletion } = workspace;
-  if (deletion === undefined) return;
-  if (deletion.purgingAt === undefined) {
-    await ctx.db.patch(workspace._id, { deletion: { ...deletion, purgingAt: Date.now() } });
-  }
-  await ctx.scheduler.runAfter(0, internal.workspaceDeletion.purgeBatch, {
+  if (deletion === undefined || (await isLive(ctx, deletion.purgeJobId))) return;
+  const purgeJobId = await ctx.scheduler.runAfter(0, internal.workspaceDeletion.purgeBatch, {
     workspaceId: workspace.id,
   });
+  const purgingAt = deletion.purgingAt ?? Date.now();
+  await ctx.db.patch(workspace._id, { deletion: { ...deletion, purgingAt, purgeJobId } });
 }
 
 export const startPurge = internalMutation({
@@ -265,7 +269,10 @@ export const startDuePurges = internalMutation({
   },
 });
 
-const positionValidator = v.object({ step: v.number(), epoch: v.optional(v.number()) });
+const positionValidator = v.object({
+  step: v.number(),
+  resume: v.optional(v.object({ docId: v.string(), epoch: v.number() })),
+});
 type Position = Infer<typeof positionValidator>;
 type BatchResult = { status: "skipped" | "done" | "more"; next?: Position };
 
@@ -273,22 +280,26 @@ export const purgeBatch = internalMutation({
   args: { workspaceId: v.string(), position: v.optional(positionValidator) },
   handler: async (ctx, { workspaceId, position }): Promise<BatchResult> => {
     const workspace = await findWorkspaceById(ctx.db, workspaceId);
-    if (workspace?.deletion?.purgingAt === undefined) return { status: "skipped" };
+    const deletion = workspace?.deletion;
+    if (workspace === null || deletion?.purgingAt === undefined) return { status: "skipped" };
     const at = position ?? { step: 0 };
     const goOn = async (next: Position): Promise<BatchResult> => {
-      await ctx.scheduler.runAfter(0, internal.workspaceDeletion.purgeBatch, {
+      const purgeJobId = await ctx.scheduler.runAfter(0, internal.workspaceDeletion.purgeBatch, {
         workspaceId,
         position: next,
       });
+      await ctx.db.patch(workspace._id, { deletion: { ...deletion, purgeJobId } });
       return { status: "more", next };
     };
 
     const table = PURGE_STEPS[at.step];
     if (table !== undefined) {
-      const drained = await drainTable(ctx, workspaceId, table, newBudget(), at.epoch ?? 0);
+      const drained = await drainTable(ctx, workspaceId, table, newBudget(), at.resume);
       if (drained.done) return await goOn({ step: at.step + 1 });
       return await goOn(
-        drained.epoch === undefined ? { step: at.step } : { step: at.step, epoch: drained.epoch },
+        drained.resume === undefined
+          ? { step: at.step }
+          : { step: at.step, resume: drained.resume },
       );
     }
 

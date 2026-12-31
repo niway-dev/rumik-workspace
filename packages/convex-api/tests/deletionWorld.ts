@@ -525,7 +525,12 @@ export async function fillWorkspace(
       ruleId,
       evaluatedAt: now,
     });
-    await db.insert("workspaceQuotas", { workspaceId: ws, plan: "free", updatedAt: now });
+    await db.insert("workspaceQuotas", {
+      workspaceId: ws,
+      plan: "free",
+      note: `operator-note-${slug}`,
+      updatedAt: now,
+    });
     await db.insert("auditEvents", {
       workspaceId: ws,
       at: now,

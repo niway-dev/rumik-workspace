@@ -1,3 +1,4 @@
+import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -131,6 +132,7 @@ describe("exporting a workspace", () => {
       "state-hash",
       "encrypted-",
       "private-note-acme",
+      "operator-note",
       "private-label-acme",
       "Private doc of acme",
       "globex",
@@ -218,5 +220,123 @@ describe("exporting a workspace", () => {
     });
 
     expect(await codeOf(() => exportWorkspace(t, "acme"))).toBe("CONFLICT");
+  });
+
+  it("splits a table larger than a page into several files", async () => {
+    const { t, acme } = await twoWorkspaces();
+    const many = 120;
+    await t.run(async (ctx) => {
+      for (let index = 0; index < many; index++) {
+        await ctx.db.insert("comments", {
+          id: newLogicalId(),
+          workspaceId: acme.workspaceId,
+          rootKind: "issue",
+          rootId: acme.issue,
+          body: `comment ${index}`,
+          author: { kind: "system", id: "system" },
+          createdAt: index,
+        });
+        await ctx.db.insert("labels", {
+          id: newLogicalId(),
+          workspaceId: acme.workspaceId,
+          scopeKey: "ws",
+          rev: 1,
+          createdAt: 0,
+          updatedAt: 0,
+          createdBy: { kind: "system", id: "system" },
+          name: `label ${index}`,
+          color: "#000",
+        });
+      }
+    });
+
+    const { result, rows } = await exported(t, "acme");
+
+    for (const table of ["comments", "labels"]) {
+      expect(result.files?.filter((file) => file.table === table).length).toBeGreaterThan(2);
+      expect(new Set(rows[table]?.map((row) => row["id"])).size).toBe(rows[table]?.length);
+    }
+    expect(rows["comments"]).toHaveLength(result.counts.comments ?? 0);
+    expect(rows["comments"]?.length).toBeGreaterThan(many);
+    expect(rows["labels"]?.length).toBeGreaterThan(many);
+  });
+
+  it("reads a child table from this workspace's rows, not the whole deployment", async () => {
+    const t = newDeletionTest();
+    const other = await fillWorkspace(t, { slug: "globex" });
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 120; index++) {
+        await ctx.db.insert("comments", {
+          id: newLogicalId(),
+          workspaceId: other.workspaceId,
+          rootKind: "issue",
+          rootId: other.issue,
+          body: "elsewhere",
+          author: { kind: "system", id: "system" },
+          createdAt: index,
+        });
+      }
+    });
+    const acme = await fillWorkspace(t, { slug: "acme" });
+
+    const page = await t.query(internal.workspaceExport.exportPage, {
+      workspaceId: acme.workspaceId,
+      table: "comments",
+      cursor: null,
+    });
+
+    expect(page.isDone).toBe(true);
+    expect(page.lines).toHaveLength(2);
+  });
+
+  it("lists an export that failed part of the way, so it can be deleted", async () => {
+    const { t } = await twoWorkspaces();
+    const files = await storedFiles(t);
+    const RealBlob = Blob;
+    let written = 0;
+    vi.stubGlobal(
+      "Blob",
+      class extends RealBlob {
+        constructor(parts: BlobPart[], options?: BlobPropertyBag) {
+          if (++written > 3) throw new Error("the storage is unavailable");
+          super(parts, options);
+        }
+      },
+    );
+    await expect(exportWorkspace(t, "acme")).rejects.toThrow("unavailable");
+    vi.unstubAllGlobals();
+
+    const listed = await t.action(internal.workspaceExport.listExports, { slug: "acme" });
+    expect(listed).toHaveLength(2);
+    const partial = listed.find((entry) => entry.files === 3);
+    expect(partial).toBeDefined();
+    await t.action(internal.workspaceExport.deleteExport, {
+      slug: "acme",
+      exportId: partial?.exportId ?? "",
+      confirmSlug: "acme",
+    });
+    expect((await storedFiles(t)).sort()).toEqual([...files].sort());
+  });
+
+  it("counts every file of a large export in a dry run", async () => {
+    const { t, acme } = await twoWorkspaces();
+    const exportId = newLogicalId();
+    await t.run(async (ctx) => {
+      for (let page = 0; page < 450; page++) {
+        await ctx.db.insert("workspaceExportFiles", {
+          workspaceId: acme.workspaceId,
+          exportId,
+          storageId: acme.exportStorageId,
+          table: "comments",
+          page,
+          rows: 1,
+          createdAt: Date.now(),
+        });
+      }
+    });
+
+    expect(
+      await t.action(internal.workspaceExport.deleteExport, { slug: "acme", exportId }),
+    ).toEqual({ dryRun: true, files: 450 });
   });
 });

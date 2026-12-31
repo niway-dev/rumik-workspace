@@ -1,6 +1,9 @@
 import { newLogicalId } from "@rumik/domain/scope";
+import type { FunctionReturnType } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, internal } from "../convex/_generated/api";
+import { api, components, internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
+import { componentDocId } from "../convex/lib/docOt";
 import { WORKSPACE_MANIFEST } from "../convex/lib/workspaceManifest";
 import { outcomeOf } from "./crossTeamWorld";
 import { DAY_MS, markDeleting } from "./deletionHelpers";
@@ -312,7 +315,7 @@ describe("purging", () => {
       await purge(t, "acme");
       await cancelPendingBatches(t);
 
-      let position: { step: number; epoch?: number } | undefined;
+      let position: Position;
       for (let batch = 0; batch < stops && !finished; batch++) {
         const result = await t.mutation(internal.workspaceDeletion.purgeBatch, {
           workspaceId: acme.workspaceId,
@@ -451,5 +454,307 @@ describe("purging", () => {
     });
 
     expect(result).toBe("skipped");
+  });
+});
+
+const insertComments = (t: TestConvex, world: FilledWorkspace, rootId: string, count: number) =>
+  t.run(async (ctx) => {
+    for (let index = 0; index < count; index++) {
+      await ctx.db.insert("comments", {
+        id: newLogicalId(),
+        workspaceId: world.workspaceId,
+        rootKind: "doc",
+        rootId,
+        body: "one of many",
+        author: { kind: "system", id: "system" },
+        createdAt: index,
+      });
+    }
+  });
+
+const pendingBatches = (t: TestConvex) =>
+  t.run(
+    async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect()).filter(
+        (job) => job.state.kind === "pending" && job.name.includes("purgeBatch"),
+      ).length,
+  );
+
+type Position = FunctionReturnType<typeof internal.workspaceDeletion.purgeBatch>["next"];
+
+async function runBatch(t: TestConvex, workspaceId: string, position?: Position) {
+  const result = await t.mutation(internal.workspaceDeletion.purgeBatch, {
+    workspaceId,
+    ...(position === undefined ? {} : { position }),
+  });
+  await cancelPendingBatches(t);
+  return result;
+}
+
+describe("overlapping purge runs", () => {
+  it("keeps one chain alive, and restarts one that stopped", async () => {
+    const { t, acme } = await twoWorkspaces();
+    await requestAndWait(t, "acme");
+
+    await purge(t, "acme");
+    await purge(t, "acme");
+    await t.mutation(internal.workspaceDeletion.startDuePurges, {});
+    expect(await pendingBatches(t)).toBe(1);
+
+    await cancelPendingBatches(t);
+    await t.mutation(internal.workspaceDeletion.startDuePurges, {});
+    expect(await pendingBatches(t)).toBe(1);
+    await drain(t);
+    await expectGone(t, acme);
+  });
+
+  it("removes every editing epoch when a batch is repeated", async () => {
+    const { t, acme } = await twoWorkspaces();
+    const docs = [acme.doc, acme.privateDoc];
+    const last = 60;
+    await t.run(async (ctx) => {
+      for (const id of docs) {
+        const doc = await ctx.db
+          .query("docs")
+          .withIndex("by_logical_id", (q) => q.eq("id", id))
+          .first();
+        if (doc === null) throw new Error("no doc");
+        await ctx.db.patch(doc._id, { otEpoch: last });
+        for (let epoch = id === acme.doc ? 2 : 0; epoch <= last; epoch++) {
+          await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
+            id: componentDocId(id, epoch),
+            version: 1,
+            content: "{}",
+          });
+        }
+      }
+    });
+    await requestAndWait(t, "acme");
+    await purge(t, "acme");
+    await cancelPendingBatches(t);
+
+    const first = await runBatch(t, acme.workspaceId);
+    await runBatch(t, acme.workspaceId, first.next);
+    await runBatch(t, acme.workspaceId, first.next);
+    await t.mutation(internal.workspaceDeletion.startDuePurges, {});
+    await drain(t);
+
+    const left = await t.run(async (ctx) => {
+      const found: string[] = [];
+      for (const id of docs) {
+        for (let epoch = 0; epoch <= last; epoch++) {
+          const version = await ctx.runQuery(components.prosemirrorSync.lib.latestVersion, {
+            id: componentDocId(id, epoch),
+          });
+          if (version !== null) found.push(`${id === acme.doc ? "first" : "second"}:${epoch}`);
+        }
+      }
+      return found;
+    });
+    expect(left).toEqual([]);
+  });
+});
+
+describe("GitHub tokens", () => {
+  const orphan = (t: TestConvex) =>
+    t.run(async (ctx) => {
+      await ctx.db.insert("githubInstallationTokens", {
+        installationId: "no-installation",
+        encryptedToken: "encrypted",
+        expiresAt: Date.now(),
+      });
+    });
+
+  it("counts no token without an installation against a workspace", async () => {
+    const { t, acme } = await twoWorkspaces();
+    await orphan(t);
+
+    expect((await report(t, acme.workspaceId)).rows.githubInstallationTokens).toBe(1);
+    await purgeAll(t, "acme");
+    expect((await report(t, acme.workspaceId)).total).toBe(0);
+  });
+
+  it("counts and deletes a token another workspace only held a removed installation of", async () => {
+    const t = newDeletionTest();
+    const acme = await fillWorkspace(t, { slug: "acme", installationId: "shared" });
+    const other = await fillWorkspace(t, { slug: "globex", installationId: "shared" });
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("githubInstallations")
+        .withIndex("by_logical_id", (q) => q.eq("id", other.installation))
+        .first();
+      if (row === null) throw new Error("no installation");
+      await ctx.db.patch(row._id, { status: "removed" });
+    });
+
+    expect((await report(t, acme.workspaceId)).rows.githubInstallationTokens).toBe(1);
+    await purgeAll(t, "acme");
+    expect((await allRows(t)).githubInstallationTokens).toEqual([]);
+  });
+});
+
+describe("rows and reads by workspace", () => {
+  it("reads every table that holds workspace rows through the workspace", () => {
+    for (const table of TABLES) {
+      const rule = WORKSPACE_MANIFEST[table];
+      if (rule.kind === "kept" && rule.because === "deploymentWide") continue;
+      expect("rows" in rule || "count" in rule, table).toBe(true);
+    }
+  });
+
+  it("removes a child row whose parent is already gone", async () => {
+    const { t, acme } = await twoWorkspaces();
+    await insertComments(t, acme, newLogicalId(), 1);
+
+    await purgeAll(t, "acme");
+
+    await expectGone(t, acme);
+  });
+});
+
+describe("jobs while the purge runs", () => {
+  const startPurging = (t: TestConvex, workspaceId: string) =>
+    t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("workspaces")
+        .withIndex("by_logical_id", (q) => q.eq("id", workspaceId))
+        .first();
+      if (row === null) throw new Error("no workspace");
+      await ctx.db.patch(row._id, {
+        deletion: { requestedAt: 0, purgeAfter: 0, purgingAt: Date.now() },
+      });
+    });
+
+  const writesNothing = async (t: TestConvex, run: () => Promise<unknown>) => {
+    const jobs = () =>
+      t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).length);
+    const rows = await allRows(t);
+    const scheduled = await jobs();
+    await run();
+    expect(await allRows(t)).toEqual(rows);
+    expect(await jobs()).toBe(scheduled);
+  };
+
+  const purgingWorkspace = async () => {
+    const { t, acme } = await twoWorkspaces();
+    const lease = await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("issueLeases")
+        .withIndex("by_issue", (q) => q.eq("workspaceId", acme.workspaceId))
+        .first();
+      if (row === null) throw new Error("no lease");
+      const expiresAt = Date.now();
+      await ctx.db.patch(row._id, {
+        holder: {
+          agentId: "agent",
+          agentName: "Agent",
+          onBehalfOfMemberId: acme.member,
+          claimedAt: expiresAt,
+          expiresAt,
+        },
+      });
+      await ctx.db.insert("attachments", {
+        id: newLogicalId(),
+        workspaceId: acme.workspaceId,
+        rootKind: "doc",
+        rootId: acme.doc,
+        store: "r2",
+        key: "files/unused",
+        contentType: "image/png",
+        size: 1,
+        sha256: "sha",
+        uploadedBy: { kind: "member", id: acme.member },
+        state: "attached",
+        createdAt: 1,
+      });
+      return { leaseId: row._id, tokenHash: row.tokenHash ?? "", expiresAt };
+    });
+    await startPurging(t, acme.workspaceId);
+    return { t, acme, lease };
+  };
+
+  it("materializes no doc session", async () => {
+    const { t, acme } = await purgingWorkspace();
+    await writesNothing(t, () =>
+      t.mutation(internal.docsCollab.materializeOt, { docId: acme.doc, otEpoch: 1 }),
+    );
+  });
+
+  it("expires no lease", async () => {
+    const { t, lease } = await purgingWorkspace();
+    await writesNothing(t, () => t.mutation(internal.leases.expire, lease));
+  });
+
+  it("reconciles no doc files", async () => {
+    const { t, acme } = await purgingWorkspace();
+    await writesNothing(t, () =>
+      t.mutation(internal.attachments.reconcileDoc, { docId: acme.doc }),
+    );
+  });
+
+  it("cancels a doc's pending job before its rows are drained", async () => {
+    const { t, acme } = await twoWorkspaces();
+    await insertComments(t, acme, acme.doc, 300);
+    await requestAndWait(t, "acme");
+    await purge(t, "acme");
+    await cancelPendingBatches(t);
+
+    await runBatch(t, acme.workspaceId);
+
+    expect((await allRows(t)).docs.map((row) => row["id"])).toContain(acme.doc);
+    expect((await storesOf(t, acme)).materializeJob).toBe("canceled");
+  });
+});
+
+describe("stored files", () => {
+  const attach = (
+    t: TestConvex,
+    world: FilledWorkspace,
+    file: { store: "r2"; key: string } | { store: "convex"; storageId: Id<"_storage"> },
+  ) =>
+    t.run(async (ctx) => {
+      await ctx.db.insert("attachments", {
+        id: newLogicalId(),
+        workspaceId: world.workspaceId,
+        rootKind: "issue",
+        rootId: world.issue,
+        ...file,
+        contentType: "image/png",
+        size: 1,
+        sha256: "sha",
+        uploadedBy: { kind: "member", id: world.member },
+        state: "attached",
+        createdAt: 1,
+      });
+    });
+
+  const keysScheduledForDeletion = (t: TestConvex) =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect())
+        .filter((job) => job.name.includes("deleteR2Objects"))
+        .flatMap((job) => (job.args[0] as { keys: string[] }).keys)
+        .sort(),
+    );
+
+  it("schedules only this workspace's R2 objects, never one another row holds", async () => {
+    const { t, acme, other } = await twoWorkspaces();
+    await attach(t, acme, { store: "r2", key: "files/acme-one" });
+    await attach(t, acme, { store: "r2", key: "files/acme-two" });
+    await attach(t, acme, { store: "r2", key: "files/shared" });
+    await attach(t, other, { store: "r2", key: "files/shared" });
+    await attach(t, other, { store: "r2", key: "files/globex" });
+
+    await purgeAll(t, "acme");
+
+    expect(await keysScheduledForDeletion(t)).toEqual(["files/acme-one", "files/acme-two"]);
+  });
+
+  it("keeps a stored file that another workspace also holds", async () => {
+    const { t, acme, other } = await twoWorkspaces();
+    await attach(t, other, { store: "convex", storageId: acme.storageId });
+
+    await purgeAll(t, "acme");
+
+    expect((await storesOf(t, acme)).file).toBe(true);
   });
 });

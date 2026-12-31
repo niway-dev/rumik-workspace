@@ -97,6 +97,7 @@ import type * as lib_wellKnownRoutes from "../lib/wellKnownRoutes.js";
 import type * as lib_workflowStore from "../lib/workflowStore.js";
 import type * as lib_workspaceManifest from "../lib/workspaceManifest.js";
 import type * as lib_workspacePurge from "../lib/workspacePurge.js";
+import type * as lib_workspaceShared from "../lib/workspaceShared.js";
 import type * as lib_workspaceState from "../lib/workspaceState.js";
 import type * as linearImport from "../linearImport.js";
 import type * as memberPrefs from "../memberPrefs.js";
@@ -261,6 +262,7 @@ declare const fullApi: ApiFromModules<{
   "lib/workflowStore": typeof lib_workflowStore;
   "lib/workspaceManifest": typeof lib_workspaceManifest;
   "lib/workspacePurge": typeof lib_workspacePurge;
+  "lib/workspaceShared": typeof lib_workspaceShared;
   "lib/workspaceState": typeof lib_workspaceState;
   linearImport: typeof linearImport;
   memberPrefs: typeof memberPrefs;

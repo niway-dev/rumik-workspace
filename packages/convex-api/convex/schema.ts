@@ -50,6 +50,7 @@ export default defineSchema({
         requestedAt: v.number(),
         purgeAfter: v.number(),
         purgingAt: v.optional(v.number()),
+        purgeJobId: v.optional(v.id("_scheduled_functions")),
       }),
     ),
   })
@@ -372,7 +373,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_root_epoch_rev", ["rootId", "epoch", "rev"])
-    .index("by_root_body_rev", ["rootId", "bodyRev"]),
+    .index("by_root_body_rev", ["rootId", "bodyRev"])
+    .index("by_workspace", ["workspaceId"]),
 
   docRevisionBodies: defineTable({
     id: v.string(),
@@ -385,7 +387,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_revision", ["revisionId"])
-    .index("by_root", ["rootId"]),
+    .index("by_root", ["rootId"])
+    .index("by_workspace", ["workspaceId"]),
 
   // Safety copies of a member's own draft of a doc, in their `user:` scope; never synced. A
   // `checkpoint` is an earlier text (its payload in `docDraftVersionBodies`); a `discarded` row marks
@@ -408,7 +411,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_changeset_kind", ["changesetId", "kind", "createdAt"])
-    .index("by_doc_scope", ["docId", "scopeKey", "savedAt"]),
+    .index("by_doc_scope", ["docId", "scopeKey", "savedAt"])
+    .index("by_workspace", ["workspaceId"]),
 
   docDraftVersionBodies: defineTable({
     workspaceId: v.string(),
@@ -416,7 +420,9 @@ export default defineSchema({
     versionId: v.string(),
     /** ProseMirror JSON text, as the draft held it. */
     contentJson: v.string(),
-  }).index("by_version", ["versionId"]),
+  })
+    .index("by_version", ["versionId"])
+    .index("by_workspace", ["workspaceId"]),
 
   // The wiki links of a doc's body, rebuilt on every body save. A ghost has no `targetId`.
   docLinks: defineTable({
@@ -706,7 +712,8 @@ export default defineSchema({
     updatedBy: actorValidator,
   })
     .index("by_logical_id", ["id"])
-    .index("by_root", ["rootId"]),
+    .index("by_root", ["rootId"])
+    .index("by_workspace", ["workspaceId"]),
 
   comments: defineTable({
     id: v.string(),
@@ -722,7 +729,8 @@ export default defineSchema({
     deletedAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
-    .index("by_root_created", ["rootId", "createdAt"]),
+    .index("by_root_created", ["rootId", "createdAt"])
+    .index("by_workspace", ["workspaceId"]),
 
   // An image of an issue's description (policy `asyncRule`, see `lib/policy.ts`). A row has no
   // scope of its own: a `pending` row is its uploader's alone, an `attached` or `orphaned` row reads

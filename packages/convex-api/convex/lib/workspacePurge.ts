@@ -7,6 +7,7 @@ import { BATCH_ROWS, type Budget } from "./batchBudget";
 import { presenceRoomId } from "./docOt";
 import type { RATE_LIMIT_CONFIGS } from "./rateLimits";
 import { MANIFEST_TABLES, ruleOf } from "./workspaceManifest";
+import { exclusiveTokens, workspaceBuckets } from "./workspaceShared";
 
 const presence = new Presence(components.presence);
 
@@ -17,12 +18,14 @@ const WITH_CHILDREN_OR_EARLIER: TableNames[] = ["docs", "issues", "changesets", 
 /** Keep `attachments` ahead of `workspaceStorage`: docs/features/data-export-and-deletion.md. */
 export const PURGE_STEPS: TableNames[] = [
   ...WITH_CHILDREN_OR_EARLIER,
-  ...MANIFEST_TABLES.filter(
-    (table) => ruleOf(table).kind === "indexed" && !WITH_CHILDREN_OR_EARLIER.includes(table),
-  ),
+  ...MANIFEST_TABLES.filter((table) => {
+    const { kind } = ruleOf(table);
+    return (kind === "indexed" || kind === "child") && !WITH_CHILDREN_OR_EARLIER.includes(table);
+  }),
 ];
 
-export type Drained = { done: boolean; epoch?: number };
+export type Resume = { docId: string; epoch: number };
+export type Drained = { done: boolean; resume?: Resume };
 
 type Row = Doc<TableNames>;
 type Deletable = { _id: Id<TableNames> };
@@ -40,7 +43,7 @@ async function firstRow(
   table: TableNames,
 ): Promise<Row | null> {
   const rule = ruleOf(table);
-  if (rule.kind !== "indexed") return null;
+  if (rule.kind !== "indexed" && rule.kind !== "child") return null;
   const [row] = await rule.rows(ctx.db, workspaceId).take(1);
   return row ?? null;
 }
@@ -95,9 +98,8 @@ async function drainDocs(
   ctx: MutationCtx,
   workspaceId: string,
   budget: Budget,
-  fromEpoch: number,
+  resume: Resume | undefined,
 ): Promise<Drained> {
-  let epoch = fromEpoch;
   let scheduled = 0;
   while (!budget.spent()) {
     const doc = await ctx.db
@@ -105,6 +107,7 @@ async function drainDocs(
       .withIndex("by_ws_number", (q) => q.eq("workspaceId", workspaceId))
       .first();
     if (doc === null) return { done: true };
+    await cancelJob(ctx, doc.otSession?.materializeJobId);
     const drained = await drainChildren(ctx, budget, [
       () =>
         ctx.db
@@ -121,16 +124,15 @@ async function drainDocs(
       ...rootChildren(ctx, workspaceId, doc.id),
     ]);
     if (!drained) return { done: false };
-    for (; epoch <= doc.otEpoch; epoch += 1) {
-      if (scheduled >= EPOCHS_PER_BATCH) return { done: false, epoch };
+    const from = resume?.docId === doc.id ? resume.epoch : 0;
+    for (let epoch = from; epoch <= doc.otEpoch; epoch += 1) {
+      if (scheduled >= EPOCHS_PER_BATCH) return { done: false, resume: { docId: doc.id, epoch } };
       await ctx.scheduler.runAfter(0, internal.docsCollab.pruneOtEpoch, {
         docId: doc.id,
         otEpoch: epoch,
       });
       scheduled += 1;
     }
-    epoch = 0;
-    await cancelJob(ctx, doc.otSession?.materializeJobId);
     await presence.removeRoom(ctx, presenceRoomId(workspaceId, doc.id));
     await remove(ctx, budget, doc);
   }
@@ -258,16 +260,9 @@ const BEFORE_DELETE: BeforeDelete = {
   githubInstallations: async (ctx, installation) => {
     await deleteBuckets(ctx, "githubRepoRefresh", installation.id);
     const { installationId, workspaceId } = installation;
-    const users = await ctx.db
-      .query("githubInstallations")
-      .withIndex("by_installation_id", (q) => q.eq("installationId", installationId))
-      .collect();
-    if (users.some((user) => user.workspaceId !== workspaceId && user.status !== "removed")) return;
-    const tokens = await ctx.db
-      .query("githubInstallationTokens")
-      .withIndex("by_installation_id", (q) => q.eq("installationId", installationId))
-      .collect();
-    for (const token of tokens) await ctx.db.delete(token._id);
+    for (const token of await exclusiveTokens(ctx.db, workspaceId, installationId)) {
+      await ctx.db.delete(token._id);
+    }
   },
 };
 
@@ -276,9 +271,9 @@ export async function drainTable(
   workspaceId: string,
   table: TableNames,
   budget: Budget,
-  epoch: number,
+  resume: Resume | undefined,
 ): Promise<Drained> {
-  if (table === "docs") return await drainDocs(ctx, workspaceId, budget, epoch);
+  if (table === "docs") return await drainDocs(ctx, workspaceId, budget, resume);
   if (table === "issues") return await drainIssues(ctx, workspaceId, budget);
   if (table === "changesets") return await drainChangesets(ctx, workspaceId, budget);
   if (table === "attachments") return await drainAttachments(ctx, workspaceId, budget);
@@ -295,44 +290,13 @@ export async function drainTable(
   return { done: false };
 }
 
-type BucketOwner = "workspace" | "workspacePrefix" | "deletedWithItsRow" | "notOfAWorkspace";
-
-const BUCKET_OWNERS: Record<keyof typeof RATE_LIMIT_CONFIGS, BucketOwner> = {
-  invitationCreates: "workspace",
-  testEmailSends: "workspace",
-  bodySaves: "workspacePrefix",
-  commentCreates: "workspacePrefix",
-  attachmentUploads: "deletedWithItsRow",
-  agentKeyWrites: "deletedWithItsRow",
-  agentKeyWritesSoftCap: "deletedWithItsRow",
-  githubRepoRefresh: "deletedWithItsRow",
-  workspaceCreates: "notOfAWorkspace",
-  authSignUp: "notOfAWorkspace",
-  authVerificationEmail: "notOfAWorkspace",
-  authPasswordReset: "notOfAWorkspace",
-  authSignInEmail: "notOfAWorkspace",
-  authTwoFactor: "notOfAWorkspace",
-  authTwoFactorPassword: "notOfAWorkspace",
-  authCallbackFailures: "notOfAWorkspace",
-  opsCalls: "notOfAWorkspace",
-  opsAuthFailures: "notOfAWorkspace",
-};
-
 export async function deleteWorkspaceBuckets(
   ctx: MutationCtx,
   workspaceId: string,
 ): Promise<boolean> {
   let complete = true;
-  for (const [name, owner] of Object.entries(BUCKET_OWNERS)) {
-    if (owner !== "workspace" && owner !== "workspacePrefix") continue;
-    const rows = await ctx.db
-      .query("rateLimits")
-      .withIndex("name", (q) =>
-        owner === "workspace"
-          ? q.eq("name", name).eq("key", workspaceId)
-          : q.eq("name", name).gte("key", `${workspaceId}:`).lt("key", `${workspaceId};`),
-      )
-      .take(BATCH_ROWS);
+  for (const bucket of workspaceBuckets(ctx.db, workspaceId)) {
+    const rows = await bucket.take(BATCH_ROWS);
     for (const row of rows) await ctx.db.delete(row._id);
     if (rows.length === BATCH_ROWS) complete = false;
   }

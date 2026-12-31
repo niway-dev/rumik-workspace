@@ -1,6 +1,7 @@
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { Doc, TableNames } from "../_generated/dataModel";
 import type { DatabaseReader } from "../_generated/server";
+import { countExclusiveTokens, countWorkspaceBuckets } from "./workspaceShared";
 
 // See docs/features/data-export-and-deletion.md.
 
@@ -17,13 +18,21 @@ export type TableRule =
       rows: (db: DatabaseReader, workspaceId: string) => WorkspaceRows;
       exported: ExportMode;
     }
-  | { kind: "child"; exported: ExportMode }
+  | {
+      kind: "child";
+      rows: (db: DatabaseReader, workspaceId: string) => WorkspaceRows;
+      exported: ExportMode;
+    }
   | {
       kind: "workspaceRow";
       rows: (db: DatabaseReader, workspaceId: string) => WorkspaceRows;
       exported: ExportMode;
     }
-  | { kind: "shared"; exported: "none" }
+  | {
+      kind: "shared";
+      count: (db: DatabaseReader, workspaceId: string) => Promise<number>;
+      exported: "none";
+    }
   | { kind: "kept"; because: "deploymentWide"; exported: "none" }
   | {
       kind: "kept";
@@ -36,8 +45,12 @@ const indexed = (
   exported: ExportMode,
   rows: (db: DatabaseReader, workspaceId: string) => WorkspaceRows,
 ) => ({ kind: "indexed", rows, exported }) as const;
-const child = (exported: ExportMode) => ({ kind: "child", exported }) as const;
-const shared = { kind: "shared", exported: "none" } as const;
+const child = (
+  exported: ExportMode,
+  rows: (db: DatabaseReader, workspaceId: string) => WorkspaceRows,
+) => ({ kind: "child", rows, exported }) as const;
+const shared = (count: (db: DatabaseReader, workspaceId: string) => Promise<number>) =>
+  ({ kind: "shared", count, exported: "none" }) as const;
 const deploymentWide = { kind: "kept", because: "deploymentWide", exported: "none" } as const;
 
 export const WORKSPACE_MANIFEST = {
@@ -51,18 +64,30 @@ export const WORKSPACE_MANIFEST = {
   docs: indexed("teamScopes", (db, ws) =>
     db.query("docs").withIndex("by_ws_number", (q) => q.eq("workspaceId", ws)),
   ),
-  docRevisions: child("ofExportedRoot"),
-  docRevisionBodies: child("ofExportedRoot"),
+  docRevisions: child("ofExportedRoot", (db, ws) =>
+    db.query("docRevisions").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
+  ),
+  docRevisionBodies: child("ofExportedRoot", (db, ws) =>
+    db.query("docRevisionBodies").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
+  ),
   issues: indexed("teamScopes", (db, ws) =>
     db.query("issues").withIndex("by_ws_number", (q) => q.eq("workspaceId", ws)),
   ),
-  bodies: child("ofExportedRoot"),
-  comments: child("ofExportedRoot"),
+  bodies: child("ofExportedRoot", (db, ws) =>
+    db.query("bodies").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
+  ),
+  comments: child("ofExportedRoot", (db, ws) =>
+    db.query("comments").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
+  ),
   changesets: indexed("none", (db, ws) =>
     db.query("changesets").withIndex("by_ws_owner_status", (q) => q.eq("workspaceId", ws)),
   ),
-  docDraftVersions: child("none"),
-  docDraftVersionBodies: child("none"),
+  docDraftVersions: child("none", (db, ws) =>
+    db.query("docDraftVersions").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
+  ),
+  docDraftVersionBodies: child("none", (db, ws) =>
+    db.query("docDraftVersionBodies").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
+  ),
   attachments: indexed("ofExportedRoot", (db, ws) =>
     db.query("attachments").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
   ),
@@ -184,8 +209,8 @@ export const WORKSPACE_MANIFEST = {
     db.query("workspaceStorage").withIndex("by_ws", (q) => q.eq("workspaceId", ws)),
   ),
 
-  rateLimits: shared,
-  githubInstallationTokens: shared,
+  rateLimits: shared(countWorkspaceBuckets),
+  githubInstallationTokens: shared(countExclusiveTokens),
 
   auditEvents: {
     kind: "kept",

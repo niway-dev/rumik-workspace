@@ -38,6 +38,7 @@ import { commitBody } from "./model/children";
 import { rebuildDocLinks, recordDocRevision } from "./model/docBodies";
 import { loadDoc } from "./model/docs";
 import type { ReadCtx, WriteCtx } from "./model/shared";
+import { isPurging } from "./lib/workspaceState";
 
 // Layer 7.4: the live-collaboration surface of a doc. Solo editing stays `bodies:saveBody` with a
 // `baseRev`; when two editors are present the doc enters a server-owned OT session
@@ -563,6 +564,7 @@ export const materializeOt = internalMutation({
     }
     const session = doc?.otSession;
     if (doc === null || session === undefined || session.epoch !== otEpoch) return null;
+    if (await isPurging(ctx.db, doc.workspaceId)) return null;
     const now = Date.now();
     // An archived doc takes no more live edits: this run is its last.
     const archived = doc.archivedAt !== undefined;

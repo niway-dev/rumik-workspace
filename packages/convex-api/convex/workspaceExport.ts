@@ -21,6 +21,7 @@ const PRIVATE_SCOPE_PREFIX = "user:";
 
 export const OMITTED_FIELDS: Partial<Record<TableNames, readonly string[]>> = {
   members: ["userId"],
+  workspaceQuotas: ["note"],
   docs: ["otSession"],
   invitations: ["tokenHash"],
   agentKeys: ["keyHash"],
@@ -81,11 +82,10 @@ export const exportPage = internalQuery({
   handler: async (ctx, args): Promise<{ lines: string[]; cursor: string; isDone: boolean }> => {
     const table = args.table as TableNames;
     const rule = ruleOf(table);
-    const options = { ...EXPORT_PAGE, cursor: args.cursor };
-    const result =
-      "rows" in rule
-        ? await rule.rows(ctx.db, args.workspaceId).paginate(options)
-        : await ctx.db.query(table).paginate(options);
+    if (!("rows" in rule)) return { lines: [], cursor: "", isDone: true };
+    const result = await rule
+      .rows(ctx.db, args.workspaceId)
+      .paginate({ ...EXPORT_PAGE, cursor: args.cursor });
     const lines: string[] = [];
     for (const row of result.page as unknown as ExportRow[]) {
       if (await isExported(ctx.db, rule.exported, args.workspaceId, row)) {
@@ -206,14 +206,77 @@ export const exportWorkspace = internalAction({
   },
 });
 
+type ExportFileRef = { exportId: string; createdAt: number };
+
+export const exportFilesPage = internalQuery({
+  args: {
+    workspaceId: v.string(),
+    exportId: v.optional(v.string()),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (
+    ctx,
+    { workspaceId, exportId, cursor },
+  ): Promise<{ files: ExportFileRef[]; cursor: string; isDone: boolean }> => {
+    const result = await ctx.db
+      .query("workspaceExportFiles")
+      .withIndex("by_ws_export", (q) => {
+        const ofWorkspace = q.eq("workspaceId", workspaceId);
+        return exportId === undefined ? ofWorkspace : ofWorkspace.eq("exportId", exportId);
+      })
+      .paginate({ numItems: BATCH_ROWS, cursor });
+    return {
+      files: result.page.map((file) => ({ exportId: file.exportId, createdAt: file.createdAt })),
+      cursor: result.continueCursor,
+      isDone: result.isDone,
+    };
+  },
+});
+
+async function findExportFiles(
+  ctx: ActionCtx,
+  workspaceId: string,
+  exportId?: string,
+): Promise<ExportFileRef[]> {
+  const files: ExportFileRef[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page: { files: ExportFileRef[]; cursor: string; isDone: boolean } = await ctx.runQuery(
+      internal.workspaceExport.exportFilesPage,
+      { workspaceId, cursor, ...(exportId === undefined ? {} : { exportId }) },
+    );
+    files.push(...page.files);
+    cursor = page.cursor;
+    if (page.isDone) return files;
+  }
+}
+
+export const listExports = internalAction({
+  args: { slug: v.string() },
+  handler: async (
+    ctx,
+    { slug },
+  ): Promise<{ exportId: string; files: number; createdAt: number }[]> => {
+    const { workspaceId } = await findExportable(ctx, slug, undefined);
+    const exports = new Map<string, { exportId: string; files: number; createdAt: number }>();
+    for (const { exportId, createdAt } of await findExportFiles(ctx, workspaceId)) {
+      const entry = exports.get(exportId) ?? { exportId, files: 0, createdAt };
+      entry.files += 1;
+      entry.createdAt = Math.min(entry.createdAt, createdAt);
+      exports.set(exportId, entry);
+    }
+    return [...exports.values()].sort((a, b) => a.createdAt - b.createdAt);
+  },
+});
+
 export const deleteExportBatch = internalMutation({
-  args: { workspaceId: v.string(), exportId: v.string(), dryRun: v.boolean() },
-  handler: async (ctx, { workspaceId, exportId, dryRun }): Promise<number> => {
+  args: { workspaceId: v.string(), exportId: v.string() },
+  handler: async (ctx, { workspaceId, exportId }): Promise<number> => {
     const files = await ctx.db
       .query("workspaceExportFiles")
       .withIndex("by_ws_export", (q) => q.eq("workspaceId", workspaceId).eq("exportId", exportId))
       .take(BATCH_ROWS);
-    if (!dryRun) for (const file of files) await deleteExportFile(ctx, file);
+    for (const file of files) await deleteExportFile(ctx, file);
     return files.length;
   },
 });
@@ -227,14 +290,17 @@ export const deleteExport = internalAction({
     const { workspaceId } = await findExportable(ctx, slug, confirmSlug);
     const dryRun = confirmSlug === undefined;
     let files = 0;
-    for (;;) {
-      const batch: number = await ctx.runMutation(internal.workspaceExport.deleteExportBatch, {
-        workspaceId,
-        exportId,
-        dryRun,
-      });
-      files += batch;
-      if (dryRun || batch < BATCH_ROWS) break;
+    if (dryRun) {
+      files = (await findExportFiles(ctx, workspaceId, exportId)).length;
+    } else {
+      for (;;) {
+        const batch: number = await ctx.runMutation(internal.workspaceExport.deleteExportBatch, {
+          workspaceId,
+          exportId,
+        });
+        files += batch;
+        if (batch < BATCH_ROWS) break;
+      }
     }
     if (files === 0) throw appError("NOT_FOUND", "Export not found");
     return { dryRun, files };

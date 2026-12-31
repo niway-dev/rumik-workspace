@@ -32,7 +32,7 @@ import {
 } from "./lib/guard";
 import { rootKindValidator } from "./lib/validators";
 import * as model from "./model/attachments";
-import { findActiveWorkspace } from "./lib/workspaceState";
+import { findActiveWorkspace, isPurging } from "./lib/workspaceState";
 
 // An issue upload names the team the issue is (or will be) filed in; a doc upload names none.
 const target = {
@@ -334,7 +334,7 @@ export const reconcileDoc = internalMutation({
       .query("docs")
       .withIndex("by_logical_id", (q) => q.eq("id", docId))
       .first();
-    if (doc === null) return null;
+    if (doc === null || (await isPurging(ctx.db, doc.workspaceId))) return null;
     const bodies = await ctx.db
       .query("bodies")
       .withIndex("by_root", (q) => q.eq("rootId", docId))

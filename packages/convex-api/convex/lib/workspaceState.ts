@@ -8,6 +8,17 @@ export function isWorkspaceActive(
   return workspace !== null && workspace.deletion === undefined;
 }
 
+export async function isPurging(
+  db: GenericDatabaseReader<DataModel>,
+  workspaceId: string,
+): Promise<boolean> {
+  const workspace = await db
+    .query("workspaces")
+    .withIndex("by_logical_id", (q) => q.eq("id", workspaceId))
+    .first();
+  return workspace?.deletion?.purgingAt !== undefined;
+}
+
 export async function findActiveWorkspace(
   db: GenericDatabaseReader<DataModel>,
   workspaceId: string,

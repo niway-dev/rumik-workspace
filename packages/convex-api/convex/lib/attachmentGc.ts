@@ -57,7 +57,14 @@ export async function deleteAttachmentRow(
   await ctx.db.delete(row._id);
   // The row is gone, so its bytes leave the workspace's counter (decision 9).
   await releaseStorage(ctx.db, row.workspaceId, row.size);
-  if (row.key !== undefined && storeOf(row) === "r2") return row.key;
+  const { key } = row;
+  if (key !== undefined && storeOf(row) === "r2") {
+    const holder = await ctx.db
+      .query("attachments")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .first();
+    return holder === null ? key : null;
+  }
   const storageId: Id<"_storage"> | undefined = row.storageId;
   if (storageId === undefined) return null;
   // The row is gone, so any row left for this file is another holder: keep the bytes then.
