@@ -215,6 +215,193 @@ describe("two-step sign-in", () => {
       expect((await elsewhere.post(path, { code: "000000" })).status).not.toBe(429);
     },
   );
+
+  it.each([
+    ["/two-factor/verify-totp", "totp"],
+    ["/two-factor/verify-backup-code", "backup"],
+  ])("does not record %s on an ageing session as turning two-step on", async (path, kind) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { t, owner, totpURI, backupCodes } = await enrolled();
+    vi.setSystemTime(Date.now() + 2 * DAY);
+    const before = await eventCount(t);
+    const code = kind === "totp" ? await totpFrom(totpURI) : backupCodes[0];
+    expect((await owner.post(path, { code })).status).toBe(200);
+    expect(await actionsSince(t, before)).toEqual(
+      kind === "totp" ? [] : ["account.recovery_code_used:success"],
+    );
+  });
+});
+
+const DAY = 24 * 60 * 60_000;
+const SIGNED_IN_CALLS = [
+  "/two-factor/get-totp-uri",
+  "/two-factor/disable",
+  "/two-factor/enable",
+  "/two-factor/generate-backup-codes",
+] as const;
+
+async function guessFromManyAddresses(jar: Map<string, string>, t: TestConvex, count: number) {
+  for (let attempt = 0; attempt < count; attempt += 1) {
+    const thief = browser(t, `203.0.113.${attempt + 1}`);
+    for (const [name, value] of jar) thief.jar.set(name, value);
+    const path = SIGNED_IN_CALLS[attempt % SIGNED_IN_CALLS.length]!;
+    expect((await thief.post(path, { password: "wrong-password" })).status).toBe(400);
+  }
+}
+
+describe("per-account limit on two-step calls from a signed-in session", () => {
+  it.each([...SIGNED_IN_CALLS, "/two-factor/verify-totp", "/two-factor/verify-backup-code"])(
+    "refuses %s after ten calls from other addresses",
+    async (path) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { t, owner } = await enrolled();
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      await guessFromManyAddresses(owner.jar, t, 10);
+      const elsewhere = browser(t, "203.0.113.200");
+      for (const [name, value] of owner.jar) elsewhere.jar.set(name, value);
+      const blocked = await elsewhere.post(path, { password: PASSWORD, code: "000000" });
+      expect(blocked.status).toBe(429);
+      expect(await blocked.json()).toMatchObject({ code: "RATE_LIMITED" });
+      expect(blocked.headers.get("retry-after")).toBeTruthy();
+    },
+  );
+
+  it("counts the desktop's header session in the same account bucket", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { t, owner } = await enrolled();
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    await guessFromManyAddresses(owner.jar, t, 10);
+    const desktop = await t.fetch("/api/auth/two-factor/get-totp-uri", {
+      method: "POST",
+      headers: {
+        origin: "tauri://localhost",
+        "content-type": "application/json",
+        "x-forwarded-for": "203.0.113.201",
+        "better-auth-cookie": [...owner.jar].map(([name, value]) => `; ${name}=${value}`).join(""),
+      },
+      body: JSON.stringify({ password: PASSWORD }),
+    });
+    expect(desktop.status).toBe(429);
+    expect(desktop.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
+  });
+
+  it("does not stop the person signing in with a code, or another account", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { t, log, email, owner, totpURI } = await enrolled();
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    await guessFromManyAddresses(owner.jar, t, 10);
+
+    const visitor = browser(t, "198.51.100.77");
+    await visitor.signIn(email);
+    expect(
+      (await visitor.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
+
+    await createVerifiedUser(t, log, "other@example.com");
+    const other = browser(t, "198.51.100.78");
+    await other.signIn("other@example.com");
+    expect((await other.post("/two-factor/enable", { password: PASSWORD })).status).toBe(200);
+  });
+
+  it("lets a caller without a session spend nothing from the account", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { t, owner } = await enrolled();
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    const [sessionCookie] = [...owner.jar.keys()].filter((name) => name.includes("session_token"));
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const stranger = browser(t, `203.0.113.${attempt + 1}`);
+      const token = decodeURIComponent(owner.jar.get(sessionCookie!)!).split(".")[0]!;
+      stranger.jar.set(sessionCookie!, `${token}.forged`);
+      expect((await stranger.post("/two-factor/get-totp-uri", { password: "x" })).status).toBe(401);
+    }
+    expect((await owner.post("/two-factor/get-totp-uri", { password: PASSWORD })).status).toBe(200);
+  });
+
+  it("leaves the sign-in lockout alone for a stranger who never gave the password", async () => {
+    const { t, email, totpURI } = await enrolled();
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const stranger = browser(t, `203.0.113.${attempt + 1}`);
+      const refused = await stranger.post("/two-factor/verify-totp", { code: "000000" });
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toMatchObject({ code: "INVALID_TWO_FACTOR_COOKIE" });
+    }
+    const visitor = browser(t, "198.51.100.77");
+    await visitor.signIn(email);
+    expect(
+      (await visitor.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
+  });
+});
+
+const NEW_SECRET = "n".repeat(32);
+const NEWER_SECRET = "m".repeat(32);
+
+describe("rotating the auth secret by adding a version", () => {
+  it("keeps codes, recovery codes and tokens working for accounts enrolled before", async () => {
+    const { t, email, totpURI, backupCodes } = await enrolled();
+    const before = browser(t);
+    await before.signIn(email);
+    await before.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) });
+    expect((await before.get("/convex/token")).status).toBe(200);
+
+    vi.stubEnv("BETTER_AUTH_SECRETS", `2:${NEW_SECRET}`);
+    expect(await before.session()).toBeNull();
+
+    const byCode = browser(t, "198.51.100.71");
+    await byCode.signIn(email);
+    expect(
+      (await byCode.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
+    expect((await byCode.get("/convex/token")).status).toBe(200);
+
+    const byRecovery = browser(t, "198.51.100.72");
+    await byRecovery.signIn(email);
+    expect(
+      (await byRecovery.post("/two-factor/verify-backup-code", { code: backupCodes[0] })).status,
+    ).toBe(200);
+  });
+
+  it("ends a pending sign-in and an unused verification link", async () => {
+    const { t, log, email, totpURI } = await enrolled();
+    const waiting = browser(t, "198.51.100.75");
+    await waiting.signIn(email);
+    const unverified = "unused-link@example.com";
+    await browser(t, "198.51.100.76").post("/sign-up/email", {
+      email: unverified,
+      password: PASSWORD,
+      name: "Unused Link",
+    });
+    const line = log.mock.calls
+      .map((call) => String(call[0]))
+      .findLast((entry) => entry.includes(`verification link for ${unverified}`));
+    const link = new URL(/https?:\/\/\S+verify-email\S+/.exec(line!)![0]);
+
+    vi.stubEnv("BETTER_AUTH_SECRETS", `2:${NEW_SECRET}`);
+    const code = await waiting.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) });
+    expect(code.status).toBe(401);
+    expect(await code.json()).toMatchObject({ code: "INVALID_TWO_FACTOR_COOKIE" });
+    await t.fetch(`${link.pathname}${link.search}`, { headers: { origin: ORIGIN } });
+    const signIn = await browser(t, "198.51.100.77").signIn(unverified);
+    expect(signIn.status).toBe(403);
+  });
+
+  it("keeps an enrolment made between two rotations", async () => {
+    const { t, email, owner } = await enrolled();
+    expect((await owner.post("/two-factor/disable", { password: PASSWORD })).status).toBe(200);
+    vi.stubEnv("BETTER_AUTH_SECRETS", `2:${NEW_SECRET}`);
+    const again = browser(t, "198.51.100.73");
+    await again.signIn(email);
+    const enable = await again.post("/two-factor/enable", { password: PASSWORD });
+    const { totpURI } = (await enable.json()) as { totpURI: string };
+    await again.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) });
+
+    vi.stubEnv("BETTER_AUTH_SECRETS", `3:${NEWER_SECRET},2:${NEW_SECRET}`);
+    const visitor = browser(t, "198.51.100.74");
+    await visitor.signIn(email);
+    expect(
+      (await visitor.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
+  });
 });
 
 const TRUST_COOKIE = "trust_device";
@@ -318,7 +505,9 @@ describe("two-step settings of a signed-in account", () => {
   ];
 
   it.each(PASSWORD_PATHS)("limits the password check of %s in one shared bucket", async (path) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const { t, email, backupCodes } = await enrolled();
+    vi.setSystemTime(Date.now() + 5 * 60_000);
     const holder = browser(t, "198.51.100.60");
     await holder.signIn(email);
     await holder.post("/two-factor/verify-backup-code", { code: backupCodes[0] });

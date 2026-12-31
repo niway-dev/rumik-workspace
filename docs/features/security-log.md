@@ -48,7 +48,9 @@ with load more; plain members, agents and other workspaces' admins are refused.
   a readable Location and no `error=`), never from the token payload alone.
 - Two-step sign-in adds `account.two_factor_enabled`, `account.two_factor_disabled`,
   `account.two_factor_failed`, `account.recovery_codes_regenerated` and
-  `account.recovery_code_used`. A sign-in that needs a code writes `account.signed_in` only when
+  `account.recovery_code_used`. `account.two_factor_enabled` is written only for an account that
+  did not have two-step sign-in yet: a code check from a session old enough to be refreshed also
+  hands out a new session, and that is not an enrolment. A sign-in that needs a code writes `account.signed_in` only when
   the code is accepted. The server ignores `disableSession` on the code checks, so no recovery code
   is used up without its event (see [auth](auth.md#how-it-works)). A wrong code is `failure`, a code refused because the account is locked is
   `denied`, and both name the account of the pending sign-in. A code sent with an expired attempt,

@@ -4,8 +4,8 @@ import { internalMutation } from "./_generated/server";
 import { AUTH_BUCKET_RETENTION_MS, AUTH_IP_BUCKET_NAMES, rateLimit } from "./lib/rateLimits";
 
 /**
- * Takes one token from an address-keyed auth bucket or an operator limit bucket for one client. An
- * address key is already a hash. Returns whether the call may go on and, when not, how long to
+ * Takes one token from an address-keyed auth bucket, the account-keyed two-step bucket or an operator
+ * limit bucket. An address key is already a hash. Returns whether the call may go on and, when not, how long to
  * wait. `rateLimits` is `serverOnly`, which an internal mutation's raw `db` can write.
  */
 export const consume = internalMutation({
@@ -17,6 +17,7 @@ export const consume = internalMutation({
       v.literal("authSignInEmail"),
       v.literal("authTwoFactor"),
       v.literal("authTwoFactorPassword"),
+      v.literal("authTwoFactorAccount"),
       v.literal("opsCalls"),
       v.literal("opsAuthFailures"),
     ),

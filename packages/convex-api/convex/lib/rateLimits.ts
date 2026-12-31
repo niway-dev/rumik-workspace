@@ -47,6 +47,8 @@ export const AUTH_IP_BUCKET_NAMES = [
  * Sign-up 5 per 10 minutes, the two email-sending routes 3 per 10 minutes, email sign-in 10 per 5
  * minutes, the two second-step code routes share 10 per 5 minutes, and the four two-step settings
  * routes that check the password share another 10 per 5 minutes.
+ * `authTwoFactorAccount`: one bucket per user (pass the Better Auth user id as `key`) shared by the
+ * two-step routes when the caller is signed in, 10 per 5 minutes, whatever the address.
  * `authCallbackFailures`: one bucket per client address (hashed) for failed OAuth callback audit
  * writes, 5 per 10 minutes.
  * `opsCalls` and `opsAuthFailures`: the operator API call bucket (120 per minute, one key) and
@@ -68,6 +70,7 @@ export const RATE_LIMIT_CONFIGS = {
   authSignInEmail: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authTwoFactor: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authTwoFactorPassword: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
+  authTwoFactorAccount: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authCallbackFailures: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 5 },
   opsCalls: { kind: "token bucket", rate: 120, period: MINUTE, capacity: 120 },
   opsAuthFailures: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },

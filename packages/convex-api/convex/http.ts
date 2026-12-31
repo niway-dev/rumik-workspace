@@ -6,7 +6,7 @@ import { FILE_ROUTES, fileRoute } from "./lib/fileRoutes";
 import { OPS_ROUTES, opsRoute } from "./lib/opsRoutes";
 import { PUBLIC_META_ROUTES, publicMetaRoute } from "./lib/wellKnownRoutes";
 import { registerAuthRateLimits } from "./lib/authRateLimit";
-import { authComponent, createAuth } from "./auth";
+import { authComponent, createAuth, signedInUserId } from "./auth";
 
 const http = httpRouter();
 
@@ -20,7 +20,11 @@ authComponent.registerRoutes(http, createAuth, { cors: true });
 // `createAuth` only reads its context once a request runs, as `registerRoutes` itself relies on.
 const staticTrustedOrigins = createAuth({} as Parameters<typeof createAuth>[0]).options
   .trustedOrigins;
-registerAuthRateLimits(http, Array.isArray(staticTrustedOrigins) ? staticTrustedOrigins : []);
+registerAuthRateLimits(
+  http,
+  Array.isArray(staticTrustedOrigins) ? staticTrustedOrigins : [],
+  signedInUserId,
+);
 
 // The agent API: `POST /agent/v1/<name>`, one entry per route in `AGENT_ROUTES`. No CORS, and no
 // platform auth: the bearer is an `rmk_` key, resolved by the internal handler.

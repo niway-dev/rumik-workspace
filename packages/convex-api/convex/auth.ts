@@ -183,6 +183,14 @@ export const createAuth = (
   });
 };
 
+export async function signedInUserId(ctx: unknown, headers: Headers): Promise<string | null> {
+  const found = await createAuth(ctx as GenericCtx<DataModel>).api.getSession({
+    headers: new Headers(headers),
+    query: { disableCookieCache: true, disableRefresh: true },
+  });
+  return found?.user.id ?? null;
+}
+
 export const getCurrentUser = query({
   args: {},
   handler: (ctx) => authComponent.safeGetAuthUser(ctx),

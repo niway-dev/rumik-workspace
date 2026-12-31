@@ -37,7 +37,7 @@ type AuthHookCtx = {
   context: {
     secret?: string;
     createAuthCookie?(name: string): { name: string };
-    session?: { user?: { id?: string } } | null;
+    session?: { user?: { id?: string; twoFactorEnabled?: boolean | null } } | null;
     returned?: unknown;
     responseHeaders?: Headers;
     newSession?: { user?: { id?: string } } | null;
@@ -182,7 +182,8 @@ async function twoFactorEvents(ctx: AuthHookCtx, path: string): Promise<TwoFacto
     if (path === BACKUP_CODE_PATH) {
       events.push({ action: "account.recovery_code_used", outcome: "success", userId });
     }
-    if (newSessionId !== null) {
+    // A refreshed session is not an enrolment: docs/features/security-log.md.
+    if (newSessionId !== null && ctx.context.session?.user?.twoFactorEnabled !== true) {
       const action = signedInId === null ? "account.signed_in" : "account.two_factor_enabled";
       events.push({ action, outcome: "success", userId });
     }
