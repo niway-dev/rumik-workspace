@@ -22,6 +22,7 @@ const BUCKET_OWNERS: Record<keyof typeof RATE_LIMIT_CONFIGS, BucketOwner> = {
   authSignInEmail: "notOfAWorkspace",
   authTwoFactor: "notOfAWorkspace",
   authTwoFactorPassword: "notOfAWorkspace",
+  authTwoFactorAccount: "notOfAWorkspace",
   authCallbackFailures: "notOfAWorkspace",
   opsCalls: "notOfAWorkspace",
   opsAuthFailures: "notOfAWorkspace",
