@@ -60,8 +60,8 @@ rumik skill install
 
 ```bash
 rumik issues list --team CORE --status-category unstarted
-rumik issues start CORE-11              # claims lease + saves .rumik/sessions/CORE-11.json
-rumik issues get CORE-11 --comments     # prints issue & comments as Markdown
+rumik issues start CORE-11              # claims lease, saves .rumik/sessions/CORE-11.json, prints issue & comments
+rumik issues get CORE-11 --comments     # the same content without claiming it
 rumik issues diff CORE-11               # shows teammate edits since you started
 rumik issues history CORE-11            # chronological activity log
 rumik issues update CORE-11 --status "In Review" --body-file description.md

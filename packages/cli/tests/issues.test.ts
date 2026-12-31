@@ -154,6 +154,15 @@ describe("issues get", () => {
     expect(r.out).not.toContain('"type":"doc"');
   });
 
+  it("says No comments when every comment was deleted", async () => {
+    const env = makeEnv();
+    env.server.humanComment("CORE-11", "Gone.");
+    env.server.issues.get("CORE-11")!.comments[0]!.deletedAt = env.server.now;
+    const r = await env.rumik(["issues", "get", "CORE-11", "--comments"]);
+    expect(r.out).toContain("No comments.");
+    expect(r.out).not.toContain("Gone.");
+  });
+
   it("--md prints only the Markdown", async () => {
     const env = makeEnv();
     const r = await env.rumik(["issues", "get", "CORE-11", "--md"]);
@@ -442,6 +451,60 @@ describe("issues start and snapshots", () => {
     expect(r.err).toContain("scope");
     expect(() => statSync(snapshotPath(env))).toThrow();
   });
+
+  it("prints the issue's content, so no second command is needed to read it", async () => {
+    const env = makeEnv();
+    env.server.humanComment("CORE-11", "Seen in prod too.");
+    const r = await env.rumik(["issues", "start", "CORE-11"]);
+    expect(r.code).toBe(0);
+    expect(r.out.indexOf("CORE-11  Fix login")).toBeGreaterThan(r.out.indexOf("Snapshot: "));
+    expect(r.out.indexOf("Users cannot log in.")).toBeGreaterThan(r.out.indexOf("CORE-11  Fix"));
+    expect(r.out).toMatch(/\nComments\n- member member-bob, .+\n {2}Seen in prod too\./);
+    expect(r.out.match(/core-11-fix-login/g)).toHaveLength(1);
+  });
+
+  it("--json carries the description and comments in the shape of issues get", async () => {
+    const env = makeEnv();
+    env.server.humanComment("CORE-11", "Seen in prod too.");
+    const started = await env.rumik(["issues", "start", "CORE-11", "--json"]);
+    const got = await env.rumik(["issues", "get", "CORE-11", "--comments", "--json"]);
+    expect(started.json.description).toEqual({ markdown: "Users cannot log in.\n", bodyRev: 1 });
+    expect(started.json.description).toEqual(got.json.description);
+    expect(started.json.comments).toHaveLength(1);
+    expect(started.json.comments).toEqual(got.json.comments);
+  });
+
+  it("without the read scope starts the issue and says the content was not read", async () => {
+    const server = new FakeServer();
+    server.scopes = ["publish", "lease"];
+    server.humanComment("CORE-11", "Seen in prod too.");
+    const env = makeEnv({ server });
+    const r = await env.rumik(["issues", "start", "CORE-11"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Started CORE-11");
+    expect(r.out).toContain("Lease until ");
+    expect(r.out).toContain("CORE-11  Fix login");
+    expect(r.out).toContain("(description and comments not read: the key has no read scope)");
+    expect(r.out).not.toContain("(no description)");
+    expect(r.out).not.toContain("No comments.");
+    expect(r.out).not.toContain("body rev");
+    await env.rumik(["leases", "release", "CORE-11"]);
+    const json = await env.rumik(["issues", "start", "CORE-11", "--json"]);
+    expect(json.json.lease.expiresAt).toBeGreaterThan(0);
+    expect(json.json).not.toHaveProperty("description");
+    expect(json.json).not.toHaveProperty("comments");
+  });
+
+  it("sends one request each to claim, identify, read the issue and read its comments", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    expect(env.server.calledRoutes()).toEqual([
+      "issues.start",
+      "agent.whoami",
+      "issues.get",
+      "comments.list",
+    ]);
+  });
 });
 
 describe("issues next", () => {
@@ -564,6 +627,68 @@ describe("issues next", () => {
     expect(r2.json.issue.key).toBe(secondKey);
     expect(r2.json.issue.key).not.toBe(firstKey);
     expect(statSync(snapshotPath(env, secondKey)).isFile()).toBe(true);
+  });
+
+  it("with --start prints the description and the comments with no extra request", async () => {
+    const env = makeEnv();
+    const key = env.server.addIssue({ title: "First up", priority: 1, description: "Do **it**." });
+    env.server.humanComment(key, "Mind the edge case.");
+    const args = ["issues", "next", "--team", "CORE", "--status", "Todo", "--start"];
+    const r = await env.rumik(args);
+    expect(r.code).toBe(0);
+    expect(r.out.indexOf(`${key}  First up`)).toBeGreaterThan(r.out.indexOf("Snapshot: "));
+    expect(r.out).toContain("Do **it**.");
+    expect(r.out).toContain("  Mind the edge case.");
+    expect(env.server.calledRoutes()).toEqual([
+      "agent.whoami",
+      "agent.whoami",
+      "issues.list",
+      "issues.start",
+      "issues.get",
+      "comments.list",
+    ]);
+  });
+
+  it("with --start --json carries the description and comments, null and [] when empty", async () => {
+    const env = makeEnv();
+    const full = env.server.addIssue({ title: "Full", priority: 1, description: "Do it." });
+    env.server.humanComment(full, "Mind the edge case.");
+    env.server.addIssue({ title: "Bare", priority: 2 });
+    const args = ["issues", "next", "--team", "CORE", "--status", "Todo", "--start"];
+    const first = await env.rumik([...args, "--json"]);
+    expect(first.json.description).toEqual({ markdown: "Do it.\n", bodyRev: 1 });
+    expect(first.json.comments.map((c: { body: string }) => c.body)).toEqual([
+      "Mind the edge case.",
+    ]);
+    const second = await env.rumik([...args, "--json"]);
+    expect(second.json.issue.title).toBe("Bare");
+    expect(second.json.description).toBeNull();
+    expect(second.json.comments).toEqual([]);
+  });
+
+  it("with --start says so when the issue has no description and no comments", async () => {
+    const env = makeEnv();
+    env.server.addIssue({ title: "Bare", priority: 1 });
+    const args = ["issues", "next", "--team", "CORE", "--status", "Todo", "--start"];
+    const r = await env.rumik(args);
+    expect(r.out).toContain("(no description)");
+    expect(r.out).toContain("No comments.");
+  });
+
+  it("with --start never says the issue is empty when the read is refused", async () => {
+    const env = makeEnv();
+    env.server.failOnce.set(
+      "issues.get",
+      new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "No.", data: {} } }), {
+        status: 403,
+      }),
+    );
+    const args = ["issues", "next", "--team", "CORE", "--status", "Todo", "--start"];
+    const r = await env.rumik(args);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Lease until ");
+    expect(r.out).toContain("(description and comments not read");
+    expect(r.out).not.toContain("(no description)");
   });
 
   it.each(["leased", "status", "archived"])(
