@@ -1,5 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { appendOperationWith, type Access } from "../lib/guard";
 import { canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
@@ -91,6 +92,20 @@ export async function grantToTeam(
       entityId: current.id,
       patch: { role: input.role },
     });
+    await writeAuditEvent(ctx.sys.db, {
+      workspaceId: access.workspaceId,
+      action: "doc_grant.shared",
+      ...auditActorOf(access),
+      target: { kind: "doc_grant", id: current.id },
+      outcome: "success",
+      metadata: {
+        docId: doc.id,
+        granteeTeamId: input.granteeTeamId,
+        grantRoleBefore: current.role,
+        grantRoleAfter: input.role,
+        scopeKeys: [doc.scopeKey, scope],
+      },
+    });
     return { grantId: current.id, rev };
   }
   if (active.length >= MAX_ACTIVE_GRANTS_PER_DOC) {
@@ -141,6 +156,19 @@ export async function grantToTeam(
         ...(doc.icon === undefined ? { docIcon: null } : {}),
       },
     });
+    await writeAuditEvent(ctx.sys.db, {
+      workspaceId: access.workspaceId,
+      action: "doc_grant.shared",
+      ...auditActorOf(access),
+      target: { kind: "doc_grant", id: current.id },
+      outcome: "success",
+      metadata: {
+        docId: doc.id,
+        granteeTeamId: input.granteeTeamId,
+        grantRoleAfter: input.role,
+        scopeKeys: [doc.scopeKey, scope],
+      },
+    });
     return { grantId: current.id, rev };
   }
 
@@ -182,6 +210,19 @@ export async function grantToTeam(
     entityId: row.id,
     patch: row,
   });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "doc_grant.shared",
+    ...auditActorOf(access),
+    target: { kind: "doc_grant", id: row.id },
+    outcome: "success",
+    metadata: {
+      docId: doc.id,
+      granteeTeamId: input.granteeTeamId,
+      grantRoleAfter: input.role,
+      scopeKeys: [doc.scopeKey, scope],
+    },
+  });
   return { grantId: row.id, rev: 1 };
 }
 
@@ -199,8 +240,27 @@ export async function revokeDocGrant(
   if (!canWrite(access, doc.scopeKey)) {
     throw appError("FORBIDDEN", "No write access to the document's scope");
   }
+  const active = (await ctx.sys.docGrantRows(doc.id)).find(
+    (row) => row.granteeTeamId === input.granteeTeamId && row.archivedAt === undefined,
+  );
   const revoked = await ctx.sys.revokeDocGrants(doc.id, input.granteeTeamId);
-  if (revoked > 0) await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+  if (revoked > 0) {
+    await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+    await writeAuditEvent(ctx.sys.db, {
+      workspaceId: access.workspaceId,
+      action: "doc_grant.revoked",
+      ...auditActorOf(access),
+      target: { kind: "doc_grant", id: active?.id ?? doc.id },
+      outcome: "success",
+      metadata: {
+        docId: doc.id,
+        granteeTeamId: input.granteeTeamId,
+        count: revoked,
+        ...(active === undefined ? {} : { grantRoleBefore: active.role }),
+        scopeKeys: [doc.scopeKey, `team:${input.granteeTeamId}`],
+      },
+    });
+  }
   return { revoked };
 }
 

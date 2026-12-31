@@ -2,6 +2,7 @@ import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
@@ -121,6 +122,14 @@ export async function createWorkspace(
     key: teamKey,
     leadMemberId: memberId,
   });
+  await writeAuditEvent(ctx.db, {
+    workspaceId,
+    action: "workspace.created",
+    actor,
+    target: { kind: "workspace", id: workspaceId },
+    outcome: "success",
+    metadata: { scopeKeys: ["ws"] },
+  });
 
   return { workspaceId, slug };
 }
@@ -188,7 +197,10 @@ export async function getWorkspace(ctx: { db: GenericDatabaseReader<DataModel> }
 export async function updateWorkspace(
   ctx: {
     db: GenericDatabaseWriter<DataModel>;
-    sys: { appendOperation: (op: Parameters<typeof appendOperationWith>[3]) => Promise<unknown> };
+    sys: {
+      db: GenericDatabaseWriter<DataModel>;
+      appendOperation: (op: Parameters<typeof appendOperationWith>[3]) => Promise<unknown>;
+    };
   },
   access: Access,
   input: {
@@ -248,6 +260,14 @@ export async function updateWorkspace(
     entityKind: "workspace",
     entityId: workspace.id,
     patch,
+  });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "workspace.settings_updated",
+    ...auditActorOf(access),
+    target: { kind: "workspace", id: workspace.id },
+    outcome: "success",
+    metadata: { count: Object.keys(patch).length, scopeKeys: ["ws"] },
   });
   return null;
 }

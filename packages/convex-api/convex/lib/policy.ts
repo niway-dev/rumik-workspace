@@ -631,6 +631,7 @@ export const policy: Policy = {
   workspaceQuotas: { mode: "serverOnly" },
   workspaceStorage: { mode: "serverOnly" },
   signupAllowlist: { mode: "serverOnly" },
+  auditEvents: { mode: "serverOnly" },
 };
 
 type ChildRow = { workspaceId: string; rootKind: "issue" | "doc"; rootId: string };

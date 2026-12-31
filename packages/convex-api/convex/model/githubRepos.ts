@@ -3,6 +3,7 @@ import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import { internal } from "../_generated/api";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { ensureDefaultRules } from "../lib/githubDefaultRules";
 import { liveInstallations } from "../lib/githubInstallations";
 import { rateLimit } from "../lib/rateLimits";
@@ -190,6 +191,18 @@ export async function linkRepo(
     teamId: team.id,
     actor: access.actor,
   });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "github.repo_linked",
+    ...auditActorOf(access),
+    target: { kind: "repo_link", id },
+    outcome: "success",
+    metadata: {
+      teamId: team.id,
+      repoLinkId: id,
+      repoExternalId: cached.repoExternalId,
+    },
+  });
   return { repoLinkId: id };
 }
 
@@ -215,6 +228,18 @@ export async function unlinkRepo(
   }
   requireTeamManager(access, link.teamId);
   await ctx.db.patch(link._id, { archivedAt: Date.now(), updatedAt: Date.now() });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "github.repo_unlinked",
+    ...auditActorOf(access),
+    target: { kind: "repo_link", id: link.id },
+    outcome: "success",
+    metadata: {
+      teamId: link.teamId,
+      repoLinkId: link.id,
+      repoExternalId: link.repoExternalId,
+    },
+  });
   return null;
 }
 

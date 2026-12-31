@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { DataModel, Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { appError } from "./lib/errors";
+import { writeAuditEvent } from "./lib/auditLog";
 import {
   MAX_ALLOWLIST_BATCH_LABEL_LENGTH,
   MAX_ALLOWLIST_NOTE_LENGTH,
@@ -109,6 +110,7 @@ export const approveEmails = internalMutation({
     const note = cleanOptionalText(args.note, MAX_ALLOWLIST_NOTE_LENGTH, "note");
     const now = Date.now();
     const results: ApproveResult[] = [];
+    let changedCount = 0;
     for (const emailNormalized of normalized) {
       const entry = await entryFor(ctx.db, emailNormalized);
       if (entry === null) {
@@ -121,6 +123,7 @@ export const approveEmails = internalMutation({
           updatedAt: now,
         });
         results.push({ emailNormalized, state: "created", redeemedAt: null });
+        changedCount += 1;
         continue;
       }
       const wasApproved = entry.status === "approved";
@@ -140,10 +143,20 @@ export const approveEmails = internalMutation({
           updatedAt: now,
         });
       }
+      if (changed) changedCount += 1;
       results.push({
         emailNormalized,
         state: !wasApproved ? "reapproved" : changed ? "updated" : "already_approved",
         redeemedAt: entry.redeemedAt ?? null,
+      });
+    }
+    if (changedCount > 0) {
+      await writeAuditEvent(ctx.db, {
+        action: "operator.allowlist_approved",
+        actor: { kind: "operator", id: "unknown" },
+        target: { kind: "allowlist", id: "allowlist" },
+        outcome: "success",
+        metadata: { count: changedCount },
       });
     }
     return { results };
@@ -181,6 +194,13 @@ export const revokeEmail = internalMutation({
         updatedAt: now,
         ...(note === undefined ? {} : { note }),
       });
+      await writeAuditEvent(ctx.db, {
+        action: "operator.allowlist_revoked",
+        actor: { kind: "operator", id: "unknown" },
+        target: { kind: "allowlist", id: "allowlist" },
+        outcome: "success",
+        metadata: { count: 1 },
+      });
     }
     return { emailNormalized, status: "revoked", alreadyRedeemed: entry.redeemedAt !== undefined };
   },
@@ -214,98 +234,127 @@ export type AllowlistStatusEntry = {
  * issue and doc numbers were allocated, and the effective trial limits. It never reads or returns
  * an issue, doc, comment or attachment, nor a title, name or body of one.
  */
-export const getAllowlistStatus = internalQuery({
-  args: {
-    emails: v.optional(v.array(v.string())),
-    status: v.optional(v.union(v.literal("approved"), v.literal("revoked"))),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args): Promise<{ entries: AllowlistStatusEntry[] }> => {
-    const limit = Math.min(
-      Math.max(Math.trunc(args.limit ?? DEFAULT_STATUS_LIMIT), 1),
-      MAX_STATUS_LIMIT,
-    );
-    let rows: Doc<"signupAllowlist">[];
-    if (args.emails !== undefined) {
-      if (args.emails.length > MAX_STATUS_LIMIT) {
-        throw appError("VALIDATION", `emails holds at most ${MAX_STATUS_LIMIT} addresses`, {
-          field: "emails",
-        });
-      }
-      rows = [];
-      const seen = new Set<string>();
-      for (const raw of args.emails) {
-        const email = normalizeAllowlistEmail(raw);
-        if (email === null || seen.has(email)) continue;
-        seen.add(email);
-        const row = await entryFor(ctx.db, email);
-        if (row !== null && (args.status === undefined || row.status === args.status)) {
-          rows.push(row);
-        }
-      }
-      rows = rows.slice(0, limit);
-    } else if (args.status !== undefined) {
-      const status = args.status;
-      rows = await ctx.db
-        .query("signupAllowlist")
-        .withIndex("by_status_updated", (q) => q.eq("status", status))
-        .order("desc")
-        .take(limit);
-    } else {
-      rows = await ctx.db.query("signupAllowlist").order("desc").take(limit);
-    }
+export type AllowlistStatusArgs = {
+  emails?: string[];
+  status?: "approved" | "revoked";
+  limit?: number;
+};
 
-    const entries: AllowlistStatusEntry[] = [];
-    for (const row of rows) {
-      const workspaces: WorkspaceActivation[] = [];
-      if (row.redeemedAt !== undefined) {
-        const memberships = await ctx.db
-          .query("members")
-          .withIndex("by_email", (q) => q.eq("email", row.emailNormalized))
-          .take(MAX_WORKSPACES_PER_ENTRY);
-        for (const member of memberships) {
-          const workspace = await ctx.db
-            .query("workspaces")
-            .withIndex("by_logical_id", (q) => q.eq("id", member.workspaceId))
-            .first();
-          if (workspace === null) continue;
-          const active = await ctx.db
-            .query("members")
-            .withIndex("by_ws_status", (q) =>
-              q.eq("workspaceId", member.workspaceId).eq("status", "active"),
-            )
-            .take(MAX_MEMBER_COUNT);
-          const issues = await ctx.db
-            .query("issueCounters")
-            .withIndex("by_ws", (q) => q.eq("workspaceId", member.workspaceId))
-            .first();
-          const docs = await ctx.db
-            .query("docCounters")
-            .withIndex("by_ws", (q) => q.eq("workspaceId", member.workspaceId))
-            .first();
-          workspaces.push({
-            workspaceId: member.workspaceId,
-            slug: workspace.slug,
-            role: member.role,
-            memberStatus: member.status,
-            activeMembers: active.length,
-            issuesAllocated: issues === null ? 0 : issues.next - 1,
-            docsAllocated: docs === null ? 0 : docs.next - 1,
-            limits: await effectiveWorkspaceTrialLimits(ctx.db, member.workspaceId),
-          });
-        }
-      }
-      entries.push({
-        emailNormalized: row.emailNormalized,
-        status: row.status,
-        batchLabel: row.batchLabel ?? null,
-        note: row.note ?? null,
-        approvedAt: row.approvedAt,
-        revokedAt: row.revokedAt ?? null,
-        redeemedAt: row.redeemedAt ?? null,
-        workspaces,
+async function allowlistStatus(
+  db: GenericDatabaseReader<DataModel>,
+  args: AllowlistStatusArgs,
+): Promise<{ entries: AllowlistStatusEntry[] }> {
+  const limit = Math.min(
+    Math.max(Math.trunc(args.limit ?? DEFAULT_STATUS_LIMIT), 1),
+    MAX_STATUS_LIMIT,
+  );
+  let rows: Doc<"signupAllowlist">[];
+  if (args.emails !== undefined) {
+    if (args.emails.length > MAX_STATUS_LIMIT) {
+      throw appError("VALIDATION", `emails holds at most ${MAX_STATUS_LIMIT} addresses`, {
+        field: "emails",
       });
     }
-    return { entries };
+    rows = [];
+    const seen = new Set<string>();
+    for (const raw of args.emails) {
+      const email = normalizeAllowlistEmail(raw);
+      if (email === null || seen.has(email)) continue;
+      seen.add(email);
+      const row = await entryFor(db, email);
+      if (row !== null && (args.status === undefined || row.status === args.status)) {
+        rows.push(row);
+      }
+    }
+    rows = rows.slice(0, limit);
+  } else if (args.status !== undefined) {
+    const status = args.status;
+    rows = await db
+      .query("signupAllowlist")
+      .withIndex("by_status_updated", (q) => q.eq("status", status))
+      .order("desc")
+      .take(limit);
+  } else {
+    rows = await db.query("signupAllowlist").order("desc").take(limit);
+  }
+
+  const entries: AllowlistStatusEntry[] = [];
+  for (const row of rows) {
+    const workspaces: WorkspaceActivation[] = [];
+    if (row.redeemedAt !== undefined) {
+      const memberships = await db
+        .query("members")
+        .withIndex("by_email", (q) => q.eq("email", row.emailNormalized))
+        .take(MAX_WORKSPACES_PER_ENTRY);
+      for (const member of memberships) {
+        const workspace = await db
+          .query("workspaces")
+          .withIndex("by_logical_id", (q) => q.eq("id", member.workspaceId))
+          .first();
+        if (workspace === null) continue;
+        const active = await db
+          .query("members")
+          .withIndex("by_ws_status", (q) =>
+            q.eq("workspaceId", member.workspaceId).eq("status", "active"),
+          )
+          .take(MAX_MEMBER_COUNT);
+        const issues = await db
+          .query("issueCounters")
+          .withIndex("by_ws", (q) => q.eq("workspaceId", member.workspaceId))
+          .first();
+        const docs = await db
+          .query("docCounters")
+          .withIndex("by_ws", (q) => q.eq("workspaceId", member.workspaceId))
+          .first();
+        workspaces.push({
+          workspaceId: member.workspaceId,
+          slug: workspace.slug,
+          role: member.role,
+          memberStatus: member.status,
+          activeMembers: active.length,
+          issuesAllocated: issues === null ? 0 : issues.next - 1,
+          docsAllocated: docs === null ? 0 : docs.next - 1,
+          limits: await effectiveWorkspaceTrialLimits(db, member.workspaceId),
+        });
+      }
+    }
+    entries.push({
+      emailNormalized: row.emailNormalized,
+      status: row.status,
+      batchLabel: row.batchLabel ?? null,
+      note: row.note ?? null,
+      approvedAt: row.approvedAt,
+      revokedAt: row.revokedAt ?? null,
+      redeemedAt: row.redeemedAt ?? null,
+      workspaces,
+    });
+  }
+  return { entries };
+}
+
+const statusArgs = {
+  emails: v.optional(v.array(v.string())),
+  status: v.optional(v.union(v.literal("approved"), v.literal("revoked"))),
+  limit: v.optional(v.number()),
+};
+
+export const getAllowlistStatus = internalQuery({
+  args: statusArgs,
+  handler: async (ctx, args): Promise<{ entries: AllowlistStatusEntry[] }> =>
+    await allowlistStatus(ctx.db, args),
+});
+
+export const readAllowlistStatus = internalMutation({
+  args: statusArgs,
+  handler: async (ctx, args): Promise<{ entries: AllowlistStatusEntry[] }> => {
+    const result = await allowlistStatus(ctx.db, args);
+    await writeAuditEvent(ctx.db, {
+      action: "operator.allowlist_status_read",
+      actor: { kind: "operator", id: "unknown" },
+      target: { kind: "allowlist", id: "allowlist" },
+      outcome: "success",
+      metadata: { count: result.entries.length },
+    });
+    return result;
   },
 });

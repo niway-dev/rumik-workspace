@@ -29,6 +29,7 @@ describe("panelTargetOfPath", () => {
     expect(target("/w/acme/settings/members")).toEqual({ kind: "members" });
     expect(target("/w/acme/settings/integrations")).toEqual({ kind: "integrations" });
     expect(target("/w/acme/settings/usage")).toEqual({ kind: "usage" });
+    expect(target("/w/acme/settings/security-log")).toEqual({ kind: "security-log" });
   });
 
   it("maps a team's routes to that team", () => {

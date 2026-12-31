@@ -230,6 +230,7 @@ export function placeOfPanelTarget(
     case "members":
     case "integrations":
     case "usage":
+    case "security-log":
       return null;
   }
 }

@@ -2,6 +2,7 @@ import { newLogicalId } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import type { Access, AppendOperationInput } from "../lib/guard";
 import { requireMemberActor, requireTeamManager } from "./access";
 import { bumpMember, findTeamMember, loadTeam, writeTeamMember } from "./teams";
@@ -194,6 +195,14 @@ export async function decideJoinRequest(
     status: input.approve ? "approved" : "declined",
     decidedBy: access.member.id,
     decidedAt: Date.now(),
+  });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: input.approve ? "join_request.approved" : "join_request.declined",
+    ...auditActorOf(access),
+    target: { kind: "join_request", id: request.id },
+    outcome: "success",
+    metadata: { teamId: team.id, memberId: request.memberId },
   });
   return null;
 }

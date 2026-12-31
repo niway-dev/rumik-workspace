@@ -176,8 +176,8 @@ export const OPS_ROUTES: readonly OpsRouteDef[] = [
       if (limit !== undefined && typeof limit !== "number") {
         throw fail("limit must be a number.", "limit");
       }
-      return ctx.runQuery(
-        internal.signupAllowlist.getAllowlistStatus,
+      return ctx.runMutation(
+        internal.signupAllowlist.readAllowlistStatus,
         compact({
           emails: emailList(body, "emails", MAX_STATUS_LIMIT, false),
           status: status as "approved" | "revoked" | undefined,

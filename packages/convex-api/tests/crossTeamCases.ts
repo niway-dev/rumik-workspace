@@ -473,28 +473,29 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
     allowed: withFormer(
       everyMember({
         reason: "Any active member creates their own agent (docs/features/agents.md)",
-        writes: ["agents", "operations", "scopeSequences"],
+        writes: ["agents", "auditEvents", "operations", "scopeSequences"],
       }),
-      keptOwn("an agent", ["agents", ...OPS]),
+      keptOwn("an agent", ["agents", "auditEvents", ...OPS]),
     ),
   },
   "agents:archiveAgent": {
     as: "alice",
     args: async (w) => ({ ...ws(w), agentId: await rows.agent(w) }),
-    allowed: keptOwn("their agent", ["agents", "agentKeys", ...OPS]),
+    allowed: keptOwn("their agent", ["agents", "agentKeys", "auditEvents", ...OPS]),
   },
   "agents:mintAgentKey": {
     as: "alice",
     args: async (w) => ({ ...ws(w), agentId: await rows.agent(w), scopes: ["read", "publish"] }),
     allowed: keptOwn("a key of their agent, which reaches what they reach now", [
       "agentKeys",
+      "auditEvents",
       ...OPS,
     ]),
   },
   "agents:revokeAgentKey": {
     as: "alice",
     args: async (w) => ({ ...ws(w), ...(await rows.agentKey(w)) }),
-    allowed: keptOwn("a key of their agent", ["agentKeys", ...OPS]),
+    allowed: keptOwn("a key of their agent", ["agentKeys", "auditEvents", ...OPS]),
   },
 
   "attachments:generateUploadUrl": {
@@ -1099,6 +1100,7 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
     args: (w) => ({ ...ws(w), name: "Team C", key: "TMC" }),
     allowed: smugglingOwn("an admin creates a team", [
       "teams",
+      "auditEvents",
       "members",
       "teamMembers",
       "statuses",
@@ -1165,6 +1167,7 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
         reason: "Identity-only: creates the caller's own new workspace and takes no existing id",
         writes: [
           "workspaces",
+          "auditEvents",
           "members",
           "teams",
           "teamMembers",
@@ -1180,6 +1183,7 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
       }),
       keptOwn("a new workspace of their own", [
         "workspaces",
+        "auditEvents",
         "members",
         "teams",
         "teamMembers",
@@ -1198,6 +1202,7 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
     args: (w) => ({ ...ws(w), name: "Renamed" }),
     allowed: smugglingOwn("an owner renames their workspace", [
       "workspaces",
+      "auditEvents",
       "operations",
       "scopeSequences",
     ]),

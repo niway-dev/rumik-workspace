@@ -2,6 +2,7 @@ import { scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import type { Access, AppendOperationInput } from "../lib/guard";
 import { requireTrialMemberQuota } from "../lib/trialQuotas";
 import { assertKeepsAnOwner, requireAdmin, requireMemberActor, requireOwner } from "./access";
@@ -12,7 +13,7 @@ type ReadCtx = { db: GenericDatabaseReader<DataModel> };
 type WriteCtx = {
   db: GenericDatabaseWriter<DataModel>;
   sys: {
-    db: GenericDatabaseReader<DataModel>;
+    db: GenericDatabaseWriter<DataModel>;
     appendOperation: (op: AppendOperationInput) => Promise<unknown>;
     bumpAccessVersion: (memberId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
@@ -106,6 +107,14 @@ export async function updateMemberRole(
   } else if (target.role === "owner" && input.role === "admin") {
     await ctx.sys.revokeInvitationsOfMember(target.id, { role: "admin" });
   }
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "member.role_changed",
+    ...auditActorOf(access),
+    target: { kind: "member", id: target.id },
+    outcome: "success",
+    metadata: { memberId: target.id, roleBefore: target.role, roleAfter: input.role },
+  });
   return null;
 }
 
@@ -123,6 +132,14 @@ export async function suspendMember(
   // The incident switch: reactivating the member never brings these keys or invitations back.
   await ctx.sys.revokeAgentKeysOfMember(target.id);
   await ctx.sys.revokeInvitationsOfMember(target.id);
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "member.suspended",
+    ...auditActorOf(access),
+    target: { kind: "member", id: target.id },
+    outcome: "success",
+    metadata: { memberId: target.id, roleBefore: target.role },
+  });
   return null;
 }
 
@@ -139,6 +156,14 @@ export async function reactivateMember(
   // would let a trial workspace grow past its member cap.
   await requireTrialMemberQuota(ctx.db, ctx.sys.db, access.workspaceId);
   await changeMember(ctx, target, { status: "active" });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "member.reactivated",
+    ...auditActorOf(access),
+    target: { kind: "member", id: target.id },
+    outcome: "success",
+    metadata: { memberId: target.id, roleBefore: target.role },
+  });
   return null;
 }
 
@@ -167,6 +192,7 @@ export async function removeMember(
       q.eq("workspaceId", access.workspaceId).eq("memberId", target.id),
     )
     .collect();
+  let archivedTeams = 0;
   for (const row of rows) {
     if (row.archivedAt !== undefined) continue;
     const now = Date.now();
@@ -182,6 +208,15 @@ export async function removeMember(
       entityId: row.id,
       patch: { archivedAt: now },
     });
+    archivedTeams += 1;
   }
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "member.removed",
+    ...auditActorOf(access),
+    target: { kind: "member", id: target.id },
+    outcome: "success",
+    metadata: { memberId: target.id, roleBefore: target.role, count: archivedTeams },
+  });
   return null;
 }

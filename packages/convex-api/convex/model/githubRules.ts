@@ -2,6 +2,7 @@ import { RULE_TRIGGERS, validateBranchGlob } from "@rumik/domain/git";
 import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { insertDefaultRules, teamHasRules } from "../lib/githubDefaultRules";
 import type { Access } from "../lib/guard";
 import { insertRuleRow, patchRuleAndForget } from "../lib/workflowStore";
@@ -9,7 +10,10 @@ import { requireMemberActor, requireTeamManager } from "./access";
 import { loadIssue } from "./issues";
 import type { ReadCtx } from "./shared";
 
-type RuleWriteCtx = { db: GenericDatabaseWriter<DataModel> };
+type RuleWriteCtx = {
+  db: GenericDatabaseWriter<DataModel>;
+  sys: { db: GenericDatabaseWriter<DataModel> };
+};
 /** Edits and archives also schedule the cleanup of the server-owned edge memory. */
 type RuleEditCtx = RuleWriteCtx & { scheduler: Scheduler };
 type Rule = Doc<"automationRules">;
@@ -234,7 +238,7 @@ export async function createRule(
     input.position === undefined
       ? Math.max(0, ...existing.map((row) => row.position)) + 10
       : validatePosition(input.position);
-  return await insertRuleRow(ctx, access, {
+  const created = await insertRuleRow(ctx, access, {
     teamId: team.id,
     trigger: fields.trigger!,
     action: fields.action!,
@@ -244,6 +248,15 @@ export async function createRule(
     position,
     enabled: fields.enabled ?? true,
   });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "github.rule_created",
+    ...auditActorOf(access),
+    target: { kind: "rule", id: created.ruleId },
+    outcome: "success",
+    metadata: { teamId: team.id, ruleId: created.ruleId },
+  });
+  return created;
 }
 
 /** Admin or the team's lead: edits a rule. `null` clears the repository or the branch filter. */
@@ -266,6 +279,14 @@ export async function updateRule(
     ...(patch.position !== undefined && { position: validatePosition(patch.position) }),
     updatedAt: Date.now(),
   });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "github.rule_updated",
+    ...auditActorOf(access),
+    target: { kind: "rule", id: rule.id },
+    outcome: "success",
+    metadata: { teamId: rule.teamId, ruleId: rule.id },
+  });
   return null;
 }
 
@@ -278,6 +299,14 @@ export async function archiveRule(
   requireMemberActor(access);
   const rule = await loadRule(ctx, access, input?.ruleId);
   await patchRuleAndForget(ctx, access, rule, { archivedAt: Date.now(), updatedAt: Date.now() });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "github.rule_archived",
+    ...auditActorOf(access),
+    target: { kind: "rule", id: rule.id },
+    outcome: "success",
+    metadata: { teamId: rule.teamId, ruleId: rule.id },
+  });
   return null;
 }
 

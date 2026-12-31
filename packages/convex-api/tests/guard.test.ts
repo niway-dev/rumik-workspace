@@ -329,6 +329,7 @@ describe("buildGuardedCtx", () => {
       teamMemberIds: [TEAM_MEMBER_ID],
       sysKeys: [
         "agentDirectory",
+        "auditName",
         "db",
         "docRoot",
         "issueScope",
@@ -1071,6 +1072,7 @@ describe("wrappers at runtime", () => {
       ctxKeys: expect.arrayContaining(["access", "db", "sys"]),
       sysKeys: [
         "agentDirectory",
+        "auditName",
         "db",
         "docRoot",
         "issueScope",
@@ -1093,6 +1095,7 @@ describe("wrappers at runtime", () => {
         "allocateIssueNumber",
         "appendOperation",
         "archiveOwnExternalIdentity",
+        "auditName",
         "bumpAccessVersion",
         "canWriteDoc",
         "clearUnreadableSpecDocLinks",

@@ -2,6 +2,7 @@ import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
@@ -129,6 +130,14 @@ export async function createInvitation(
     expiresAt: now + INVITATION_TTL_MS,
     createdAt: now,
   });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "invitation.created",
+    ...auditActorOf(access),
+    target: { kind: "invitation", id },
+    outcome: "success",
+    metadata: { invitationId: id, teamIds, roleAfter: input.role },
+  });
   return { invitationId: id, token };
 }
 
@@ -192,6 +201,14 @@ export async function revokeInvitation(
   if (row.acceptedAt !== undefined) throw appError("CONFLICT", "Invitation was already accepted");
   if (row.revokedAt !== undefined) return null;
   await ctx.sys.db.patch(row._id, { revokedAt: Date.now() });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "invitation.revoked",
+    ...auditActorOf(access),
+    target: { kind: "invitation", id: row.id },
+    outcome: "success",
+    metadata: { invitationId: row.id, teamIds: row.teamIds, roleBefore: row.role },
+  });
   return null;
 }
 
@@ -369,5 +386,18 @@ export async function acceptInvitation(
   }
 
   await ctx.db.patch(invitation._id, { acceptedAt: now });
+  await writeAuditEvent(ctx.db, {
+    workspaceId: invitation.workspaceId,
+    action: "invitation.accepted",
+    actor,
+    target: { kind: "invitation", id: invitation.id },
+    outcome: "success",
+    metadata: {
+      invitationId: invitation.id,
+      memberId,
+      teamIds: invitation.teamIds,
+      roleAfter: invitation.role,
+    },
+  });
   return { workspaceId: workspace.id, slug: workspace.slug };
 }

@@ -23,7 +23,8 @@ export type PanelTarget =
   | { kind: "filter"; filter: HomeFilter }
   | { kind: "pin"; pinId: string }
   /** A sprint of the Calendar: the Calendar opens with its detail showing. */
-  | { kind: "calendar-sprint"; sprintId: string };
+  | { kind: "calendar-sprint"; sprintId: string }
+  | { kind: "security-log" };
 
 export type PanelIcon =
   | "today"

@@ -1227,6 +1227,10 @@
         "title": "Usage",
         "description": "Quotas, usage and estimated cost for this workspace."
       },
+      "security-log": {
+        "title": "Security log",
+        "description": "Who changed access in this workspace, and when."
+      },
       "team-general": {
         "title": "General",
         "description": "The team’s name, key and time zone."
@@ -1401,6 +1405,10 @@
       },
       "usage-storage": {
         "label": "File storage"
+      },
+      "security-log-events": {
+        "label": "Logged events",
+        "hint": "Access changes, newest first."
       },
       "team-name": {
         "label": "Name"

@@ -1227,6 +1227,10 @@
         "title": "Consumo",
         "description": "Cuotas, consumo y coste estimado de este espacio de trabajo."
       },
+      "security-log": {
+        "title": "Registro de seguridad",
+        "description": "Quién cambió el acceso en este espacio de trabajo y cuándo."
+      },
       "team-general": {
         "title": "General",
         "description": "El nombre, la clave y la zona horaria del equipo."
@@ -1401,6 +1405,10 @@
       },
       "usage-storage": {
         "label": "Almacenamiento de archivos"
+      },
+      "security-log-events": {
+        "label": "Eventos registrados",
+        "hint": "Cambios de acceso, los más recientes primero."
       },
       "team-name": {
         "label": "Nombre"
