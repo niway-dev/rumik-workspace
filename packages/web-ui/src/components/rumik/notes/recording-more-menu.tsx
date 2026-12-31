@@ -105,6 +105,8 @@ export type MoreMenuProps = {
   /** Asks the host to summarize this recording; absent when it cannot. */
   summarize?: { onRun(): void };
   regenerate?: { busy: boolean; running: boolean; onRun(): void };
+  /** Copies where this recording's audio is stored; absent when it has none. */
+  copyPath?: { onRun(): Promise<void> };
   /** The note's saved audio, for deleting it. */
   audio?: RecordingAudio | null;
   /** A session writes into this note: its audio cannot be deleted now. */
@@ -112,24 +114,34 @@ export type MoreMenuProps = {
 };
 
 /** Whether the menu has anything to offer, so the card can leave the button out. */
-export const hasMoreMenu = ({ channels, summarize, regenerate, audio }: MoreMenuProps): boolean =>
+export const hasMoreMenu = ({
+  channels,
+  summarize,
+  regenerate,
+  copyPath,
+  audio,
+}: MoreMenuProps): boolean =>
   channels !== undefined ||
   summarize !== undefined ||
   regenerate !== undefined ||
+  copyPath !== undefined ||
   (audio != null && audio.parts.length > 0);
 
 export function MoreMenu(props: MoreMenuProps) {
-  const { labels, channels, summarize, regenerate, audio, recordingNow } = props;
+  const { labels, channels, summarize, regenerate, copyPath, audio, recordingNow } = props;
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [pathCopy, setPathCopy] = useState<"copied" | "failed" | null>(null);
   if (!hasMoreMenu(props)) return null;
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setConfirming(false);
+        if (next) return;
+        setConfirming(false);
+        setPathCopy(null);
       }}
     >
       <PopoverTrigger
@@ -175,6 +187,25 @@ export function MoreMenu(props: MoreMenuProps) {
             {regenerate.running ? labels.regenerating : labels.regenerate}
           </Option>
         )}
+        {copyPath === undefined ? null : (
+          <Option
+            onClick={() => {
+              void copyPath.onRun().then(
+                () => setPathCopy("copied"),
+                () => setPathCopy("failed"),
+              );
+            }}
+          >
+            <span aria-live="polite">
+              {pathCopy === "copied" ? labels.audioPathCopied : labels.copyAudioPath}
+            </span>
+          </Option>
+        )}
+        {pathCopy === "failed" ? (
+          <p role="alert" {...stylex.props(styles.error)}>
+            {labels.audioPathFailed}
+          </p>
+        ) : null}
         {audio == null || audio.parts.length === 0 ? null : confirming ? (
           <>
             <p {...stylex.props(styles.note)}>{labels.deleteConfirm}</p>

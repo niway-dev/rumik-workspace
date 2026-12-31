@@ -267,11 +267,17 @@ Settings → General and Settings → Teams link to the Workspace page and each 
   the group. _Rejected:_ a second command with its own spawn path (the sandbox would drift), and only
   ignoring the answer in the webview (the CLI would keep running and unbounded runs could pile up).
   _Reopen when:_ a task needs tools or the network, or two AI runs must overlap.
-- **`note_audio_path` is the one command that returns an audio path, and only for the handoff.** It resolves
+- **`note_audio_path` is the one command that returns an audio path, and only when the member asks to hand it
+  out** (the handoff, Discuss with AI, Copy audio path). It resolves
   one part's file through the same jail as `rumik-audio:` (no symlink, an unsafe profile key is an error, an
   unknown or deleted id is `None`), so the member can paste "the recording is here" into their own agent.
   The webview still has no fs permission and no audio crosses IPC. _Rejected:_ letting the webview build the
-  path. _Reopen when:_ the handoff stops naming local files.
+  path. _Reopen when:_ no action names local files any more.
+- **`open_agent_app` opens an AI app by name, never by URL.** The webview passes `claudeCode`,
+  `claudeDesktop` or `codex` and at most 14,000 characters; Rust builds the link from a fixed scheme and
+  path (`agent_links.rs`), and `open_external_url` still refuses custom schemes, so a compromised webview
+  cannot reach other handlers. _Rejected:_ allowing these schemes in `open_external_url`. _Reopen when:_ the
+  list of apps must be the member's own.
 
 - **Quick Notes shortcuts live in `shortcuts.json`, not in `AppSettings`:** `AppSettings` stays `Copy` and
   is emitted whole on every change; a map of strings would drop `Copy` and re-emit shortcuts with the theme.

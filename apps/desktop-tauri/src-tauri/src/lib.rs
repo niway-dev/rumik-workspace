@@ -1,4 +1,5 @@
 mod ade;
+mod agent_links;
 mod ai;
 mod auth_session;
 mod bindings;

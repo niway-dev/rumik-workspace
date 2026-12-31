@@ -79,6 +79,9 @@ export function useRecordingLabels(): RecordingBlockLabels {
       regenerating: t("recording.regenerating"),
       regenerateFailed: t("recording.regenerateFailed"),
       seekAudio: t("recording.seekAudio"),
+      copyAudioPath: t("recording.copyAudioPath"),
+      audioPathCopied: t("recording.audioPathCopied"),
+      audioPathFailed: t("recording.audioPathFailed"),
     }),
     [t, r, locale],
   );

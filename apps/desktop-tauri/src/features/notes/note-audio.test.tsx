@@ -107,6 +107,10 @@ function fakeAudio(initial: NoteAudioDto[]) {
     retranscribe: vi.fn(async (_profileKey: string, audioId: string) => [
       { speaker: "me", text: `heard ${audioId}`, offsetMs: 1000 },
     ]),
+    path: vi.fn(
+      async (_profileKey: string, audioId: string): Promise<string | null> =>
+        `/audio/${audioId}.opus`,
+    ),
   } satisfies NoteAudioApi;
   return { api, set: (next: NoteAudioDto[]) => (parts = next) };
 }
@@ -191,6 +195,24 @@ describe("NoteAudio", () => {
     expect(
       await screen.findByText("Saved audio on this device (not linked to a recording block)"),
     ).toBeInTheDocument();
+  });
+
+  it("copies where a part is stored, and says so when its file is gone", async () => {
+    const writeText = vi.fn(async () => {});
+    const audio = fakeAudio([part()]);
+    setup(audio);
+    const copy = await screen.findByRole("button", { name: "Copy audio path" });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await userEvent.click(copy);
+    expect(await screen.findByRole("button", { name: "Audio path copied" })).toBeInTheDocument();
+    expect(audio.api.path).toHaveBeenCalledExactlyOnceWith("abc.db", "a1");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("/audio/a1.opus");
+    audio.api.path.mockResolvedValue(null);
+    await userEvent.click(copy);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The audio path could not be copied.",
+    );
+    expect(writeText).toHaveBeenCalledTimes(1);
   });
 
   it("offers no transcribe button unless the host can make a block of a part", async () => {

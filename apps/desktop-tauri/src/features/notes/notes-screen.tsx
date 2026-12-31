@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import { useLocale, useTranslations } from "@rumik/i18n";
+import { noteBlocks } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
@@ -66,6 +67,7 @@ import {
 } from "@rumik/i18n/ui";
 import { useNoteRecording } from "./use-note-recording";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
+import { DiscussNoteDialog } from "./ai/discuss-note-dialog";
 import { createDocFromNote } from "./ai/spawn-doc";
 import { createNoteAndDictate, recordNoteCommand } from "./dictation/create-and-dictate";
 import { useRecordAction } from "./dictation/use-record-action";
@@ -573,6 +575,8 @@ function NoteView({
     peaks,
     removeAll: removeAudio,
     retranscribe,
+    paths: audioPaths,
+    copyPaths,
   } = audio;
   const recordingAudio = useMemo(
     () =>
@@ -582,8 +586,9 @@ function NoteView({
         peaks,
         removeAll: removeAudio,
         retranscribe,
+        copyPaths,
       }),
-    [audioKey, audioParts, peaks, removeAudio, retranscribe],
+    [audioKey, audioParts, peaks, removeAudio, retranscribe, copyPaths],
   );
   const { record, refusal, dismissRefusal } = useNoteRecording(noteId, handle);
   const active = useLiveRecording(noteId);
@@ -608,6 +613,8 @@ function NoteView({
     [retranscribe],
   );
   const [aiOpen, setAiOpen] = useState(false);
+  // The note as Markdown when "Discuss with AI" was pressed; `null` while its dialog is closed.
+  const [discussing, setDiscussing] = useState<string | null>(null);
   const [summaryRequest, setSummaryRequest] = useState<{ recordingId: string; nonce: number }>();
   const mergePendingRef = useRef(false);
   const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
@@ -784,6 +791,18 @@ function NoteView({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
+              disabled={content?.hasText !== true}
+              onClick={() => {
+                try {
+                  setDiscussing(blocksToMarkdown(noteBlocks(handle.current?.getContent())));
+                } catch {
+                  setMessage(t("discussFailed"));
+                }
+              }}
+            >
+              {t("discuss")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
               onClick={() =>
                 void actions
                   .archiveNote(noteId)
@@ -795,6 +814,15 @@ function NoteView({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {discussing === null ? null : (
+        <DiscussNoteDialog
+          title={title || placeholder}
+          markdown={discussing}
+          audioParts={audioParts}
+          audioPaths={audioPaths}
+          onClose={() => setDiscussing(null)}
+        />
+      )}
       <div {...stylex.props(styles.toolbar)}>
         <NoteToolbar
           capture={capture}

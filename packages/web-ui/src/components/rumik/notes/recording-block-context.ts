@@ -67,6 +67,8 @@ export type RecordingAudio = {
    * timed from its start. Without it a card offers no way to regenerate its transcript.
    */
   retranscribe?(audioIds: readonly string[]): Promise<RecordingLine[]>;
+  /** Copies where the given parts are stored on this computer, one path per line. */
+  copyPaths?(audioIds: readonly string[]): Promise<void>;
 };
 
 export type RecordingBlockLabels = {
@@ -148,6 +150,9 @@ export type RecordingBlockLabels = {
   regenerating: string;
   regenerateFailed: string;
   seekAudio: string;
+  copyAudioPath: string;
+  audioPathCopied: string;
+  audioPathFailed: string;
 };
 
 export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
@@ -221,6 +226,9 @@ export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
   regenerating: "Regenerating transcript…",
   regenerateFailed: "The transcript could not be regenerated.",
   seekAudio: "Seek in the audio",
+  copyAudioPath: "Copy audio path",
+  audioPathCopied: "Audio path copied",
+  audioPathFailed: "The audio path could not be copied.",
 };
 
 export type RecordingBlockHost = {

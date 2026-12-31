@@ -17,6 +17,7 @@ import {
   PlayerRow,
   useRecordingPlayback,
 } from "@rumik/web-ui";
+import { copyWhenReady } from "@/lib/copy-when-ready";
 import { commands, type NoteAudioDto, type RetranscribedLine } from "@/bindings";
 import { useDictationSelector } from "./dictation/dictation-provider";
 import {
@@ -33,6 +34,8 @@ export type NoteAudioApi = {
   remove(profileKey: string, noteId: string): Promise<unknown>;
   /** Transcribes one saved part again on this device. */
   retranscribe(profileKey: string, audioId: string): Promise<RetranscribedLine[]>;
+  /** Where a part is stored on this computer; `null` when its file is gone. */
+  path(profileKey: string, audioId: string): Promise<string | null>;
 };
 
 const tauriNoteAudioApi: NoteAudioApi = {
@@ -40,6 +43,7 @@ const tauriNoteAudioApi: NoteAudioApi = {
   peaks: (profileKey, audioId) => commands.noteAudioPeaks(profileKey, audioId),
   remove: (profileKey, noteId) => commands.noteAudioDelete(profileKey, noteId),
   retranscribe: (profileKey, audioId) => commands.noteAudioRetranscribe(profileKey, audioId),
+  path: (profileKey, audioId) => commands.noteAudioPath(profileKey, audioId),
 };
 
 const styles = stylex.create({
@@ -65,6 +69,7 @@ const styles = stylex.create({
     borderTopStyle: "solid",
     borderTopWidth: "1px",
   },
+  actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "4px" },
   caption: { color: v5.ink2, fontSize: typeScale.small },
   wave: {
     boxSizing: "border-box",
@@ -136,10 +141,12 @@ function AudioPart({
   profileKey,
   api,
   onTranscribe,
+  onCopyPath,
 }: {
   part: NoteAudioDto;
   profileKey: string;
   api: NoteAudioApi;
+  onCopyPath(audioIds: readonly string[]): Promise<void>;
   /** Turns this part into a recording block of the note; without it no such button shows. */
   onTranscribe?(part: NoteAudioDto): Promise<void>;
 }) {
@@ -148,6 +155,7 @@ function AudioPart({
   const [peaks, setPeaks] = useState<number[]>([]);
   const [transcribing, setTranscribing] = useState(false);
   const [transcribeFailed, setTranscribeFailed] = useState(false);
+  const [pathCopy, setPathCopy] = useState<"copied" | "failed" | null>(null);
   const labels = useRecordingLabels();
   const playable = useMemo(
     () => [
@@ -194,24 +202,46 @@ function AudioPart({
       <div role="group" aria-label={t("audioLabel", { number })}>
         <div {...stylex.props(styles.line)}>
           <span {...stylex.props(styles.caption)}>{details.join(" · ")}</span>
-          {onTranscribe === undefined ? null : (
+          <span {...stylex.props(styles.actions)}>
             <Button
               type="button"
               size="xs"
-              variant="outline"
-              disabled={transcribing}
-              onClick={() => {
-                setTranscribeFailed(false);
-                setTranscribing(true);
-                void onTranscribe(part)
-                  .catch(() => setTranscribeFailed(true))
-                  .finally(() => setTranscribing(false));
-              }}
+              variant="ghost"
+              onClick={() =>
+                void onCopyPath([part.audioId]).then(
+                  () => setPathCopy("copied"),
+                  () => setPathCopy("failed"),
+                )
+              }
             >
-              {transcribing ? t("transcribing") : t("transcribe")}
+              <span aria-live="polite">
+                {pathCopy === "copied" ? t("pathCopied") : t("copyPath")}
+              </span>
             </Button>
-          )}
+            {onTranscribe === undefined ? null : (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={transcribing}
+                onClick={() => {
+                  setTranscribeFailed(false);
+                  setTranscribing(true);
+                  void onTranscribe(part)
+                    .catch(() => setTranscribeFailed(true))
+                    .finally(() => setTranscribing(false));
+                }}
+              >
+                {transcribing ? t("transcribing") : t("transcribe")}
+              </Button>
+            )}
+          </span>
         </div>
+        {pathCopy === "failed" ? (
+          <p role="alert" {...stylex.props(styles.error, styles.partError)}>
+            {t("pathFailed")}
+          </p>
+        ) : null}
         {transcribeFailed ? (
           <p role="alert" {...stylex.props(styles.error, styles.partError)}>
             {t("transcribeFailed")}
@@ -294,7 +324,38 @@ export function useNoteAudio(
     [api, profileKey],
   );
 
-  return { parts, dictating, removeAll, peaks, retranscribe, profileKey, api };
+  const paths = useCallback(
+    async (audioIds: readonly string[]) => {
+      if (profileKey === null) return [];
+      const found = await Promise.all(audioIds.map((audioId) => api.path(profileKey, audioId)));
+      return found.filter((path): path is string => path !== null);
+    },
+    [api, profileKey],
+  );
+
+  /** Copies the paths of the parts, one per line; rejects when none of their files is left. */
+  const copyPaths = useCallback(
+    (audioIds: readonly string[]) =>
+      copyWhenReady(
+        paths(audioIds).then((found) => {
+          if (found.length === 0) throw new Error("The audio is no longer on this device.");
+          return found.join("\n");
+        }),
+      ),
+    [paths],
+  );
+
+  return {
+    parts,
+    dictating,
+    removeAll,
+    peaks,
+    retranscribe,
+    paths,
+    copyPaths,
+    profileKey,
+    api,
+  };
 }
 
 export type NoteAudioState = ReturnType<typeof useNoteAudio>;
@@ -316,7 +377,7 @@ export function NoteAudioParts({
   onTranscribePart?(part: NoteAudioDto): Promise<void>;
 }) {
   const t = useTranslations("noteAudio");
-  const { dictating, profileKey, api, removeAll } = audio;
+  const { dictating, profileKey, api, removeAll, copyPaths } = audio;
   const parts = audio.parts.filter((part) => !exclude?.has(part.audioId));
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -362,6 +423,7 @@ export function NoteAudioParts({
             part={part}
             profileKey={profileKey}
             api={api}
+            onCopyPath={copyPaths}
             {...(onTranscribePart === undefined ? {} : { onTranscribe: onTranscribePart })}
           />
         ))}

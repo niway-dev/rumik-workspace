@@ -67,7 +67,10 @@ export function recordingIn(content: unknown, recordingId: string): RecordingSum
 }
 
 export function recordingAudioOf(
-  audio: Pick<NoteAudioState, "profileKey" | "parts" | "peaks" | "removeAll" | "retranscribe">,
+  audio: Pick<
+    NoteAudioState,
+    "profileKey" | "parts" | "peaks" | "removeAll" | "retranscribe" | "copyPaths"
+  >,
 ): RecordingAudio | null {
   if (audio.profileKey === null) return null;
   const parts = audio.parts.map((part) => ({
@@ -85,6 +88,7 @@ export function recordingAudioOf(
     parts,
     loadPeaks: audio.peaks,
     deleteAll: audio.removeAll,
+    copyPaths: audio.copyPaths,
     // Each part is transcribed on its own, so the lines of a later part start after the earlier
     // ones: the block shows one recording, timed from its start.
     retranscribe: async (audioIds) => {

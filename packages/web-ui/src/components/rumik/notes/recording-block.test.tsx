@@ -459,6 +459,32 @@ describe("recording card with saved audio", () => {
     expect(screen.queryByRole("button", { name: "Regenerate transcript" })).toBeNull();
   });
 
+  it("copies the path of its own audio from the menu", async () => {
+    const copyPaths = vi.fn(async () => {});
+    const other = part({ audioId: "a0", createdAt: 500 });
+    setup([finished], {
+      recordingBlock: { audio: audioOf({ parts: [other, part()], copyPaths }) },
+    });
+    await editable();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy audio path" }));
+    expect(copyPaths).toHaveBeenCalledExactlyOnceWith(["a1"]);
+    expect(await screen.findByRole("button", { name: "Audio path copied" })).toBeInTheDocument();
+  });
+
+  it("says so when the audio path cannot be copied", async () => {
+    const copyPaths = vi.fn(async () => {
+      throw new Error("gone");
+    });
+    setup([finished], { recordingBlock: { audio: audioOf({ copyPaths }) } });
+    await editable();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy audio path" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The audio path could not be copied.",
+    );
+  });
+
   it("loads the audio's metadata and offers a seek slider and clickable timestamps", async () => {
     setup(
       [recording({ startedAt: 1000, durationMs: 65_000, lines: [line("me", "Short", 13_000)] })],
