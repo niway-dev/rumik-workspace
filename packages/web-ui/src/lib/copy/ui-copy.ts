@@ -10,6 +10,7 @@ import { HOME_COPY } from "./home";
 import { FEEDBACK_COPY } from "./feedback";
 import { ISSUES_COPY } from "./issues";
 import { NAV_COPY_BY_AREA } from "./nav";
+import { TWO_STEP_COPY } from "./two-step";
 
 export { toUiMessages } from "./messages";
 
@@ -22,4 +23,5 @@ export const UI_COPY = {
   docs: DOCS_COPY,
   home: HOME_COPY,
   directory: DIRECTORY_COPY,
+  twoStep: TWO_STEP_COPY,
 };

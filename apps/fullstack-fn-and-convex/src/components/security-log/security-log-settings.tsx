@@ -60,6 +60,11 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   "account.password_reset_requested": "Password reset requested",
   "account.password_reset_completed": "Password reset completed",
   "account.email_verified": "Email verified",
+  "account.two_factor_enabled": "Two-step sign-in turned on",
+  "account.two_factor_disabled": "Two-step sign-in turned off",
+  "account.two_factor_failed": "Two-step sign-in code refused",
+  "account.recovery_codes_regenerated": "Recovery codes replaced",
+  "account.recovery_code_used": "Recovery code used",
 };
 
 const TARGET_KIND_LABELS: Record<AuditTarget["kind"], string> = {

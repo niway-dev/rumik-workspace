@@ -9,6 +9,7 @@ import { hashToken } from "../convex/lib/tokens";
 import { listAuditEvents } from "../convex/model/auditLog";
 import { runAsAgent, seedAgent } from "./agentHelpers";
 import { insertMember, identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
+import { browser, totpFrom, wrongCode } from "./twoStepHelpers";
 
 type AuditRow = Doc<"auditEvents">;
 
@@ -1178,6 +1179,21 @@ describe("security log: action coverage", () => {
       headers: { "content-type": "application/json", origin: ORIGIN },
       body: JSON.stringify({ newPassword: "new correct horse battery", token }),
     });
+    const newPassword = "new correct horse battery";
+    const owner = browser(authTest, "198.51.100.200");
+    await owner.signIn(email, newPassword);
+    const enable = await owner.post("/two-factor/enable", { password: newPassword });
+    const { totpURI, backupCodes } = (await enable.json()) as {
+      totpURI: string;
+      backupCodes: string[];
+    };
+    await owner.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) });
+    const visitor = browser(authTest);
+    await visitor.signIn(email, newPassword);
+    await visitor.post("/two-factor/verify-totp", { code: wrongCode(await totpFrom(totpURI)) });
+    await visitor.post("/two-factor/verify-backup-code", { code: backupCodes[0] });
+    await owner.post("/two-factor/generate-backup-codes", { password: newPassword });
+    await owner.post("/two-factor/disable", { password: newPassword });
     const actions = new Set([
       ...workspaceActions,
       ...(await allEvents(authTest)).map((event) => event.action),

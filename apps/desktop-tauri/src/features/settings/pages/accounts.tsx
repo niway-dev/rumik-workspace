@@ -2,7 +2,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { useGitHubAccount } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { SettingsGroup, SettingsRow, type VisibleSettingsPage } from "@rumik/web-ui";
+import {
+  SettingsGroup,
+  SettingsRow,
+  TwoStepSettings,
+  type VisibleSettingsPage,
+} from "@rumik/web-ui";
+import { useTwoStepAccount } from "@/features/account/account-actions";
 import { rowOf } from "./row";
 import { WebActions } from "./web-actions";
 
@@ -12,13 +18,15 @@ const styles = stylex.create({
 });
 
 /**
- * The member's linked GitHub account. The desktop only shows the synced login: connecting it is done
- * on the web, in Preferences.
+ * The member's linked GitHub account and two-step sign-in. The desktop only shows the synced GitHub
+ * login: connecting it is done on the web, in Preferences.
  */
 export function AccountsSettings({ page, url }: { page: VisibleSettingsPage; url?: string }) {
   const t = useTranslations();
   const github = useGitHubAccount();
   const { settingId, label } = rowOf(page)("github-account");
+  const twoStep = useTwoStepAccount();
+  const twoStepRow = rowOf(page)("two-step-sign-in");
   return (
     <SettingsGroup title={t("settingsDesktop.groups.accounts")} scope="account">
       <div data-testid="github-account" {...stylex.props(styles.testId)}>
@@ -41,6 +49,14 @@ export function AccountsSettings({ page, url }: { page: VisibleSettingsPage; url
           <WebActions url={url} name={label} copy />
         </SettingsRow>
       </div>
+      {twoStep === null ? null : (
+        <TwoStepSettings
+          client={twoStep.client}
+          enabled={twoStep.enabled}
+          settingId={twoStepRow.settingId}
+          label={twoStepRow.label}
+        />
+      )}
     </SettingsGroup>
   );
 }

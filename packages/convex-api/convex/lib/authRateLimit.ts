@@ -9,28 +9,44 @@ export type AuthLimitName =
   | "authSignUp"
   | "authVerificationEmail"
   | "authPasswordReset"
-  | "authSignInEmail";
+  | "authSignInEmail"
+  | "authTwoFactor"
+  | "authTwoFactorPassword";
 
 export type AuthRateLimitedRoute = {
   path: string;
   limit: AuthLimitName;
+  perAccount?: true;
 };
+
+export type SignedInUserId = (ctx: unknown, headers: Headers) => Promise<string | null>;
 
 const BASE = "/api/auth";
 
 /**
- * The unauthenticated Better Auth routes that cost something when scripted: account creation, the
- * two that send an email, and the password check. Each gets an exact `POST` route that takes a
- * token for the caller's address, then hands the request on to Better Auth's own handler; a path
- * match beats the `/api/auth/` prefix route, so nothing else about the routing changes. Reading a
- * session and the social sign-in redirect stay on the prefix route and are never limited here.
- * `tests/agentRoutes.test.ts` accepts exactly this table.
+ * The Better Auth routes that cost something when scripted: account creation, the two that send an
+ * email, the password check, the two that check a second-step code and the four that ask a
+ * signed-in caller for the password before touching two-step sign-in. Each
+ * gets an exact `POST` route that takes a token for the caller's address, then hands the request on
+ * to Better Auth's own handler; a path match beats the `/api/auth/` prefix route, so nothing else
+ * about the routing changes. Reading a session and the social sign-in redirect stay on the prefix
+ * route and are never limited here. `tests/agentRoutes.test.ts` accepts exactly this table.
  */
 export const AUTH_RATE_LIMITED_ROUTES: readonly AuthRateLimitedRoute[] = [
   { path: `${BASE}/sign-up/email`, limit: "authSignUp" },
   { path: `${BASE}/send-verification-email`, limit: "authVerificationEmail" },
   { path: `${BASE}/request-password-reset`, limit: "authPasswordReset" },
   { path: `${BASE}/sign-in/email`, limit: "authSignInEmail" },
+  { path: `${BASE}/two-factor/verify-totp`, limit: "authTwoFactor", perAccount: true },
+  { path: `${BASE}/two-factor/verify-backup-code`, limit: "authTwoFactor", perAccount: true },
+  { path: `${BASE}/two-factor/enable`, limit: "authTwoFactorPassword", perAccount: true },
+  { path: `${BASE}/two-factor/disable`, limit: "authTwoFactorPassword", perAccount: true },
+  {
+    path: `${BASE}/two-factor/generate-backup-codes`,
+    limit: "authTwoFactorPassword",
+    perAccount: true,
+  },
+  { path: `${BASE}/two-factor/get-totp-uri`, limit: "authTwoFactorPassword", perAccount: true },
 ];
 
 /**
@@ -66,12 +82,14 @@ type RunnableAction = {
  * adds CORS and normalizes the origin). A refused call is a `429` with `Retry-After` and a neutral
  * body; it echoes the CORS headers for `trustedOrigins` so a browser or the desktop webview can
  * read it. Preflight stays with the prefix route. `AUTH_RATE_LIMIT_DISABLED="true"` on the
- * deployment passes every call straight through: the way out if the address turns out not to
- * identify the person (every web user behind one proxy address), with no deploy needed.
+ * deployment switches the address limit off: the way out if the address turns out not to identify
+ * the person (every web user behind one proxy address), with no deploy needed. A `perAccount` route
+ * also takes a token for the signed-in user, which the switch leaves on: docs/features/auth.md.
  */
 export function registerAuthRateLimits(
   http: HttpRouter,
   configuredOrigins: readonly string[],
+  signedInUserId: SignedInUserId,
 ): void {
   // A trailing slash on `SITE_URL` must not drop the CORS headers of a 429 (a browser would see a
   // network failure instead of the status): compare origins without one.
@@ -89,11 +107,16 @@ export function registerAuthRateLimits(
       path: route.path,
       method: "POST",
       handler: httpActionGeneric(async (ctx, request) => {
-        if (process.env.AUTH_RATE_LIMIT_DISABLED === "true") return inner._handler(ctx, request);
-        const verdict = await ctx.runMutation(internal.authRateLimit.consume, {
-          name: route.limit,
-          key: await addressKey(clientAddress(request.headers)),
-        });
+        const take = (name: AuthLimitName | "authTwoFactorAccount", key: string) =>
+          ctx.runMutation(internal.authRateLimit.consume, { name, key });
+        let verdict: Awaited<ReturnType<typeof take>> = { ok: true };
+        if (process.env.AUTH_RATE_LIMIT_DISABLED !== "true") {
+          verdict = await take(route.limit, await addressKey(clientAddress(request.headers)));
+        }
+        if (verdict.ok && route.perAccount) {
+          const userId = await signedInUserId(ctx, request.headers);
+          if (userId !== null) verdict = await take("authTwoFactorAccount", userId);
+        }
         if (verdict.ok) return inner._handler(ctx, request);
         const headers = new Headers({
           "content-type": "application/json",

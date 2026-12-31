@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { visibleSettings, findSettingsPage } from "@rumik/web-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openExternalUrl } from "@/lib/open-external-url";
+import { TwoStepAccountContext } from "@/features/account/account-actions";
+import { fakeTwoStepClient } from "@/features/account/__tests__/harness";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
 import { AccountsSettings } from "./accounts";
@@ -61,5 +63,142 @@ describe("Connected accounts page", () => {
     expect(
       await screen.findByRole("button", { name: "Copy the link to Agents" }, { timeout: 4000 }),
     ).toHaveTextContent("Copy link");
+  });
+
+  const account = (
+    providers: string[],
+    enabled: boolean | null,
+    twoFactor = fakeTwoStepClient(),
+  ) => ({
+    enabled,
+    client: {
+      listAccounts: async () => ({
+        data: providers.map((providerId) => ({ providerId })),
+        error: null,
+      }),
+      twoFactor,
+    },
+  });
+
+  const renderTwoStep = (enabled: boolean, twoFactor: ReturnType<typeof fakeTwoStepClient>) =>
+    renderWithProviders(
+      <TwoStepAccountContext.Provider value={account(["credential"], enabled, twoFactor)}>
+        <AccountsSettings page={page} />
+      </TwoStepAccountContext.Provider>,
+    );
+
+  async function givePassword(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+  }
+
+  const enrolment = () => {
+    const twoFactor = fakeTwoStepClient();
+    twoFactor.enable.mockResolvedValue({
+      data: {
+        totpURI: "otpauth://totp/Rumik:ada@example.com?secret=ABCDEFGHIJKLMNOP&issuer=Rumik",
+        backupCodes: ["aaaaa-11111", "bbbbb-22222"],
+      },
+      error: null,
+    });
+    return twoFactor;
+  };
+
+  it.each([
+    [false, "Turn on"],
+    [true, "Turn off"],
+  ])("offers two-step sign-in to a password account (on: %s)", async (enabled, action) => {
+    renderWithProviders(
+      <TwoStepAccountContext.Provider value={account(["credential"], enabled)}>
+        <AccountsSettings page={page} />
+      </TwoStepAccountContext.Provider>,
+    );
+    expect(await screen.findByRole("button", { name: action })).toBeInTheDocument();
+    expect(screen.getByText("Two-step sign-in")).toBeInTheDocument();
+  });
+
+  it("offers no two-step action until the session has loaded", async () => {
+    renderWithProviders(
+      <TwoStepAccountContext.Provider value={account(["credential"], null)}>
+        <AccountsSettings page={page} />
+      </TwoStepAccountContext.Provider>,
+    );
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+  });
+
+  it("says why two-step sign-in is not offered to a Google-only account", async () => {
+    renderWithProviders(
+      <TwoStepAccountContext.Provider value={account(["google"], false)}>
+        <AccountsSettings page={page} />
+      </TwoStepAccountContext.Provider>,
+    );
+    expect(await screen.findByText(/Google protects that sign-in/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+  });
+
+  it("turns it on: password, QR code and key, a code, then the recovery codes", async () => {
+    const user = userEvent.setup();
+    const twoFactor = enrolment();
+    renderTwoStep(false, twoFactor);
+    await user.click(await screen.findByRole("button", { name: "Turn on" }));
+    await givePassword(user);
+    expect(twoFactor.enable).toHaveBeenCalledWith({ password: "correct horse" });
+    expect(
+      screen.getByRole("img", { name: "QR code for your authenticator app" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("ABCD EFGH IJKL MNOP")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Code from the app"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(twoFactor.verifyTotp).toHaveBeenCalledWith({ code: "123456" });
+    expect(screen.getByText("aaaaa-11111")).toBeInTheDocument();
+    expect(screen.getByText("bbbbb-22222")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "I saved them" }));
+    expect(screen.queryByText("aaaaa-11111")).toBeNull();
+  });
+
+  it("keeps the enrolment step on a wrong code", async () => {
+    const user = userEvent.setup();
+    const twoFactor = enrolment();
+    twoFactor.verifyTotp.mockResolvedValue({ error: { code: "INVALID_CODE" } });
+    renderTwoStep(false, twoFactor);
+    await user.click(await screen.findByRole("button", { name: "Turn on" }));
+    await givePassword(user);
+    await user.type(screen.getByLabelText("Code from the app"), "000000");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/that code is not right/i);
+    expect(screen.queryByText("aaaaa-11111")).toBeNull();
+  });
+
+  it("turns it off and replaces the recovery codes, each with the password", async () => {
+    const user = userEvent.setup();
+    const twoFactor = fakeTwoStepClient();
+    twoFactor.generateBackupCodes.mockResolvedValue({
+      data: { backupCodes: ["ccccc-33333"] },
+      error: null,
+    });
+    renderTwoStep(true, twoFactor);
+    await user.click(await screen.findByRole("button", { name: "New recovery codes" }));
+    await givePassword(user);
+    expect(twoFactor.generateBackupCodes).toHaveBeenCalledWith({ password: "correct horse" });
+    expect(screen.getByText("ccccc-33333")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "I saved them" }));
+
+    await user.click(screen.getByRole("button", { name: "Turn off" }));
+    await givePassword(user);
+    expect(twoFactor.disable).toHaveBeenCalledWith({ password: "correct horse" });
+  });
+
+  it("says a wrong password is wrong", async () => {
+    const user = userEvent.setup();
+    const twoFactor = fakeTwoStepClient();
+    twoFactor.enable.mockResolvedValue({ data: null, error: { code: "INVALID_PASSWORD" } });
+    renderTwoStep(false, twoFactor);
+    await user.click(await screen.findByRole("button", { name: "Turn on" }));
+    await givePassword(user);
+    expect(screen.getByRole("alert")).toHaveTextContent("Wrong password.");
   });
 });

@@ -667,10 +667,7 @@ describe("parseEnvNames", () => {
 describe("syncProd", () => {
   it("sets changed values through stdin, skips unchanged values, and never logs secret values", () => {
     const calls: { args: string[]; stdin?: string }[] = [];
-    const remote = new Map<string, string>([
-      ["SITE_URL", "https://rumik.dev"],
-      ["BETTER_AUTH_SECRET", "old-secret"],
-    ]);
+    const remote = new Map<string, string>([["SITE_URL", "https://rumik.dev"]]);
     const convex: Runner = (args, options): RunResult => {
       calls.push({ args, stdin: options?.stdin });
       if (args[0] === "env" && args[1] === "list") {
@@ -744,6 +741,143 @@ describe("syncProd", () => {
     };
     return { convex, sets, removals, calls };
   }
+
+  const AUTH_SECRET = BASE_ENV.BETTER_AUTH_SECRET;
+  const VERSION_2 = `2:${"b".repeat(MIN_OPS_API_SECRET_LENGTH)}`;
+  const VERSION_3 = `3:${"c".repeat(MIN_OPS_API_SECRET_LENGTH)}`;
+
+  function runSync(remote: Map<string, string>, processEnv: Record<string, string>) {
+    const fake = fakeConvex(remote);
+    const logs: string[] = [];
+    const code = syncProd({
+      convex: fake.convex,
+      processEnv: { ...BASE_ENV, ...processEnv },
+      log: (line) => logs.push(line),
+    });
+    return { ...fake, code, logs: logs.join("\n") };
+  }
+
+  it("adds BETTER_AUTH_SECRETS through stdin and leaves BETTER_AUTH_SECRET alone", () => {
+    const remote = new Map([["BETTER_AUTH_SECRET", AUTH_SECRET]]);
+    const { code, sets, calls, logs } = runSync(remote, { BETTER_AUTH_SECRETS: VERSION_2 });
+    expect(code).toBe(0);
+    expect(remote.get("BETTER_AUTH_SECRETS")).toBe(VERSION_2);
+    expect(sets).not.toContain("BETTER_AUTH_SECRET");
+    expect(calls.find((c) => c.args[1] === "set" && c.args[2] === "BETTER_AUTH_SECRETS")).toEqual({
+      args: ["env", "set", "BETTER_AUTH_SECRETS"],
+      stdin: VERSION_2,
+    });
+    expect(logs).not.toContain("b".repeat(MIN_OPS_API_SECRET_LENGTH));
+  });
+
+  it("keeps BETTER_AUTH_SECRETS on the deployment when the variable is unset", () => {
+    const remote = new Map([
+      ["BETTER_AUTH_SECRET", AUTH_SECRET],
+      ["BETTER_AUTH_SECRETS", VERSION_2],
+    ]);
+    const { code, removals } = runSync(remote, {});
+    expect(code).toBe(0);
+    expect(remote.get("BETTER_AUTH_SECRETS")).toBe(VERSION_2);
+    expect(removals).not.toContain("BETTER_AUTH_SECRETS");
+  });
+
+  it("accepts a newer version placed before the ones already there", () => {
+    const remote = new Map([
+      ["BETTER_AUTH_SECRET", AUTH_SECRET],
+      ["BETTER_AUTH_SECRETS", VERSION_2],
+    ]);
+    const { code } = runSync(remote, { BETTER_AUTH_SECRETS: `${VERSION_3},${VERSION_2}` });
+    expect(code).toBe(0);
+    expect(remote.get("BETTER_AUTH_SECRETS")).toBe(`${VERSION_3},${VERSION_2}`);
+  });
+
+  it.each([
+    ["drops a version", VERSION_3],
+    ["changes the value of a version", `${VERSION_3},2:${"d".repeat(40)}`],
+  ])("writes nothing when BETTER_AUTH_SECRETS %s", (_case, next) => {
+    const remote = new Map([
+      ["BETTER_AUTH_SECRET", AUTH_SECRET],
+      ["BETTER_AUTH_SECRETS", VERSION_2],
+    ]);
+    const { code, sets, logs } = runSync(remote, { BETTER_AUTH_SECRETS: next });
+    expect(code).toBe(1);
+    expect(sets).toEqual([]);
+    expect(logs).toContain("version 2");
+    expect(logs).not.toContain("b".repeat(MIN_OPS_API_SECRET_LENGTH));
+  });
+
+  it.each([
+    ["a short value set by hand", "1:short-hand-set-value"],
+    ["a short value beside a good one", `${VERSION_2},1:short-hand-set-value`],
+    ["an entry without a version", "hand-set-value-without-a-version"],
+  ])("writes nothing when the deployment holds %s that the change loses", (_case, current) => {
+    const remote = new Map([
+      ["BETTER_AUTH_SECRET", AUTH_SECRET],
+      ["BETTER_AUTH_SECRETS", current],
+    ]);
+    const { code, sets, logs } = runSync(remote, { BETTER_AUTH_SECRETS: VERSION_3 });
+    expect(code).toBe(1);
+    expect(sets).toEqual([]);
+    expect(logs).toContain("BETTER_AUTH_SECRETS");
+    expect(logs).not.toContain("hand-set-value");
+  });
+
+  it("keeps a short older version that is already on the deployment", () => {
+    const current = `${VERSION_2},1:short-hand-set-value`;
+    const remote = new Map([
+      ["BETTER_AUTH_SECRET", AUTH_SECRET],
+      ["BETTER_AUTH_SECRETS", current],
+    ]);
+    const { code } = runSync(remote, { BETTER_AUTH_SECRETS: `${VERSION_3},${current}` });
+    expect(code).toBe(0);
+    expect(remote.get("BETTER_AUTH_SECRETS")).toBe(`${VERSION_3},${current}`);
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["a newer version", VERSION_2],
+  ])("writes no new short older version when the deployment holds %s", (_case, current) => {
+    const remote = new Map([["BETTER_AUTH_SECRET", AUTH_SECRET]]);
+    if (current) remote.set("BETTER_AUTH_SECRETS", current);
+    const { code, sets, logs } = runSync(remote, {
+      BETTER_AUTH_SECRETS: `${VERSION_3},${VERSION_2},1:new-short-value`,
+    });
+    expect(code).toBe(1);
+    expect(sets).toEqual([]);
+    expect(logs).toContain("version 1");
+    expect(logs).not.toContain("new-short-value");
+  });
+
+  it("refuses BETTER_AUTH_SECRETS whose first entry is not the highest version", () => {
+    const res = buildProdEnvPlan({
+      ...BASE_ENV,
+      BETTER_AUTH_SECRETS: `${VERSION_2},${VERSION_3}`,
+    });
+    expect("error" in res && res.error).toContain("highest version");
+  });
+
+  it("writes nothing when BETTER_AUTH_SECRET differs from the one on the deployment", () => {
+    const remote = new Map([["BETTER_AUTH_SECRET", "the-secret-already-on-the-deployment"]]);
+    const { code, sets, logs } = runSync(remote, {});
+    expect(code).toBe(1);
+    expect(sets).toEqual([]);
+    expect(logs).toContain("BETTER_AUTH_SECRETS");
+    expect(logs).not.toContain("the-secret-already-on-the-deployment");
+    expect(logs).not.toContain(AUTH_SECRET);
+  });
+
+  it.each([
+    ["no version", "a".repeat(40)],
+    ["a version that is not a number", `two:${"a".repeat(40)}`],
+    ["a short value", "2:short-value"],
+    ["a repeated version", `${VERSION_2},${VERSION_2}`],
+    ["an empty entry", `${VERSION_2},`],
+  ])("refuses BETTER_AUTH_SECRETS with %s without printing it", (_case, value) => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, BETTER_AUTH_SECRETS: value });
+    expect("error" in res && res.error).toContain("BETTER_AUTH_SECRETS");
+    expect("error" in res && res.error).not.toContain("a".repeat(40));
+    expect("error" in res && res.error).not.toContain("short-value");
+  });
 
   it("fails closed when env list fails before removing OPS_API_SECRET_PREVIOUS", () => {
     const previous = "ops-previous-value-that-is-long-enough-123";

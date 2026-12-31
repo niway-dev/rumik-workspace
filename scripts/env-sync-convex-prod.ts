@@ -81,6 +81,84 @@ function trimmed(env: Record<string, string | undefined>, ...names: string[]): s
   return undefined;
 }
 
+const MIN_AUTH_SECRET_LENGTH = 32;
+
+function parseAuthSecrets(value: string): Map<number, string> | null {
+  const versions = new Map<number, string>();
+  for (const entry of value.split(",")) {
+    const match = /^(\d+):(.*)$/.exec(entry.trim());
+    const version = Number(match?.[1]);
+    const secret = match?.[2]?.trim() ?? "";
+    if (!Number.isSafeInteger(version) || versions.has(version)) return null;
+    const [current] = versions;
+    if (secret === "" || (current !== undefined && version > current[0])) return null;
+    if (current === undefined && secret.length < MIN_AUTH_SECRET_LENGTH) return null;
+    versions.set(version, secret);
+  }
+  return versions;
+}
+
+function deployedAuthSecrets(value: string): [number, string][] | null {
+  if (value.trim() === "") return [];
+  const entries: [number, string][] = [];
+  for (const entry of value.split(",")) {
+    const colon = entry.indexOf(":");
+    const version = Number.parseInt(entry.slice(0, colon).trim(), 10);
+    if (colon === -1 || !Number.isInteger(version)) return null;
+    entries.push([version, entry.slice(colon + 1).trim()]);
+  }
+  return entries;
+}
+
+// Both refusals keep stored data readable: docs/features/auth.md, "Rotating the auth secret".
+function unsafeAuthSecretChange(
+  convex: Runner,
+  onDeployment: Set<string>,
+  desired: Map<string, string>,
+): string | null {
+  const read = (name: string): string | null => {
+    const got = convex(["env", "get", name]);
+    return got.exitCode === 0 ? got.stdout.replace(/\r?\n$/, "") : null;
+  };
+  const unreadable = (name: string) =>
+    `convex env get ${name} failed; cannot check that the change keeps existing data readable.`;
+
+  const secret = desired.get("BETTER_AUTH_SECRET");
+  if (secret !== undefined && onDeployment.has("BETTER_AUTH_SECRET")) {
+    const current = read("BETTER_AUTH_SECRET");
+    if (current === null) return unreadable("BETTER_AUTH_SECRET");
+    if (current !== secret) {
+      return "BETTER_AUTH_SECRET differs from the value on the Convex deployment, and changing it locks out accounts with two-step sign-in. Restore the previous value and rotate by adding a version to BETTER_AUTH_SECRETS (docs/features/auth.md).";
+    }
+  }
+
+  const next = desired.get("BETTER_AUTH_SECRETS");
+  if (next !== undefined) {
+    const current = onDeployment.has("BETTER_AUTH_SECRETS") ? read("BETTER_AUTH_SECRETS") : "";
+    if (current === null) return unreadable("BETTER_AUTH_SECRETS");
+    const deployed = deployedAuthSecrets(current);
+    if (deployed === null) {
+      return "BETTER_AUTH_SECRETS on the Convex deployment is not a list of <version>:<secret> entries, so the change cannot be checked. Fix it by hand first (docs/features/auth.md).";
+    }
+    const nextVersions = parseAuthSecrets(next)!;
+    const lost = deployed
+      .filter(([version, value]) => nextVersions.get(version) !== value)
+      .map(([version]) => `version ${version}`);
+    if (lost.length > 0) {
+      return `BETTER_AUTH_SECRETS must keep every version already on the Convex deployment, unchanged; missing or different: ${lost.join(", ")}.`;
+    }
+    const kept = new Map(deployed);
+    const weak = [...nextVersions]
+      .filter(([, value]) => value.length < MIN_AUTH_SECRET_LENGTH)
+      .filter(([version, value]) => kept.get(version) !== value)
+      .map(([version]) => `version ${version}`);
+    if (weak.length > 0) {
+      return `A secret added to BETTER_AUTH_SECRETS must be at least ${MIN_AUTH_SECRET_LENGTH} characters: ${weak.join(", ")}.`;
+    }
+  }
+  return null;
+}
+
 function parseStrictBool(
   env: Record<string, string | undefined>,
   name: string,
@@ -136,6 +214,16 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("BETTER_AUTH_SECRET", authSecret);
   } else {
     requireOnDeployment.push("BETTER_AUTH_SECRET");
+  }
+
+  const authSecrets = trimmed(env, "BETTER_AUTH_SECRETS");
+  if (authSecrets) {
+    if (parseAuthSecrets(authSecrets) === null) {
+      return {
+        error: `BETTER_AUTH_SECRETS must be "<version>:<secret>" entries separated by commas, each version used once, the highest version first and its secret at least ${MIN_AUTH_SECRET_LENGTH} characters.`,
+      };
+    }
+    desired.set("BETTER_AUTH_SECRETS", authSecrets);
   }
 
   const googleId = trimmed(env, "GOOGLE_CLIENT_ID");
@@ -482,10 +570,13 @@ export function syncProd(options: ProdSyncOptions): number {
   for (const notice of plan.notices) log(`warning: ${notice}`);
 
   let onDeployment: Set<string> | null = null;
-  if (plan.requireOnDeployment.length > 0 || plan.remove.length > 0) {
+  const guarded = ["BETTER_AUTH_SECRET", "BETTER_AUTH_SECRETS"].filter((name) =>
+    plan.desired.has(name),
+  );
+  if (plan.requireOnDeployment.length > 0 || plan.remove.length > 0 || guarded.length > 0) {
     const listed = convex(["env", "list", "--names-only"]);
     if (listed.exitCode !== 0) {
-      const names = [...new Set([...plan.requireOnDeployment, ...plan.remove])];
+      const names = [...new Set([...plan.requireOnDeployment, ...plan.remove, ...guarded])];
       return fail(
         `convex env list failed (exit ${listed.exitCode}); cannot confirm ${names.join(", ")} on the deployment.`,
       );
@@ -500,6 +591,11 @@ export function syncProd(options: ProdSyncOptions): number {
       );
     }
     log(`  ${name.padEnd(32)} kept on deployment`);
+  }
+
+  if (guarded.length > 0) {
+    const unsafe = unsafeAuthSecretChange(convex, onDeployment!, plan.desired);
+    if (unsafe !== null) return fail(unsafe);
   }
 
   for (const [name, value] of plan.desired) {

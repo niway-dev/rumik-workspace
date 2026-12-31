@@ -24,8 +24,8 @@ Every access change in a workspace writes one append-only `auditEvents` row in t
 transaction as the change: membership roles, suspensions and removals; invitations, teams and
 join requests; agents and their keys; document grants; GitHub installations, repositories and
 rules; workspace creation and settings; and the operator routes. Account events (sign-in success
-and failure, password reset requested and completed, email verified) are recorded without a
-workspace. Owners and admins read the workspace's log on Settings → Security log, newest first,
+and failure, password reset requested and completed, email verified, and the two-step sign-in
+events below) are recorded without a workspace. Owners and admins read the workspace's log on Settings → Security log, newest first,
 with load more; plain members, agents and other workspaces' admins are refused.
 
 ## How it works
@@ -39,13 +39,23 @@ with load more; plain members, agents and other workspaces' admins are refused.
   scope keys, counts and an agent key's personal-scope flag only). Indexes: `by_ws_at` and
   `by_at`. The table is `serverOnly` in `convex/lib/policy.ts`.
 - `convex/lib/securityLogPlugin.ts` is our Better Auth `hooks.after` plugin, after the `convex`
-  plugin and before `crossDomain` in `convex/auth.ts`. It sees successes and the `APIError` on
+  and `twoFactor` plugins and before `crossDomain` in `convex/auth.ts`. It sees successes and the `APIError` on
   failures, guards the write with `canRunMutations(ctx)`, calls the internal
   `auditLog:recordAccountEvent` mutation and swallows write failures with a PII-free
   `console.error` so sign-in never fails because of the log. Sign-in records a failure only for
-  an `APIError` (a later plugin's second-step response is not a failure); reset reads the token
+  an `APIError` (the second-step response is not a failure, and not yet a success); reset reads the token
   from body or query; verify-email logs only on a response that proves success (a redirect with
   a readable Location and no `error=`), never from the token payload alone.
+- Two-step sign-in adds `account.two_factor_enabled`, `account.two_factor_disabled`,
+  `account.two_factor_failed`, `account.recovery_codes_regenerated` and
+  `account.recovery_code_used`. `account.two_factor_enabled` is written only for an account that
+  did not have two-step sign-in yet: a code check from a session old enough to be refreshed also
+  hands out a new session, and that is not an enrolment. A sign-in that needs a code writes `account.signed_in` only when
+  the code is accepted. The server ignores `disableSession` on the code checks, so no recovery code
+  is used up without its event (see [auth](auth.md#how-it-works)). A wrong code is `failure`, a code refused because the account is locked is
+  `denied`, and both name the account of the pending sign-in. A code sent with an expired attempt,
+  or after the attempt ran out of tries, writes nothing: the failures before it are already
+  recorded.
 - Failed OAuth callback redirects log `account.sign_in_failed` with the hashed client address in
   the `authCallbackFailures` bucket (5 per 10 minutes per address); non-error redirects and
   successful callback sessions log nothing or a sign-in. Account failures without a known user

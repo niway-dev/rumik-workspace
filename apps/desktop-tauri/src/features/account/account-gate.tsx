@@ -14,7 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button, UI_COPY, useUiCopy, type UiCopy } from "@rumik/web-ui";
+import { Button, UI_COPY, useUiCopy, type TwoStepSettingsClient, type UiCopy } from "@rumik/web-ui";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
 import {
   formatErrorMessage,
@@ -42,10 +42,11 @@ import {
 import {
   AccountActionsContext,
   AccountIdentityContext,
+  TwoStepAccountContext,
   WorkspaceActionsContext,
   signOutServerSession,
 } from "./account-actions";
-import { sessionEmail, sessionName } from "./account-identity";
+import { sessionEmail, sessionName, sessionTwoFactor } from "./account-identity";
 import {
   DesktopOnboarding,
   initialOnboardingProgress,
@@ -97,10 +98,11 @@ export const ACCOUNT_LOAD_TIMEOUT_MS = 3000;
 export const REACHING_NOTICE_MS = 600;
 
 /** The part of the Better Auth client the gate uses. The session hook is the real one's shape. */
-export type GateAuthClient = SignInClient & {
-  useSession(): { data: unknown; isPending: boolean };
-  signOut(): Promise<unknown>;
-};
+export type GateAuthClient = SignInClient &
+  TwoStepSettingsClient & {
+    useSession(): { data: unknown; isPending: boolean };
+    signOut(): Promise<unknown>;
+  };
 export type GateConvexClient = ConvexSyncClient;
 export type GateSessionStore = Pick<
   AuthSessionStore,
@@ -230,6 +232,9 @@ export function AccountGate({
   const [offlineLaunch, setOfflineLaunch] = useState(false);
   const [waited, setWaited] = useState(false);
   const [clearSessionError, setClearSessionError] = useState<string | null>(null);
+  // The server whose sign-in waits for a code: docs/features/desktop-tauri.md, "Accounts and sync".
+  const [secondStepOn, setSecondStepOn] = useState<string | null>(null);
+  const waitingForCode = secondStepOn === serverProfileId && !signedIn;
   const [retryingKeychain, setRetryingKeychain] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -512,6 +517,7 @@ export function AccountGate({
       email: sessionEmail(session.data) ?? "",
       name: sessionName(session.data),
     };
+    const twoStep = { client: authClient, enabled: sessionTwoFactor(session.data) };
     const workspaceActions = {
       switchWorkspace: (workspaceId: string) => openWorkspaceFor(profile.userId, workspaceId),
     };
@@ -528,7 +534,9 @@ export function AccountGate({
         <WorkspaceActionsContext.Provider value={workspaceActions}>
           <AccountActionsContext.Provider value={closeProfile}>
             <AccountIdentityContext.Provider value={identity}>
-              {children}
+              <TwoStepAccountContext.Provider value={twoStep}>
+                {children}
+              </TwoStepAccountContext.Provider>
             </AccountIdentityContext.Provider>
           </AccountActionsContext.Provider>
         </WorkspaceActionsContext.Provider>
@@ -541,9 +549,15 @@ export function AccountGate({
     return <p className={styles.splash}>Connect to the internet to sign in.</p>;
   }
   // A cold offline launch reads no session yet: wait out the connection check before asking to sign in.
-  if (expired || earlySignIn || (!session.isPending && !signedIn && (online || waited))) {
+  if (
+    waitingForCode ||
+    expired ||
+    earlySignIn ||
+    (!session.isPending && !signedIn && (online || waited))
+  ) {
     return (
       <SignInScreen
+        key={serverProfileId}
         authClient={authClient}
         webUrl={web}
         notice={signInNotices}
@@ -557,7 +571,9 @@ export function AccountGate({
         onSwitchWorkspace={servers?.openChooser}
         onJoinWorkspace={servers?.openJoin}
         onSelfHostedSignIn={servers?.openJoin}
+        onSecondStep={(waiting) => setSecondStepOn(waiting ? serverProfileId : null)}
         onSignedIn={() => {
+          setSecondStepOn(null);
           setClearSessionError(null);
           setExpired(false);
           refreshSessionStatusRef.current?.(serverProfileId);

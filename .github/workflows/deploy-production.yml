@@ -17,7 +17,9 @@ name: Deploy web app and Convex to production
 #   CONVEX_DEPLOY_KEY      production deploy key of the Convex deployment
 #   CLOUDFLARE_API_TOKEN   token allowed to edit Workers on the account
 #   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id (also reused as CF_ACCOUNT_ID)
-#   BETTER_AUTH_SECRET     Better Auth signing secret (or already set in Convex)
+#   BETTER_AUTH_SECRET     Better Auth signing secret (or already set in Convex); never changed once set
+#   BETTER_AUTH_SECRETS    optional — `<version>:<secret>` entries, newest first, used to rotate the
+#                          secret (docs/features/auth.md, "Rotating the auth secret")
 #   GOOGLE_CLIENT_ID       optional — Google OAuth web client id (pair with secret)
 #   GOOGLE_CLIENT_SECRET   optional — Google OAuth web client secret
 #   CF_EMAIL_API_TOKEN     required when EMAIL_PROVIDER=cloudflare (Email Sending: Edit)
@@ -108,6 +110,7 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
           SITE_URL: ${{ vars.SITE_URL || secrets.SITE_URL || vars.VITE_WEB_URL }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          BETTER_AUTH_SECRETS: ${{ secrets.BETTER_AUTH_SECRETS }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           EMAIL_PROVIDER: ${{ vars.EMAIL_PROVIDER || secrets.EMAIL_PROVIDER }}

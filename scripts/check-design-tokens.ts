@@ -279,6 +279,10 @@ export function totals(baseline: Baseline): Record<Rule, number> {
 }
 
 export const EXCEPTIONS: Exceptions = {
+  "packages/web-ui/src/components/rumik/workspace-auth/two-step-settings.tsx": {
+    reason: "The QR code a phone camera reads: black on white in every theme.",
+    counts: { color: 2 },
+  },
   "packages/web-ui/src/components/rumik/rumik-mark.tsx": {
     reason: "The brand mark: its two stone colors are the same in every theme.",
   },

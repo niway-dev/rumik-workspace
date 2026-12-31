@@ -156,12 +156,18 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
     expect((await signUp(t, "198.51.100.77", 1)).status).toBe(200);
   });
 
-  it("limits the two email senders to three and email sign-in to ten", async () => {
+  it("limits the two email senders to three, and sign-in and code checks to ten", async () => {
     const t = setup();
     const allowedByRoute: Record<string, number> = {
       "/api/auth/send-verification-email": 3,
       "/api/auth/request-password-reset": 3,
       "/api/auth/sign-in/email": 10,
+      "/api/auth/two-factor/verify-totp": 10,
+      "/api/auth/two-factor/verify-backup-code": 10,
+      "/api/auth/two-factor/enable": 10,
+      "/api/auth/two-factor/disable": 10,
+      "/api/auth/two-factor/generate-backup-codes": 10,
+      "/api/auth/two-factor/get-totp-uri": 10,
     };
     let address = 0;
     for (const route of AUTH_RATE_LIMITED_ROUTES.filter((r) => r.limit !== "authSignUp")) {

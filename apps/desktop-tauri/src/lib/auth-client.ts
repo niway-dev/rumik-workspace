@@ -1,4 +1,5 @@
 import { convexClient, crossDomainClient } from "@convex-dev/better-auth/client/plugins";
+import { twoFactorClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import {
   createAuthSessionStore,
@@ -17,6 +18,14 @@ export interface CreateAuthClientForServerOptions {
   onPersistenceError?: (error: unknown) => void;
   /** Optional custom fetch implementation (used by tests to avoid real network calls). */
   customFetchImpl?: typeof fetch;
+}
+
+// Keep twoFactorClient ahead of crossDomainClient: docs/features/auth.md, "How it works".
+export function desktopAuthPlugins(
+  storage: NonNullable<Parameters<typeof crossDomainClient>[0]>["storage"],
+  storagePrefix: string,
+) {
+  return [convexClient(), twoFactorClient(), crossDomainClient({ storage, storagePrefix })];
 }
 
 /**
@@ -44,13 +53,7 @@ export function createAuthClientForServer(
     ...(options.customFetchImpl
       ? { fetchOptions: { customFetchImpl: options.customFetchImpl } }
       : {}),
-    plugins: [
-      convexClient(),
-      crossDomainClient({
-        storage: sessionStore.storage,
-        storagePrefix,
-      }),
-    ],
+    plugins: desktopAuthPlugins(sessionStore.storage, storagePrefix),
   });
 
   return {

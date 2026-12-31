@@ -6,6 +6,7 @@ import type { WorkspaceSignInIdentity } from "@rumik/web-ui";
 import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
 import { openExternalUrl } from "@/lib/open-external-url";
 import { SignInScreen } from "../sign-in-screen";
+import { fakeTwoStepClient } from "./harness";
 
 vi.mock("@/lib/open-external-url", () => ({ openExternalUrl: vi.fn() }));
 
@@ -20,7 +21,10 @@ const identity: WorkspaceSignInIdentity = {
 
 function baseProps(overrides: Partial<Parameters<typeof SignInScreen>[0]> = {}) {
   return {
-    authClient: { signIn: { email: vi.fn(async () => ({ data: {}, error: null })) } },
+    authClient: {
+      signIn: { email: vi.fn(async () => ({ data: {}, error: null })) },
+      twoFactor: fakeTwoStepClient(),
+    },
     webUrl: "https://web.example",
     onSignedIn: vi.fn(),
     identity,
@@ -29,6 +33,10 @@ function baseProps(overrides: Partial<Parameters<typeof SignInScreen>[0]> = {}) 
     host: "happy-otter-123.convex.site",
     ...overrides,
   };
+}
+
+function clientWith(email: Parameters<typeof SignInScreen>[0]["authClient"]["signIn"]["email"]) {
+  return { signIn: { email }, twoFactor: fakeTwoStepClient() };
 }
 
 function serversApi(overrides: Partial<ServersApi> = {}): ServersApi {
@@ -133,14 +141,14 @@ describe("sign-in screen", () => {
       data: null,
       error: { code: "INVALID_EMAIL_OR_PASSWORD" },
     }));
-    renderScreen({ authClient: { signIn: { email } } });
+    renderScreen({ authClient: clientWith(email) });
     await submit();
     expect(await screen.findByText("Wrong email or password.")).toBeInTheDocument();
   });
 
   it("maps EMAIL_NOT_VERIFIED to a plain sentence", async () => {
     const email = vi.fn(async () => ({ data: null, error: { code: "EMAIL_NOT_VERIFIED" } }));
-    renderScreen({ authClient: { signIn: { email } } });
+    renderScreen({ authClient: clientWith(email) });
     await submit();
     expect(
       await screen.findByText("Verify your email first. We sent you a link."),
@@ -148,19 +156,17 @@ describe("sign-in screen", () => {
   });
 
   it("falls back to a generic message and passes through the server message", async () => {
-    const generic = { signIn: { email: vi.fn(async () => ({ data: null, error: {} })) } };
+    const generic = clientWith(vi.fn(async () => ({ data: null, error: {} })));
     const first = renderScreen({ authClient: generic });
     await submit();
     expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
     first.unmount();
-    const passthrough = {
-      signIn: {
-        email: vi.fn(async () => ({
-          data: null,
-          error: { code: "TOO_MANY", message: "Try again in a minute" },
-        })),
-      },
-    };
+    const passthrough = clientWith(
+      vi.fn(async () => ({
+        data: null,
+        error: { code: "TOO_MANY", message: "Try again in a minute" },
+      })),
+    );
     renderScreen({ authClient: passthrough });
     await submit();
     expect(await screen.findByText("Try again in a minute")).toBeInTheDocument();
@@ -175,7 +181,7 @@ describe("sign-in screen", () => {
     ],
   ])("explains %o in plain words", async (error, sentence) => {
     const email = vi.fn(async () => ({ data: null, error }));
-    renderScreen({ authClient: { signIn: { email } } });
+    renderScreen({ authClient: clientWith(email) });
     await submit();
     expect(await screen.findByText(sentence)).toBeInTheDocument();
   });
@@ -184,7 +190,7 @@ describe("sign-in screen", () => {
     const email = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
-    renderScreen({ authClient: { signIn: { email } } });
+    renderScreen({ authClient: clientWith(email) });
     await submit();
     expect(
       await screen.findByText("Can't reach your workspace. Check your connection and try again."),
@@ -216,7 +222,7 @@ describe("sign-in screen", () => {
     };
     renderScreen({
       webUrl: "",
-      authClient: { signIn: { email: vi.fn() }, signUp },
+      authClient: { ...clientWith(vi.fn()), signUp },
       onBeforeSignIn: () => void order.push("allowWrites"),
     });
     await user.click(screen.getByRole("button", { name: "New here? Create an account" }));
@@ -246,7 +252,7 @@ describe("sign-in screen", () => {
     const requestPasswordReset = vi.fn();
     renderScreen({
       webUrl: "",
-      authClient: { signIn: { email: vi.fn() }, requestPasswordReset } as never,
+      authClient: { ...clientWith(vi.fn()), requestPasswordReset } as never,
     });
     await user.click(screen.getByRole("button", { name: "Forgot?" }));
     expect(
@@ -401,5 +407,82 @@ describe("sign-in screen: Continue with Google", () => {
       </ServersContext.Provider>,
     );
     expect(screen.queryByText("Wrong workspace")).not.toBeInTheDocument();
+  });
+});
+
+describe("sign-in screen: two-step sign-in", () => {
+  const secondStep = () =>
+    clientWith(vi.fn(async () => ({ data: { twoFactorRedirect: true }, error: null })));
+
+  async function reachCodeStep(overrides: Partial<Parameters<typeof SignInScreen>[0]> = {}) {
+    const authClient = secondStep();
+    const onSecondStep = vi.fn();
+    const rendered = renderScreen({ authClient, onSecondStep, ...overrides });
+    await submit();
+    await screen.findByRole("heading", { name: "Two-step sign-in" });
+    return { ...rendered, authClient, onSecondStep, user: userEvent.setup() };
+  }
+
+  it("asks for the code, and is signed in only after it", async () => {
+    const { props, authClient, onSecondStep, user } = await reachCodeStep();
+    expect(props.onSignedIn).not.toHaveBeenCalled();
+    expect(onSecondStep).toHaveBeenLastCalledWith(true);
+    await expectNoAxeViolations(document.body);
+    await user.type(screen.getByLabelText("Code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    expect(authClient.twoFactor.verifyTotp).toHaveBeenCalledWith({ code: "123456" });
+    await waitFor(() => expect(props.onSignedIn).toHaveBeenCalledTimes(1));
+  });
+
+  it("takes a recovery code", async () => {
+    const { props, authClient, user } = await reachCodeStep();
+    await user.click(screen.getByRole("button", { name: "Use a recovery code" }));
+    await user.type(screen.getByLabelText("Recovery code"), "abcde-12345");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    expect(authClient.twoFactor.verifyBackupCode).toHaveBeenCalledWith({ code: "abcde-12345" });
+    await waitFor(() => expect(props.onSignedIn).toHaveBeenCalledTimes(1));
+  });
+
+  it("goes back to the email form", async () => {
+    const { props, onSecondStep, user } = await reachCodeStep();
+    await user.click(screen.getByRole("button", { name: "Back to sign in" }));
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(onSecondStep).toHaveBeenLastCalledWith(false);
+    expect(props.onSignedIn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["INVALID_CODE", "That code is not right. Check your authenticator app and try again."],
+    ["INVALID_TWO_FACTOR_COOKIE", "This sign-in attempt expired. Sign in again."],
+    ["TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE", "Too many wrong codes. Sign in again."],
+    ["ACCOUNT_TEMPORARILY_LOCKED", "Too many wrong codes. This account is locked for 15 minutes."],
+  ])("shows %s", async (code, sentence) => {
+    const { props, authClient, user } = await reachCodeStep();
+    authClient.twoFactor.verifyTotp.mockResolvedValueOnce({ error: { code } } as never);
+    await user.type(screen.getByLabelText("Code"), "000000");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+    expect(props.onSignedIn).not.toHaveBeenCalled();
+  });
+
+  it("reads the auth client's two-step calls only when a code is sent", async () => {
+    const twoFactor = fakeTwoStepClient();
+    const read = vi.fn();
+    const authClient = {
+      signIn: secondStep().signIn,
+      get twoFactor() {
+        read();
+        return twoFactor;
+      },
+    };
+    const user = userEvent.setup();
+    const props = baseProps();
+    render(<SignInScreen {...props} authClient={authClient} />);
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("heading", { name: "Two-step sign-in" });
+
+    expect(read).not.toHaveBeenCalled();
   });
 });

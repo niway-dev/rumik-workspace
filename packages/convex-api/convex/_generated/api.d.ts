@@ -90,6 +90,7 @@ import type * as lib_teamByKey from "../lib/teamByKey.js";
 import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_trashPurge from "../lib/trashPurge.js";
 import type * as lib_trialQuotas from "../lib/trialQuotas.js";
+import type * as lib_twoStepGuardPlugin from "../lib/twoStepGuardPlugin.js";
 import type * as lib_usagePolicy from "../lib/usagePolicy.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as lib_wellKnownRoutes from "../lib/wellKnownRoutes.js";
@@ -248,6 +249,7 @@ declare const fullApi: ApiFromModules<{
   "lib/tokens": typeof lib_tokens;
   "lib/trashPurge": typeof lib_trashPurge;
   "lib/trialQuotas": typeof lib_trialQuotas;
+  "lib/twoStepGuardPlugin": typeof lib_twoStepGuardPlugin;
   "lib/usagePolicy": typeof lib_usagePolicy;
   "lib/validators": typeof lib_validators;
   "lib/wellKnownRoutes": typeof lib_wellKnownRoutes;

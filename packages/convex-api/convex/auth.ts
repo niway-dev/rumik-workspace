@@ -7,6 +7,7 @@ import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
@@ -22,6 +23,7 @@ import {
 } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
 import { securityLogPlugin } from "./lib/securityLogPlugin";
+import { twoStepGuardPlugin } from "./lib/twoStepGuardPlugin";
 import {
   SIGNUP_WAITLIST_MESSAGE,
   SIGNUP_WAITLIST_ONLY,
@@ -97,6 +99,7 @@ export const createAuth = (
       ? [siteUrl, ...desktopOrigins(siteUrl), ...(bridgeOrigin ? [bridgeOrigin] : [])]
       : [],
     database: authComponent.adapter(ctx),
+    disabledPaths: ["/two-factor/send-otp", "/two-factor/verify-otp"],
     databaseHooks: {
       user: {
         create: {
@@ -165,6 +168,9 @@ export const createAuth = (
           definePayload: jwtPayloadFromUser,
         },
       }),
+      // Plugin order is load-bearing: see docs/features/auth.md, "How it works".
+      twoStepGuardPlugin(),
+      twoFactor({ issuer: "Rumik" }),
       securityLogPlugin((event) =>
         canRunMutations(ctx)
           ? ctx.runMutation(internal.auditLog.recordAccountEvent, event)
@@ -176,6 +182,14 @@ export const createAuth = (
     ],
   });
 };
+
+export async function signedInUserId(ctx: unknown, headers: Headers): Promise<string | null> {
+  const found = await createAuth(ctx as GenericCtx<DataModel>).api.getSession({
+    headers: new Headers(headers),
+    query: { disableCookieCache: true, disableRefresh: true },
+  });
+  return found?.user.id ?? null;
+}
 
 export const getCurrentUser = query({
   args: {},

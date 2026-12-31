@@ -10,6 +10,11 @@ export function sessionEmail(data: unknown): string | null {
   return typeof email === "string" && email !== "" ? email : null;
 }
 
+export function sessionTwoFactor(data: unknown): boolean | null {
+  const user = (data as { user?: { twoFactorEnabled?: unknown } | null } | null | undefined)?.user;
+  return user ? user.twoFactorEnabled === true : null;
+}
+
 /** The display name of a Better Auth session, or the empty string when the session has none. */
 export function sessionName(data: unknown): string {
   if (typeof data !== "object" || data === null || !("user" in data)) return "";
