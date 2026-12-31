@@ -25,9 +25,9 @@ name: Release desktop app
 # Trigger:
 # - `push` to `main` (paths scoped to `apps/desktop-tauri/**` and release config):
 #   updates the draft Release PR; builds only when that PR is merged.
-# - `workflow_dispatch`: empty `ref` rehearses a signed/notarized build on the
-#   selected branch and uploads workflow artifacts only; passing a
-#   `desktop-tauri-v*` tag rebuilds and attaches assets to that tag's draft release.
+# - `workflow_dispatch`: empty `ref` builds the selected branch and uploads workflow
+#   artifacts only. Signing secrets are available from `main` and release tags only.
+#   Passing a `desktop-tauri-v*` tag rebuilds and attaches assets to that tag's draft release.
 #
 # ---------------------------------------------------------------------------
 # Secrets — store these in a GitHub Environment named `production`. The first five
