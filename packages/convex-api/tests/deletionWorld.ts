@@ -567,8 +567,8 @@ export async function fillWorkspace(
     for (const [name, key] of [
       ["invitationCreates", ws],
       ["testEmailSends", ws],
-      ["bodySaves", `${ws}:member:${ids.member}`],
-      ["commentCreates", `${ws}:member:${ids.member}`],
+      ["bodySaves", `${ws}:${ids.member}`],
+      ["commentCreates", `${ws}:${ids.member}`],
       ["attachmentUploads", ids.member],
       ["agentKeyWrites", ids.agentKey],
       ["agentKeyWritesSoftCap", ids.agentKey],

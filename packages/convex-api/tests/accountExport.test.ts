@@ -1,3 +1,4 @@
+import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../convex/_generated/api";
 import { authRows, buildPersonWorld, EMAIL, NAME, OTHER_EMAIL } from "./accountWorld";
@@ -64,7 +65,6 @@ describe("exporting an account", () => {
         `private-note-${own.slug}`,
         `private-label-${own.slug}`,
         `what the person wrote in ${own.slug}`,
-        "Shared work written by the person",
         "Private folder",
         "Private view",
       ]) {
@@ -91,6 +91,106 @@ describe("exporting an account", () => {
     for (const field of ["keyHash", "tokenHash", "expireJobId", "otSession", "userId"]) {
       expect(text, field).not.toContain(`"${field}"`);
     }
+  });
+
+  it("holds shared text only where the person wrote it last", async () => {
+    const world = await buildPersonWorld();
+    const { acme, globex } = world;
+    await world.t.run(async (ctx) => {
+      const bodyOf = async (rootId: string) =>
+        (await ctx.db.query("bodies").collect()).find((row) => row.rootId === rootId)!;
+      const rewritten = await bodyOf(acme.doc);
+      await ctx.db.patch(rewritten._id, {
+        contentJson: "rewritten by somebody else",
+        updatedBy: { kind: "member", id: acme.member2 },
+      });
+      const doc = (await ctx.db.query("docs").collect()).find((row) => row.id === acme.doc)!;
+      await ctx.db.patch(doc._id, {
+        title: "Renamed by somebody else",
+        createdBy: { kind: "member", id: acme.member },
+      });
+      const kept = await bodyOf(globex.doc);
+      await ctx.db.patch(kept._id, {
+        contentJson: "last written by the person",
+        updatedBy: { kind: "member", id: globex.member },
+      });
+    });
+
+    await exportAccount(world.t, EMAIL);
+
+    const files = await readFiles(world.t);
+    const text = JSON.stringify(files);
+    expect(text).not.toContain("rewritten by somebody else");
+    expect(text).not.toContain("Renamed by somebody else");
+    expect(text).toContain("last written by the person");
+    const reference = files
+      .filter((file) => file.table === "docs")
+      .flatMap((file) => file.lines)
+      .find((line) => line["id"] === acme.doc);
+    expect(reference).toEqual({
+      id: acme.doc,
+      number: 1,
+      createdAt: expect.any(Number),
+      createdBy: { kind: "member", id: acme.member },
+    });
+  });
+
+  it("reads a private table through the person's scope only", async () => {
+    const world = await buildPersonWorld();
+    const { workspaceId, member, member2 } = world.acme;
+    await world.t.run(async (ctx) => {
+      const note = (await ctx.db.query("notes").collect()).find(
+        (row) => row.workspaceId === workspaceId,
+      )!;
+      const { _id, _creationTime, ...fields } = note;
+      for (let n = 0; n < 60; n++) {
+        await ctx.db.insert("notes", {
+          ...fields,
+          id: newLogicalId(),
+          scopeKey: `user:${member2}`,
+        });
+      }
+    });
+
+    const page = await world.t.query(internal.accountExport.exportPage, {
+      workspaceId,
+      memberId: member,
+      table: "notes",
+      cursor: null,
+    });
+
+    expect(page.isDone).toBe(true);
+    expect(page.lines).toHaveLength(1);
+  });
+
+  it("names a partly written export so that it can be deleted", async () => {
+    const world = await buildPersonWorld();
+    await world.t.run((ctx) =>
+      ctx.db.insert("accountDeletions", {
+        userId: "invented-other-person",
+        requestedAt: Date.now(),
+        sessionTokens: [],
+        workspaces: [{ workspaceId: world.acme.workspaceId }],
+      }),
+    );
+
+    const failure = await exportAccount(world.t, EMAIL).then(
+      () => null,
+      (error: unknown) => String(error),
+    );
+
+    const listed = await world.t.query(internal.accountExport.listAccountExports, {
+      userId: world.userId,
+    });
+    expect(listed).toHaveLength(1);
+    expect(failure).toContain(listed[0]!.exportId);
+    await world.t.action(internal.accountExport.deleteAccountExport, {
+      userId: world.userId,
+      exportId: listed[0]!.exportId,
+    });
+    expect(
+      await world.t.query(internal.accountExport.listAccountExports, { userId: world.userId }),
+    ).toEqual([]);
   });
 
   it("deletes its files after seven days", async () => {

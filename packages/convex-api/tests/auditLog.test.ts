@@ -1155,6 +1155,7 @@ describe("security log: action coverage", () => {
     const workspaceActions = new Set((await allEvents(t)).map((event) => event.action));
 
     vi.stubEnv("BETTER_AUTH_SECRET", "s".repeat(32));
+    vi.stubEnv("CONVEX_SITE_URL", "https://invented-deployment.convex.site");
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const authTest = newTest();
     register(authTest);

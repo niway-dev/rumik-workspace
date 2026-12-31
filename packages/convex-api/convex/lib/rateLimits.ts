@@ -78,3 +78,5 @@ export const RATE_LIMIT_CONFIGS = {
 } as const satisfies Record<string, RateLimitConfig>;
 
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits(RATE_LIMIT_CONFIGS);
+
+export const actorBucketKey = (workspaceId: string, actorId: string) => `${workspaceId}:${actorId}`;

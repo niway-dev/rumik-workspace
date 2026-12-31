@@ -6,7 +6,11 @@ export const DELETED_PERSON_NAME = "Deleted user";
 export const DELETED_AGENT_NAME = "Deleted agent";
 export const deletedUserId = (memberId: string) => `deleted:${memberId}`;
 
-export type Redaction = { memberId: string; agentNames: ReadonlySet<string> };
+export type Redaction = {
+  memberId: string;
+  agentNames: ReadonlySet<string>;
+  identityIds: ReadonlySet<string>;
+};
 
 type Fields = Record<string, unknown>;
 
@@ -60,15 +64,30 @@ function redactedMember(patch: Fields, memberId: string): Fields {
   return next;
 }
 
+function redactedIdentity(patch: Fields): Fields {
+  const next = { ...patch };
+  if ("login" in next) next.login = "";
+  if ("externalUserId" in next) next.externalUserId = "";
+  return next;
+}
+
+function isTheirIdentity(entityId: string, patch: Fields, who: Redaction): boolean {
+  return who.identityIds.has(entityId) || patch.memberId === who.memberId;
+}
+
 export function redactedPatch(
   op: { entityKind: string; entityId: string; patch: unknown },
   who: Redaction,
 ): Fields | null {
   const patch = (op.patch ?? {}) as Fields;
-  const next =
-    op.entityKind === "member" && op.entityId === who.memberId
-      ? redactedMember(patch, who.memberId)
-      : (redact(patch, who) as Fields);
+  let next: Fields;
+  if (op.entityKind === "member" && op.entityId === who.memberId) {
+    next = redactedMember(patch, who.memberId);
+  } else if (op.entityKind === "externalIdentity" && isTheirIdentity(op.entityId, patch, who)) {
+    next = redactedIdentity(patch);
+  } else {
+    next = redact(patch, who) as Fields;
+  }
   return JSON.stringify(next) === JSON.stringify(patch) ? null : next;
 }
 

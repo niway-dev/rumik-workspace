@@ -4,7 +4,7 @@ import { MAX_DOC_TITLE, validateDocTags } from "../lib/docNames";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { noteExcerpt } from "../lib/noteExcerpt";
-import { rateLimit } from "../lib/rateLimits";
+import { actorBucketKey, rateLimit } from "../lib/rateLimits";
 import { requireMemberActor } from "./access";
 import { serializeContent } from "./children";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
@@ -314,7 +314,7 @@ export async function saveNoteBody(
   // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
   const limit = await rateLimit(ctx.sys, {
     name: "bodySaves",
-    key: `${access.workspaceId}:${access.actor.id}`,
+    key: actorBucketKey(access.workspaceId, access.actor.id),
     throws: false,
   });
   if (!limit.ok) {

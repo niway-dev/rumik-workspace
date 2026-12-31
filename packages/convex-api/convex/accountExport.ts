@@ -28,6 +28,25 @@ import { toLine } from "./workspaceExport";
 
 const EXPORT_PAGE = { numItems: 50, maximumBytesRead: 4 * 1024 * 1024 };
 const PRIVATE_SCOPE_PREFIX = "user:";
+const LISTED_EXPORTS = 100;
+const PRIVATE_TABLES = [
+  "docFolders",
+  "labels",
+  "projects",
+  "views",
+  "notes",
+  "noteBodies",
+  "memberPrefs",
+  "notifications",
+  "changesets",
+  "changesetOps",
+  "docDraftVersions",
+  "docDraftVersionBodies",
+] as const;
+type PrivateTable = (typeof PRIVATE_TABLES)[number];
+
+const isPrivateTable = (table: TableNames): table is PrivateTable =>
+  (PRIVATE_TABLES as readonly TableNames[]).includes(table);
 
 type Actor = { kind: string; id: string };
 type Row = Record<string, unknown> & {
@@ -56,9 +75,9 @@ const wrote = (actor: Actor | undefined, person: Person) =>
 
 const inPrivateScope = (row: Row, person: Person) => row.scopeKey === person.userScope;
 const ofMember = (row: Row, person: Person) => row.memberId === person.memberId;
+const isPrivate = (row: Row) => row.scopeKey?.startsWith(PRIVATE_SCOPE_PREFIX) === true;
 const ownRoot = (row: Row, person: Person) =>
-  inPrivateScope(row, person) ||
-  (row.scopeKey?.startsWith(PRIVATE_SCOPE_PREFIX) === false && wrote(row.createdBy, person));
+  inPrivateScope(row, person) || (!isPrivate(row) && wrote(row.createdBy, person));
 
 async function findRoot(db: DatabaseReader, row: Row, person: Person): Promise<Row | null> {
   if (row.rootId === undefined) return null;
@@ -89,8 +108,9 @@ const EXPORTED: Partial<Record<TableNames, Belongs>> = {
   bodies: async (db, row, person) => {
     const root = await findRoot(db, row, person);
     if (root === null) return false;
-    if (root.scopeKey?.startsWith(PRIVATE_SCOPE_PREFIX)) return inPrivateScope(root, person);
-    return ownRoot(root, person) || wrote(row.updatedBy, person);
+    if (isPrivate(root)) return inPrivateScope(root, person);
+    // Keep shared text to its last writer: docs/features/data-export-and-deletion.md
+    return wrote(row.updatedBy, person);
   },
   comments: async (db, row, person) =>
     wrote(row.author, person) || (await ofPrivateRoot(db, row, person)),
@@ -106,19 +126,21 @@ const EXPORTED: Partial<Record<TableNames, Belongs>> = {
     return wrote(revision.author, person) || (await ofPrivateRoot(db, row, person));
   },
   attachments: (_db, row, person) => wrote(row.uploadedBy, person),
-  docFolders: (_db, row, person) => inPrivateScope(row, person),
-  labels: (_db, row, person) => inPrivateScope(row, person),
-  projects: (_db, row, person) => inPrivateScope(row, person),
-  views: (_db, row, person) => inPrivateScope(row, person),
-  notes: (_db, row, person) => inPrivateScope(row, person),
-  noteBodies: (_db, row, person) => inPrivateScope(row, person),
-  memberPrefs: (_db, row, person) => inPrivateScope(row, person),
-  notifications: (_db, row, person) => inPrivateScope(row, person),
-  changesets: (_db, row, person) => inPrivateScope(row, person),
-  changesetOps: (_db, row, person) => inPrivateScope(row, person),
-  docDraftVersions: (_db, row, person) => inPrivateScope(row, person),
-  docDraftVersionBodies: (_db, row, person) => inPrivateScope(row, person),
+  ...Object.fromEntries(
+    PRIVATE_TABLES.map((table) => [
+      table,
+      (_db: DatabaseReader, row: Row, person: Person) => inPrivateScope(row, person),
+    ]),
+  ),
 };
+
+const rootReference = ({ id, number, createdBy, createdAt }: Row) =>
+  JSON.stringify({ id, number, createdBy, createdAt });
+
+function lineOf(table: TableNames, row: Row, person: Person): string {
+  const sharedRoot = (table === "docs" || table === "issues") && !inPrivateScope(row, person);
+  return sharedRoot ? rootReference(row) : toLine(table, row as never);
+}
 
 const EXPORTED_TABLES = MANIFEST_TABLES.filter((table) => table in EXPORTED);
 
@@ -163,14 +185,37 @@ export const exportPage = internalQuery({
       userScope: scopeKey.user(memberId),
       agentIds: new Set(agents.map((agent) => agent.id)),
     };
-    const result = await rule
-      .rows(ctx.db, workspaceId)
-      .paginate({ ...EXPORT_PAGE, cursor: args.cursor });
+    const rows = isPrivateTable(table)
+      ? ctx.db
+          .query(table)
+          .withIndex("by_ws_scope", (q) =>
+            q.eq("workspaceId", workspaceId).eq("scopeKey", person.userScope),
+          )
+      : rule.rows(ctx.db, workspaceId);
+    const result = await rows.paginate({ ...EXPORT_PAGE, cursor: args.cursor });
     const lines: string[] = [];
     for (const row of result.page as unknown as Row[]) {
-      if (await belongs(ctx.db, row, person)) lines.push(toLine(table, row as never));
+      if (await belongs(ctx.db, row, person)) lines.push(lineOf(table, row, person));
     }
     return { lines, cursor: result.continueCursor, isDone: result.isDone };
+  },
+});
+
+export const listAccountExports = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const found: { exportId: string; createdAt: number }[] = [];
+    let after = "";
+    while (found.length < LISTED_EXPORTS) {
+      const file = await ctx.db
+        .query("accountExportFiles")
+        .withIndex("by_user_export", (q) => q.eq("userId", userId).gt("exportId", after))
+        .first();
+      if (file === null) break;
+      after = file.exportId;
+      found.push({ exportId: file.exportId, createdAt: file.createdAt });
+    }
+    return found;
   },
 });
 
@@ -264,7 +309,10 @@ export const exportAccount = internalAction({
         startedAt,
         ...file,
       });
-      if (!recorded) throw appError("CONFLICT", "The data is being deleted, so the export stopped");
+      if (!recorded) {
+        const written = files.length === 0 ? "" : `. Delete what was written: export ${exportId}`;
+        throw appError("CONFLICT", `The data is being deleted, so the export stopped${written}`);
+      }
       files.push(file);
     };
 

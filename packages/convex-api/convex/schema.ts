@@ -478,7 +478,8 @@ export default defineSchema({
     status: agentStatusValidator,
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_member", ["workspaceId", "delegatingMemberId"]),
+    .index("by_ws_member", ["workspaceId", "delegatingMemberId"])
+    .index("by_ws_name", ["workspaceId", "name"]),
 
   // serverOnly and never synced: the plaintext key is shown once at mint and never stored.
   agentKeys: defineTable({
@@ -1112,6 +1113,7 @@ export default defineSchema({
   accountDeletions: defineTable({
     userId: v.string(),
     requestedAt: v.number(),
+    revokedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     jobId: v.optional(v.id("_scheduled_functions")),
     sessionTokens: v.array(v.string()),

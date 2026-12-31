@@ -16,7 +16,7 @@ import {
   redactedNotification,
   redactedPatch,
 } from "./personRedaction";
-import type { RATE_LIMIT_CONFIGS } from "./rateLimits";
+import { actorBucketKey, type RATE_LIMIT_CONFIGS } from "./rateLimits";
 import { cancelJob } from "./workspacePurge";
 
 // See docs/features/data-export-and-deletion.md.
@@ -26,6 +26,8 @@ export { positionValidator };
 const presence = new Presence(components.presence);
 const SYSTEM = { kind: "system", id: "system" } as const;
 const BUCKET_ROWS = 1000;
+const PRESENCE_DOCS_PER_PAGE = 10;
+const PRESENCE_ROOM_LIMIT = 500;
 
 export type Subject = {
   userId: string;
@@ -42,6 +44,7 @@ export type Membership = {
   purging: boolean;
   agentIds: ReadonlySet<string>;
   agentNames: ReadonlySet<string>;
+  identityIds: ReadonlySet<string>;
 };
 
 export type Target = Subject | { subject: Subject; workspaceId: string } | Membership;
@@ -97,6 +100,8 @@ const few = <L extends Level, R extends object>(level: L, definition: Definition
   source(level, false, 200, definition);
 const walk = <L extends Level, R extends object>(level: L, definition: Definition<L, R>) =>
   source(level, true, 50, definition);
+const walkRooms = <L extends Level, R extends object>(level: L, definition: Definition<L, R>) =>
+  source(level, true, PRESENCE_DOCS_PER_PAGE, definition);
 
 const deleted = async (ctx: MutationCtx, row: object) => {
   await ctx.db.delete((row as Doc<TableNames>)._id);
@@ -161,11 +166,29 @@ const ofUser = (model: "session" | "account" | "twoFactor") =>
     erase: (ctx, row) => deleteAuthRow(ctx, model, "_id", row._id),
   });
 
+function stringLeaves(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap(stringLeaves);
+}
+
+function parsedLeaves(value: string): string[] {
+  try {
+    return stringLeaves(JSON.parse(value));
+  } catch {
+    return [];
+  }
+}
+
+// Keep the match exact: docs/features/data-export-and-deletion.md
 function namesThePerson(row: AuthRow, on: Subject): boolean {
   const { value = "", identifier = "" } = row;
-  if (value === on.userId || on.sessionTokens.includes(value)) return true;
-  if (on.email === null) return false;
-  return value.toLowerCase().includes(on.email) || identifier.toLowerCase().includes(on.email);
+  return [identifier, value, ...parsedLeaves(value)].some(
+    (text) =>
+      text === on.userId ||
+      on.sessionTokens.includes(text) ||
+      (on.email !== null && text.toLowerCase() === on.email),
+  );
 }
 
 type Bucket = { name: keyof typeof RATE_LIMIT_CONFIGS; key: string };
@@ -191,12 +214,11 @@ function bucketRows(ctx: QueryCtx, buckets: () => Promise<Bucket[]>): Rows<RateL
 }
 
 async function memberBuckets(ctx: QueryCtx, on: Membership): Promise<Bucket[]> {
-  const author = `${on.workspaceId}:member:${on.memberId}`;
-  const buckets: Bucket[] = [
-    { name: "bodySaves", key: author },
-    { name: "commentCreates", key: author },
-    { name: "attachmentUploads", key: on.memberId },
-  ];
+  const buckets: Bucket[] = [{ name: "attachmentUploads", key: on.memberId }];
+  for (const actorId of [on.memberId, ...on.agentIds]) {
+    const key = actorBucketKey(on.workspaceId, actorId);
+    buckets.push({ name: "bodySaves", key }, { name: "commentCreates", key });
+  }
   for (const agentId of on.agentIds) {
     const keys = await ctx.db
       .query("agentKeys")
@@ -295,7 +317,7 @@ const privateRoots = (table: "docs" | "issues", kind: "doc" | "issue") =>
 
 const roomUsers = async (ctx: QueryCtx, on: Membership, doc: Doc<"docs">) => {
   const room = presenceRoomId(on.workspaceId, doc.id);
-  const users = await presence.listRoom(ctx, room, false);
+  const users = await presence.listRoom(ctx, room, false, PRESENCE_ROOM_LIMIT);
   const mine = users.filter((user) => user.userId.startsWith(`${on.memberId}:`));
   return { room, mine };
 };
@@ -368,7 +390,7 @@ export const PERSON_MANIFEST = {
           .withIndex("by_user_export", (q) => q.eq("userId", on.userId)),
       erase: (ctx, row) => deleteExportFile(ctx, row),
     }),
-    each<"workspace", Doc<"accountExportFiles">>("workspace", {
+    walk<"workspace", Doc<"accountExportFiles">>("workspace", {
       rows: (ctx, on) =>
         ctx.db
           .query("accountExportFiles")
@@ -418,31 +440,6 @@ export const PERSON_MANIFEST = {
       matches: (_ctx, row, on) =>
         row.memberId === on.memberId || row.userId === on.subject.tokenIdentifier,
       erase: deleted,
-    }),
-  ),
-  externalIdentities: erased(
-    each<"member", Doc<"externalIdentities">>("member", {
-      rows: (ctx, on) =>
-        ctx.db
-          .query("externalIdentities")
-          .withIndex("by_ws_member", (q) =>
-            q.eq("workspaceId", on.workspaceId).eq("memberId", on.memberId),
-          ),
-      erase: async (ctx, row, on, { budget }) => {
-        const ops = await ctx.db
-          .query("operations")
-          .withIndex("by_ws_root", (q) => q.eq("workspaceId", on.workspaceId).eq("rootId", row.id))
-          .collect();
-        for (const op of ops) {
-          budget.read(op);
-          const patch = { ...(op.patch as Record<string, unknown>) };
-          if (!("login" in patch) && !("externalUserId" in patch)) continue;
-          if ("login" in patch) patch.login = "";
-          if ("externalUserId" in patch) patch.externalUserId = "";
-          await ctx.db.patch(op._id, { patch });
-        }
-        await exit(ctx, on, "externalIdentity", row);
-      },
     }),
   ),
   teamMembers: erased(
@@ -509,7 +506,7 @@ export const PERSON_MANIFEST = {
   pullRequestLinks: withRoot(),
   ruleEvaluationState: withRoot(),
   presence: erased(
-    walk<"member", Doc<"docs">>("member", {
+    walkRooms<"member", Doc<"docs">>("member", {
       rows: (ctx, on) =>
         ctx.db.query("docs").withIndex("by_ws_number", (q) => q.eq("workspaceId", on.workspaceId)),
       matches: async (ctx, row, on) => (await roomUsers(ctx, on, row)).mine.length > 0,
@@ -615,9 +612,20 @@ export const PERSON_MANIFEST = {
       },
     }),
   ),
+  externalIdentities: erased(
+    each<"member", Doc<"externalIdentities">>("member", {
+      rows: (ctx, on) =>
+        ctx.db
+          .query("externalIdentities")
+          .withIndex("by_ws_member", (q) =>
+            q.eq("workspaceId", on.workspaceId).eq("memberId", on.memberId),
+          ),
+      erase: (ctx, row, on) => exit(ctx, on, "externalIdentity", row),
+    }),
+  ),
   scopeSequences: erased(privateRows("scopeSequences")),
   agents: anonymised(
-    few<"member", Doc<"agents">>("member", {
+    walk<"member", Doc<"agents">>("member", {
       rows: (ctx, on) =>
         ctx.db
           .query("agents")

@@ -38,6 +38,7 @@ import type * as issues from "../issues.js";
 import type * as joinRequests from "../joinRequests.js";
 import type * as labels from "../labels.js";
 import type * as leases from "../leases.js";
+import type * as lib_accountState from "../lib/accountState.js";
 import type * as lib_agentDirectory from "../lib/agentDirectory.js";
 import type * as lib_agentGuard from "../lib/agentGuard.js";
 import type * as lib_agentRoutes from "../lib/agentRoutes.js";
@@ -207,6 +208,7 @@ declare const fullApi: ApiFromModules<{
   joinRequests: typeof joinRequests;
   labels: typeof labels;
   leases: typeof leases;
+  "lib/accountState": typeof lib_accountState;
   "lib/agentDirectory": typeof lib_agentDirectory;
   "lib/agentGuard": typeof lib_agentGuard;
   "lib/agentRoutes": typeof lib_agentRoutes;

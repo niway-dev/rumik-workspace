@@ -207,7 +207,11 @@ export async function signedInUserId(ctx: unknown, headers: Headers): Promise<st
 
 export const getCurrentUser = query({
   args: {},
-  handler: (ctx) => authComponent.safeGetAuthUser(ctx),
+  handler: async (ctx) => {
+    const user = await authComponent.safeGetAuthUser(ctx);
+    if (!user || (await isBeingDeleted(ctx, user._id))) return null;
+    return user;
+  },
 });
 
 /**
