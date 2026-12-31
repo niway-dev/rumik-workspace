@@ -484,7 +484,12 @@ export async function applyWorkflow(
         )
         .collect()
     )
-      .filter((row) => row.archivedAt === undefined)
+      .filter(
+        (row) =>
+          row.archivedAt === undefined &&
+          (row.repoLinkId === undefined ||
+            repoLinks.some((link) => link.id === row.repoLinkId && link.archivedAt === undefined)),
+      )
       .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const matched = new Set<string>();
     parsedRules.forEach((rule, index) => {
@@ -525,6 +530,7 @@ export async function applyWorkflow(
           targetBranchGlob: row.targetBranchGlob,
           allowBackward: row.allowBackward,
           enabled: row.enabled,
+          repoName: repoLinks.find((link) => link.id === row.repoLinkId)?.repoFullName,
         }),
         position: row.position,
       });

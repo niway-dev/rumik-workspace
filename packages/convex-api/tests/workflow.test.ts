@@ -628,6 +628,38 @@ describe("workflow rules", () => {
         repoLinkId: archivedLink,
       },
     ]);
+
+    const applied = await call(x.t, "workflow.apply", key, {
+      teamKey: "TMA",
+      document: { statuses: [], rules: [] },
+    });
+    expect(applied.json.changes).toEqual([]);
+    const after = await call(x.t, "workflow.get", key, { teamKey: "TMA" });
+    expect(after.json.unlinkedRepoRules).toEqual(shown.json.unlinkedRepoRules);
+  });
+
+  it("names the repository of a rule it is about to archive", async () => {
+    const x = await setup();
+    const key = await x.keyFor(x.s.olivia.memberId, ["read", "workflow:write"]);
+    await insertRepoLink(x.t, x.s.workspaceId, x.s.teamA, "acme/web");
+    await call(x.t, "workflow.apply", key, {
+      teamKey: "TMA",
+      document: {
+        statuses: [],
+        rules: [{ on: "any_open", moveTo: "In Progress", repo: "acme/web" }],
+      },
+    });
+    const preview = await call(x.t, "workflow.apply", key, {
+      teamKey: "TMA",
+      document: { statuses: [], rules: [] },
+      dryRun: true,
+    });
+    expect(preview.json.changes).toEqual([
+      expect.objectContaining({
+        kind: "rule.archive",
+        rule: expect.objectContaining({ repo: "acme/web" }),
+      }),
+    ]);
   });
 
   it("refuses duplicate rules and rolls back a whole document when any rule is invalid", async () => {
