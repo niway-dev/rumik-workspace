@@ -9,9 +9,8 @@
  * The GitHub integration variables are optional (docs/features/env-config.md): the six App
  * credentials are written only as a complete set, and a partial set fails before anything is written.
  * Unset variables are never deleted from the deployment, except the manifest setup flag, which is
- * written as `false`, and `OPS_API_SECRET_PREVIOUS`, which is removed so a rotated-out secret is
- * not accepted forever. A failure part-way leaves a partial credential set that fails closed;
- * running the sync again repairs it. The reasons are in the same doc.
+ * written as `false`, and `OPS_API_SECRET_PREVIOUS` (docs/features/env-config.md). A failure
+ * part-way leaves a partial credential set that fails closed; running the sync again repairs it.
  *
  * Write order matters because `readEmailConfig` throws on a selected provider with a missing
  * credential: a provider's credentials and `MAIL_FROM` are written before `EMAIL_PROVIDER`, and
@@ -272,18 +271,7 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   return { desired, requireOnDeployment, remove, notices };
 }
 
-/**
- * Adds the invite-only sign-up variables to `desired`; returns an error message, or `null`.
- * `SIGNUP_INVITE_ONLY` is strict: only `true` or `false` is accepted, so a typo (`yes`, `TRUE`)
- * fails the deploy instead of silently opening or closing sign-up. Left unset it is not written
- * (a missing GitHub variable never reopens a gate already closed on the deployment).
- * `OPS_API_SECRET` must be at least 32 characters when set, and it is only ever passed to Convex
- * through stdin: it appears in no message, notice or log line. Unset, the deployment keeps its
- * value, and the operator API stays off where there is none. `OPS_API_SECRET_PREVIOUS` has the same
- * floor and is removed from the deployment when unset, so an old secret stops being accepted.
- * `OPS_REQUIRE_OPERATOR` is strict like `SIGNUP_INVITE_ONLY` and keeps the deployment value when
- * unset (docs/features/env-config.md).
- */
+/** Adds the invite-only sign-up and operator settings to `desired` (docs/features/env-config.md). */
 function planSignupGate(
   env: Record<string, string | undefined>,
   desired: Map<string, string>,
@@ -291,26 +279,20 @@ function planSignupGate(
   notices: string[],
 ): string | null {
   const opsSecret = trimmed(env, "OPS_API_SECRET");
-  if (opsSecret !== undefined) {
-    if (opsSecret.length < MIN_OPS_API_SECRET_LENGTH) {
-      return `OPS_API_SECRET must be at least ${MIN_OPS_API_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`;
-    }
-    desired.set("OPS_API_SECRET", opsSecret);
-  } else {
+  const opsPrevious = trimmed(env, "OPS_API_SECRET_PREVIOUS");
+  if (opsSecret !== undefined && opsSecret.length < MIN_OPS_API_SECRET_LENGTH) {
+    return `OPS_API_SECRET must be at least ${MIN_OPS_API_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`;
+  }
+  if (opsPrevious !== undefined && opsPrevious.length < MIN_OPS_API_SECRET_LENGTH) {
+    return `OPS_API_SECRET_PREVIOUS must be at least ${MIN_OPS_API_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`;
+  }
+  if (opsPrevious !== undefined) desired.set("OPS_API_SECRET_PREVIOUS", opsPrevious);
+  else remove.push("OPS_API_SECRET_PREVIOUS");
+  if (opsSecret !== undefined) desired.set("OPS_API_SECRET", opsSecret);
+  else
     notices.push(
       "OPS_API_SECRET is not set in GitHub Environment production: keeping the existing Convex deployment value. The operator API answers 404 while the deployment has none.",
     );
-  }
-
-  const opsPrevious = trimmed(env, "OPS_API_SECRET_PREVIOUS");
-  if (opsPrevious !== undefined) {
-    if (opsPrevious.length < MIN_OPS_API_SECRET_LENGTH) {
-      return `OPS_API_SECRET_PREVIOUS must be at least ${MIN_OPS_API_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`;
-    }
-    desired.set("OPS_API_SECRET_PREVIOUS", opsPrevious);
-  } else {
-    remove.push("OPS_API_SECRET_PREVIOUS");
-  }
 
   const inviteOnly = parseStrictBool(env, "SIGNUP_INVITE_ONLY");
   if (!inviteOnly.ok) return inviteOnly.error;
@@ -499,24 +481,25 @@ export function syncProd(options: ProdSyncOptions): number {
 
   for (const notice of plan.notices) log(`warning: ${notice}`);
 
-  if (plan.requireOnDeployment.length > 0) {
-    // Names only: the list never carries a value, and a missing variable cannot pass for an
-    // empty `env get` answer (whose exit code differs between CLI versions).
+  let onDeployment: Set<string> | null = null;
+  if (plan.requireOnDeployment.length > 0 || plan.remove.length > 0) {
     const listed = convex(["env", "list", "--names-only"]);
     if (listed.exitCode !== 0) {
+      const names = [...new Set([...plan.requireOnDeployment, ...plan.remove])];
       return fail(
-        `convex env list failed (exit ${listed.exitCode}); cannot confirm ${plan.requireOnDeployment.join(", ")} on the deployment.`,
+        `convex env list failed (exit ${listed.exitCode}); cannot confirm ${names.join(", ")} on the deployment.`,
       );
     }
-    const onDeployment = parseEnvNames(listed.stdout);
-    for (const name of plan.requireOnDeployment) {
-      if (!onDeployment.has(name)) {
-        return fail(
-          `${name} is not set in GitHub Environment production and is missing on the Convex deployment. Add ${name} to GitHub Environment production secrets.`,
-        );
-      }
-      log(`  ${name.padEnd(32)} kept on deployment`);
+    onDeployment = parseEnvNames(listed.stdout);
+  }
+
+  for (const name of plan.requireOnDeployment) {
+    if (onDeployment === null || !onDeployment.has(name)) {
+      return fail(
+        `${name} is not set in GitHub Environment production and is missing on the Convex deployment. Add ${name} to GitHub Environment production secrets.`,
+      );
     }
+    log(`  ${name.padEnd(32)} kept on deployment`);
   }
 
   for (const [name, value] of plan.desired) {
@@ -533,8 +516,7 @@ export function syncProd(options: ProdSyncOptions): number {
   }
 
   for (const name of plan.remove) {
-    const current = convex(["env", "get", name]);
-    if (current.exitCode !== 0) {
+    if (onDeployment === null || !onDeployment.has(name)) {
       log(`  ${name.padEnd(32)} unchanged`);
       continue;
     }

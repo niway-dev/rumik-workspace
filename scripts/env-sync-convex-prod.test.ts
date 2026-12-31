@@ -673,11 +673,14 @@ describe("syncProd", () => {
     ]);
     const convex: Runner = (args, options): RunResult => {
       calls.push({ args, stdin: options?.stdin });
+      if (args[0] === "env" && args[1] === "list") {
+        return { exitCode: 0, stdout: `${[...remote.keys()].join("\n")}\n`, stderr: "" };
+      }
       if (args[0] === "env" && args[1] === "get") {
         const val = remote.get(args[2]!);
         return val !== undefined
           ? { exitCode: 0, stdout: `${val}\n`, stderr: "" }
-          : { exitCode: 1, stdout: "", stderr: "not found" };
+          : { exitCode: 0, stdout: "", stderr: "not found" };
       }
       if (args[0] === "env" && args[1] === "set") {
         remote.set(args[2]!, options?.stdin ?? "");
@@ -715,7 +718,9 @@ describe("syncProd", () => {
   function fakeConvex(remote: Map<string, string>) {
     const sets: string[] = [];
     const removals: string[] = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const convex: Runner = (args, options): RunResult => {
+      calls.push({ args, stdin: options?.stdin });
       if (args[1] === "list") {
         return { exitCode: 0, stdout: [...remote.keys()].join("\n") + "\n", stderr: "" };
       }
@@ -723,7 +728,7 @@ describe("syncProd", () => {
         const val = remote.get(args[2]!);
         return val !== undefined
           ? { exitCode: 0, stdout: `${val}\n`, stderr: "" }
-          : { exitCode: 1, stdout: "", stderr: "not found" };
+          : { exitCode: 0, stdout: "", stderr: "not found" };
       }
       if (args[1] === "set") {
         sets.push(args[2]!);
@@ -737,8 +742,134 @@ describe("syncProd", () => {
       }
       return { exitCode: 1, stdout: "", stderr: "unexpected" };
     };
-    return { convex, sets, removals };
+    return { convex, sets, removals, calls };
   }
+
+  it("fails closed when env list fails before removing OPS_API_SECRET_PREVIOUS", () => {
+    const previous = "ops-previous-value-that-is-long-enough-123";
+    const remote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["GITHUB_APP_MANIFEST_SETUP_ENABLED", "false"],
+      ["ATTACHMENT_STORE", "convex"],
+      ["OPS_API_SECRET", OPS_SECRET],
+      ["OPS_API_SECRET_PREVIOUS", previous],
+    ]);
+    const { convex, removals } = fakeConvex(remote);
+    const failing: Runner = (args, options) =>
+      args[1] === "list" ? { exitCode: 1, stdout: "", stderr: "offline" } : convex(args, options);
+    const logs: string[] = [];
+    const code = syncProd({
+      convex: failing,
+      processEnv: { ...BASE_ENV, OPS_API_SECRET: OPS_SECRET },
+      log: (line) => logs.push(line),
+    });
+    expect(code).toBe(1);
+    expect(logs.join("\n")).toContain("env list failed");
+    expect(remote.has("OPS_API_SECRET_PREVIOUS")).toBe(true);
+    expect(removals).toEqual([]);
+  });
+
+  it("does not remove OPS_API_SECRET_PREVIOUS when it is absent from the deployment", () => {
+    const remote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["GITHUB_APP_MANIFEST_SETUP_ENABLED", "false"],
+      ["ATTACHMENT_STORE", "convex"],
+      ["OPS_API_SECRET", OPS_SECRET],
+    ]);
+    const { convex, removals } = fakeConvex(remote);
+    const code = syncProd({
+      convex,
+      processEnv: { ...BASE_ENV, OPS_API_SECRET: OPS_SECRET },
+      log: () => {},
+    });
+    expect(code).toBe(0);
+    expect(removals).toEqual([]);
+  });
+
+  it("writes OPS_API_SECRET_PREVIOUS before OPS_API_SECRET and keeps the old secret when the second write fails", () => {
+    const oldCurrent = "ops-old-current-value-long-enough-123";
+    const remote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["GITHUB_APP_MANIFEST_SETUP_ENABLED", "false"],
+      ["ATTACHMENT_STORE", "convex"],
+      ["OPS_API_SECRET", oldCurrent],
+    ]);
+    const { convex, sets } = fakeConvex(remote);
+    const rotated = syncProd({
+      convex,
+      processEnv: {
+        ...BASE_ENV,
+        OPS_API_SECRET: OPS_SECRET,
+        OPS_API_SECRET_PREVIOUS: oldCurrent,
+      },
+      log: () => {},
+    });
+    expect(rotated).toBe(0);
+    expect(sets.indexOf("OPS_API_SECRET_PREVIOUS")).toBeGreaterThanOrEqual(0);
+    expect(sets.indexOf("OPS_API_SECRET_PREVIOUS")).toBeLessThan(sets.indexOf("OPS_API_SECRET"));
+
+    const failingRemote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["GITHUB_APP_MANIFEST_SETUP_ENABLED", "false"],
+      ["ATTACHMENT_STORE", "convex"],
+      ["OPS_API_SECRET", oldCurrent],
+    ]);
+    const fake = fakeConvex(failingRemote);
+    const failing: Runner = (args, options) =>
+      args[1] === "set" && args[2] === "OPS_API_SECRET"
+        ? { exitCode: 1, stdout: "", stderr: "boom" }
+        : fake.convex(args, options);
+    const failed = syncProd({
+      convex: failing,
+      processEnv: {
+        ...BASE_ENV,
+        OPS_API_SECRET: OPS_SECRET,
+        OPS_API_SECRET_PREVIOUS: oldCurrent,
+      },
+      log: () => {},
+    });
+    expect(failed).toBe(1);
+    expect(failingRemote.get("OPS_API_SECRET_PREVIOUS")).toBe(oldCurrent);
+    expect(failingRemote.get("OPS_API_SECRET")).toBe(oldCurrent);
+  });
+
+  it("never passes OPS_API_SECRET_PREVIOUS in CLI arguments", () => {
+    const previous = "ops-previous-value-that-is-long-enough-123";
+    const remote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["GITHUB_APP_MANIFEST_SETUP_ENABLED", "false"],
+      ["ATTACHMENT_STORE", "convex"],
+      ["OPS_API_SECRET", OPS_SECRET],
+    ]);
+    const { convex, calls } = fakeConvex(remote);
+    const logs: string[] = [];
+    const code = syncProd({
+      convex,
+      processEnv: {
+        ...BASE_ENV,
+        OPS_API_SECRET: OPS_SECRET,
+        OPS_API_SECRET_PREVIOUS: previous,
+      },
+      log: (line) => logs.push(line),
+    });
+    expect(code).toBe(0);
+    expect(calls.some((call) => call.args.some((arg) => arg.includes(previous)))).toBe(false);
+    expect(
+      calls.find((call) => call.args[1] === "set" && call.args[2] === "OPS_API_SECRET_PREVIOUS")
+        ?.stdin,
+    ).toBe(previous);
+    expect(logs.join("\n")).not.toContain(previous);
+  });
 
   it("removes OPS_API_SECRET_PREVIOUS when unset and keeps the current secret", () => {
     const previous = "ops-previous-value-that-is-long-enough-123";

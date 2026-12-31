@@ -12,9 +12,7 @@ import { errorResponse, MAX_AGENT_BODY_BYTES, okResponse, readLimited } from "./
 import { addressKey, clientAddress, retryAfterSeconds } from "./authRateLimit";
 import { normalizeAllowlistEmail } from "./signupGate";
 
-// The operator API: `POST /ops/v1/<name>`, one entry per route in `OPS_ROUTES`. The bearer is the
-// service credential (`OPS_API_SECRET`), compared in constant time. `x-ops-operator` is attribution
-// by a trusted service, not a second authentication. See docs/features/auth.md.
+// Operator API: see docs/features/auth.md.
 
 /** An unset or shorter secret turns the whole API off (404), so a typo cannot open a weak door. */
 export const MIN_OPS_SECRET_LENGTH = 32;

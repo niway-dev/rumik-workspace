@@ -41,7 +41,7 @@ export const overrideQuota = internalMutation({
     operatorEmail: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<QuotaOverrideView> => {
-    const { plan, ...override } = args;
+    const { plan, operatorEmail, ...override } = args;
     const workspaceId = await resolveTargetWorkspaceId(ctx.db, override);
     const touchesOverride =
       override.maxMembers !== undefined ||
@@ -92,7 +92,7 @@ export const overrideQuota = internalMutation({
       await writeAuditEvent(ctx.db, {
         workspaceId,
         action: "operator.quota_overridden",
-        actor: await operatorAuditActor(args.operatorEmail),
+        actor: await operatorAuditActor(operatorEmail),
         target: { kind: "workspace", id: workspaceId },
         outcome: "success",
         metadata: { scopeKeys: ["ws"] },

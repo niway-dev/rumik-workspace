@@ -399,6 +399,72 @@ describe("ops API: operator attribution and secret rotation", () => {
     });
   });
 
+  it("attributes allowlist.status and quotas.override events to the hashed operator", async () => {
+    enable();
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    const status = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": "Status.Ops@Example.com" },
+    );
+    expect(status.status).toBe(200);
+    const quota = await call(
+      t,
+      "quotas.override",
+      { workspaceSlug: s.slug, maxIssues: 11 },
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": "quota-ops@example.com" },
+    );
+    expect(quota.status).toBe(200);
+    const events = await t.run((ctx) => ctx.db.query("auditEvents").collect());
+    expect(events.find((event) => event.action === "operator.allowlist_status_read")).toMatchObject(
+      {
+        actor: { kind: "operator", id: await hashToken("status.ops@example.com") },
+        target: { kind: "allowlist", id: "allowlist" },
+      },
+    );
+    expect(events.find((event) => event.action === "operator.quota_overridden")).toMatchObject({
+      workspaceId: s.workspaceId,
+      actor: { kind: "operator", id: await hashToken("quota-ops@example.com") },
+      target: { kind: "workspace", id: s.workspaceId },
+    });
+    const saved = JSON.stringify(events);
+    expect(saved).not.toContain("status.ops@example.com");
+    expect(saved).not.toContain("quota-ops@example.com");
+  });
+
+  it("accepts an x-ops-operator of exactly 254 characters and rejects 255", async () => {
+    enable();
+    const t = newTest();
+    const emailOfLength = (length: number) =>
+      `${"a".repeat(length - "@example.com".length)}@example.com`;
+    const valid = emailOfLength(254);
+    expect(valid).toHaveLength(254);
+    const accepted = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": valid },
+    );
+    expect(accepted.status).toBe(200);
+    const events = await t.run((ctx) => ctx.db.query("auditEvents").collect());
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      actor: { kind: "operator", id: await hashToken(valid) },
+    });
+    const tooLong = emailOfLength(255);
+    expect(tooLong).toHaveLength(255);
+    const rejected = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": tooLong },
+    );
+    expect(rejected.status).toBe(400);
+    expect(await t.run((ctx) => ctx.db.query("auditEvents").collect())).toHaveLength(1);
+  });
+
   it("rejects an invalid x-ops-operator with 400 and writes nothing", async () => {
     enable();
     const t = newTest();
