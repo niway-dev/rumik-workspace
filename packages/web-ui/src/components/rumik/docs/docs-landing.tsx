@@ -27,7 +27,15 @@ const rise = stylex.keyframes({
 const reduced = motion.reducedMotion;
 
 const styles = stylex.create({
-  scroller: { height: "100%", overflowY: "auto" },
+  // The first row yields when the content does not fit: docs/features/docs-bank.md, "No doc at all".
+  scroller: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    height: "100%",
+    overflowY: "auto",
+  },
+  scrollerHome: { gridTemplateRows: "minmax(28px, clamp(28px, 10vh, 84px)) auto 1fr" },
+  scrollerZero: { gridTemplateRows: "minmax(28px, clamp(28px, 14vh, 120px)) auto 1fr" },
   page: {
     animationDuration: motion.itemEnter,
     animationName: { default: rise, [reduced]: "none" },
@@ -35,13 +43,14 @@ const styles = stylex.create({
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
+    gridRowStart: 2,
     marginInline: "auto",
     paddingBlockEnd: "40px",
     paddingInline: "clamp(16px, 5%, 40px)",
     width: "100%",
   },
-  home: { gap: "30px", maxWidth: "860px", paddingBlockStart: "clamp(28px, 10vh, 84px)" },
-  zero: { gap: "28px", maxWidth: "760px", paddingBlockStart: "clamp(28px, 14vh, 120px)" },
+  home: { gap: "30px", maxWidth: "860px" },
+  zero: { gap: "28px", maxWidth: "760px" },
   loading: { color: v5.ink3, fontSize: typeScale.ui, margin: 0, padding: "20px" },
   title: {
     color: v5.ink,
@@ -332,7 +341,7 @@ export function DocsLanding(props: DocsLandingProps) {
   }
 
   return (
-    <div {...stylex.props(styles.scroller)}>
+    <div {...stylex.props(styles.scroller, empty ? styles.scrollerZero : styles.scrollerHome)}>
       {empty ? <Zero {...props} /> : <Home {...props} explorer={explorer} />}
     </div>
   );

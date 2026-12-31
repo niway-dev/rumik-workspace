@@ -102,14 +102,16 @@ search, excerpts and Note AI read them.
   **Stop**; paused it shows an amber border and static amber dot, the frozen clock, **Resume** and
   **Stop**, and clears the live partial preview. A finished card shows
   time, speakers and length, the transcript (four lines, then **Show N more lines**), **Summarize**,
-  **Continue recording** and, on the device that has the audio, play with `Both` / `Me` / `Them` and
-  the waveform. The title bar shows `label MM:SS` while a recording runs, `Paused · …` with Resume
+  **Continue recording**, **Copy transcript** and, on the device that has the audio, play with
+  `Both` / `Me` / `Them`. Copy transcript puts every line on the clipboard, the folded ones too
+  (`transcriptText`): a voice note is its words, a meeting is `[mm:ss] Speaker: text`. The title bar shows `label MM:SS` while a recording runs, `Paused · …` with Resume
   while paused, and Stop; the list row of its note says `Recording`.
 - **Which audio is whose.** The local audio catalog has no recording id. A block keeps the start time
   of each of its sessions (`startedAt`, then `resumedAt`), and a part belongs to the recording whose
   session started last before the part did (`assignAudioParts`). Parts no block claims (flat
-  dictations made before recordings were blocks) keep the note's own player below the toolbar.
-- **Web.** The web shows recording cards with their text and editable titles. It has no capture,
+  dictations made before recordings were blocks) stay in one compact card below the toolbar, with
+  their waveform, the player row of the recording block, **Transcribe to block** and **Delete audio**.
+- **Web.** The web shows recording cards with their text, editable titles and Copy transcript. It has no capture,
   audio or summarize controls.
 - **Note AI.** **Formalize** in the toolbar opens the panel; **Summarize** on a card asks for a
   summary of that block only. A proposal made from blocks that hold a recording is inserted after

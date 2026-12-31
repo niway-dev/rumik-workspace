@@ -569,3 +569,80 @@ describe("empty note", () => {
     await waitFor(() => expect(screen.queryByText("Start here")).not.toBeInTheDocument());
   });
 });
+
+describe("copying a transcript", () => {
+  const LINES = Array.from({ length: 6 }, (_, index) =>
+    line(index % 2 === 0 ? "me" : "them", `Line ${index + 1}`, index * 65_000),
+  );
+
+  it("copies every line of a meeting with its time and speaker, the collapsed ones included", async () => {
+    const user = userEvent.setup();
+    setup([recording({ durationMs: 400_000, lines: LINES })]);
+    await user.click(await screen.findByRole("button", { name: "Copy transcript" }));
+    expect(await navigator.clipboard.readText()).toBe(
+      [
+        "[00:00] Me: Line 1",
+        "[01:05] Them: Line 2",
+        "[02:10] Me: Line 3",
+        "[03:15] Them: Line 4",
+        "[04:20] Me: Line 5",
+        "[05:25] Them: Line 6",
+      ].join("\n"),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("Copied");
+  });
+
+  it("copies only the words of a voice note", async () => {
+    const user = userEvent.setup();
+    setup([
+      recording({
+        kind: "voice",
+        durationMs: 7000,
+        lines: [line("me", "First idea.", 0), line("me", "Second idea.", 4000)],
+      }),
+    ]);
+    await user.click(await screen.findByRole("button", { name: "Copy transcript" }));
+    expect(await navigator.clipboard.readText()).toBe("First idea.\nSecond idea.");
+  });
+
+  it("says so when the clipboard refuses", async () => {
+    const user = userEvent.setup();
+    setup([recording({ durationMs: 7000, lines: LINES })]);
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+    await user.click(await screen.findByRole("button", { name: "Copy transcript" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "The transcript could not be copied.",
+    );
+  });
+
+  it("keeps saying Copied for the whole time after a second press", async () => {
+    const user = userEvent.setup();
+    setup([recording({ durationMs: 7000, lines: LINES })]);
+    const button = await screen.findByRole("button", { name: "Copy transcript" });
+    await user.click(button);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await user.click(button);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(screen.getByRole("status")).toHaveTextContent("Copied");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^$/), {
+      timeout: 1500,
+    });
+  });
+
+  it.each(["listening", "paused"] as const)("offers no copy while %s", async (phase) => {
+    setup([recording({ durationMs: 7000, lines: LINES })], {
+      recordingBlock: {
+        active: { recordingId: "rec-1", phase, kind: "meeting", startedAt: 0, baseMs: 0 },
+      },
+    });
+    await screen.findByText("Line 6");
+    expect(screen.queryByRole("button", { name: "Copy transcript" })).toBeNull();
+  });
+
+  it("offers no copy without a transcript", async () => {
+    setup([recording({ durationMs: 7000 })]);
+    await screen.findByText("No speech was transcribed.");
+    expect(screen.queryByRole("button", { name: "Copy transcript" })).toBeNull();
+  });
+});

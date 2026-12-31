@@ -24,6 +24,7 @@ import {
 } from "./recording-card-model";
 import { PausedClosing, SavedFooter, SilenceWarning } from "./recording-card-notices";
 import { LiveControls, RecordingButton } from "./recording-controls";
+import { CopyTranscriptButton } from "./recording-copy-button";
 import { MoreMenu } from "./recording-more-menu";
 import { PlayerRow, useRecordingPlayback } from "./recording-player";
 import { RecordingIcon } from "./recording-glyphs";
@@ -222,6 +223,9 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
             words={[labels.continueRecording]}
             onClick={() => record(attrs.kind, attrs.recordingId)}
           />
+        )}
+        {attrs.lines.length === 0 ? null : (
+          <CopyTranscriptButton kind={attrs.kind} lines={attrs.lines} labels={labels} />
         )}
         {menu}
       </div>
