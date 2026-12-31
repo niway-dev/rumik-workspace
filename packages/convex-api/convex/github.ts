@@ -91,6 +91,9 @@ const ruleTrigger = v.union(
   v.literal("any_in_review"),
   v.literal("all_closing_merged"),
   v.literal("all_closed_unmerged"),
+  v.literal("any_changes_requested"),
+  v.literal("open_without_changes_requested"),
+  v.literal("any_approved"),
 );
 const ruleAction = v.union(
   v.object({ kind: v.literal("set_status"), statusId: v.string() }),
@@ -104,6 +107,7 @@ export const createRule = guardedMutation({
     action: ruleAction,
     repoLinkId: v.optional(v.string()),
     targetBranchGlob: v.optional(v.string()),
+    allowBackward: v.optional(v.boolean()),
     position: v.optional(v.number()),
     enabled: v.optional(v.boolean()),
   },
@@ -118,6 +122,7 @@ export const updateRule = guardedMutation({
       action: v.optional(ruleAction),
       repoLinkId: v.optional(v.union(v.string(), v.null())),
       targetBranchGlob: v.optional(v.union(v.string(), v.null())),
+      allowBackward: v.optional(v.boolean()),
       position: v.optional(v.number()),
       enabled: v.optional(v.boolean()),
     }),

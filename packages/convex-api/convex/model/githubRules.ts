@@ -22,6 +22,7 @@ export type RuleView = {
   trigger: Rule["trigger"];
   repoLinkId: string | null;
   targetBranchGlob: string | null;
+  allowBackward: boolean;
   action: Action;
   position: number;
   enabled: boolean;
@@ -44,6 +45,7 @@ export type RuleInput = {
   trigger?: unknown;
   repoLinkId?: unknown;
   targetBranchGlob?: unknown;
+  allowBackward?: unknown;
   action?: unknown;
   position?: unknown;
   enabled?: unknown;
@@ -55,6 +57,7 @@ const viewOf = (row: Rule): RuleView => ({
   trigger: row.trigger,
   repoLinkId: row.repoLinkId ?? null,
   targetBranchGlob: row.targetBranchGlob ?? null,
+  allowBackward: row.allowBackward ?? false,
   action: row.action,
   position: row.position,
   enabled: row.enabled,
@@ -93,7 +96,12 @@ async function validateRuleFields(
   teamId: string,
   input: RuleInput,
 ): Promise<
-  Partial<Pick<Rule, "trigger" | "repoLinkId" | "targetBranchGlob" | "action" | "enabled">>
+  Partial<
+    Pick<
+      Rule,
+      "trigger" | "repoLinkId" | "targetBranchGlob" | "allowBackward" | "action" | "enabled"
+    >
+  >
 > {
   const out: Partial<Rule> = {};
   if (input.trigger !== undefined) {
@@ -159,6 +167,14 @@ async function validateRuleFields(
       throw appError("VALIDATION", "enabled must be true or false", { field: "enabled" });
     }
     out.enabled = input.enabled;
+  }
+  if (input.allowBackward !== undefined) {
+    if (typeof input.allowBackward !== "boolean") {
+      throw appError("VALIDATION", "allowBackward must be true or false", {
+        field: "allowBackward",
+      });
+    }
+    out.allowBackward = input.allowBackward;
   }
   return out;
 }
@@ -230,6 +246,7 @@ export async function createRule(
     action: fields.action!,
     ...(fields.repoLinkId === undefined ? {} : { repoLinkId: fields.repoLinkId }),
     ...(fields.targetBranchGlob === undefined ? {} : { targetBranchGlob: fields.targetBranchGlob }),
+    ...(fields.allowBackward === true ? { allowBackward: true } : {}),
     position,
     enabled: fields.enabled ?? true,
     createdBy: access.actor,

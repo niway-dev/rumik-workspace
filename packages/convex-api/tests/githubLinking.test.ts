@@ -1732,6 +1732,96 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
   });
 });
 
+describe("the review cycle through pull request snapshots", () => {
+  it("moves an issue Code Review <-> Changes Requested, to Manual QA on merge, and back on a second pull request", async () => {
+    const h = await seed();
+    const scope = { ...h.w, teamId: h.s.teamA };
+    for (const rule of await h.olivia.query(api.github.listRules, scope)) {
+      await h.olivia.mutation(api.github.archiveRule, { ...h.w, ruleId: rule.id });
+    }
+    const makeStatus = async (name: string, category: "review") =>
+      (
+        await h.olivia.mutation(api.statuses.createStatus, {
+          ...h.w,
+          operationId: newLogicalId(),
+          teamId: h.s.teamA,
+          name,
+          category,
+        })
+      ).statusId;
+    const codeReview = await makeStatus("Code Review", "review");
+    const changesRequested = await makeStatus("Changes Requested", "review");
+    const manualQa = await makeStatus("Manual QA", "review");
+    const rule = async (
+      position: number,
+      trigger: "open_without_changes_requested" | "any_changes_requested" | "all_closing_merged",
+      statusId: string,
+      allowBackward: boolean,
+    ) =>
+      await h.olivia.mutation(api.github.createRule, {
+        ...h.w,
+        teamId: h.s.teamA,
+        trigger,
+        action: { kind: "set_status", statusId },
+        position,
+        allowBackward,
+      });
+    await rule(10, "open_without_changes_requested", codeReview, true);
+    await rule(20, "any_changes_requested", changesRequested, false);
+    await rule(30, "all_closing_merged", manualQa, false);
+    expect(
+      (await h.olivia.query(api.github.listRules, scope)).find(
+        (row) => row.trigger === "open_without_changes_requested",
+      ),
+    ).toMatchObject({ allowBackward: true });
+
+    const a = await createIssue(h, "Review cycle");
+    const title = `${a.key} work`;
+    // Opened -> Code Review.
+    putPr(makePr(7, { title }));
+    await process(h, 7);
+    expect(await statusOf(h, a.issueId)).toBe(codeReview);
+
+    // Changes requested -> Changes Requested (forward within the review category).
+    const requestedAt = new Date(Date.now()).toISOString();
+    world.reviews.set(7, [
+      {
+        id: 1,
+        user: { id: 77, login: "rev" },
+        state: "CHANGES_REQUESTED",
+        submitted_at: requestedAt,
+      },
+    ]);
+    await process(h, 7, "pull_request_review", "submitted");
+    expect((await activeLinks(h))[0]?.reviewState).toBe("changes_requested");
+    expect(await statusOf(h, a.issueId)).toBe(changesRequested);
+
+    // Re-requesting the review clears the old verdict; the rule moves back to Code Review.
+    putPr(makePr(7, { title, requested_reviewers: [{ id: 77, login: "rev", type: "User" }] }));
+    await process(h, 7, "pull_request", "review_requested");
+    expect((await activeLinks(h))[0]?.reviewState).toBe("requested");
+    expect(await statusOf(h, a.issueId)).toBe(codeReview);
+
+    // Merged -> Manual QA (forward within the review category).
+    putPr(
+      makePr(7, {
+        title,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    await process(h, 7, "pull_request", "closed");
+    expect(await statusOf(h, a.issueId)).toBe(manualQa);
+
+    // A second pull request reuses the rules already evaluated for the issue: Manual QA -> Code Review.
+    putPr(makePr(8, { title }));
+    await process(h, 8);
+    expect(await statusOf(h, a.issueId)).toBe(codeReview);
+    expect((await activeLinks(h)).map((link) => link.number).sort()).toEqual([7, 8]);
+  });
+});
+
 // ---- rule CRUD ----------------------------------------------------------------------------------
 
 describe("rule administration", () => {
@@ -1753,11 +1843,28 @@ describe("rule administration", () => {
       ruleId,
       patch: { targetBranchGlob: null, enabled: false },
     });
+    await h.olivia.mutation(api.github.updateRule, {
+      ...h.w,
+      ruleId,
+      patch: { allowBackward: true },
+    });
     const listed = await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA });
     expect(listed.find((rule) => rule.id === ruleId)).toMatchObject({
       targetBranchGlob: null,
       enabled: false,
+      allowBackward: true,
     });
+    // Omitting allowBackward in a later patch keeps the stored value.
+    await h.olivia.mutation(api.github.updateRule, {
+      ...h.w,
+      ruleId,
+      patch: { position: 99 },
+    });
+    expect(
+      (await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA })).find(
+        (rule) => rule.id === ruleId,
+      )?.allowBackward,
+    ).toBe(true);
     await h.olivia.mutation(api.github.archiveRule, { ...h.w, ruleId });
     expect(
       (await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA })).some(

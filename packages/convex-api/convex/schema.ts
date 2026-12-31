@@ -923,8 +923,13 @@ export default defineSchema({
       v.literal("any_in_review"),
       v.literal("all_closing_merged"),
       v.literal("all_closed_unmerged"),
+      v.literal("any_changes_requested"),
+      v.literal("open_without_changes_requested"),
+      v.literal("any_approved"),
     ),
     repoLinkId: v.optional(v.string()),
+    /** When true the rule may move back to any status, except out of completed/canceled. */
+    allowBackward: v.optional(v.boolean()),
     /** At most 128 characters. */
     targetBranchGlob: v.optional(v.string()),
     action: v.union(

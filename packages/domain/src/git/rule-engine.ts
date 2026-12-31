@@ -24,6 +24,9 @@ export const RULE_TRIGGERS = [
   "any_in_review",
   "all_closing_merged",
   "all_closed_unmerged",
+  "any_changes_requested",
+  "open_without_changes_requested",
+  "any_approved",
 ] as const;
 export type RuleTrigger = (typeof RULE_TRIGGERS)[number];
 
@@ -44,8 +47,12 @@ export type EngineRule = {
   trigger: RuleTrigger;
   repoLinkId?: string | undefined;
   targetBranchGlob?: string | undefined;
+  /** May move back to any status of the issue's team, except out of completed/canceled. */
+  allowBackward?: boolean | undefined;
   action: { kind: "set_status"; statusId: string } | { kind: "no_action" };
 };
+
+export type StatusState = { category: StatusCategory; position: number };
 
 export type EvaluateRulesInput = {
   /** The issue's active pull request links. */
@@ -58,7 +65,7 @@ export type EvaluateRulesInput = {
   /** Enabled, non-archived rules of the issue's current team. */
   rules: readonly EngineRule[];
   /** The team's non-archived statuses. */
-  statusesById: ReadonlyMap<string, { category: StatusCategory }>;
+  statusesById: ReadonlyMap<string, StatusState>;
   currentStatusId: string;
   /** What each rule computed the last time it ran. */
   previousTargets: ReadonlyMap<string, string | undefined>;
@@ -78,13 +85,15 @@ function triggerMatches(
   filtered: readonly RuleLink[],
   trusted: readonly RuleLink[],
 ): boolean {
+  const trustedOpen = trusted.filter((link) => link.state === "open");
+  const changesRequested = trustedOpen.some((link) => link.reviewState === "changes_requested");
   switch (trigger) {
     case "all_draft":
       return trusted.length > 0 && trusted.every((link) => link.state === "draft");
     case "any_open":
-      return trusted.some((link) => link.state === "open");
+      return trustedOpen.length > 0;
     case "any_in_review":
-      return trusted.some((link) => link.state === "open" && link.reviewState !== "none");
+      return trustedOpen.some((link) => link.reviewState !== "none");
     case "all_closing_merged":
       // A closing merge counts once, and no trusted pull request may still be in flight. An open
       // or closed fork from a stranger never blocks it.
@@ -94,14 +103,27 @@ function triggerMatches(
       );
     case "all_closed_unmerged":
       return trusted.length > 0 && trusted.every((link) => link.state === "closed");
+    case "any_changes_requested":
+      return changesRequested;
+    case "open_without_changes_requested":
+      return trustedOpen.length > 0 && !changesRequested;
+    case "any_approved":
+      return !changesRequested && trustedOpen.some((link) => link.reviewState === "approved");
   }
 }
 
-/** May an issue in `from` move to `to`? Only forward by category; `canceled` only out of an unfinished one. */
-function movesForward(from: StatusCategory, to: StatusCategory): boolean {
-  if (from === "completed" || from === "canceled") return false;
-  if (to === "canceled") return true;
-  return CATEGORY_RANK[to] > CATEGORY_RANK[from];
+/**
+ * May an issue in `from` move to `to`? Forward means a higher category rank, or the same category
+ * and a higher position; `canceled` is reachable out of any unfinished status. A backward rule may
+ * go to any other status, but never out of `completed` or `canceled`.
+ */
+function canMove(from: StatusState, to: StatusState, allowBackward: boolean): boolean {
+  if (from.category === "completed" || from.category === "canceled") return false;
+  if (to.category === "canceled") return true;
+  if (allowBackward) return true;
+  const fromRank = CATEGORY_RANK[from.category];
+  const toRank = CATEGORY_RANK[to.category];
+  return toRank > fromRank || (toRank === fromRank && to.position > from.position);
 }
 
 /**
@@ -109,9 +131,12 @@ function movesForward(from: StatusCategory, to: StatusCategory): boolean {
  *
  * Each rule computes a target status from the issue's links. A rule only acts on the edge: when its
  * target differs from what it computed last time and is set. Candidates apply in position order
- * against a running status and only forward, so a manual move ahead sticks and a later rule cannot
- * undo an earlier one. Every rule's computed target is returned for the next run, whether or not
- * its move was allowed, so a refused move is not retried on every webhook.
+ * against a running status and forward by category, then by position, so a manual move ahead
+ * sticks and a later rule cannot undo an earlier one. A rule with `allowBackward` may also move
+ * back, but only on a later evaluation (its first evaluation is forward only) and only while no
+ * earlier candidate has moved the issue in this evaluation. Every rule's computed target is
+ * returned for the next run, whether or not its move was allowed, so a refused move is not retried
+ * on every webhook.
  */
 export function evaluateGitHubRules(input: EvaluateRulesInput): EvaluateRulesResult {
   const repoLinkById = new Map(input.repoLinks.map((link) => [link.id, link.repoExternalId]));
@@ -121,7 +146,7 @@ export function evaluateGitHubRules(input: EvaluateRulesInput): EvaluateRulesRes
   );
 
   const nextTargets = new Map<string, string | undefined>();
-  const candidates: { ruleId: string; statusId: string }[] = [];
+  const candidates: { ruleId: string; statusId: string; allowBackward: boolean }[] = [];
   for (const rule of rules) {
     let computed: string | undefined;
     const target = rule.action.kind === "set_status" ? rule.action.statusId : undefined;
@@ -141,7 +166,13 @@ export function evaluateGitHubRules(input: EvaluateRulesInput): EvaluateRulesRes
     }
     nextTargets.set(rule.id, computed);
     if (computed !== undefined && computed !== input.previousTargets.get(rule.id)) {
-      candidates.push({ ruleId: rule.id, statusId: computed });
+      candidates.push({
+        ruleId: rule.id,
+        statusId: computed,
+        // A rule's first evaluation is forward only: `previousTargets` holds a key only after a
+        // prior evaluation recorded this rule for the issue.
+        allowBackward: rule.allowBackward === true && input.previousTargets.has(rule.id),
+      });
     }
   }
 
@@ -149,13 +180,15 @@ export function evaluateGitHubRules(input: EvaluateRulesInput): EvaluateRulesRes
   let winningRuleId: string | null = null;
   const current = input.statusesById.get(running);
   if (current !== undefined) {
-    let category = current.category;
+    let state = current;
     for (const candidate of candidates) {
       const to = input.statusesById.get(candidate.statusId);
       if (to === undefined || candidate.statusId === running) continue;
-      if (!movesForward(category, to.category)) continue;
+      // A backward move applies only while no earlier candidate has moved the issue.
+      const allowBackward = candidate.allowBackward && winningRuleId === null;
+      if (!canMove(state, to, allowBackward)) continue;
       running = candidate.statusId;
-      category = to.category;
+      state = to;
       winningRuleId = candidate.ruleId;
     }
   }

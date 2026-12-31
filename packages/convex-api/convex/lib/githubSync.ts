@@ -78,6 +78,7 @@ export async function refreshPullRequest(
       target.repoExternalId,
       target.prNumber,
     );
+    const pendingReviewers = pr.requested_reviewers ?? [];
     const reviewState = deriveReviewState(
       reviews.map((review) => ({
         id: review.id,
@@ -86,9 +87,10 @@ export async function refreshPullRequest(
         submittedAt: review.submitted_at,
         isBot: review.user?.type === "Bot",
       })),
-      (pr.requested_reviewers ?? []).some((reviewer) => reviewer.type !== "Bot") ||
+      pendingReviewers.some((reviewer) => reviewer.type !== "Bot") ||
         (pr.requested_teams?.length ?? 0) > 0,
       pr.user === null ? null : String(pr.user.id),
+      new Set(pendingReviewers.map((reviewer) => String(reviewer.id))),
     );
     await ctx.runMutation(internal.githubInternal.applyPullRequestSnapshot, {
       workspaceId: installation.workspaceId,
