@@ -40,7 +40,8 @@ export async function hiddenOpsOf(
       .first();
     if (readable !== null) return () => false;
     const archive = await operationsOfKind("archive").first();
-    return (op) => op.seq < (archive?.seq ?? 0);
+    if (archive === null) return () => true;
+    return (op) => op.seq < archive.seq;
   }
   const leftAt = new Map<string, number>();
   for await (const exit of operationsOfKind("exit")) {

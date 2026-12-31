@@ -12,7 +12,6 @@ type Page = { scopeKey: string; ops: FeedOp[]; hasMore: boolean };
 
 const rowMapKey = (table: string, id: string) => `${table}\u0000${id}`;
 
-/** The rows a new replica holds after applying the pages in order, and what it still has to fetch. */
 function replicaOf(replies: Page[][]) {
   const rows = new Map<string, LocalRow>();
   const hydrate: string[] = [];
@@ -61,7 +60,6 @@ async function setup() {
     return { memberId, identity };
   };
 
-  /** Every operation of the caller's warm scopes from cursor 0, following `hasMore`. */
   const pullAll = async (who: typeof olivia) => {
     const start = await heads(who);
     const cursors = Object.fromEntries(Object.keys(start.heads).map((key) => [key, 0]));
@@ -319,6 +317,37 @@ describe("syncPull follows current access", () => {
     expect(page.of(grantId, scopeB).map((op) => op.kind)).toEqual(["create", "archive", "update"]);
     const row = replicaOf(page.replies).row("docGrants", grantId);
     expect(row?.data.docTitle).toBe("Quartz brief final");
+  });
+
+  it("delivers every operation of an unreadable grant with no archive as an exit", async () => {
+    const x = await setup();
+    const { t, s, w, as, olivia, scopeB, pullAll } = x;
+    const erin = await x.join("Erin", s.teamB);
+    const docId = await x.createDoc("Quartz brief");
+    const grantId = newLogicalId();
+    await olivia.mutation(api.docGrants.grantToTeam, {
+      ...w,
+      operationId: newLogicalId(),
+      grantId,
+      docId,
+      granteeTeamId: s.teamB,
+      role: "view",
+    });
+    await x.updateDoc(docId, { title: "Quartz brief v2" });
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("docGrants")
+        .withIndex("by_logical_id", (q) => q.eq("id", grantId))
+        .first();
+      await ctx.db.delete(row!._id);
+    });
+
+    const page = await pullAll(as(erin));
+    expect(page.text).not.toContain("quartz");
+    const delivered = page.of(grantId, scopeB);
+    expect(delivered).toHaveLength(2);
+    for (const op of delivered) expect(op).toMatchObject(exitOf(op));
+    expect(replicaOf(page.replies).row("docGrants", grantId)).toBeUndefined();
   });
 
   it("gives a reader of the team an item returned to the full current row", async () => {

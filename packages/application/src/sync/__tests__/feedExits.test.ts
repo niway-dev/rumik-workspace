@@ -2,7 +2,6 @@ import type { FeedOp, ILocalStore } from "@rumik/domain/repositories";
 import { describe, expect, it } from "vitest";
 import { localRow, op, setup, warm } from "./helpers";
 
-// The shape `syncPull` gives an operation the reader may no longer see.
 const exit = (overrides: Partial<FeedOp>) =>
   op({ kind: "exit", fromScopeKey: overrides.scopeKey ?? "team:A", patch: {}, ...overrides });
 
