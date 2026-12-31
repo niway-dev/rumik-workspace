@@ -33,7 +33,8 @@ export type GitRuleDraft = {
   trigger: GitRuleTrigger;
   repoLinkId: string | null;
   targetBranchGlob: string | null;
-  allowBackward: boolean;
+  /** Left out unless on, or being turned off: an older server refuses unknown arguments. */
+  allowBackward?: boolean;
   action: GitRuleAction;
   enabled: boolean;
 };
@@ -149,7 +150,7 @@ export function GitRuleDialog({
           trigger,
           repoLinkId: repoLinkId === "" ? null : repoLinkId,
           targetBranchGlob: glob === "" ? null : glob,
-          allowBackward,
+          ...(allowBackward || rule?.allowBackward ? { allowBackward } : {}),
           action: kind === "no_action" ? { kind } : { kind, statusId },
           enabled,
         })

@@ -111,7 +111,6 @@ describe("evaluateGitHubRules", () => {
   it("a backward rule is forward only on its first evaluation for an issue", () => {
     const rules = [set("to-review", 10, "any_open", "review", { allowBackward: true })];
     expect(run({ rules, links: [link()], currentStatusId: "qa" }).nextStatusId).toBeNull();
-    // A stored row with no last target still counts as evaluated.
     expect(
       run({
         rules,
@@ -338,8 +337,6 @@ describe("review triggers over trusted links", () => {
         allowBackward: true,
       }),
     ];
-    // The first pull request was evaluated under these rules: the edge memory row exists with no
-    // target after the merge.
     const afterFirst = run({
       rules,
       links: [link({ state: "merged" })],
@@ -347,8 +344,6 @@ describe("review triggers over trusted links", () => {
     });
     expect(afterFirst.nextStatusId).toBeNull();
     expect(afterFirst.nextTargets.get("review-open")).toBeUndefined();
-    // A second open pull request now moves Manual QA (review, position 5) back to Code Review
-    // (review, position 4).
     const second = run({
       rules,
       links: [link({ state: "merged" }), link({ state: "open" })],
@@ -356,7 +351,6 @@ describe("review triggers over trusted links", () => {
       previousTargets: afterFirst.nextTargets,
     });
     expect(second.nextStatusId).toBe("review");
-    // Without the first evaluation the same move is refused on the rule's first evaluation.
     const first = run({
       rules,
       links: [link({ state: "open" })],

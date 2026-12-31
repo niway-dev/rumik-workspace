@@ -98,9 +98,54 @@ describe("TeamGitHubSettings", () => {
       trigger: "any_open",
       repoLinkId: null,
       targetBranchGlob: "release/*",
-      allowBackward: false,
       action: { kind: "set_status", statusId: "s1" },
     });
+  });
+
+  it("sends the backward switch when an edit turns it off", async () => {
+    const user = userEvent.setup();
+    const onUpdateRule = vi.fn(async () => true);
+    github({
+      rules: [
+        {
+          id: "r1",
+          trigger: "any_open",
+          repoLinkId: null,
+          targetBranchGlob: null,
+          allowBackward: true,
+          action: { kind: "set_status", statusId: "s1" },
+          enabled: true,
+        },
+      ],
+      onUpdateRule,
+    });
+
+    await user.click(screen.getByRole("button", { name: /Actions for rule/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    await user.click(screen.getByRole("switch", { name: "Can move the issue back" }));
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+
+    expect(onUpdateRule).toHaveBeenCalledWith(
+      "r1",
+      expect.objectContaining({ allowBackward: false }),
+    );
+  });
+
+  it("names a trigger it does not know instead of showing a blank row", () => {
+    github({
+      rules: [
+        {
+          id: "r1",
+          trigger: "from_a_newer_server" as never,
+          repoLinkId: null,
+          targetBranchGlob: null,
+          action: { kind: "no_action" },
+          enabled: true,
+        },
+      ],
+    });
+
+    expect(screen.getByText("from_a_newer_server")).toBeInTheDocument();
   });
 
   it("offers the new review triggers and the backward switch, off by default", async () => {

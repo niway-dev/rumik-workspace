@@ -1777,12 +1777,10 @@ describe("the review cycle through pull request snapshots", () => {
 
     const a = await createIssue(h, "Review cycle");
     const title = `${a.key} work`;
-    // Opened -> Code Review.
     putPr(makePr(7, { title }));
     await process(h, 7);
     expect(await statusOf(h, a.issueId)).toBe(codeReview);
 
-    // Changes requested -> Changes Requested (forward within the review category).
     const requestedAt = new Date(Date.now()).toISOString();
     world.reviews.set(7, [
       {
@@ -1796,13 +1794,11 @@ describe("the review cycle through pull request snapshots", () => {
     expect((await activeLinks(h))[0]?.reviewState).toBe("changes_requested");
     expect(await statusOf(h, a.issueId)).toBe(changesRequested);
 
-    // Re-requesting the review clears the old verdict; the rule moves back to Code Review.
     putPr(makePr(7, { title, requested_reviewers: [{ id: 77, login: "rev", type: "User" }] }));
     await process(h, 7, "pull_request", "review_requested");
     expect((await activeLinks(h))[0]?.reviewState).toBe("requested");
     expect(await statusOf(h, a.issueId)).toBe(codeReview);
 
-    // Merged -> Manual QA (forward within the review category).
     putPr(
       makePr(7, {
         title,
@@ -1814,7 +1810,6 @@ describe("the review cycle through pull request snapshots", () => {
     await process(h, 7, "pull_request", "closed");
     expect(await statusOf(h, a.issueId)).toBe(manualQa);
 
-    // A second pull request reuses the rules already evaluated for the issue: Manual QA -> Code Review.
     putPr(makePr(8, { title }));
     await process(h, 8);
     expect(await statusOf(h, a.issueId)).toBe(codeReview);
@@ -1854,7 +1849,6 @@ describe("rule administration", () => {
       enabled: false,
       allowBackward: true,
     });
-    // Omitting allowBackward in a later patch keeps the stored value.
     await h.olivia.mutation(api.github.updateRule, {
       ...h.w,
       ruleId,

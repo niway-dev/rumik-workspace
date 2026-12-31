@@ -215,7 +215,6 @@ describe("team GitHub page (AC15)", () => {
             trigger: "any_in_review",
             repoLinkId: null,
             targetBranchGlob: null,
-            allowBackward: false,
             action: { kind: "set_status", statusId: "s-doing" },
           },
         },

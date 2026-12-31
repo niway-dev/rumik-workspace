@@ -47,7 +47,6 @@ export type EngineRule = {
   trigger: RuleTrigger;
   repoLinkId?: string | undefined;
   targetBranchGlob?: string | undefined;
-  /** May move back to any status of the issue's team, except out of completed/canceled. */
   allowBackward?: boolean | undefined;
   action: { kind: "set_status"; statusId: string } | { kind: "no_action" };
 };
@@ -169,8 +168,7 @@ export function evaluateGitHubRules(input: EvaluateRulesInput): EvaluateRulesRes
       candidates.push({
         ruleId: rule.id,
         statusId: computed,
-        // A rule's first evaluation is forward only: `previousTargets` holds a key only after a
-        // prior evaluation recorded this rule for the issue.
+        // Backward limits: docs/features/github-integration.md
         allowBackward: rule.allowBackward === true && input.previousTargets.has(rule.id),
       });
     }
@@ -184,7 +182,6 @@ export function evaluateGitHubRules(input: EvaluateRulesInput): EvaluateRulesRes
     for (const candidate of candidates) {
       const to = input.statusesById.get(candidate.statusId);
       if (to === undefined || candidate.statusId === running) continue;
-      // A backward move applies only while no earlier candidate has moved the issue.
       const allowBackward = candidate.allowBackward && winningRuleId === null;
       if (!canMove(state, to, allowBackward)) continue;
       running = candidate.statusId;

@@ -77,13 +77,12 @@ export function DesktopTeamGitHub({
             return copy.refreshing;
           })
         }
-        onCreateRule={({ repoLinkId, targetBranchGlob, allowBackward, ...draft }) =>
+        onCreateRule={({ repoLinkId, targetBranchGlob, ...draft }) =>
           run(() =>
             client.mutation(api.github.createRule, {
               workspaceId,
               teamId,
               ...draft,
-              ...(allowBackward ? { allowBackward: true } : {}),
               ...(repoLinkId === null ? {} : { repoLinkId }),
               ...(targetBranchGlob === null ? {} : { targetBranchGlob }),
             }),

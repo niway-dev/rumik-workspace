@@ -56,13 +56,12 @@ export function TeamGitHub({ workspaceId, team, canManage, canRead }: TeamSettin
           toast.success("Refreshing the repository list from GitHub");
         })
       }
-      onCreateRule={({ repoLinkId, targetBranchGlob, allowBackward, ...draft }) =>
+      onCreateRule={({ repoLinkId, targetBranchGlob, ...draft }) =>
         attempt(() =>
           create({
             workspaceId,
             teamId,
             ...draft,
-            ...(allowBackward ? { allowBackward: true } : {}),
             ...(repoLinkId === null ? {} : { repoLinkId }),
             ...(targetBranchGlob === null ? {} : { targetBranchGlob }),
           }),
