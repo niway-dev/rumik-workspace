@@ -8,7 +8,7 @@ The latest release of each product receives security fixes:
 | ------------------------ | ----------------- |
 | Web app                  | Latest release    |
 | Desktop app              | Latest release    |
-| CLI (`rumik`)            | Latest release    |
+| CLI (`rumik-cli`)        | Latest release    |
 | MCP server (`rumik-mcp`) | Latest release    |
 
 ## Reporting a vulnerability

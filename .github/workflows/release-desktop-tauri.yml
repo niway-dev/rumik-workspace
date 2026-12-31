@@ -27,6 +27,7 @@ name: Release desktop app
 #   updates the draft Release PR; builds only when that PR is merged.
 # - `workflow_dispatch`: empty `ref` builds the selected branch and uploads workflow
 #   artifacts only. Signing secrets are available from `main` and release tags only.
+#   The `production` environment policy in the repository settings enforces that.
 #   Passing a `desktop-tauri-v*` tag rebuilds and attaches assets to that tag's draft release.
 #
 # ---------------------------------------------------------------------------
