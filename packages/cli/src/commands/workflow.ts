@@ -8,43 +8,8 @@ import { AGENTIC_WORKFLOW } from "@rumik/domain/workflow";
 import type { Command, Ctx } from "../ctx";
 import { usageError } from "../errors";
 import { readTextFile } from "../files";
+import { metaLines, resolveMeta } from "../meta";
 import { requireTeam } from "../suggest";
-
-type Meta = {
-  profile: string | null;
-  workspace: {
-    id: string;
-    name: string;
-    slug: string;
-    issuePrefix: string;
-  };
-  team: { id: string | null; key: string; name: string | null };
-};
-
-async function resolveMeta(ctx: Ctx, teamInput: string): Promise<Meta> {
-  const creds = ctx.creds();
-  const who = await ctx.client().whoami();
-  const wanted = teamInput.trim().toLowerCase();
-  const team = who.teams.find(
-    (row) => row.key.toLowerCase() === wanted || row.id === teamInput.trim(),
-  );
-  return {
-    profile: creds.profile,
-    workspace: who.workspace,
-    team:
-      team === undefined
-        ? { id: null, key: teamInput.trim().toUpperCase(), name: null }
-        : { id: team.id, key: team.key, name: team.name },
-  };
-}
-
-function metaLines(meta: Meta): string[] {
-  return [
-    `profile: ${meta.profile ?? "environment"}`,
-    `workspace: ${meta.workspace.name} (${meta.workspace.slug})`,
-    `team: ${meta.team.key}${meta.team.name === null ? "" : ` (${meta.team.name})`}`,
-  ];
-}
 
 function ruleText(rule: WorkflowRuleDocument): string {
   const action = rule.moveTo === null ? "no action" : `-> ${rule.moveTo}`;

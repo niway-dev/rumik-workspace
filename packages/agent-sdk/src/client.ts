@@ -313,6 +313,7 @@ export class RumikClient {
   readonly issues = {
     list: async (input: {
       teamKey: string;
+      statusId?: string;
       statusCategory?: StatusCategory;
       text?: string;
       cursor?: string;
@@ -358,6 +359,7 @@ export class RumikClient {
         ttlMinutes?: number;
         runUrl?: string;
         typeOverride?: string;
+        ifStatusId?: string;
       } = {},
     ): Promise<StartedIssue & WithRequest & { leaseToken: string }> => {
       const operationId = options.operationId ?? newUuidV7();

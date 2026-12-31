@@ -6,7 +6,7 @@ import { loadIssue } from "../convex/model/issues";
 import { claimLease } from "../convex/model/leases";
 import { hashToken } from "../convex/lib/tokens";
 import { runAsAgent, seedAgent } from "./agentHelpers";
-import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+import { identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -113,6 +113,64 @@ describe("issues.list", () => {
       statusCategory: "started",
     });
     expect(json.data.issues.map((issue: Json) => issue.key)).toEqual([started.key]);
+  });
+
+  it("filters by an exact status id and pages across cursors", async () => {
+    const x = await setup();
+    const backlog = x.statusOf("backlog");
+    const started = x.statusOf("started");
+    const target: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      target.push((await x.createIssue(x.s.teamA, `Backlog ${i}`, { statusId: backlog })).key);
+    }
+    for (let i = 0; i < 2; i++) {
+      await x.createIssue(x.s.teamA, `Started ${i}`, { statusId: started });
+    }
+    const seen: string[] = [];
+    const sizes: number[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 6; page++) {
+      const { status, json } = await call(x.t, "issues.list", x.agent.key, {
+        teamKey: "TMA",
+        statusId: backlog,
+        limit: 2,
+        ...(cursor === null ? {} : { cursor }),
+      });
+      expect(status).toBe(200);
+      sizes.push(json.data.issues.length);
+      seen.push(...json.data.issues.map((issue: Json) => issue.key));
+      cursor = json.data.nextCursor;
+      if (cursor === null) break;
+    }
+    expect(sizes).toEqual([2, 2, 1]);
+    expect([...seen].sort()).toEqual([...target].sort());
+    expect(new Set(seen).size).toBe(5);
+  });
+
+  it("refuses statusId with statusCategory, and a status id that is not the team's", async () => {
+    const x = await setup();
+    const both = await call(x.t, "issues.list", x.agent.key, {
+      teamKey: "TMA",
+      statusId: x.statusOf("backlog"),
+      statusCategory: "backlog",
+    });
+    expect(both.status).toBe(400);
+    expect(both.json.error).toMatchObject({ code: "VALIDATION", data: { field: "statusId" } });
+
+    const otherTeamStatus = await x.t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query("statuses")
+        .withIndex("by_ws_team", (q) =>
+          q.eq("workspaceId", x.s.workspaceId).eq("teamId", x.s.teamB),
+        )
+        .collect();
+      return rows[0]!.id;
+    });
+    for (const statusId of [otherTeamStatus, "not-a-status"]) {
+      const refused = await call(x.t, "issues.list", x.agent.key, { teamKey: "TMA", statusId });
+      expect(refused.status, statusId).toBe(400);
+      expect(refused.json.error).toMatchObject({ code: "VALIDATION", data: { field: "statusId" } });
+    }
   });
 
   it("pages 3, 3 and 1 across cursors without duplicates or gaps", async () => {
@@ -358,14 +416,74 @@ describe("AC10: reads follow the delegator's current teams", () => {
       workspaceId: x.s.workspaceId,
       memberId: x.delegator.memberId,
       teamIds: [x.s.teamA],
+      scopes: ["read", "lease"],
     });
     const list = await call(x.t, "issues.list", narrow.key, { teamKey: "TMB" });
     expect([403, 404]).toContain(list.status);
+    const listByStatus = await call(x.t, "issues.list", narrow.key, {
+      teamKey: "TMB",
+      statusId: await statusIdOfTeam(x.t, x.s.workspaceId, x.s.teamB, "backlog"),
+    });
+    expect(listByStatus.status).toBe(404);
+    expect(listByStatus.json.error.code).toBe("NOT_FOUND");
     const get = await call(x.t, "issues.get", narrow.key, { key: inB.key });
     expect([403, 404]).toContain(get.status);
     expect((await call(x.t, "issues.list", narrow.key, { teamKey: "TMA" })).status).toBe(200);
   });
+
+  it("answers a key of another workspace with NOT_FOUND from a status-filtered list and writes nothing", async () => {
+    const x = await setup();
+    const inA = await x.createIssue(x.s.teamA, "In A");
+    const identity = identityFor("zoe@example.com");
+    const zoe = x.t.withIdentity(identity);
+    const { workspaceId } = await zoe.mutation(api.workspaces.createWorkspace, {
+      name: "Other Studio",
+      slug: "other-studio",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Zoe",
+      firstTeam: { name: "Other Team", key: "OTA" },
+    });
+    const memberId = await x.t.run(async (ctx) => {
+      const member = await ctx.db
+        .query("members")
+        .withIndex("by_ws_user", (q) =>
+          q.eq("workspaceId", workspaceId).eq("userId", identity.tokenIdentifier),
+        )
+        .first();
+      return member!.id;
+    });
+    const otherAgent = await seedAgent(x.t, {
+      workspaceId,
+      memberId,
+      scopes: ["read", "lease"],
+    });
+    const before = await x.t.run((ctx) => ctx.db.query("operations").collect());
+    const list = await call(x.t, "issues.list", otherAgent.key, {
+      teamKey: "TMA",
+      statusId: await statusIdOfTeam(x.t, x.s.workspaceId, x.s.teamA, "backlog"),
+    });
+    expect(list.status).toBe(404);
+    expect(list.json.error.code).toBe("NOT_FOUND");
+    expect(list.text).not.toContain(inA.key);
+    expect(await x.t.run((ctx) => ctx.db.query("operations").collect())).toEqual(before);
+  });
 });
+
+async function statusIdOfTeam(
+  t: TestConvex,
+  workspaceId: string,
+  teamId: string,
+  category: string,
+): Promise<string> {
+  return await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query("statuses")
+      .withIndex("by_ws_team", (q) => q.eq("workspaceId", workspaceId).eq("teamId", teamId))
+      .collect();
+    return rows.find((row) => row.category === category)!.id;
+  });
+}
 
 describe("AC20: no Markdown conversion in the Convex package", () => {
   const sources = import.meta.glob("../convex/**/*.ts", {

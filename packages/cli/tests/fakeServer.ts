@@ -47,6 +47,8 @@ const STATUSES = [
 export class FakeServer {
   validKeys = new Set<string>([KEY]);
   scopes: string[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
+  /** The team keys this key covers, as `agent.whoami` reports them. */
+  coveredTeams: string[] = ["CORE", "WEB"];
   keyExpiresAt: number | undefined;
   now = Date.UTC(2026, 11, 17, 10, 0, 0);
   calls: Call[] = [];
@@ -137,7 +139,12 @@ export class FakeServer {
     return this.calls.filter((call) => call.route === route);
   }
 
-  addIssue(input: { title: string; description?: string; statusId?: string }): string {
+  addIssue(input: {
+    title: string;
+    description?: string;
+    statusId?: string;
+    priority?: number;
+  }): string {
     const number = ++this.issueNumber;
     const key = `CORE-${number}`;
     this.issues.set(key, {
@@ -148,7 +155,7 @@ export class FakeServer {
         title: input.title,
         scopeKey: "team:team-core",
         statusId: input.statusId ?? "st-todo",
-        priority: 0,
+        priority: input.priority ?? 0,
         labelIds: [],
         rev: 1,
       },
@@ -162,6 +169,17 @@ export class FakeServer {
       leaseToken: null,
     });
     return key;
+  }
+
+  /** Another agent holds a live lease on the issue; the status is unchanged. */
+  holdLease(key: string): void {
+    const row = this.row(key);
+    row.holder = {
+      agentId: "agent-other",
+      agentName: "Other",
+      expiresAt: this.now + 15 * 60_000,
+    };
+    row.leaseToken = "held-elsewhere";
   }
 
   /** Someone else saves a new body: the revision moves on. */
@@ -276,7 +294,7 @@ export class FakeServer {
   }
 
   private teamCheck(teamKey: unknown): void {
-    if (teamKey !== "CORE" && teamKey !== "WEB")
+    if (typeof teamKey !== "string" || !this.coveredTeams.includes(teamKey))
       throw this.error(404, "NOT_FOUND", "No such team.");
   }
 
@@ -307,7 +325,7 @@ export class FakeServer {
           projects: [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }],
         },
         { teamKey: "WEB", teamId: "team-web", statuses: [], labels: [], projects: [] },
-      ],
+      ].filter((team) => this.coveredTeams.includes(team.teamKey)),
     };
   }
 
@@ -338,10 +356,28 @@ export class FakeServer {
       }
       case "issues.list": {
         this.teamCheck(body.teamKey);
-        const all = [...this.issues.values()].map((row) => row.issue);
-        const statuses = [...this.teamStatuses.values()].flat();
+        const teamKey = String(body.teamKey);
+        if (body.statusId !== undefined && body.statusCategory !== undefined) {
+          throw this.error(400, "VALIDATION", "Send statusId or statusCategory, not both.", {
+            field: "statusId",
+          });
+        }
+        const statuses = this.teamStatuses.get(teamKey) ?? [];
+        if (
+          body.statusId !== undefined &&
+          !statuses.some((status) => status.id === body.statusId)
+        ) {
+          throw this.error(400, "VALIDATION", "The status does not exist.", {
+            field: "statusId",
+          });
+        }
+        const teamScope = teamKey === "CORE" ? "team:team-core" : "team:team-web";
+        const all = [...this.issues.values()]
+          .map((row) => row.issue)
+          .filter((issue) => issue.scopeKey === teamScope);
         const statusOf = (id: string) => statuses.find((s) => s.id === id)?.category;
         const filtered = all
+          .filter((issue) => body.statusId === undefined || issue.statusId === body.statusId)
           .filter(
             (issue) =>
               body.statusCategory === undefined || statusOf(issue.statusId) === body.statusCategory,
@@ -448,12 +484,19 @@ export class FakeServer {
       }
       case "issues.start": {
         const row = this.row(body.key);
+        const replay = this.replays.get(`start:${body.operationId}`);
+        if (replay !== undefined) return replay;
         if (
           row.holder !== null &&
           row.holder.expiresAt > this.now &&
           row.leaseToken !== body.leaseToken
         ) {
           throw this.error(409, "CONFLICT", "Another agent holds the lease.", { reason: "leased" });
+        }
+        if (body.ifStatusId !== undefined && row.issue.statusId !== body.ifStatusId) {
+          throw this.error(409, "CONFLICT", "The issue is no longer in that status.", {
+            reason: "status",
+          });
         }
         const started = (this.teamStatuses.get("CORE") ?? []).find(
           (s) => s.category === "started",
@@ -477,11 +520,13 @@ export class FakeServer {
           expiresAt: this.now + ((body.ttlMinutes as number | undefined) ?? 15) * 60_000,
           ...(body.runUrl === undefined ? {} : { runUrl: body.runUrl }),
         };
-        return {
+        const answer = {
           issue: row.issue,
           branchName: this.branch(row),
           lease: { id: `lease-${row.issue.id}`, issueId: row.issue.id, rev: 1, holder: row.holder },
         };
+        this.replays.set(`start:${body.operationId}`, answer);
+        return answer;
       }
       case "leases.renew":
       case "leases.release": {

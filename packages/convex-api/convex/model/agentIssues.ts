@@ -23,6 +23,7 @@ import {
 import { requireDocByKey } from "./agentDocs";
 import { requireTeamByKey } from "./agentTracker";
 import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
+import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
 import { requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
@@ -60,6 +61,19 @@ function decodeCursor(cursor: string): Position {
     // Falls through to the refusal below.
   }
   return invalidCursor();
+}
+
+async function requireTeamStatusId(ctx: ReadCtx, access: Access, teamId: string, statusId: string) {
+  let status: Doc<"statuses">;
+  try {
+    status = await loadStatus(ctx, access, statusId);
+  } catch {
+    throw appError("VALIDATION", "The status does not exist", { field: "statusId" });
+  }
+  if (status.teamId !== teamId) {
+    throw appError("VALIDATION", "The status belongs to another team", { field: "statusId" });
+  }
+  return status;
 }
 
 function validateLimit(limit: number | undefined): number {
@@ -144,12 +158,18 @@ export async function listTeamIssuesPage(
   access: Access,
   input: {
     teamKey: string;
+    statusId?: string;
     statusCategory?: StatusCategory;
     text?: string;
     cursor?: string;
     limit?: number;
   },
 ): Promise<IssuePage> {
+  if (input.statusId !== undefined && input.statusCategory !== undefined) {
+    throw appError("VALIDATION", "Send statusId or statusCategory, not both", {
+      field: "statusId",
+    });
+  }
   const limit = validateLimit(input.limit);
   const text = validateText(input.text);
   let after = input.cursor === undefined ? null : decodeCursor(input.cursor);
@@ -158,6 +178,9 @@ export async function listTeamIssuesPage(
   // `issues.get` also resolves a key under a previous prefix, so the exact-key match does too.
   const prefixes = [workspace.issuePrefix, ...workspace.previousPrefixes];
 
+  if (input.statusId !== undefined) {
+    await requireTeamStatusId(ctx, access, team.id, input.statusId);
+  }
   let categoryOf: Map<string, StatusCategory> | null = null;
   if (input.statusCategory !== undefined) {
     const statuses = await ctx.db
@@ -178,6 +201,7 @@ export async function listTeamIssuesPage(
       const position = { sortKey: row.sortKey, id: row.id };
       lastScanned = position;
       after = position;
+      if (input.statusId !== undefined && row.statusId !== input.statusId) continue;
       if (categoryOf !== null && categoryOf.get(row.statusId) !== input.statusCategory) continue;
       if (text !== null && !matchesText(row, prefixes, text)) continue;
       matches.push({ row, position });
@@ -281,6 +305,7 @@ export async function startIssue(
     ttlMinutes?: number;
     runUrl?: string;
     typeOverride?: string;
+    ifStatusId?: string;
   },
 ): Promise<StartedIssue> {
   const found = await getIssueByKey(ctx, access, { key: input.key });
@@ -296,6 +321,9 @@ export async function startIssue(
   });
 
   if (!replayed) {
+    if (input.ifStatusId !== undefined && issue.statusId !== input.ifStatusId) {
+      throw appError("CONFLICT", "The issue is no longer in that status", { reason: "status" });
+    }
     const patch: IssuePatch = {};
     if (issue.assigneeMemberId === undefined && access.onBehalfOf !== undefined) {
       patch.assigneeMemberId = access.onBehalfOf.id;

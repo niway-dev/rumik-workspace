@@ -124,6 +124,11 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     args: [
       TEAM_KEY,
       optional(
+        "statusId",
+        "string",
+        "Only issues whose status has this id; not with statusCategory",
+      ),
+      optional(
         "statusCategory",
         "backlog | unstarted | started | review | completed | canceled",
         "Only issues whose status is in this category",
@@ -193,6 +198,11 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
         "typeOverride",
         "string",
         "Branch type prefix instead of the one derived from labels",
+      ),
+      optional(
+        "ifStatusId",
+        "string",
+        "Only start when the issue is still in this status; otherwise CONFLICT with reason status",
       ),
     ],
     kind: "write",

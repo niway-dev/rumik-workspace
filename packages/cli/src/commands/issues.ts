@@ -2,6 +2,7 @@ import {
   RumikApiError,
   type CommentView,
   type IssueActivityEntry,
+  type IssueView,
   type StatusCategory,
 } from "@rumik/agent-sdk";
 import type { Command, Ctx } from "../ctx";
@@ -17,6 +18,7 @@ import {
   table,
   truncate,
 } from "../format";
+import { metaLines, resolveMeta, type Meta } from "../meta";
 import { loadNames, type NameBook } from "../names";
 import {
   assertSessionDirSafe,
@@ -28,7 +30,7 @@ import {
   type Snapshot,
   type TrackedField,
 } from "../session";
-import { STATUS_CATEGORIES, requireTeam } from "../suggest";
+import { STATUS_CATEGORIES, missingFlag, requireTeam } from "../suggest";
 import {
   FIELD_TITLES,
   describeValue,
@@ -66,13 +68,18 @@ const list: Command = {
   path: ["issues", "list"],
   summary: "List a team's issues in sort-key order.",
   usage:
-    "issues list --team <KEY> [--status-category <c>] [--text <t>] [--limit N] [--cursor c | --all] [--json]",
+    "issues list --team <KEY> [--status <name> | --status-category <c>] [--text <t>] [--limit N] [--cursor c | --all] [--json]",
   example: "rumik issues list --team CORE --status-category started",
   options: {
     team: {
       type: "string",
       placeholder: "KEY",
       description: "Team key (required); the error lists the valid ones.",
+    },
+    status: {
+      type: "string",
+      placeholder: "name",
+      description: "A status of the team; the error lists them.",
     },
     "status-category": {
       type: "string",
@@ -98,18 +105,25 @@ const list: Command = {
     const category = ctx.opts.oneOf("status-category", STATUS_CATEGORIES) as
       | StatusCategory
       | undefined;
+    const statusName = ctx.opts.str("status");
+    if (statusName !== undefined && category !== undefined) {
+      throw usageError("Use --status or --status-category, not both.", { field: "status" });
+    }
     const limit = ctx.opts.int("limit", { min: 1, max: 100 });
     const text = ctx.opts.str("text");
     if (ctx.opts.bool("all") && ctx.opts.has("cursor")) {
       throw usageError("Use --all or --cursor, not both.", { field: "cursor" });
     }
     const client = ctx.client();
+    const statusId =
+      statusName === undefined ? undefined : (await client.resolveStatus(team, statusName)).id;
     const issues = [];
     let cursor = ctx.opts.str("cursor");
     let next: string | null = null;
     do {
       const page = await client.issues.list({
         teamKey: team,
+        ...(statusId === undefined ? {} : { statusId }),
         ...(category === undefined ? {} : { statusCategory: category }),
         ...(text === undefined ? {} : { text }),
         ...(limit === undefined ? {} : { limit }),
@@ -550,6 +564,65 @@ const update: Command = {
 
 // ---- start ----------------------------------------------------------------------------------
 
+type StartRequest = { ttlMinutes?: number; runUrl?: string; ifStatusId?: string };
+
+async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
+  const client = ctx.client();
+  const { ttlMinutes, runUrl, ifStatusId } = request;
+  // Check the snapshot folder before claiming: a refused write after the claim would lose the token.
+  assertSessionDirSafe(ctx.rt, key);
+  const started = await client.issues.start(key, {
+    ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
+    ...(runUrl === undefined ? {} : { runUrl }),
+    ...(ifStatusId === undefined ? {} : { ifStatusId }),
+  });
+  // Persist the token and the state `start` returned before anything else can fail: a lost
+  // token would leave the lease claimed with no way to renew, release or write under it.
+  const agentId = await agentIdOf(ctx);
+  const expiresAt = started.lease.holder?.expiresAt ?? ctx.rt.now() + (ttlMinutes ?? 15) * 60_000;
+  const leaseInfo = { expiresAt, ...(runUrl === undefined ? {} : { runUrl }) };
+  const snapshotOf = (read: IssueRead, comments: CommentView[]) =>
+    newSnapshot({
+      read,
+      comments,
+      agentId,
+      now: ctx.rt.now(),
+      branchName: started.branchName,
+      leaseToken: started.leaseToken,
+      lease: leaseInfo,
+    });
+  let read: IssueRead = {
+    issue: started.issue,
+    lease: started.lease,
+    description: null,
+    branchName: started.branchName,
+    descriptionMarkdown: null,
+  };
+  writeSnapshot(ctx.rt, snapshotOf(read, []));
+  // The enriched snapshot is taken after the start, so its baseline already includes the move
+  // to started. A failure here leaves the minimal snapshot (and the token) on disk.
+  let complete = true;
+  try {
+    read = await client.issues.get(key);
+    const comments = (await client.comments.list(key)).comments;
+    writeSnapshot(ctx.rt, snapshotOf(read, comments));
+  } catch (error) {
+    if (!(error instanceof RumikApiError) || error.code !== "FORBIDDEN") {
+      ctx.note(
+        `Started ${key} and saved its lease token, but reading it back failed; run \`rumik issues diff ${key} --accept\` to complete the snapshot.`,
+      );
+      throw error;
+    }
+    complete = false;
+  }
+  if (!complete) {
+    ctx.note(
+      "The key cannot read (no read scope), so the snapshot has no description or comments; `issues diff` will be limited.",
+    );
+  }
+  return { started, expiresAt, leaseInfo };
+}
+
 const start: Command = {
   path: ["issues", "start"],
   summary: "Claim the lease, move the issue to started and save the session snapshot.",
@@ -573,56 +646,10 @@ const start: Command = {
     const key = keyArg(ctx);
     const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
     const runUrl = ctx.opts.str("run-url");
-    // Check the snapshot folder before claiming: a refused write after the claim would lose the token.
-    assertSessionDirSafe(ctx.rt, key);
-    const started = await client.issues.start(key, {
+    const { started, expiresAt, leaseInfo } = await startAndSave(ctx, key, {
       ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
       ...(runUrl === undefined ? {} : { runUrl }),
     });
-    // Persist the token and the state `start` returned before anything else can fail: a lost
-    // token would leave the lease claimed with no way to renew, release or write under it.
-    const agentId = await agentIdOf(ctx);
-    const expiresAt = started.lease.holder?.expiresAt ?? ctx.rt.now() + (ttlMinutes ?? 15) * 60_000;
-    const leaseInfo = { expiresAt, ...(runUrl === undefined ? {} : { runUrl }) };
-    const snapshotOf = (read: IssueRead, comments: CommentView[]) =>
-      newSnapshot({
-        read,
-        comments,
-        agentId,
-        now: ctx.rt.now(),
-        branchName: started.branchName,
-        leaseToken: started.leaseToken,
-        lease: leaseInfo,
-      });
-    let read: IssueRead = {
-      issue: started.issue,
-      lease: started.lease,
-      description: null,
-      branchName: started.branchName,
-      descriptionMarkdown: null,
-    };
-    writeSnapshot(ctx.rt, snapshotOf(read, []));
-    // The enriched snapshot is taken after the start, so its baseline already includes the move
-    // to started. A failure here leaves the minimal snapshot (and the token) on disk.
-    let complete = true;
-    try {
-      read = await client.issues.get(key);
-      const comments = (await client.comments.list(key)).comments;
-      writeSnapshot(ctx.rt, snapshotOf(read, comments));
-    } catch (error) {
-      if (!(error instanceof RumikApiError) || error.code !== "FORBIDDEN") {
-        ctx.note(
-          `Started ${key} and saved its lease token, but reading it back failed; run \`rumik issues diff ${key} --accept\` to complete the snapshot.`,
-        );
-        throw error;
-      }
-      complete = false;
-    }
-    if (!complete) {
-      ctx.note(
-        "The key cannot read (no read scope), so the snapshot has no description or comments; `issues diff` will be limited.",
-      );
-    }
     const names = await loadNames(client);
     ctx.print(
       {
@@ -640,6 +667,182 @@ const start: Command = {
         `Snapshot: ${snapshotLabel(ctx, key)}. Before you write back, run: rumik issues diff ${key}`,
       ].join("\n"),
     );
+  },
+};
+
+// ---- next -----------------------------------------------------------------------------------
+
+async function resolveQueue(
+  client: ReturnType<Ctx["client"]>,
+  teamInput: string,
+  statusInput: string,
+) {
+  try {
+    const teamKey = await client.resolveTeamKey(teamInput);
+    const status = await client.resolveStatus(teamKey, statusInput);
+    return { teamKey, status };
+  } catch (error) {
+    if (
+      error instanceof RumikApiError &&
+      error.reason === "unknown_name" &&
+      error.field === "teamKey"
+    ) {
+      await client.call("issues.list", { teamKey: teamInput.trim().toUpperCase() });
+    }
+    throw error;
+  }
+}
+
+const priorityRank = (priority: number | undefined): number =>
+  priority !== undefined && priority >= 1 && priority <= 4 ? priority : 5;
+
+async function queueInStatus(
+  client: ReturnType<Ctx["client"]>,
+  teamKey: string,
+  statusId: string,
+): Promise<IssueView[]> {
+  const issues: IssueView[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.issues.list({
+      teamKey,
+      statusId,
+      limit: 100,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    issues.push(...page.issues);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return issues.sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
+}
+
+function printEmptyQueue(ctx: Ctx, meta: Meta): void {
+  ctx.print({ ...meta, issue: null }, [...metaLines(meta), "", "No issues ready."].join("\n"));
+}
+
+const next: Command = {
+  path: ["issues", "next"],
+  summary: "Show the next unleased issue in a status queue; --start claims it.",
+  usage: "issues next --team <KEY> --status <name> [--start] [--ttl 15] [--run-url <url>] [--json]",
+  example: 'rumik issues next --team CORE --status "Ready for Agent work" --start',
+  options: {
+    team: {
+      type: "string",
+      placeholder: "KEY",
+      description: "Team key (required); the error lists the valid ones.",
+    },
+    status: {
+      type: "string",
+      placeholder: "name",
+      description: "The queue status of the team; the error lists them.",
+    },
+    start: { type: "boolean", description: "Claim the lease and start the issue." },
+    ttl: {
+      type: "string",
+      placeholder: "minutes",
+      description: "With --start: lease length, 1 to 60 (default 15).",
+    },
+    "run-url": {
+      type: "string",
+      placeholder: "url",
+      description: "With --start: a link to this run, shown on the lease chip.",
+    },
+  },
+  positionals: [],
+  async run(ctx) {
+    const example = 'rumik issues next --team CORE --status "Ready for Agent work" --start';
+    const teamInput = await requireTeam(ctx, example);
+    const statusInput = ctx.opts.str("status");
+    if (statusInput === undefined || statusInput.trim() === "") {
+      throw await missingFlag(ctx, "status", example);
+    }
+    const withStart = ctx.opts.bool("start");
+    const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
+    const runUrl = ctx.opts.str("run-url");
+    const client = ctx.client();
+    const { teamKey, status } = await resolveQueue(client, teamInput, statusInput);
+    if (withStart && status.category !== "backlog" && status.category !== "unstarted") {
+      throw usageError(
+        `--status "${status.name}" is a ${status.category} status; --start needs a backlog or unstarted status because issues.start only moves issues out of those.`,
+        { field: "status", reason: "queue_category" },
+      );
+    }
+    const meta = await resolveMeta(ctx, teamInput);
+    const queue = await queueInStatus(client, teamKey, status.id);
+    if (!withStart) {
+      const names = await loadNames(client);
+      for (const candidate of queue) {
+        const read = await client.issues.get(candidate.key);
+        if (read.lease !== null || read.issue.statusId !== status.id) continue;
+        if (read.issue.archivedAt !== undefined) continue;
+        ctx.print(
+          {
+            ...meta,
+            issue: read.issue,
+            lease: read.lease,
+            branchName: read.branchName,
+            description:
+              read.description === null
+                ? null
+                : { markdown: read.descriptionMarkdown, bodyRev: read.description.bodyRev },
+          },
+          [
+            ...metaLines(meta),
+            "",
+            issueHeader(read, names),
+            "",
+            read.descriptionMarkdown === null
+              ? "(no description)"
+              : read.descriptionMarkdown.trimEnd(),
+          ].join("\n"),
+        );
+        return;
+      }
+      printEmptyQueue(ctx, meta);
+      return;
+    }
+    for (const candidate of queue) {
+      let outcome;
+      try {
+        outcome = await startAndSave(ctx, candidate.key, {
+          ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
+          ...(runUrl === undefined ? {} : { runUrl }),
+          ifStatusId: status.id,
+        });
+      } catch (error) {
+        if (
+          error instanceof RumikApiError &&
+          error.code === "CONFLICT" &&
+          (error.reason === "leased" || error.reason === "status" || error.reason === "archived")
+        ) {
+          continue;
+        }
+        throw error;
+      }
+      const { started, expiresAt, leaseInfo } = outcome;
+      const names = await loadNames(client);
+      ctx.print(
+        {
+          ...meta,
+          key: candidate.key,
+          status: names.status(started.issue.statusId),
+          issue: started.issue,
+          branchName: started.branchName,
+          lease: leaseInfo,
+          operationId: started.operationId,
+          snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, candidate.key)),
+        },
+        [
+          ...metaLines(meta),
+          "",
+          `Started ${candidate.key} (${names.status(started.issue.statusId)}). Branch: ${started.branchName}`,
+          `Lease until ${fmtTime(expiresAt)}; renew with: rumik leases renew ${candidate.key}`,
+          `Snapshot: ${snapshotLabel(ctx, candidate.key)}. Before you write back, run: rumik issues diff ${candidate.key}`,
+        ].join("\n"),
+      );
+      return;
+    }
+    printEmptyQueue(ctx, meta);
   },
 };
 
@@ -816,4 +1019,4 @@ const history: Command = {
   },
 };
 
-export const issueCommands: Command[] = [list, get, create, update, start, diff, history];
+export const issueCommands: Command[] = [list, get, create, update, start, next, diff, history];

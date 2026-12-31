@@ -20,7 +20,14 @@ export const ROUTES = {
   "issues.list": {
     kind: "read",
     scope: "read",
-    args: { teamKey: true, statusCategory: false, text: false, cursor: false, limit: false },
+    args: {
+      teamKey: true,
+      statusId: false,
+      statusCategory: false,
+      text: false,
+      cursor: false,
+      limit: false,
+    },
   },
   "issues.get": { kind: "read", scope: "read", args: { key: true } },
   "issues.activity": {
@@ -39,6 +46,7 @@ export const ROUTES = {
       ttlMinutes: false,
       runUrl: false,
       typeOverride: false,
+      ifStatusId: false,
     },
   },
   "issues.create": {

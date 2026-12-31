@@ -3,7 +3,7 @@ import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import { seedAgent } from "./agentHelpers";
-import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+import { identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -234,6 +234,91 @@ describe("AC12: issues.start", () => {
     expect(json.error).toMatchObject({ code: "CONFLICT", data: { reason: "leased" } });
     expect(await snapshot(x, issueId)).toEqual(before);
     expect((await issueRow(x, issueId))!.assigneeMemberId).toBe(x.s.alice.memberId);
+  });
+
+  it("refuses ifStatusId mismatch with 409 status and changes nothing", async () => {
+    const x = await setup();
+    const { issueId, key } = await x.createIssue(x.s.teamA, "Moved on");
+    const before = await snapshot(x, issueId);
+    const { status, json } = await call(
+      x.t,
+      "issues.start",
+      x.agent.key,
+      startBody(key, { ifStatusId: x.statusOf("unstarted") }),
+    );
+    expect(status).toBe(409);
+    expect(json.error).toMatchObject({ code: "CONFLICT", data: { reason: "status" } });
+    expect(await snapshot(x, issueId)).toEqual(before);
+  });
+
+  it("skips ifStatusId on a replay, because the first call already moved the issue", async () => {
+    const x = await setup();
+    const { issueId, key } = await x.createIssue(x.s.teamA, "Moved once", {
+      statusId: x.statusOf("unstarted"),
+    });
+    const body = startBody(key, { ifStatusId: x.statusOf("unstarted") });
+    const first = await call(x.t, "issues.start", x.agent.key, body);
+    expect(first.status).toBe(200);
+    expect(first.json.data.issue.statusId).toBe(x.startedIds[0]);
+    const before = await snapshot(x, issueId);
+    const second = await call(x.t, "issues.start", x.agent.key, body);
+    expect(second.status).toBe(200);
+    expect(second.json.data.lease).toEqual(first.json.data.lease);
+    expect(second.json.data.issue.statusId).toBe(x.startedIds[0]);
+    expect(await snapshot(x, issueId)).toEqual(before);
+  });
+
+  it("answers a key outside the team or of another workspace with NOT_FOUND and writes nothing", async () => {
+    const x = await setup({ scopes: FULL });
+    const { issueId, key } = await x.createIssue(x.s.teamA, "Team Private");
+    const identity = identityFor("zoe@example.com");
+    const zoe = x.t.withIdentity(identity);
+    const { workspaceId } = await zoe.mutation(api.workspaces.createWorkspace, {
+      name: "Other Studio",
+      slug: "other-studio",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Zoe",
+      firstTeam: { name: "Other Team", key: "OTA" },
+    });
+    const otherMemberId = await x.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("members")
+        .withIndex("by_ws_user", (q) =>
+          q.eq("workspaceId", workspaceId).eq("userId", identity.tokenIdentifier),
+        )
+        .first();
+      return row!.id;
+    });
+    const otherWorkspace = await seedAgent(x.t, {
+      workspaceId,
+      memberId: otherMemberId,
+      scopes: FULL,
+    });
+    const narrowed = await seedAgent(x.t, {
+      workspaceId: x.s.workspaceId,
+      memberId: x.s.bob.memberId,
+      scopes: FULL,
+      teamIds: [x.s.teamB],
+    });
+    const before = await snapshot(x, issueId);
+    for (const agent of [otherWorkspace, narrowed]) {
+      const start = await call(
+        x.t,
+        "issues.start",
+        agent.key,
+        startBody(key, { ifStatusId: x.statusOf("backlog") }),
+      );
+      expect(start.status).toBe(404);
+      expect(start.json.error.code).toBe("NOT_FOUND");
+      const list = await call(x.t, "issues.list", agent.key, {
+        teamKey: "TMA",
+        statusId: x.statusOf("backlog"),
+      });
+      expect(list.status).toBe(404);
+      expect(list.json.error.code).toBe("NOT_FOUND");
+    }
+    expect(await snapshot(x, issueId)).toEqual(before);
   });
 
   it("answers an unknown key with 404 and writes nothing", async () => {

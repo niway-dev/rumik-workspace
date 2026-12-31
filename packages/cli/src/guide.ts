@@ -1,19 +1,18 @@
 /** `rumik guide`: about 400 tokens an agent reads once. Every command named here exists. */
 export const GUIDE = `rumik - command line for Rumik, built for coding agents.
-Add --json for deterministic JSON on stdout (warnings go to stderr). Exit codes: 0 ok, 1 error, 2 bad input, 3 auth/permission, 4 conflict.
+Add --json for deterministic JSON (warnings on stderr). Exit codes: 0 ok, 1 error, 2 bad input, 3 auth/permission, 4 conflict.
 
 SETUP    rumik auth login --key rmk_...   (Cloud; add --url <site> for other servers; or both RUMIK_URL and RUMIK_API_KEY; --profile wins)
 CHECK    rumik doctor | rumik whoami | rumik context --json     (teams, statuses, labels, projects; errors list valid names)
 
 WORKFLOW on an issue
- 1. rumik issues list --team CORE --status-category unstarted
- 2. rumik issues start CORE-11              claims the lease, saves .rumik/sessions/CORE-11.json
- 3. rumik issues get CORE-11 --comments     the issue as Markdown
- 4. rumik leases renew CORE-11              before the lease (default 15 min) ends
- 5. rumik issues diff CORE-11               what people changed since you started; run it before writing back
- 6. rumik issues update CORE-11 --status "In Review" --body-file description.md
- 7. rumik comments add CORE-11 --body "..."; rumik leases release CORE-11
- Also: issues history, comments list, drafts publish <changesetId>.
+ 1. rumik issues next --team CORE --status "Ready for Agent work" --start   claims next unleased issue, saves .rumik/sessions/<KEY>.json
+ 2. rumik issues get CORE-11 --comments     issue as Markdown
+ 3. rumik leases renew CORE-11              before 15 min lease ends
+ 4. rumik issues diff CORE-11               what changed since start; run before writing back
+ 5. rumik issues update CORE-11 --status "In Review" --body-file description.md
+ 6. rumik comments add CORE-11 --body "..."; rumik leases release CORE-11
+ Also: issues list --team CORE --status <name>, issues history, comments list, drafts publish <changesetId>.
 
 DOCS     rumik docs list --team CORE | docs get DOC-3 --md | docs create --team CORE --title T --file f.md [--spec-for CORE-11]
          rumik docs update DOC-3 --file f.md | docs publish DOC-3 --team CORE
