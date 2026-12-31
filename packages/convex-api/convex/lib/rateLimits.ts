@@ -6,7 +6,7 @@ const HOUR = 60 * MINUTE;
 /** One bucket per client IP (hashed) is kept this long: longer than any bucket refills (max 10 min). */
 export const AUTH_BUCKET_RETENTION_MS = 15 * MINUTE;
 
-/** The unauthenticated auth routes' IP-keyed buckets, the only names the daily prune deletes. */
+/** The buckets of the unauthenticated auth routes. */
 export const AUTH_RATE_LIMIT_NAMES = [
   "authSignUp",
   "authVerificationEmail",
@@ -14,6 +14,7 @@ export const AUTH_RATE_LIMIT_NAMES = [
   "authSignInEmail",
 ] as const;
 
+/** Every IP-keyed bucket, the only names the daily prune deletes. */
 export const AUTH_IP_BUCKET_NAMES = [...AUTH_RATE_LIMIT_NAMES, "authCallbackFailures"] as const;
 
 /**

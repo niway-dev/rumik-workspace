@@ -4,6 +4,7 @@ import { internal } from "../convex/_generated/api";
 import { AUTH_RATE_LIMITED_ROUTES } from "../convex/lib/authRateLimit";
 import {
   AUTH_BUCKET_RETENTION_MS,
+  AUTH_IP_BUCKET_NAMES,
   AUTH_RATE_LIMIT_NAMES,
   RATE_LIMIT_CONFIGS,
 } from "../convex/lib/rateLimits";
@@ -30,13 +31,13 @@ async function insertBuckets(t: ReturnType<typeof newPruneTest>, rows: RateLimit
 }
 
 describe("auth rate-limit bucket pruning", () => {
-  it("prunes old buckets for the four auth limits and keeps fresh and unrelated ones", async () => {
+  it("prunes old buckets for every address-keyed auth limit and keeps fresh and unrelated ones", async () => {
     vi.useFakeTimers();
     const t = newPruneTest();
     const now = Date.now();
     const old = now - AUTH_BUCKET_RETENTION_MS - 1_000;
     const rows: RateLimitRow[] = [];
-    for (const name of AUTH_RATE_LIMIT_NAMES) {
+    for (const name of AUTH_IP_BUCKET_NAMES) {
       rows.push({ name, key: "old-ip", value: 0, ts: old });
       rows.push({ name, key: "fresh-ip", value: 0, ts: now - 1_000 });
       // A bucket that was spent and partially refilled within the retention window stays.
@@ -52,7 +53,7 @@ describe("auth rate-limit bucket pruning", () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     const left = await t.run((ctx) => ctx.db.query("rateLimits").collect());
-    for (const name of AUTH_RATE_LIMIT_NAMES) {
+    for (const name of AUTH_IP_BUCKET_NAMES) {
       expect(
         left
           .filter((row) => row.name === name)
@@ -102,7 +103,7 @@ describe("auth rate-limit bucket pruning", () => {
     expect([...new Set(AUTH_RATE_LIMITED_ROUTES.map((route) => route.limit))].sort()).toEqual(
       [...AUTH_RATE_LIMIT_NAMES].sort(),
     );
-    for (const name of AUTH_RATE_LIMIT_NAMES) {
+    for (const name of AUTH_IP_BUCKET_NAMES) {
       const config = RATE_LIMIT_CONFIGS[name];
       expect(["token bucket", "fixed window"]).toContain(config.kind);
       const capacity = config.capacity ?? config.rate;

@@ -234,6 +234,21 @@ describe("security log: workspace and access changes", () => {
       metadata: { teamId: s.teamA, memberId: s.bob.memberId },
     });
 
+    const readded = await addedBy(t, "team.member_added", () =>
+      olivia.mutation(api.teams.addTeamMember, {
+        ...w,
+        teamId: s.teamA,
+        memberId: s.bob.memberId,
+      }),
+    );
+    expect(readded).toHaveLength(1);
+    expect(readded[0]?.metadata).not.toHaveProperty("teamRoleBefore");
+    await olivia.mutation(api.teams.removeTeamMember, {
+      ...w,
+      teamId: s.teamA,
+      memberId: s.bob.memberId,
+    });
+
     const requestApproved = await alice.mutation(api.joinRequests.requestToJoinTeam, {
       ...w,
       teamId: s.teamB,
@@ -892,7 +907,8 @@ describe("security log: permissions, refusals and idempotence", () => {
 
   it("drains older events in resumable batches", async () => {
     const now = new Date("2026-12-31T12:00:00Z").getTime();
-    vi.spyOn(Date, "now").mockReturnValue(now);
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
     const cutoff = now - AUDIT_RETENTION_MS;
     const t = newTest();
     for (let i = 0; i < AUDIT_PRUNE_BATCH_SIZE + 1; i += 1) {
@@ -907,8 +923,7 @@ describe("security log: permissions, refusals and idempotence", () => {
     }
     const first = await t.mutation(internal.auditRetention.pruneAuditEvents, {});
     expect(first).toEqual({ deleted: AUDIT_PRUNE_BATCH_SIZE, more: true });
-    const second = await t.mutation(internal.auditRetention.pruneAuditEvents, {});
-    expect(second).toEqual({ deleted: 1, more: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await allEvents(t)).toEqual([]);
   });
 });

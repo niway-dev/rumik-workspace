@@ -1,3 +1,4 @@
+import type { GenericActionCtx } from "convex/server";
 // First statement: `convex/tsconfig.json` loads no Node types, so `process.env` needs this
 // module-scoped declaration.
 declare const process: { env: Record<string, string | undefined> };
@@ -29,9 +30,7 @@ import {
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
-type MutationRunner = {
-  runMutation: (fn: never, args: never) => Promise<unknown>;
-};
+type MutationRunner = Pick<GenericActionCtx<DataModel>, "runMutation">;
 
 /** Better Auth's HTTP routes run in an action context; a query or mutation context cannot create users. */
 export function canRunMutations(
@@ -54,10 +53,7 @@ export async function assertSignupAllowed(
 ): Promise<void> {
   if (!isSignupInviteOnly(env)) return;
   const decision = canRunMutations(ctx)
-    ? ((await (ctx.runMutation as unknown as (fn: unknown, args: unknown) => Promise<unknown>)(
-        internal.signupAllowlist.checkAndConsumeForSignup,
-        { email },
-      )) as { allowed: boolean })
+    ? await ctx.runMutation(internal.signupAllowlist.checkAndConsumeForSignup, { email })
     : { allowed: false };
   if (decision.allowed) return;
   // Not "FORBIDDEN": Better Auth answers a 403 from the email sign-up route with a synthetic success
@@ -171,10 +167,7 @@ export const createAuth = (
       }),
       securityLogPlugin((event) =>
         canRunMutations(ctx)
-          ? (ctx.runMutation as unknown as (fn: unknown, args: unknown) => Promise<unknown>)(
-              internal.auditLog.recordAccountEvent,
-              event,
-            )
+          ? ctx.runMutation(internal.auditLog.recordAccountEvent, event)
           : Promise.resolve(),
       ),
       // The desktop webview is a different origin from the Convex site: its session travels in the

@@ -95,12 +95,7 @@ const ACTOR_KIND_LABELS: Record<AuditActor["kind"], string> = {
 
 function whoText(event: AuditEventView): string {
   const actor = event.actorName || ACTOR_KIND_LABELS[event.actor.kind];
-  const who =
-    event.actor.kind === "agent"
-      ? `${actor} (agent)`
-      : event.actor.kind === "operator" || event.actor.kind === "system"
-        ? actor
-        : actor;
+  const who = event.actor.kind === "agent" ? `${actor} (agent)` : actor;
   return event.onBehalfOfName === undefined ? who : `${who} for ${event.onBehalfOfName}`;
 }
 

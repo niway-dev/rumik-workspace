@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const refetch = vi.fn(() => Promise.resolve());
-let queryCalls = 0;
 
 const pageOneData = {
   page: [
@@ -36,7 +35,6 @@ const failedNextResponse = {
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: [string, { cursor?: string | null }] }) => {
-    queryCalls += 1;
     const cursor = options.queryKey[1]?.cursor ?? null;
     return cursor === "cursor-2" ? failedNextResponse : initialResponse;
   },
@@ -64,6 +62,5 @@ describe("SecurityLogSettings", () => {
     expect(screen.getByText(/More events could not be loaded/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(refetch).toHaveBeenCalledTimes(1);
-    expect(queryCalls).toBeGreaterThan(0);
   });
 });

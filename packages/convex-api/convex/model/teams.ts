@@ -416,7 +416,6 @@ export async function addTeamMember(
     metadata: {
       teamId: team.id,
       memberId: target.id,
-      ...(existing?.role === undefined ? {} : { teamRoleBefore: existing.role }),
       teamRoleAfter: role,
     },
   });
