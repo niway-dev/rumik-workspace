@@ -218,6 +218,33 @@ describe("closed draft cleanup", () => {
     expect((await x.get(openIssues))!.ops).toHaveLength(2);
   });
 
+  it("never cleans an open draft through another member's closed draft of the same id", async () => {
+    const x = await setup();
+    const victim = await x.docDraft(2);
+    const mine = await x.changeset(victim.changesetId);
+    const { _id, _creationTime, ...copy } = mine;
+    await x.t.run(async (ctx) => {
+      await ctx.db.insert("changesets", {
+        ...copy,
+        scopeKey: `user:${x.s.bob.memberId}`,
+        ownerMemberId: x.s.bob.memberId,
+        createdBy: { kind: "member", id: x.s.bob.memberId },
+        status: "discarded",
+      } as never);
+    });
+    const before = await x.snapshot();
+    expire();
+    await x.drain();
+    const after = await x.snapshot();
+    expect(after.changesetOps).toEqual(before.changesetOps);
+    expect(after.docDraftVersions).toEqual(before.docDraftVersions);
+    expect(after.docDraftVersionBodies).toEqual(before.docDraftVersionBodies);
+    expect(after.operations).toEqual(before.operations);
+    expect(after.changesets.filter((row) => (row as Json).detailPrunedAt !== undefined)).toEqual([
+      expect.objectContaining({ ownerMemberId: x.s.bob.memberId }),
+    ]);
+  });
+
   it("keeps a closed draft for 7 days and cleans it then, published or discarded", async () => {
     const x = await setup();
     const published = await x.issueDraft(1);

@@ -238,8 +238,9 @@ export async function applyDocCreate(
       throw appError("VALIDATION", "The folder is not in this scope", { field: "folderId" });
     }
   }
-  // The raw db: the policy db hides a doc of another scope, whose id would then look free.
-  if (await ctx.sys.docIdUsed("doc", input.docId)) {
+  // Keep both raw lookups, or a taken id looks free: docs/features/docs-bank.md
+  const sameIdIssue = await ctx.sys.issueScope(input.docId, access.workspaceId);
+  if (sameIdIssue.kind !== "absent" || (await ctx.sys.docIdUsed("doc", input.docId))) {
     throw appError("CONFLICT", "docId is already used", { field: "docId" });
   }
 

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, components } from "../convex/_generated/api";
 import { requireMember } from "../convex/lib/docOt";
 import type { Access } from "../convex/lib/guard";
+import { MAX_DOC_REVISIONS } from "../convex/model/docBodies";
 import schema from "../convex/schema";
 import { modules, newTest, seedWorkspace } from "./helpers";
 
@@ -266,6 +267,102 @@ describe("scheduled materialization (AC14, race 2)", () => {
       content: doc("one", "typed in OT", "solo again"),
     });
     expect(saved.rev).toBe(3);
+  });
+
+  // See docs/features/docs-bank.md: the job reads the raw database, by ids clients mint.
+  it("never reads or writes rows of another workspace or kind that hold the doc's id", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = newLogicalId();
+    const otherWorkspaceId = newLogicalId();
+    const planted = await x.t.run(async (ctx) => {
+      const actor = { kind: "member", id: newLogicalId() } as const;
+      const contentJson = JSON.stringify(doc("theirs"));
+      const body = {
+        rootId: docId,
+        rev: 7,
+        headRev: 1,
+        schemaVersion: 1 as const,
+        contentJson,
+        updatedAt: 1,
+        updatedBy: actor,
+      };
+      const ids = [
+        await ctx.db.insert("bodies", {
+          ...body,
+          id: newLogicalId(),
+          workspaceId: otherWorkspaceId,
+          rootKind: "doc",
+        }),
+        await ctx.db.insert("bodies", {
+          ...body,
+          id: newLogicalId(),
+          workspaceId: x.s.workspaceId,
+          rootKind: "issue",
+        }),
+      ];
+      const revisions = [];
+      for (let rev = 1; rev <= MAX_DOC_REVISIONS; rev += 1) {
+        revisions.push(
+          await ctx.db.insert("docRevisions", {
+            id: newLogicalId(),
+            workspaceId: otherWorkspaceId,
+            rootKind: "doc",
+            rootId: docId,
+            epoch: 9,
+            rev,
+            bodyRev: 1,
+            contentHash: "theirs",
+            author: actor,
+            source: "ot_snapshot",
+            createdAt: Date.now(),
+          }),
+        );
+      }
+      return { bodies: ids, revisions };
+    });
+    const theirs = () =>
+      x.t.run(async (ctx) => ({
+        bodies: await Promise.all(planted.bodies.map((id) => ctx.db.get(id))),
+        revisions: await Promise.all(planted.revisions.map((id) => ctx.db.get(id))),
+      }));
+    const before = await theirs();
+
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: x.scopeA,
+      title: "Spec",
+    });
+    const { otEpoch, baseBodyRev } = await x.alice.mutation(api.docsCollab.enterOt, {
+      ...x.w,
+      docId,
+    });
+    expect(baseBodyRev).toBe(0);
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc(""), "ours"),
+    });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await theirs()).toEqual(before);
+    const saved = await x.body(x.alice, docId);
+    expect(saved?.rev).toBe(1);
+    expect(JSON.stringify(saved?.content)).toContain("ours");
+    const own = await x.t.run(async (ctx) =>
+      (await ctx.db.query("docRevisions").collect()).filter(
+        (row) => row.workspaceId === x.s.workspaceId,
+      ),
+    );
+    expect(own.map((row) => row.bodyRev)).toEqual([1]);
   });
 
   it("keeps materializing while people type, and a heartbeat keeps an idle session open", async () => {

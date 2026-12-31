@@ -772,6 +772,42 @@ describe("what a purge leaves behind", () => {
     expect(await x.referencing("Yak")).toEqual([]);
   });
 
+  it("leaves another member's feed entry that names the same draft id", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA, "Spec", "one");
+    await x.alice.mutation(api.docs.setDocEditMode, { ...x.op(), docId, mode: "publish" });
+    const changesetId = newLogicalId();
+    await x.alice.mutation(api.changesets.saveDocDraft, {
+      ...x.op(),
+      changesetId,
+      docId,
+      baseRev: 1,
+      contentJson: JSON.stringify(content("two")),
+      baseContentJson: JSON.stringify(content("one")),
+    });
+    await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
+    const named = (await x.all("operations")).find(
+      (row) => row.rootId === changesetId && typeof row.patch.name === "string",
+    )!;
+    const { _id, _creationTime, ...copy } = named;
+    const theirs = await x.t.run((ctx) =>
+      ctx.db.insert("operations", {
+        ...copy,
+        operationId: newLogicalId(),
+        scopeKey: `user:${x.s.bob.memberId}`,
+        patch: { ...copy.patch, name: "Theirs" },
+      } as never),
+    );
+    const before = await x.t.run((ctx) => ctx.db.get(theirs));
+
+    await x.trashDoc(docId);
+    x.expire();
+    await x.sweep();
+
+    expect((await x.all("changesets")).find((row) => row.id === changesetId)!.name).toBe("Draft");
+    expect(await x.t.run((ctx) => ctx.db.get(theirs))).toEqual(before);
+  });
+
   it("empties the feed and keeps the issue number and the replay of its create", async () => {
     const x = await setup();
     const issue = await populatedIssue(x);

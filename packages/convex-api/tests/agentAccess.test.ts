@@ -776,6 +776,7 @@ describe("agent wrappers", () => {
           "sprintHasIssues",
           "storageFile",
           "storageReferenced",
+          "viewIdUsed",
         ],
       },
       _agentMeta: { ws: s.workspaceId },

@@ -58,9 +58,11 @@ export async function recordDocRevision(
     contentJson: input.contentJson,
   });
 
+  // Keep the workspace filter, the surplus is deleted: docs/features/docs-bank.md
   const all = await ctx.db
     .query("docRevisions")
     .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", doc.id))
+    .filter((q) => q.eq(q.field("workspaceId"), access.workspaceId))
     .order("desc")
     .collect();
   for (const stale of all.slice(MAX_DOC_REVISIONS)) {

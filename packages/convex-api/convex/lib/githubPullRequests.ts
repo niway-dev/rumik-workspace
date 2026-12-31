@@ -177,9 +177,11 @@ async function evaluateIssue(
   authorMemberId: string | null,
   now: number,
 ): Promise<boolean> {
+  // Keep the workspace filter on every `by_root` read here: docs/features/issues.md
   const stored = await db
     .query("pullRequestLinks")
     .withIndex("by_root", (q) => q.eq("rootId", issue.id))
+    .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
     .collect();
   const links: RuleLink[] = [];
   for (const row of stored) {
@@ -467,6 +469,7 @@ export async function applyPullRequestSnapshot(
         await db
           .query("pullRequestLinks")
           .withIndex("by_root", (q) => q.eq("rootId", issueId))
+          .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
           .collect()
       ).filter((row) => row.unlinkedAt === undefined);
       let room = siblings.length < MAX_ACTIVE_LINKS_PER_ISSUE;
@@ -511,6 +514,7 @@ export async function applyPullRequestSnapshot(
       (await db
         .query("issues")
         .withIndex("by_logical_id", (q) => q.eq("id", issueId))
+        .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
         .first());
     if (issue === null || issue.archivedAt !== undefined) continue;
     // `known` was read before the links changed; the evaluation reads the links themselves.

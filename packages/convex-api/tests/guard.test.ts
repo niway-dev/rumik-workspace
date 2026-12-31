@@ -337,6 +337,7 @@ describe("buildGuardedCtx", () => {
         "sprintHasIssues",
         "storageFile",
         "storageReferenced",
+        "viewIdUsed",
       ],
     });
   });
@@ -1078,6 +1079,7 @@ describe("wrappers at runtime", () => {
         "sprintHasIssues",
         "storageFile",
         "storageReferenced",
+        "viewIdUsed",
       ],
     });
 
@@ -1114,6 +1116,7 @@ describe("wrappers at runtime", () => {
         "storageReferenced",
         "teamCanReadDoc",
         "upsertExternalIdentity",
+        "viewIdUsed",
       ],
       teamCount: 1,
     });

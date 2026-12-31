@@ -304,6 +304,8 @@ export type RawLookups = {
    * global)? Raw db: the policy db hides another member's note, so its id would look free.
    */
   noteIdUsed(noteId: string): Promise<boolean>;
+  /** The same for a saved view: docs/features/issues.md */
+  viewIdUsed(viewId: string): Promise<boolean>;
   /** Convex's own record of an uploaded file (`_storage`), or `null` when there is none. */
   storageFile(
     storageId: Id<"_storage">,
@@ -510,6 +512,11 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
       (await db
         .query("notes")
         .withIndex("by_logical_id", (q) => q.eq("id", noteId))
+        .first()) !== null,
+    viewIdUsed: async (viewId) =>
+      (await db
+        .query("views")
+        .withIndex("by_logical_id", (q) => q.eq("id", viewId))
         .first()) !== null,
     storageFile: async (storageId) => {
       const file = await db.system.get(storageId);

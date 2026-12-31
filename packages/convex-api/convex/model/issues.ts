@@ -356,18 +356,20 @@ export async function applyIssueCreate(
       ? await nextSortKey(ctx, access, team.id)
       : validateSortKey(input.sortKey);
 
-  // Only an issue root counts: another kind of root with this id must not answer `CONFLICT`.
   const knownOps = await ctx.sys.db
     .query("operations")
     .withIndex("by_ws_root", (q) =>
       q.eq("workspaceId", access.workspaceId).eq("rootId", input.issueId),
     )
     .collect();
-  const knownRow = await ctx.sys.db
-    .query("issues")
-    .withIndex("by_logical_id", (q) => q.eq("id", input.issueId))
-    .first();
-  if (knownRow !== null || knownOps.some((op) => op.rootKind === "issue")) {
+  // Keep both raw lookups, or a taken id looks free: docs/features/issues.md
+  const known = await ctx.sys.issueScope(input.issueId, access.workspaceId);
+  const sameIdDoc = await ctx.sys.docRoot(input.issueId);
+  if (
+    known.kind !== "absent" ||
+    sameIdDoc.kind !== "absent" ||
+    knownOps.some((op) => op.rootKind === "issue")
+  ) {
     throw appError("CONFLICT", "issueId is already used", { field: "issueId" });
   }
 

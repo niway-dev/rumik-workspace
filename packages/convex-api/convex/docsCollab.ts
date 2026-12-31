@@ -67,13 +67,17 @@ async function requireEditableDoc(ctx: MutationCtxLike, docId: string): Promise<
   return doc;
 }
 
+// Keep both filters, a system job reads the raw database: docs/features/docs-bank.md
 async function bodyOf(
   ctx: { db: MutationCtxLike["db"] | MutationCtx["db"] },
-  docId: string,
+  doc: Pick<Doc<"docs">, "id" | "workspaceId">,
 ): Promise<Doc<"bodies"> | null> {
   return await ctx.db
     .query("bodies")
-    .withIndex("by_root", (q) => q.eq("rootId", docId))
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .filter((q) =>
+      q.and(q.eq(q.field("workspaceId"), doc.workspaceId), q.eq(q.field("rootKind"), "doc")),
+    )
     .first();
 }
 
@@ -211,7 +215,7 @@ export const enterOt = guardedMutation({
       );
       return { otEpoch: doc.otSession.epoch, baseBodyRev: doc.otSession.baseBodyRev };
     }
-    const body = await bodyOf(ctx, doc.id);
+    const body = await bodyOf(ctx, doc);
     const otEpoch = doc.otEpoch + 1;
     // The component's first snapshot is version 1, not 0 (`ProsemirrorSync.create`).
     await sync.create(
@@ -407,15 +411,15 @@ function validatedBase(supplied: unknown): unknown {
 /** The body at `baseBodyRev`: the current one, the empty body (0) or a kept `docRevisions` row. */
 async function storedBase(
   ctx: MutationCtxLike,
-  docId: string,
+  doc: Pick<Doc<"docs">, "id" | "workspaceId">,
   baseBodyRev: number,
 ): Promise<unknown> {
-  const body = await bodyOf(ctx, docId);
+  const body = await bodyOf(ctx, doc);
   if (body !== null && body.rev === baseBodyRev) return JSON.parse(body.contentJson);
   if (baseBodyRev === 0) return EMPTY_DOC;
   const revision = await ctx.db
     .query("docRevisions")
-    .withIndex("by_root_body_rev", (q) => q.eq("rootId", docId).eq("bodyRev", baseBodyRev))
+    .withIndex("by_root_body_rev", (q) => q.eq("rootId", doc.id).eq("bodyRev", baseBodyRev))
     .first();
   const payload =
     revision === null
@@ -468,7 +472,7 @@ export async function mergeIntoOtSession(
   // Base precedence: docs/features/docs-bank.md, `## Decisions`.
   const baseContent =
     suppliedBase === undefined
-      ? await storedBase(ctx, doc.id, baseBodyRev)
+      ? await storedBase(ctx, doc, baseBodyRev)
       : validatedBase(suppliedBase);
   let incoming: Node;
   try {
@@ -596,11 +600,12 @@ export const materializeOt = internalMutation({
         bytes: new TextEncoder().encode(contentJson).byteLength,
       });
     }
-    const existing = await bodyOf(ctx, docId);
+    const existing = await bodyOf(ctx, doc);
     const actor = { kind: "member", id: session.lastEditorId } as const;
     const latest = await ctx.db
       .query("docRevisions")
       .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", docId))
+      .filter((q) => q.eq(q.field("workspaceId"), doc.workspaceId))
       .order("desc")
       .first();
     if (version > materializedVersion && !tooLarge) {
@@ -748,7 +753,7 @@ export async function flushOtSession(
       doc,
       {
         operationId: newLogicalId(),
-        existing: await bodyOf(ctx, doc.id),
+        existing: await bodyOf(ctx, doc),
         contentJson,
         content: json,
         source: "ot_snapshot",
