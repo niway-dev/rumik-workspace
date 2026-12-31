@@ -463,6 +463,15 @@ describe("issues start and snapshots", () => {
     expect(r.out.match(/core-11-fix-login/g)).toHaveLength(1);
   });
 
+  it("prints the spec document like issues get, which keeps it under the branch", async () => {
+    const env = makeEnv();
+    env.server.issues.get("CORE-11")!.issue.specDocId = "doc-spec";
+    const got = await env.rumik(["issues", "get", "CORE-11"]);
+    expect(got.out).toMatch(/\nbranch: core-11-fix-login\nspec doc id: doc-spec\n/);
+    const started = await env.rumik(["issues", "start", "CORE-11"]);
+    expect(started.out).toContain("\nspec doc id: doc-spec\n");
+  });
+
   it("--json carries the description and comments in the shape of issues get", async () => {
     const env = makeEnv();
     env.server.humanComment("CORE-11", "Seen in prod too.");

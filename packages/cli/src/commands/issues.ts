@@ -168,22 +168,27 @@ function commentLines(comments: CommentView[]): string {
     .join("\n");
 }
 
-function issueFacts(issue: IssueView, names: NameBook, bodyRev?: number): string[] {
+function issueFacts(
+  issue: IssueView,
+  names: NameBook,
+  { bodyRev, branchName }: { bodyRev?: number; branchName?: string } = {},
+): string[] {
   const labels = issue.labelIds.map((id) => names.label(id));
   return [
     `${issue.key}  ${issue.title}`,
     `status: ${names.status(issue.statusId)} | priority: ${priorityName(issue.priority)} | rev ${issue.rev}${bodyRev === undefined ? "" : ` | body rev ${bodyRev}`}`,
     `labels: ${labels.join(", ") || "none"} | project: ${issue.projectId === undefined ? "none" : names.project(issue.projectId)}${issue.assigneeMemberId === undefined ? "" : ` | assignee: ${issue.assigneeMemberId}`}`,
+    ...(branchName === undefined ? [] : [`branch: ${branchName}`]),
     ...(issue.specDocId === undefined ? [] : [`spec doc id: ${issue.specDocId}`]),
   ];
 }
 
 function issueHeader(read: IssueRead, names: NameBook): string {
   const { issue, lease } = read;
-  const lines = [
-    ...issueFacts(issue, names, read.description?.bodyRev ?? 0),
-    `branch: ${read.branchName}`,
-  ];
+  const lines = issueFacts(issue, names, {
+    bodyRev: read.description?.bodyRev ?? 0,
+    branchName: read.branchName,
+  });
   if (issue.archivedAt !== undefined) lines.push("archived");
   lines.push(
     lease?.holder
@@ -574,7 +579,6 @@ const update: Command = {
 
 // ---- start ----------------------------------------------------------------------------------
 
-/** What the read after the claim returned; null when the key has no read scope. */
 type StartedContent = { read: IssueRead; comments: CommentView[] } | null;
 
 type StartRequest = { ttlMinutes?: number; runUrl?: string; ifStatusId?: string };
@@ -672,7 +676,9 @@ async function printStarted(
             "(description and comments not read: the key has no read scope)",
           ]
         : [
-            ...issueFacts(content.read.issue, names, content.read.description?.bodyRev ?? 0),
+            ...issueFacts(content.read.issue, names, {
+              bodyRev: content.read.description?.bodyRev ?? 0,
+            }),
             "",
             descriptionText(content.read),
             "",
