@@ -19,7 +19,7 @@ export async function insertDefaultRules(
     actor: Actor;
     statuses?: readonly Pick<Doc<"statuses">, "id" | "category">[];
   },
-): Promise<number> {
+): Promise<string[]> {
   const statuses =
     input.statuses ??
     (
@@ -45,9 +45,12 @@ export async function insertDefaultRules(
       { position: 50, trigger: "all_closed_unmerged", action: { kind: "no_action" } },
     ];
   const now = Date.now();
+  const ids: string[] = [];
   for (const rule of rules) {
+    const id = newLogicalId();
+    ids.push(id);
     await db.insert("automationRules", {
-      id: newLogicalId(),
+      id,
       workspaceId: input.workspaceId,
       teamId: input.teamId,
       provider: "github",
@@ -60,7 +63,7 @@ export async function insertDefaultRules(
       updatedAt: now,
     });
   }
-  return rules.length;
+  return ids;
 }
 
 /**

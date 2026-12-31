@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { guardedQuery } from "./lib/guard";
 import { writeAuditEvent } from "./lib/auditLog";
+import { rateLimit } from "./lib/rateLimits";
 import { auditActorValidator, auditOutcomeValidator, auditTargetValidator } from "./lib/validators";
 import * as model from "./model/auditLog";
 
@@ -24,9 +25,19 @@ export const recordAccountEvent = internalMutation({
     actor: auditActorValidator,
     target: auditTargetValidator,
     outcome: auditOutcomeValidator,
+    rateLimitKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await writeAuditEvent(ctx.db, args);
+    const { rateLimitKey, ...event } = args;
+    if (rateLimitKey !== undefined) {
+      const verdict = await rateLimit(ctx, {
+        name: "authCallbackFailures",
+        key: rateLimitKey,
+        throws: false,
+      });
+      if (!verdict.ok) return;
+    }
+    await writeAuditEvent(ctx.db, event);
   },
 });
 

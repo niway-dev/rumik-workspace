@@ -36,22 +36,33 @@ with load more; plain members, agents and other workspaces' admins are refused.
   the change succeeds and only when something actually changed. Idempotent no-ops write nothing.
 - `convex/schema.ts` defines `auditEvents` with optional `workspaceId`, `at`, `action`, `actor`,
   `onBehalfOf`, `target`, `outcome` and a closed `metadata` object (ids, roles before and after,
-  scope keys, counts only). Indexes: `by_ws_at` and `by_at`. The table is `serverOnly` in
-  `convex/lib/policy.ts`.
+  scope keys, counts and an agent key's personal-scope flag only). Indexes: `by_ws_at` and
+  `by_at`. The table is `serverOnly` in `convex/lib/policy.ts`.
 - `convex/lib/securityLogPlugin.ts` is our Better Auth `hooks.after` plugin, after the `convex`
   plugin and before `crossDomain` in `convex/auth.ts`. It sees successes and the `APIError` on
   failures, guards the write with `canRunMutations(ctx)`, calls the internal
   `auditLog:recordAccountEvent` mutation and swallows write failures with a PII-free
-  `console.error` so sign-in never fails because of the log.
-- Account failures without a known user store no address; no event ever stores a title, body,
-  name, email, token, secret, IP or user agent.
+  `console.error` so sign-in never fails because of the log. Sign-in records a failure only for
+  an `APIError` (a later plugin's second-step response is not a failure); reset reads the token
+  from body or query; verify-email logs only on a response that proves success (a redirect with
+  a readable Location and no `error=`), never from the token payload alone.
+- Failed OAuth callback redirects log `account.sign_in_failed` with the hashed client address in
+  the `authCallbackFailures` bucket (5 per 10 minutes per address); non-error redirects and
+  successful callback sessions log nothing or a sign-in. Account failures without a known user
+  store no address; no event ever stores a title, body, name, email, token, secret, IP or user
+  agent.
+- `model/workflow.ts` and `githubRules.ts` record rule create, update and archive events,
+  including `workflow.apply` and `seedDefaultRules`; a GitHub-removed installation records a
+  system disconnect; accepted invitations list only teams actually joined.
 - `auditLog:listAuditEvents` is a guarded query: `requireMemberActor` then `requireAdmin`, strictly
   filtered by `workspaceId === ctx.access.workspaceId` on `by_ws_at`, newest first, paginated.
   Names are resolved at read time through `ctx.sys.auditName`; a removed or missing member shows
   as "Deleted user". Account and workspace-less operator events never appear in a workspace.
-  `auditLog:listAuditEventsForOperator` is the internal all-events query.
+  `auditLog:listAuditEventsForOperator` is the internal all-events query. The operator allowlist
+  status read stays a query; its event is written by a separate small mutation.
 - `auditRetention.ts` deletes events older than 400 days from `by_at` in batches of 200 and
-  schedules the next batch while more remain; `crons.ts` runs it daily at 04:55 UTC.
+  schedules the next batch while more remain; `crons.ts` runs it daily at 04:55 UTC. A purge keeps
+  `auditEvents` rows (ids, roles, scope keys and counts only) for that 400-day window.
 - The web route `settings/security-log` is registered in `packages/web-ui` Settings (web only,
   admin), `settings-nav.ts`, `web-nav.ts`, `workspace-shell.tsx` and the i18n catalogs. Desktop
   has no page; its navigation treats the target as one it does not open.
@@ -102,3 +113,7 @@ with load more; plain members, agents and other workspaces' admins are refused.
 - **Retention boundary is strict:** an event is deleted when `at < now - 400 days`; an event
   exactly at the cutoff or newer stays. The cron deletes 200 rows per transaction and schedules
   the next batch while a full batch was deleted.
+- **Auth outcomes are proven by the response, not inferred:** a second-step sign-in response is
+  not a failure; a callback success redirect is not a failure; only an error redirect writes a
+  callback failure, and it is throttled by the hashed address; verify-email needs a success JSON
+  response or a readable redirect Location without `error=`.

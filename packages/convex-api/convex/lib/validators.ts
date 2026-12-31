@@ -108,6 +108,7 @@ export const auditMetadataValidator = v.object({
   grantRoleAfter: v.optional(docGrantRoleValidator),
   scopeKeys: v.optional(v.array(v.string())),
   keyScopes: v.optional(v.array(v.string())),
+  personalScope: v.optional(v.boolean()),
   count: v.optional(v.number()),
 });
 export const notificationKindValidator = v.union(

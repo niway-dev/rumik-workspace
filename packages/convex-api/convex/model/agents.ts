@@ -271,6 +271,7 @@ export async function mintAgentKey(
     createdAt: now,
     ...(expiresAt === undefined ? {} : { expiresAt }),
   });
+  const reachedTeamIds = teamIds === undefined ? [...access.teamIds] : [...teamIds];
   await writeAuditEvent(ctx.sys.db, {
     workspaceId: access.workspaceId,
     action: "agent.key_minted",
@@ -281,7 +282,8 @@ export async function mintAgentKey(
       agentId: agent.id,
       keyId,
       keyScopes: [...scopes],
-      ...(teamIds === undefined ? {} : { scopeKeys: teamIds.map((id) => `team:${id}`) }),
+      personalScope: input.personalScope ?? false,
+      scopeKeys: reachedTeamIds.sort().map((id) => `team:${id}`),
     },
   });
   return { keyId, key, keyPrefix, ...(expiresAt === undefined ? {} : { expiresAt }) };

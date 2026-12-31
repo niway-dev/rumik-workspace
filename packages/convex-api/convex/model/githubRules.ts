@@ -322,12 +322,22 @@ export async function seedDefaultRules(
   requireMemberActor(access);
   const team = await loadTeamForManager(ctx, access, input?.teamId);
   if (await teamHasRules(ctx.db, access.workspaceId, team.id)) return { created: 0 };
-  const created = await insertDefaultRules(ctx.db, {
+  const ruleIds = await insertDefaultRules(ctx.db, {
     workspaceId: access.workspaceId,
     teamId: team.id,
     actor: access.actor,
   });
-  return { created };
+  for (const ruleId of ruleIds) {
+    await writeAuditEvent(ctx.sys.db, {
+      workspaceId: access.workspaceId,
+      action: "github.rule_created",
+      ...auditActorOf(access),
+      target: { kind: "rule", id: ruleId },
+      outcome: "success",
+      metadata: { teamId: team.id, ruleId },
+    });
+  }
+  return { created: ruleIds.length };
 }
 
 /**

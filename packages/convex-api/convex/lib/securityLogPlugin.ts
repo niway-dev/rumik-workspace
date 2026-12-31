@@ -1,6 +1,7 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware, isAPIError } from "better-auth/api";
 import type { AuditAction, AuditActor, AuditOutcome, AuditTarget } from "@rumik/domain/audit";
+import { addressKey, clientAddress } from "./authRateLimit";
 
 export type AccountAuditAction = Extract<AuditAction, `account.${string}`>;
 export type AccountAuditEvent = {
@@ -8,6 +9,7 @@ export type AccountAuditEvent = {
   actor: AuditActor;
   target: AuditTarget;
   outcome: AuditOutcome;
+  rateLimitKey?: string;
 };
 type RecordAccountEvent = (event: AccountAuditEvent) => Promise<unknown>;
 
@@ -18,6 +20,7 @@ type AuthHookCtx = {
   path?: string;
   body?: Record<string, unknown>;
   query?: Record<string, unknown>;
+  headers?: Headers;
   context: {
     returned?: unknown;
     responseHeaders?: Headers;
@@ -34,9 +37,11 @@ function userSessionId(ctx: AuthHookCtx): string | null {
   return typeof id === "string" && id !== "" ? id : null;
 }
 
-function stringBody(ctx: AuthHookCtx, name: string): string | null {
-  const value = ctx.body?.[name];
-  return typeof value === "string" ? value : null;
+function stringField(ctx: AuthHookCtx, name: string): string | null {
+  const body = ctx.body?.[name];
+  if (typeof body === "string") return body;
+  const query = ctx.query?.[name];
+  return typeof query === "string" ? query : null;
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
@@ -63,12 +68,62 @@ function expiresAtMs(value: ResetVerification["expiresAt"]): number {
 
 function redirectLocation(ctx: AuthHookCtx): string | null {
   const fromContext = ctx.context.responseHeaders?.get("location");
-  if (fromContext !== null && fromContext !== undefined) return fromContext;
+  if (typeof fromContext === "string" && fromContext !== "") return fromContext;
   const returned = ctx.context.returned;
-  if (isAPIError(returned) && returned.headers instanceof Headers) {
-    return returned.headers.get("location");
+  if (isAPIError(returned)) {
+    const headers = returned.headers;
+    if (headers instanceof Headers) {
+      const location = headers.get("location");
+      if (location !== null && location !== "") return location;
+    }
   }
   return null;
+}
+
+function hasErrorParam(location: string): boolean {
+  try {
+    return new URL(location, "https://local.invalid").searchParams.has("error");
+  } catch {
+    return false;
+  }
+}
+
+function isReadableLocation(location: string | null): location is string {
+  if (location === null || location === "") return false;
+  try {
+    new URL(location, "https://local.invalid");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function callbackFailed(ctx: AuthHookCtx): boolean {
+  const returned = ctx.context.returned;
+  if (!isAPIError(returned)) return false;
+  if (returned.statusCode === 302) {
+    const location = redirectLocation(ctx);
+    return isReadableLocation(location) && hasErrorParam(location);
+  }
+  return returned.statusCode >= 400;
+}
+
+function isStatusTrueResponse(returned: unknown): boolean {
+  return (
+    typeof returned === "object" &&
+    returned !== null &&
+    (returned as { status?: unknown }).status === true
+  );
+}
+
+function verifyEmailSucceeded(ctx: AuthHookCtx): boolean {
+  const returned = ctx.context.returned;
+  if (isAPIError(returned)) {
+    if (returned.statusCode !== 302) return false;
+    const location = redirectLocation(ctx);
+    return isReadableLocation(location) && !hasErrorParam(location);
+  }
+  return isStatusTrueResponse(returned);
 }
 
 async function userIdForEmail(
@@ -96,7 +151,7 @@ export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin 
           handler: createAuthMiddleware(async (ctx) => {
             try {
               const hook = ctx as unknown as AuthHookCtx;
-              const token = stringBody(hook, "token");
+              const token = stringField(hook, "token");
               if (token === null) return;
               const verification = await hook.context.internalAdapter?.findVerificationValue(
                 `reset-password:${token}`,
@@ -127,7 +182,7 @@ export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin 
               const hook = ctx as unknown as AuthHookCtx;
               const path = hook.path ?? "";
 
-              if (path === "/sign-in/email" || path === "/callback/:id") {
+              if (path === "/sign-in/email") {
                 const sessionId = userSessionId(hook);
                 if (sessionId !== null) {
                   await record({
@@ -138,23 +193,44 @@ export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin 
                   });
                   return;
                 }
-                if (path === "/callback/:id" && !isAPIError(hook.context.returned)) return;
-                const email = path === "/sign-in/email" ? stringBody(hook, "email") : null;
-                const userId = await userIdForEmail(hook, email, "unknown");
                 const returned = hook.context.returned;
-                const status = isAPIError(returned) ? returned.statusCode : undefined;
+                if (!isAPIError(returned)) return;
+                const userId = await userIdForEmail(hook, stringField(hook, "email"), "unknown");
                 await record({
                   action: "account.sign_in_failed",
                   actor: { kind: "user", id: userId },
                   target: { kind: "account", id: userId },
-                  outcome: status === 403 ? "denied" : "failure",
+                  outcome: returned.statusCode === 403 ? "denied" : "failure",
+                });
+                return;
+              }
+
+              if (path === "/callback/:id") {
+                const sessionId = userSessionId(hook);
+                if (sessionId !== null) {
+                  await record({
+                    action: "account.signed_in",
+                    actor: { kind: "user", id: sessionId },
+                    target: { kind: "account", id: sessionId },
+                    outcome: "success",
+                  });
+                  return;
+                }
+                if (!callbackFailed(hook)) return;
+                const rateLimitKey = await addressKey(clientAddress(hook.headers ?? new Headers()));
+                await record({
+                  action: "account.sign_in_failed",
+                  actor: { kind: "user", id: "unknown" },
+                  target: { kind: "account", id: "unknown" },
+                  outcome: "failure",
+                  rateLimitKey,
                 });
                 return;
               }
 
               if (path === "/request-password-reset") {
                 if (isAPIError(hook.context.returned)) return;
-                const userId = await userIdForEmail(hook, stringBody(hook, "email"), "unknown");
+                const userId = await userIdForEmail(hook, stringField(hook, "email"), "unknown");
                 await record({
                   action: "account.password_reset_requested",
                   actor: { kind: "user", id: userId },
@@ -165,8 +241,11 @@ export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin 
               }
 
               if (path === "/reset-password") {
-                const token = stringBody(hook, "token");
-                if (isAPIError(hook.context.returned)) {
+                const token = stringField(hook, "token");
+                if (
+                  isAPIError(hook.context.returned) ||
+                  !isStatusTrueResponse(hook.context.returned)
+                ) {
                   if (token !== null) pendingResets.delete(token);
                   return;
                 }
@@ -183,13 +262,7 @@ export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin 
               }
 
               if (path === "/verify-email") {
-                const returned = hook.context.returned;
-                if (isAPIError(returned)) {
-                  const location = redirectLocation(hook) ?? "";
-                  const successRedirect =
-                    returned.statusCode === 302 && !/[?&]error=/.test(location);
-                  if (!successRedirect) return;
-                }
+                if (!verifyEmailSucceeded(hook)) return;
                 const token = typeof hook.query?.token === "string" ? hook.query.token : null;
                 const payload = token === null ? null : decodeJwtPayload(token);
                 const rawUserId = payload?.userId;

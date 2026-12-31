@@ -344,17 +344,16 @@ export const getAllowlistStatus = internalQuery({
     await allowlistStatus(ctx.db, args),
 });
 
-export const readAllowlistStatus = internalMutation({
-  args: statusArgs,
-  handler: async (ctx, args): Promise<{ entries: AllowlistStatusEntry[] }> => {
-    const result = await allowlistStatus(ctx.db, args);
+export const recordAllowlistStatusRead = internalMutation({
+  args: { count: v.number() },
+  handler: async (ctx, { count }): Promise<null> => {
     await writeAuditEvent(ctx.db, {
       action: "operator.allowlist_status_read",
       actor: { kind: "operator", id: "unknown" },
       target: { kind: "allowlist", id: "allowlist" },
       outcome: "success",
-      metadata: { count: result.entries.length },
+      metadata: { count },
     });
-    return result;
+    return null;
   },
 });

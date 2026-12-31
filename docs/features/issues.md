@@ -118,6 +118,7 @@ An issue or a document that has been in the Trash for 30 days is deleted for goo
 | Grants, leases and notifications, each with its own `exit` and its expiry job cancelled | Sub-issues lose `parentIssueId`; issues that named the document as their spec lose `specDocId` |
 | Pull request links and GitHub rule state                                                | An open draft keeps its change, and publishing it is refused: the member discards it           |
 | The text of the item's changes in published or discarded drafts                         | A draft the editor named after the document is renamed "Draft"                                 |
+| Nothing in `auditEvents`                                                                | Security-log rows survive a purge for 400 days: ids, roles, scope keys and counts only         |
 
 A draft closed more than 7 days ago no longer holds its changes (see [closed draft cleanup](docs-bank.md#closed-draft-cleanup)), so the purge cannot tell that it targeted the document and it keeps its name, in its author's private scope.
 

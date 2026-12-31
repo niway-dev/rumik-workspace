@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { writeAuditEvent } from "./lib/auditLog";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { RETRY_BACKOFF_MS } from "./lib/githubClient";
@@ -514,11 +515,21 @@ export const applyInstallationState = internalMutation({
         .query("repoLinks")
         .withIndex("by_ws_team", (q) => q.eq("workspaceId", row.workspaceId))
         .collect();
+      let archivedLinks = 0;
       for (const link of links) {
         if (link.installationLogicalId === row.id && link.archivedAt === undefined) {
           await ctx.db.patch(link._id, { archivedAt: now, updatedAt: now });
+          archivedLinks += 1;
         }
       }
+      await writeAuditEvent(ctx.db, {
+        workspaceId: row.workspaceId,
+        action: "github.installation_disconnected",
+        actor: { kind: "system", id: "system" },
+        target: { kind: "github_installation", id: row.id },
+        outcome: "success",
+        metadata: { installationId, count: archivedLinks },
+      });
       return null;
     }
     if (row.status !== state) {

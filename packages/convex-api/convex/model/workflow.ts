@@ -3,6 +3,7 @@ import { newLogicalId } from "@rumik/domain/scope";
 import type { WorkflowRuleDocument } from "@rumik/domain/workflow";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import type { Access } from "../lib/guard";
 import {
   insertRuleRow,
@@ -557,13 +558,29 @@ export async function applyWorkflow(
         archivedAt: Date.now(),
         updatedAt: Date.now(),
       });
+      await writeAuditEvent(ctx.sys.db, {
+        workspaceId: access.workspaceId,
+        action: "github.rule_archived",
+        ...auditActorOf(access),
+        target: { kind: "rule", id: row.id },
+        outcome: "success",
+        metadata: { teamId: row.teamId, ruleId: row.id },
+      });
     }
     for (const reorder of reorders) {
       await patchRulePosition(ctx, reorder.row, reorder.position);
+      await writeAuditEvent(ctx.sys.db, {
+        workspaceId: access.workspaceId,
+        action: "github.rule_updated",
+        ...auditActorOf(access),
+        target: { kind: "rule", id: reorder.row.id },
+        outcome: "success",
+        metadata: { teamId: reorder.row.teamId, ruleId: reorder.row.id },
+      });
     }
     for (const create of creates) {
       const rule = create.rule;
-      await insertRuleRow(ctx, access, {
+      const { ruleId } = await insertRuleRow(ctx, access, {
         teamId: team.id,
         trigger: rule.trigger,
         action: rule.action,
@@ -572,6 +589,14 @@ export async function applyWorkflow(
         ...(rule.allowBackward ? { allowBackward: true } : {}),
         enabled: rule.enabled,
         position: create.position,
+      });
+      await writeAuditEvent(ctx.sys.db, {
+        workspaceId: access.workspaceId,
+        action: "github.rule_created",
+        ...auditActorOf(access),
+        target: { kind: "rule", id: ruleId },
+        outcome: "success",
+        metadata: { teamId: team.id, ruleId },
       });
     }
   }

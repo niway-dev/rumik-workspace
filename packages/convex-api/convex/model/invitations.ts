@@ -355,10 +355,12 @@ export async function acceptInvitation(
     patch: toLogicalRow("members", member),
   });
 
+  const joinedTeamIds: string[] = [];
   for (const teamId of invitation.teamIds) {
     const team = await loadTeamById(ctx.db, teamId);
     if (team === null || team.workspaceId !== invitation.workspaceId) continue;
     if (team.archivedAt !== undefined) continue;
+    joinedTeamIds.push(teamId);
     const id = newLogicalId();
     const row = {
       id,
@@ -395,7 +397,7 @@ export async function acceptInvitation(
     metadata: {
       invitationId: invitation.id,
       memberId,
-      teamIds: invitation.teamIds,
+      teamIds: joinedTeamIds,
       roleAfter: invitation.role,
     },
   });

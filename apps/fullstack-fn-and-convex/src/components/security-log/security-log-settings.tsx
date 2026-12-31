@@ -96,9 +96,11 @@ const ACTOR_KIND_LABELS: Record<AuditActor["kind"], string> = {
 function whoText(event: AuditEventView): string {
   const actor = event.actorName || ACTOR_KIND_LABELS[event.actor.kind];
   const who =
-    event.actor.kind === "agent" || event.actor.kind === "operator"
-      ? `${actor} (${ACTOR_KIND_LABELS[event.actor.kind].toLowerCase()})`
-      : actor;
+    event.actor.kind === "agent"
+      ? `${actor} (agent)`
+      : event.actor.kind === "operator" || event.actor.kind === "system"
+        ? actor
+        : actor;
   return event.onBehalfOfName === undefined ? who : `${who} for ${event.onBehalfOfName}`;
 }
 
@@ -154,6 +156,12 @@ export function SecurityLogSettings({
   const events = pages.flatMap((entry) => entry.data.page);
   const last = pages[pages.length - 1];
   const hasMore = last !== undefined && !last.data.isDone;
+  const loadMore = () => {
+    if (last === undefined) return;
+    const nextCursor = last.data.continueCursor;
+    if (cursor === nextCursor) void query.refetch();
+    else setCursor(nextCursor);
+  };
 
   return (
     <Section title="Security log">
@@ -191,12 +199,7 @@ export function SecurityLogSettings({
       ) : null}
       {hasMore ? (
         <div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={query.isFetching}
-            onClick={() => setCursor(last.data.continueCursor)}
-          >
+          <Button variant="outline" size="sm" disabled={query.isFetching} onClick={loadMore}>
             {query.isFetching ? "Loading…" : "Load more"}
           </Button>
         </div>
