@@ -259,7 +259,7 @@ jobs:
       # Restores main's entries (a tag can read main's caches). Keyed on inputs, never on
       # github.sha, so it never mints a per-release entry.
       - name: Cache bun dependencies
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -267,7 +267,7 @@ jobs:
             ${{ runner.os }}-bun-
 
       - name: Cache turbo outputs
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .turbo
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}
