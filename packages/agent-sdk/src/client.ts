@@ -36,6 +36,9 @@ import type {
   StatusCategory,
   StatusRow,
   WhoAmI,
+  WorkflowApplyResult,
+  WorkflowDocument,
+  WorkflowShowResult,
 } from "./types";
 
 export type WhoAmIWithContext = WhoAmI & { context: AgentContext };
@@ -619,6 +622,28 @@ export class RumikClient {
       await this.call<{ projects: ProjectRow[] }>("projects.list", {
         teamKey: await this.resolveTeamKey(teamKey),
       }),
+  };
+
+  // ---- workflow -------------------------------------------------------------------------------
+
+  readonly workflow = {
+    get: async (input: { teamKey: string }): Promise<WorkflowShowResult> =>
+      await this.call("workflow.get", { teamKey: await this.resolveTeamKey(input.teamKey) }),
+
+    apply: async (input: {
+      teamKey: string;
+      document: WorkflowDocument;
+      dryRun?: boolean;
+    }): Promise<WorkflowApplyResult> => {
+      const teamKey = await this.resolveTeamKey(input.teamKey);
+      const result = await this.call<WorkflowApplyResult>("workflow.apply", {
+        teamKey,
+        document: input.document,
+        ...(input.dryRun === true ? { dryRun: true } : {}),
+      });
+      if (input.dryRun !== true) await this.clearContext();
+      return result;
+    },
   };
 
   // ---- docs -----------------------------------------------------------------------------------
