@@ -33,6 +33,7 @@ const ROUTES = [
   "gallery-import",
   "gallery-choice",
   "gallery-handoff",
+  "gallery-discuss-note",
   "gallery-close-sprint",
   "gallery-notes",
   "gallery-onboarding",

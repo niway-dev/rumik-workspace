@@ -873,6 +873,50 @@ function Handoff() {
   );
 }
 
+/** "Discuss with AI" on a long note, with the hint and the message after opening an app. */
+function DiscussNote() {
+  const line = "[00:12] THEM: We could move the launch to Friday and tell the team today.\n";
+  return (
+    <AgentHandoffDialog
+      open
+      onOpenChange={noop}
+      labels={{
+        title: "Discuss with AI",
+        description:
+          "This is the whole note, with its transcripts. Edit it if you like, then copy it into any AI, or open an app with it already written. Nothing is sent until you send it there.",
+        textLabel: "Text for the AI",
+        copy: "Copy as context",
+        copied: "Copied",
+        close: "Close",
+        audioOption:
+          "Also mention the audio file. Only an app on this computer that can open files can use it:",
+      }}
+      text={`I want to discuss the note below with you.\n\n# Weekly sync\n\n${line.repeat(80)}`}
+      onTextChange={noop}
+      onCopy={resolved}
+      audioOption={{
+        path: "~/Rumik/note-audio/sample/note/part-1.opus",
+        checked: false,
+        onCheckedChange: noop,
+      }}
+      openIn={{
+        label: "Open in",
+        apps: [
+          { id: "claudeCode", name: "Claude Code" },
+          { id: "claudeDesktop", name: "Claude Desktop" },
+          { id: "codex", name: "Codex" },
+        ],
+        onOpen: noop,
+        hint: "Too long to prefill in Claude Code: it opens empty and you paste the text.",
+        status: {
+          text: "Codex is opening with the text written. Review it and send it there. If nothing opens, paste it: it is already copied.",
+          failed: false,
+        },
+      }}
+    />
+  );
+}
+
 function CloseSprint() {
   return (
     <SprintCloseDialog
@@ -1073,6 +1117,7 @@ export const GALLERY = {
   "gallery-import": Import,
   "gallery-choice": Choice,
   "gallery-handoff": Handoff,
+  "gallery-discuss-note": () => <DiscussNote />,
   "gallery-close-sprint": CloseSprint,
   "gallery-notes": Notes,
   "gallery-onboarding": Onboarding,

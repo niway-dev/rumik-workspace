@@ -30,8 +30,9 @@ const styles = stylex.create({
     gap: "8px",
   },
   mono: { fontFamily: v5.fontMono, wordBreak: "break-all" },
-  // A whole note goes in here: it scrolls inside the field, so the buttons stay in reach.
-  text: { maxHeight: "40dvh" },
+  // A whole note goes in here: it scrolls inside the field, and in a short window the field is what
+  // gives up height (27.5rem is the rest of the dialog at its fullest), so the buttons stay visible.
+  text: { maxHeight: "clamp(6rem, calc(100dvh - 27.5rem), 40dvh)" },
   wide: {
     maxWidth: { "@media (min-width: 640px)": "36rem", default: "calc(100% - 2rem)" },
   },
