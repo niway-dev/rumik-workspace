@@ -2,6 +2,7 @@ import type { GenericDatabaseWriter } from "convex/server";
 import type { AuditAction, AuditActor, AuditOutcome, AuditTarget } from "@rumik/domain/audit";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import type { Access } from "./guard";
+import { hashToken } from "./tokens";
 
 export type AuditMetadata = NonNullable<Doc<"auditEvents">["metadata"]>;
 
@@ -37,6 +38,12 @@ export async function writeAuditEvent(
     outcome: event.outcome,
     ...(metadata === undefined ? {} : { metadata }),
   });
+}
+
+export async function operatorAuditActor(email: string | undefined): Promise<AuditActor> {
+  const normalized = email?.trim().toLowerCase();
+  if (normalized === undefined || normalized === "") return { kind: "operator", id: "unknown" };
+  return { kind: "operator", id: await hashToken(normalized) };
 }
 
 export function auditActorOf(access: Access): { actor: AuditActor; onBehalfOf?: AuditActor } {

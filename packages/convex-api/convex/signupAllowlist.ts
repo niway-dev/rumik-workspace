@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { DataModel, Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { appError } from "./lib/errors";
-import { writeAuditEvent } from "./lib/auditLog";
+import { operatorAuditActor, writeAuditEvent } from "./lib/auditLog";
 import {
   MAX_ALLOWLIST_BATCH_LABEL_LENGTH,
   MAX_ALLOWLIST_NOTE_LENGTH,
@@ -88,6 +88,7 @@ export const approveEmails = internalMutation({
     emails: v.array(v.string()),
     batchLabel: v.optional(v.string()),
     note: v.optional(v.string()),
+    operatorEmail: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<{ results: ApproveResult[] }> => {
     if (args.emails.length < 1 || args.emails.length > MAX_APPROVE_BATCH) {
@@ -153,7 +154,7 @@ export const approveEmails = internalMutation({
     if (changedCount > 0) {
       await writeAuditEvent(ctx.db, {
         action: "operator.allowlist_approved",
-        actor: { kind: "operator", id: "unknown" },
+        actor: await operatorAuditActor(args.operatorEmail),
         target: { kind: "allowlist", id: "allowlist" },
         outcome: "success",
         metadata: { count: changedCount },
@@ -170,7 +171,11 @@ export const approveEmails = internalMutation({
  * twice is idempotent.
  */
 export const revokeEmail = internalMutation({
-  args: { email: v.string(), note: v.optional(v.string()) },
+  args: {
+    email: v.string(),
+    note: v.optional(v.string()),
+    operatorEmail: v.optional(v.string()),
+  },
   handler: async (
     ctx,
     args,
@@ -196,7 +201,7 @@ export const revokeEmail = internalMutation({
       });
       await writeAuditEvent(ctx.db, {
         action: "operator.allowlist_revoked",
-        actor: { kind: "operator", id: "unknown" },
+        actor: await operatorAuditActor(args.operatorEmail),
         target: { kind: "allowlist", id: "allowlist" },
         outcome: "success",
         metadata: { count: 1 },
@@ -345,11 +350,11 @@ export const getAllowlistStatus = internalQuery({
 });
 
 export const recordAllowlistStatusRead = internalMutation({
-  args: { count: v.number() },
-  handler: async (ctx, { count }): Promise<null> => {
+  args: { count: v.number(), operatorEmail: v.optional(v.string()) },
+  handler: async (ctx, { count, operatorEmail }): Promise<null> => {
     await writeAuditEvent(ctx.db, {
       action: "operator.allowlist_status_read",
-      actor: { kind: "operator", id: "unknown" },
+      actor: await operatorAuditActor(operatorEmail),
       target: { kind: "allowlist", id: "allowlist" },
       outcome: "success",
       metadata: { count },

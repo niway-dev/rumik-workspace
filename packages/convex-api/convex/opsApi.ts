@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
 import { appError } from "./lib/errors";
-import { writeAuditEvent } from "./lib/auditLog";
+import { operatorAuditActor, writeAuditEvent } from "./lib/auditLog";
 import {
   applyQuotaOverride,
   quotaOverrideArgs,
@@ -35,9 +35,13 @@ export type QuotaOverrideView = {
  * so the route and the CLI cannot drift. Idempotent: the same call twice leaves the same row.
  */
 export const overrideQuota = internalMutation({
-  args: { ...quotaOverrideArgs, plan: v.optional(planValidator) },
+  args: {
+    ...quotaOverrideArgs,
+    plan: v.optional(planValidator),
+    operatorEmail: v.optional(v.string()),
+  },
   handler: async (ctx, args): Promise<QuotaOverrideView> => {
-    const { plan, ...override } = args;
+    const { plan, operatorEmail, ...override } = args;
     const workspaceId = await resolveTargetWorkspaceId(ctx.db, override);
     const touchesOverride =
       override.maxMembers !== undefined ||
@@ -88,7 +92,7 @@ export const overrideQuota = internalMutation({
       await writeAuditEvent(ctx.db, {
         workspaceId,
         action: "operator.quota_overridden",
-        actor: { kind: "operator", id: "unknown" },
+        actor: await operatorAuditActor(operatorEmail),
         target: { kind: "workspace", id: workspaceId },
         outcome: "success",
         metadata: { scopeKeys: ["ws"] },

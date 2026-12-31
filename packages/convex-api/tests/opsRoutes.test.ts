@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../convex/_generated/api";
 import { OPS_ROUTES, timingSafeEqualText } from "../convex/lib/opsRoutes";
+import { hashToken } from "../convex/lib/tokens";
 import { newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -326,5 +327,245 @@ describe("ops API: quotas.override", () => {
     expect(
       (await call(t, "quotas.override", { workspaceSlug: "rumik", maxMembers: 1.5 })).status,
     ).toBe(400);
+  });
+});
+
+describe("ops API: operator attribution and secret rotation", () => {
+  const PREVIOUS = "ops-previous-".padEnd(40, "y");
+
+  it("accepts the current and the previous secret and refuses any other bearer", async () => {
+    enable();
+    vi.stubEnv("OPS_API_SECRET_PREVIOUS", PREVIOUS);
+    const t = newTest();
+    for (const secret of [SECRET, PREVIOUS]) {
+      const response = await call(t, "allowlist.status", {}, { authorization: `Bearer ${secret}` });
+      expect(response.status).toBe(200);
+    }
+    const wrong = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${"z".repeat(40)}` },
+    );
+    expect(wrong.status).toBe(401);
+  });
+
+  it("ignores a previous secret shorter than 32 characters and stays off while the current one is unset", async () => {
+    vi.stubEnv("OPS_API_SECRET", SECRET);
+    vi.stubEnv("OPS_API_SECRET_PREVIOUS", "s".repeat(31));
+    const t = newTest();
+    const short = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${"s".repeat(31)}` },
+    );
+    expect(short.status).toBe(401);
+    expect((await call(t, "allowlist.status", {})).status).toBe(200);
+
+    vi.stubEnv("OPS_API_SECRET", undefined as unknown as string);
+    vi.stubEnv("OPS_API_SECRET_PREVIOUS", PREVIOUS);
+    const off = await call(t, "allowlist.status", {}, { authorization: `Bearer ${PREVIOUS}` });
+    expect(off.status).toBe(404);
+  });
+
+  it("attributes a call to the hashed operator email and records a missing header as unknown", async () => {
+    enable();
+    const t = newTest();
+    const response = await call(
+      t,
+      "allowlist.approve",
+      { emails: ["attributed@example.com"] },
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": " Alice@Example.com " },
+    );
+    expect(response.status).toBe(200);
+    const events = await t.run((ctx) => ctx.db.query("auditEvents").collect());
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      action: "operator.allowlist_approved",
+      actor: { kind: "operator", id: await hashToken("alice@example.com") },
+      target: { kind: "allowlist", id: "allowlist" },
+      metadata: { count: 1 },
+      outcome: "success",
+    });
+    const saved = JSON.stringify(events);
+    expect(saved).not.toContain("alice@example.com");
+    expect(saved).not.toContain("Alice@Example.com");
+
+    await call(t, "allowlist.revoke", { email: "attributed@example.com" });
+    const after = await t.run((ctx) => ctx.db.query("auditEvents").collect());
+    expect(after.find((event) => event.action === "operator.allowlist_revoked")).toMatchObject({
+      actor: { kind: "operator", id: "unknown" },
+    });
+  });
+
+  it("attributes allowlist.status and quotas.override events to the hashed operator", async () => {
+    enable();
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    const status = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": "Status.Ops@Example.com" },
+    );
+    expect(status.status).toBe(200);
+    const quota = await call(
+      t,
+      "quotas.override",
+      { workspaceSlug: s.slug, maxIssues: 11 },
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": "quota-ops@example.com" },
+    );
+    expect(quota.status).toBe(200);
+    const events = await t.run((ctx) => ctx.db.query("auditEvents").collect());
+    expect(events.find((event) => event.action === "operator.allowlist_status_read")).toMatchObject(
+      {
+        actor: { kind: "operator", id: await hashToken("status.ops@example.com") },
+        target: { kind: "allowlist", id: "allowlist" },
+      },
+    );
+    expect(events.find((event) => event.action === "operator.quota_overridden")).toMatchObject({
+      workspaceId: s.workspaceId,
+      actor: { kind: "operator", id: await hashToken("quota-ops@example.com") },
+      target: { kind: "workspace", id: s.workspaceId },
+    });
+    const saved = JSON.stringify(events);
+    expect(saved).not.toContain("status.ops@example.com");
+    expect(saved).not.toContain("quota-ops@example.com");
+  });
+
+  it("accepts an x-ops-operator of exactly 254 characters and rejects 255", async () => {
+    enable();
+    const t = newTest();
+    const emailOfLength = (length: number) =>
+      `${"a".repeat(length - "@example.com".length)}@example.com`;
+    const valid = emailOfLength(254);
+    expect(valid).toHaveLength(254);
+    const accepted = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": valid },
+    );
+    expect(accepted.status).toBe(200);
+    const events = await t.run((ctx) => ctx.db.query("auditEvents").collect());
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      actor: { kind: "operator", id: await hashToken(valid) },
+    });
+    const tooLong = emailOfLength(255);
+    expect(tooLong).toHaveLength(255);
+    const rejected = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": tooLong },
+    );
+    expect(rejected.status).toBe(400);
+    expect(await t.run((ctx) => ctx.db.query("auditEvents").collect())).toHaveLength(1);
+  });
+
+  it("rejects an invalid x-ops-operator with 400 and writes nothing", async () => {
+    enable();
+    const t = newTest();
+    for (const bad of [
+      "",
+      "   ",
+      "not-an-email",
+      "a@b",
+      "a b@example.com",
+      `a@${"x".repeat(252)}.com`,
+    ]) {
+      const response = await call(
+        t,
+        "allowlist.status",
+        {},
+        { authorization: `Bearer ${SECRET}`, "x-ops-operator": bad },
+      );
+      expect(response.status, JSON.stringify(bad.length > 30 ? bad.slice(0, 30) : bad)).toBe(400);
+    }
+    expect(await t.run((ctx) => ctx.db.query("auditEvents").collect())).toEqual([]);
+  });
+
+  it("refuses a missing operator only when OPS_REQUIRE_OPERATOR is true", async () => {
+    enable();
+    const t = newTest();
+    expect((await call(t, "allowlist.status", {})).status).toBe(200);
+
+    vi.stubEnv("OPS_REQUIRE_OPERATOR", "true");
+    const missing = await call(t, "allowlist.status", {});
+    expect(missing.status).toBe(400);
+    const invalid = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": "nope" },
+    );
+    expect(invalid.status).toBe(400);
+    const valid = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-ops-operator": "ops@example.com" },
+    );
+    expect(valid.status).toBe(200);
+
+    vi.stubEnv("OPS_REQUIRE_OPERATOR", "false");
+    expect((await call(t, "allowlist.status", {})).status).toBe(200);
+  });
+
+  it("limits successful calls to 120 a minute in one shared bucket with Retry-After", async () => {
+    enable();
+    const t = newTest();
+    const headers = { authorization: `Bearer ${SECRET}`, "x-forwarded-for": "203.0.113.5" };
+    for (let i = 0; i < 120; i += 1) {
+      const response = await call(t, "allowlist.status", {}, headers);
+      expect(response.status).toBe(200);
+    }
+    const blocked = await call(
+      t,
+      "allowlist.status",
+      {},
+      {
+        authorization: `Bearer ${SECRET}`,
+        "x-ops-operator": "other@example.com",
+        "x-forwarded-for": "203.0.113.6",
+      },
+    );
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    expect(await blocked.json()).toMatchObject({ error: { code: "RATE_LIMITED" } });
+  });
+
+  it("limits failed authorizations per client address with a hashed key, never blocking another address", async () => {
+    enable();
+    const t = newTest();
+    const bad = (address: string, attempt: number) =>
+      call(
+        t,
+        "allowlist.status",
+        {},
+        {
+          authorization: `Bearer wrong-${attempt}-${"x".repeat(32)}`,
+          "x-forwarded-for": `198.51.100.1, ${address}`,
+        },
+      );
+    for (let i = 0; i < 30; i += 1) {
+      expect((await bad("203.0.113.10", i)).status).toBe(401);
+    }
+    const blocked = await bad("203.0.113.10", 30);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    expect((await bad("203.0.113.11", 31)).status).toBe(401);
+    const valid = await call(
+      t,
+      "allowlist.status",
+      {},
+      { authorization: `Bearer ${SECRET}`, "x-forwarded-for": "203.0.113.10" },
+    );
+    expect(valid.status).toBe(200);
+    const buckets = await t.run((ctx) => ctx.db.query("rateLimits").collect());
+    expect(buckets.filter((row) => row.name === "opsAuthFailures")).toHaveLength(2);
+    expect(JSON.stringify(buckets)).not.toContain("203.0.113");
   });
 });

@@ -39,8 +39,7 @@ for (const route of FILE_ROUTES) fileRoute(http, route);
 // app. No CORS, no platform auth, no database read: it only relays the token to `rumik://`.
 for (const route of DESKTOP_AUTH_ROUTES) desktopAuthRoute(http, route);
 
-// The operator API: `POST /ops/v1/<name>`, one entry per route in `OPS_ROUTES`. Authenticated by one
-// shared secret (`OPS_API_SECRET`, compared in constant time; 404 while it is unset). No CORS.
+// Operator API: POST /ops/v1/<name> (docs/features/auth.md).
 for (const route of OPS_ROUTES) opsRoute(http, route);
 
 // Public deployment metadata for clients before sign-in (docs/features/auth.md).
