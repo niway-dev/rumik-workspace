@@ -90,9 +90,9 @@ function parseAuthSecrets(value: string): Map<number, string> | null {
     const version = Number(match?.[1]);
     const secret = match?.[2]?.trim() ?? "";
     if (!Number.isSafeInteger(version) || versions.has(version)) return null;
-    if (secret === "" || (versions.size === 0 && secret.length < MIN_AUTH_SECRET_LENGTH)) {
-      return null;
-    }
+    const [current] = versions;
+    if (secret === "" || (current !== undefined && version > current[0])) return null;
+    if (current === undefined && secret.length < MIN_AUTH_SECRET_LENGTH) return null;
     versions.set(version, secret);
   }
   return versions;
@@ -133,8 +133,8 @@ function unsafeAuthSecretChange(
   }
 
   const next = desired.get("BETTER_AUTH_SECRETS");
-  if (next !== undefined && onDeployment.has("BETTER_AUTH_SECRETS")) {
-    const current = read("BETTER_AUTH_SECRETS");
+  if (next !== undefined) {
+    const current = onDeployment.has("BETTER_AUTH_SECRETS") ? read("BETTER_AUTH_SECRETS") : "";
     if (current === null) return unreadable("BETTER_AUTH_SECRETS");
     const deployed = deployedAuthSecrets(current);
     if (deployed === null) {
@@ -146,6 +146,14 @@ function unsafeAuthSecretChange(
       .map(([version]) => `version ${version}`);
     if (lost.length > 0) {
       return `BETTER_AUTH_SECRETS must keep every version already on the Convex deployment, unchanged; missing or different: ${lost.join(", ")}.`;
+    }
+    const kept = new Map(deployed);
+    const weak = [...nextVersions]
+      .filter(([, value]) => value.length < MIN_AUTH_SECRET_LENGTH)
+      .filter(([version, value]) => kept.get(version) !== value)
+      .map(([version]) => `version ${version}`);
+    if (weak.length > 0) {
+      return `A secret added to BETTER_AUTH_SECRETS must be at least ${MIN_AUTH_SECRET_LENGTH} characters: ${weak.join(", ")}.`;
     }
   }
   return null;
@@ -212,7 +220,7 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   if (authSecrets) {
     if (parseAuthSecrets(authSecrets) === null) {
       return {
-        error: `BETTER_AUTH_SECRETS must be "<version>:<secret>" entries separated by commas, each version used once and the first secret at least ${MIN_AUTH_SECRET_LENGTH} characters.`,
+        error: `BETTER_AUTH_SECRETS must be "<version>:<secret>" entries separated by commas, each version used once, the highest version first and its secret at least ${MIN_AUTH_SECRET_LENGTH} characters.`,
       };
     }
     desired.set("BETTER_AUTH_SECRETS", authSecrets);

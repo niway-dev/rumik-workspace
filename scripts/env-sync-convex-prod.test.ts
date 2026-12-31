@@ -822,6 +822,40 @@ describe("syncProd", () => {
     expect(logs).not.toContain("hand-set-value");
   });
 
+  it("keeps a short older version that is already on the deployment", () => {
+    const current = `${VERSION_2},1:short-hand-set-value`;
+    const remote = new Map([
+      ["BETTER_AUTH_SECRET", AUTH_SECRET],
+      ["BETTER_AUTH_SECRETS", current],
+    ]);
+    const { code } = runSync(remote, { BETTER_AUTH_SECRETS: `${VERSION_3},${current}` });
+    expect(code).toBe(0);
+    expect(remote.get("BETTER_AUTH_SECRETS")).toBe(`${VERSION_3},${current}`);
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["a newer version", VERSION_2],
+  ])("writes no new short older version when the deployment holds %s", (_case, current) => {
+    const remote = new Map([["BETTER_AUTH_SECRET", AUTH_SECRET]]);
+    if (current) remote.set("BETTER_AUTH_SECRETS", current);
+    const { code, sets, logs } = runSync(remote, {
+      BETTER_AUTH_SECRETS: `${VERSION_3},${VERSION_2},1:new-short-value`,
+    });
+    expect(code).toBe(1);
+    expect(sets).toEqual([]);
+    expect(logs).toContain("version 1");
+    expect(logs).not.toContain("new-short-value");
+  });
+
+  it("refuses BETTER_AUTH_SECRETS whose first entry is not the highest version", () => {
+    const res = buildProdEnvPlan({
+      ...BASE_ENV,
+      BETTER_AUTH_SECRETS: `${VERSION_2},${VERSION_3}`,
+    });
+    expect("error" in res && res.error).toContain("highest version");
+  });
+
   it("writes nothing when BETTER_AUTH_SECRET differs from the one on the deployment", () => {
     const remote = new Map([["BETTER_AUTH_SECRET", "the-secret-already-on-the-deployment"]]);
     const { code, sets, logs } = runSync(remote, {});
