@@ -615,6 +615,31 @@ describe("copying a transcript", () => {
     );
   });
 
+  it("keeps saying Copied for the whole time after a second press", async () => {
+    const user = userEvent.setup();
+    setup([recording({ durationMs: 7000, lines: LINES })]);
+    const button = await screen.findByRole("button", { name: "Copy transcript" });
+    await user.click(button);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await user.click(button);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(screen.getByRole("status")).toHaveTextContent("Copied");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^$/), {
+      timeout: 1500,
+    });
+  });
+
+  it.each(["listening", "paused"] as const)("offers no copy while %s", async (phase) => {
+    setup([recording({ durationMs: 7000, lines: LINES })], {
+      recordingBlock: {
+        active: { recordingId: "rec-1", phase, kind: "meeting", startedAt: 0, baseMs: 0 },
+      },
+    });
+    await screen.findByText("Line 6");
+    expect(screen.queryByRole("button", { name: "Copy transcript" })).toBeNull();
+  });
+
   it("offers no copy without a transcript", async () => {
     setup([recording({ durationMs: 7000 })]);
     await screen.findByText("No speech was transcribed.");

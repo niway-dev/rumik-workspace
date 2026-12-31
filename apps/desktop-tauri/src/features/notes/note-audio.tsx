@@ -50,7 +50,6 @@ const styles = stylex.create({
     borderWidth: "1px",
     margin: "8px 0",
   },
-  // One line of text with its action at the end; the action drops below only when it does not fit.
   line: {
     alignItems: "center",
     display: "flex",
@@ -103,7 +102,7 @@ const styles = stylex.create({
 const reasonOf = (error: unknown): string =>
   typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
 
-/** Decorative: the `<audio>` element is the control, so the drawing is hidden from assistive tech. */
+/** Decorative: `PlayerRow` is the control, so the drawing is hidden from assistive tech. */
 function Waveform({ peaks }: { peaks: readonly number[] }) {
   const bars = bucketPeaks(peaks);
   if (bars.length === 0) return null;
@@ -191,50 +190,55 @@ function AudioPart({
   ].filter((entry): entry is string => entry !== null);
 
   return (
-    <li aria-label={t("audioLabel", { number })} {...stylex.props(styles.part)}>
-      <div {...stylex.props(styles.line)}>
-        <span {...stylex.props(styles.caption)}>{details.join(" · ")}</span>
-        {onTranscribe === undefined ? null : (
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={transcribing}
-            onClick={() => {
-              setTranscribeFailed(false);
-              setTranscribing(true);
-              void onTranscribe(part)
-                .catch(() => setTranscribeFailed(true))
-                .finally(() => setTranscribing(false));
-            }}
-          >
-            {transcribing ? t("transcribing") : t("transcribe")}
-          </Button>
-        )}
-      </div>
-      {transcribeFailed ? (
-        <p role="alert" {...stylex.props(styles.error, styles.partError)}>
-          {t("transcribeFailed")}
-        </p>
-      ) : null}
-      <Waveform peaks={peaks} />
-      {player.stereo ? (
-        <div role="group" aria-label={t("channelLabel")} {...stylex.props(styles.channels)}>
-          {CHANNEL_MIXES.map((mix) => (
-            <button
-              key={mix}
+    <li {...stylex.props(styles.part)}>
+      <div role="group" aria-label={t("audioLabel", { number })}>
+        <div {...stylex.props(styles.line)}>
+          <span {...stylex.props(styles.caption)}>{details.join(" · ")}</span>
+          {onTranscribe === undefined ? null : (
+            <Button
               type="button"
-              aria-pressed={player.mix === mix}
-              onClick={() => player.setMix(mix)}
-              {...stylex.props(styles.channelButton, player.mix === mix && styles.channelSelected)}
+              size="xs"
+              variant="outline"
+              disabled={transcribing}
+              onClick={() => {
+                setTranscribeFailed(false);
+                setTranscribing(true);
+                void onTranscribe(part)
+                  .catch(() => setTranscribeFailed(true))
+                  .finally(() => setTranscribing(false));
+              }}
             >
-              {t(mix === "both" ? "channelBoth" : mix === "me" ? "channelMe" : "channelThem")}
-            </button>
-          ))}
+              {transcribing ? t("transcribing") : t("transcribe")}
+            </Button>
+          )}
         </div>
-      ) : null}
-      <PlayerRow player={player} labels={labels} />
-      {player.element}
+        {transcribeFailed ? (
+          <p role="alert" {...stylex.props(styles.error, styles.partError)}>
+            {t("transcribeFailed")}
+          </p>
+        ) : null}
+        <Waveform peaks={peaks} />
+        {player.stereo ? (
+          <div role="group" aria-label={t("channelLabel")} {...stylex.props(styles.channels)}>
+            {CHANNEL_MIXES.map((mix) => (
+              <button
+                key={mix}
+                type="button"
+                aria-pressed={player.mix === mix}
+                onClick={() => player.setMix(mix)}
+                {...stylex.props(
+                  styles.channelButton,
+                  player.mix === mix && styles.channelSelected,
+                )}
+              >
+                {t(mix === "both" ? "channelBoth" : mix === "me" ? "channelMe" : "channelThem")}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <PlayerRow player={player} labels={labels} />
+        {player.element}
+      </div>
     </li>
   );
 }

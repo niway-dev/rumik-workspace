@@ -27,8 +27,7 @@ const rise = stylex.keyframes({
 const reduced = motion.reducedMotion;
 
 const styles = stylex.create({
-  // The space above the page is what the window has to spare, up to a cap: once the content no longer
-  // fits, it falls to the minimum instead of pushing the first actions out of view.
+  // The first row yields when the content does not fit: docs/features/docs-bank.md, "No doc at all".
   scroller: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",

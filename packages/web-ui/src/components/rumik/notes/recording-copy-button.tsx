@@ -1,4 +1,3 @@
-// Copies the whole transcript of a saved card, the collapsed lines included.
 import * as stylex from "@stylexjs/stylex";
 import type { RecordingKind, RecordingLine } from "@rumik/markdown";
 import { useEffect, useState } from "react";
@@ -8,7 +7,6 @@ import { RecordingButton } from "./recording-controls";
 import { RecordingIcon } from "./recording-glyphs";
 import { transcriptText } from "./recording-model";
 
-/** How long the button says what happened before it offers the copy again. */
 const RESULT_MS = 2000;
 
 const styles = stylex.create({
@@ -31,25 +29,29 @@ export function CopyTranscriptButton({
   lines: readonly RecordingLine[];
   labels: RecordingBlockLabels;
 }) {
-  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  const [result, setResult] = useState<{ status: "copied" | "failed"; press: number } | null>(null);
   useEffect(() => {
     if (result === null) return;
     const timer = setTimeout(() => setResult(null), RESULT_MS);
     return () => clearTimeout(timer);
   }, [result]);
 
+  // A new object per press: a repeat restarts the timer and is announced again.
+  const finish = (status: "copied" | "failed") =>
+    setResult((last) => ({ status, press: (last?.press ?? 0) + 1 }));
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(
         transcriptText(kind, lines, (speaker) => speakerName(speaker, labels)),
       );
-      setResult("copied");
+      finish("copied");
     } catch {
-      // No clipboard (an insecure page) or the write was refused.
-      setResult("failed");
+      finish("failed");
     }
   };
-  const said = result === null ? "" : result === "copied" ? labels.copied : labels.copyFailed;
+  const said =
+    result === null ? "" : result.status === "copied" ? labels.copied : labels.copyFailed;
   return (
     <>
       <RecordingButton
@@ -57,7 +59,7 @@ export function CopyTranscriptButton({
         tip={said === "" ? labels.copyTranscript : said}
         icon={
           <RecordingIcon
-            name={result === "copied" ? "check" : result === "failed" ? "warn" : "copy"}
+            name={result === null ? "copy" : result.status === "copied" ? "check" : "warn"}
             size={14}
           />
         }
@@ -65,7 +67,7 @@ export function CopyTranscriptButton({
         onClick={() => void copy()}
       />
       <span role="status" {...stylex.props(styles.announce)}>
-        {said}
+        <span key={result?.press}>{said}</span>
       </span>
     </>
   );
