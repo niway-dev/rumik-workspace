@@ -90,10 +90,24 @@ function parseAuthSecrets(value: string): Map<number, string> | null {
     const version = Number(match?.[1]);
     const secret = match?.[2]?.trim() ?? "";
     if (!Number.isSafeInteger(version) || versions.has(version)) return null;
-    if (secret.length < MIN_AUTH_SECRET_LENGTH) return null;
+    if (secret === "" || (versions.size === 0 && secret.length < MIN_AUTH_SECRET_LENGTH)) {
+      return null;
+    }
     versions.set(version, secret);
   }
   return versions;
+}
+
+function deployedAuthSecrets(value: string): [number, string][] | null {
+  if (value.trim() === "") return [];
+  const entries: [number, string][] = [];
+  for (const entry of value.split(",")) {
+    const colon = entry.indexOf(":");
+    const version = Number.parseInt(entry.slice(0, colon).trim(), 10);
+    if (colon === -1 || !Number.isInteger(version)) return null;
+    entries.push([version, entry.slice(colon + 1).trim()]);
+  }
+  return entries;
 }
 
 // Both refusals keep stored data readable: docs/features/auth.md, "Rotating the auth secret".
@@ -122,8 +136,12 @@ function unsafeAuthSecretChange(
   if (next !== undefined && onDeployment.has("BETTER_AUTH_SECRETS")) {
     const current = read("BETTER_AUTH_SECRETS");
     if (current === null) return unreadable("BETTER_AUTH_SECRETS");
+    const deployed = deployedAuthSecrets(current);
+    if (deployed === null) {
+      return "BETTER_AUTH_SECRETS on the Convex deployment is not a list of <version>:<secret> entries, so the change cannot be checked. Fix it by hand first (docs/features/auth.md).";
+    }
     const nextVersions = parseAuthSecrets(next)!;
-    const lost = [...(parseAuthSecrets(current) ?? [])]
+    const lost = deployed
       .filter(([version, value]) => nextVersions.get(version) !== value)
       .map(([version]) => `version ${version}`);
     if (lost.length > 0) {
@@ -194,7 +212,7 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   if (authSecrets) {
     if (parseAuthSecrets(authSecrets) === null) {
       return {
-        error: `BETTER_AUTH_SECRETS must be "<version>:<secret>" entries separated by commas, each version used once and each secret at least ${MIN_AUTH_SECRET_LENGTH} characters.`,
+        error: `BETTER_AUTH_SECRETS must be "<version>:<secret>" entries separated by commas, each version used once and the first secret at least ${MIN_AUTH_SECRET_LENGTH} characters.`,
       };
     }
     desired.set("BETTER_AUTH_SECRETS", authSecrets);

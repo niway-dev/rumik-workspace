@@ -806,6 +806,22 @@ describe("syncProd", () => {
     expect(logs).not.toContain("b".repeat(MIN_OPS_API_SECRET_LENGTH));
   });
 
+  it.each([
+    ["a short value set by hand", "1:short-hand-set-value"],
+    ["a short value beside a good one", `${VERSION_2},1:short-hand-set-value`],
+    ["an entry without a version", "hand-set-value-without-a-version"],
+  ])("writes nothing when the deployment holds %s that the change loses", (_case, current) => {
+    const remote = new Map([
+      ["BETTER_AUTH_SECRET", AUTH_SECRET],
+      ["BETTER_AUTH_SECRETS", current],
+    ]);
+    const { code, sets, logs } = runSync(remote, { BETTER_AUTH_SECRETS: VERSION_3 });
+    expect(code).toBe(1);
+    expect(sets).toEqual([]);
+    expect(logs).toContain("BETTER_AUTH_SECRETS");
+    expect(logs).not.toContain("hand-set-value");
+  });
+
   it("writes nothing when BETTER_AUTH_SECRET differs from the one on the deployment", () => {
     const remote = new Map([["BETTER_AUTH_SECRET", "the-secret-already-on-the-deployment"]]);
     const { code, sets, logs } = runSync(remote, {});

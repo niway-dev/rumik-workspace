@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { AUTH_BUCKET_RETENTION_MS, AUTH_IP_BUCKET_NAMES, rateLimit } from "./lib/rateLimits";
+import { AUTH_BUCKET_RETENTION_MS, PRUNED_BUCKET_NAMES, rateLimit } from "./lib/rateLimits";
 
 /**
  * Takes one token from an address-keyed auth bucket, the account-keyed two-step bucket or an operator
@@ -36,7 +36,7 @@ export const consume = internalMutation({
 const AUTH_PRUNE_PAGE = 200;
 
 /**
- * Deletes IP-keyed auth buckets that are older than AUTH_BUCKET_RETENTION_MS, one allowlisted
+ * Deletes the auth buckets that are older than AUTH_BUCKET_RETENTION_MS, one allowlisted
  * name at a time and one 200-row page per transaction. A page always advances its cursor (even
  * when it deletes nothing) and a finished name moves to the next; the last one stops. Other rate
  * limit buckets are never touched.
@@ -48,7 +48,7 @@ export const pruneExpiredBuckets = internalMutation({
   },
   handler: async (ctx, args): Promise<{ deleted: number }> => {
     const nameIndex = args.nameIndex ?? 0;
-    const name = AUTH_IP_BUCKET_NAMES[nameIndex];
+    const name = PRUNED_BUCKET_NAMES[nameIndex];
     if (name === undefined) return { deleted: 0 };
     const now = Date.now();
     const page = await ctx.db
@@ -67,7 +67,7 @@ export const pruneExpiredBuckets = internalMutation({
         nameIndex,
         cursor: page.continueCursor,
       });
-    } else if (nameIndex + 1 < AUTH_IP_BUCKET_NAMES.length) {
+    } else if (nameIndex + 1 < PRUNED_BUCKET_NAMES.length) {
       await ctx.scheduler.runAfter(0, internal.authRateLimit.pruneExpiredBuckets, {
         nameIndex: nameIndex + 1,
         cursor: null,

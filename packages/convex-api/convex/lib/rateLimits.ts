@@ -16,9 +16,10 @@ export const AUTH_RATE_LIMIT_NAMES = [
   "authTwoFactorPassword",
 ] as const;
 
-/** Every IP-keyed bucket, the only names the daily prune deletes. */
-export const AUTH_IP_BUCKET_NAMES = [
+/** Every auth bucket keyed by address or account, the only names the daily prune deletes. */
+export const PRUNED_BUCKET_NAMES = [
   ...AUTH_RATE_LIMIT_NAMES,
+  "authTwoFactorAccount",
   "authCallbackFailures",
   "opsAuthFailures",
 ] as const;
