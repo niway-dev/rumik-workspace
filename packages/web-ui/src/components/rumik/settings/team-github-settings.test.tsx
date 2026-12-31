@@ -19,6 +19,7 @@ function github(props: Partial<TeamGitHubSettingsProps> = {}) {
         trigger: "any_open",
         repoLinkId: "rl1",
         targetBranchGlob: "release/*",
+        allowBackward: false,
         action: { kind: "set_status", statusId: "s1" },
         enabled: true,
       },
@@ -97,7 +98,30 @@ describe("TeamGitHubSettings", () => {
       trigger: "any_open",
       repoLinkId: null,
       targetBranchGlob: "release/*",
+      allowBackward: false,
       action: { kind: "set_status", statusId: "s1" },
     });
+  });
+
+  it("offers the new review triggers and the backward switch, off by default", async () => {
+    const user = userEvent.setup();
+    github({ rules: [] });
+
+    await user.click(screen.getByRole("button", { name: "New rule" }));
+    expect(screen.getByRole("switch", { name: "Can move the issue back" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: /^When:/ }));
+    expect(
+      await screen.findByRole("menuitemradio", {
+        name: "A pull request has changes requested",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitemradio", {
+        name: "A pull request is open with no changes requested",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitemradio", { name: "A pull request is approved" }),
+    ).toBeInTheDocument();
   });
 });

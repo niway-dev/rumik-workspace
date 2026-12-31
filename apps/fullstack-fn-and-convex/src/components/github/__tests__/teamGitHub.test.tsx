@@ -89,6 +89,7 @@ beforeEach(() => {
         trigger: "any_open",
         repoLinkId: null,
         targetBranchGlob: null,
+        allowBackward: false,
         action: { kind: "set_status", statusId: "s-doing" },
         position: 20,
         enabled: true,
@@ -99,6 +100,7 @@ beforeEach(() => {
         trigger: "all_closing_merged",
         repoLinkId: "rl1",
         targetBranchGlob: "release/*",
+        allowBackward: false,
         action: { kind: "no_action" },
         position: 40,
         enabled: false,
@@ -213,6 +215,7 @@ describe("team GitHub page (AC15)", () => {
             trigger: "any_in_review",
             repoLinkId: null,
             targetBranchGlob: null,
+            allowBackward: false,
             action: { kind: "set_status", statusId: "s-doing" },
           },
         },
@@ -253,6 +256,39 @@ describe("team GitHub page (AC15)", () => {
     });
     expect(calls("github:createRule")[1]![0]).not.toHaveProperty("targetBranchGlob");
     expect(calls("github:createRule")[1]![0]).not.toHaveProperty("repoLinkId");
+    expect(calls("github:createRule")[1]![0]).not.toHaveProperty("allowBackward");
+  });
+
+  it("sends allowBackward on create only when the switch is on, and forwards it on edit", async () => {
+    const user = userEvent.setup();
+    render(<TeamGitHub {...base} />);
+    await click(user, "New rule");
+    await user.click(screen.getByRole("switch", { name: "Can move the issue back" }));
+    await choose(user, /^When:/, "A pull request has changes requested");
+    await choose(user, /^Status:/, "In Progress");
+    await click(user, "Add rule");
+    await waitFor(() =>
+      expect(calls("github:createRule")[0]).toEqual([
+        {
+          workspaceId: "w1",
+          teamId: "t1",
+          trigger: "any_changes_requested",
+          action: { kind: "set_status", statusId: "s-doing" },
+          allowBackward: true,
+          enabled: true,
+        },
+      ]),
+    );
+
+    await ruleMenu(user, "Every closing pull request is merged", "Edit");
+    await user.click(screen.getByRole("switch", { name: "Can move the issue back" }));
+    await click(user, "Save rule");
+    await waitFor(() =>
+      expect(calls("github:updateRule")[0]![0]).toMatchObject({
+        ruleId: "r2",
+        patch: { allowBackward: true },
+      }),
+    );
   });
 
   it("adds the default rules, offered only when the team has none", async () => {

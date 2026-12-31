@@ -59,6 +59,9 @@ const TRIGGERS = [
   "any_in_review",
   "all_closing_merged",
   "all_closed_unmerged",
+  "any_changes_requested",
+  "open_without_changes_requested",
+  "any_approved",
 ] as const;
 
 /**
@@ -256,6 +259,7 @@ export function useTeamSettingsCopy() {
       unknownStatus: t("rule.unknownStatus"),
       unknownRepository: t("rule.unknownRepository"),
       repositoryUnlinked: t("rule.repositoryUnlinked"),
+      allowBackward: t("rule.allowBackward"),
       enabled: t("rule.enabled"),
       branchProblem: (message) => (locale === "en" ? message : t("errors.branchPattern")),
     };

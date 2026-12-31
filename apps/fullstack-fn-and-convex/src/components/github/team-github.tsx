@@ -10,8 +10,9 @@ import { attempt } from "@/lib/attempt";
 
 /**
  * A team's GitHub page: the rules that decide how pull requests move its issues, and the
- * repositories they are limited to (none linked means every connected one). Anyone who can read the team sees them; an admin or a team lead edits. Rules only
- * move an issue forward, so none of this can drag work backwards.
+ * repositories they are limited to (none linked means every connected one). Anyone who can read
+ * the team sees them; an admin or a team lead edits. A rule moves an issue forward unless it is
+ * allowed to move the issue back, so a team opts in to dragging work backwards.
  */
 export function TeamGitHub({ workspaceId, team, canManage, canRead }: TeamSettingsContext) {
   const { teamId } = team;
@@ -55,12 +56,13 @@ export function TeamGitHub({ workspaceId, team, canManage, canRead }: TeamSettin
           toast.success("Refreshing the repository list from GitHub");
         })
       }
-      onCreateRule={({ repoLinkId, targetBranchGlob, ...draft }) =>
+      onCreateRule={({ repoLinkId, targetBranchGlob, allowBackward, ...draft }) =>
         attempt(() =>
           create({
             workspaceId,
             teamId,
             ...draft,
+            ...(allowBackward ? { allowBackward: true } : {}),
             ...(repoLinkId === null ? {} : { repoLinkId }),
             ...(targetBranchGlob === null ? {} : { targetBranchGlob }),
           }),
