@@ -6,9 +6,17 @@ import { api, internal } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
 import { AUDIT_PRUNE_BATCH_SIZE } from "../convex/auditRetention";
 import { hashToken } from "../convex/lib/tokens";
+import { PURGE_STEPS } from "../convex/lib/workspacePurge";
 import { listAuditEvents } from "../convex/model/auditLog";
 import { runAsAgent, seedAgent } from "./agentHelpers";
-import { insertMember, identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
+import {
+  insertMember,
+  insertWorkspace,
+  identityFor,
+  newTest,
+  seedWorkspace,
+  type TestConvex,
+} from "./helpers";
 import { browser, totpFrom, wrongCode } from "./twoStepHelpers";
 
 type AuditRow = Doc<"auditEvents">;
@@ -1128,6 +1136,21 @@ describe("security log: action coverage", () => {
     await opsCall(t, "allowlist.status", { emails: ["covered@example.com"] });
     await opsCall(t, "allowlist.revoke", { email: "covered@example.com" });
     await opsCall(t, "quotas.override", { workspaceSlug: "rumik", maxIssues: 9 });
+
+    const confirm = { slug: "rumik", confirmSlug: "rumik" };
+    await t.action(internal.workspaceExport.exportWorkspace, confirm);
+    await t.action(internal.workspaceDeletion.requestWorkspaceDeletion, confirm);
+    await t.action(internal.workspaceDeletion.cancelWorkspaceDeletion, confirm);
+    const goneId = newLogicalId();
+    await insertWorkspace(t, {
+      id: goneId,
+      slug: "gone",
+      deletion: { requestedAt: 0, purgeAfter: 1, purgingAt: 1 },
+    });
+    await t.mutation(internal.workspaceDeletion.purgeBatch, {
+      workspaceId: goneId,
+      position: { step: PURGE_STEPS.length },
+    });
 
     const workspaceActions = new Set((await allEvents(t)).map((event) => event.action));
 

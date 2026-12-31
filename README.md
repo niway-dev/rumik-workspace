@@ -31,6 +31,7 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
   [cli](docs/features/cli.md),
   [web-ui-and-tokens](docs/features/web-ui-and-tokens.md),
   [env-config](docs/features/env-config.md),
+  [data-export-and-deletion](docs/features/data-export-and-deletion.md),
   [ci-and-release](docs/features/ci-and-release.md) and
   [production-deploy](docs/features/production-deploy.md).
 

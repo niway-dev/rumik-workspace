@@ -813,7 +813,8 @@ export default defineSchema({
     consumedAt: v.optional(v.number()),
   })
     .index("by_state_hash", ["stateHash"])
-    .index("by_expires", ["expiresAt"]),
+    .index("by_expires", ["expiresAt"])
+    .index("by_workspace", ["workspaceId"]),
 
   /** Server-only cache of installation access tokens, encrypted at rest (AAD `"installToken"`). */
   githubInstallationTokens: defineTable({
@@ -1081,6 +1082,20 @@ export default defineSchema({
     files: v.number(),
     updatedAt: v.number(),
   }).index("by_ws", ["workspaceId"]),
+
+  // See docs/features/data-export-and-deletion.md.
+  workspaceExportFiles: defineTable({
+    workspaceId: v.string(),
+    exportId: v.string(),
+    storageId: v.id("_storage"),
+    table: v.string(),
+    page: v.number(),
+    rows: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_ws_export", ["workspaceId", "exportId"])
+    .index("by_storage_id", ["storageId"])
+    .index("by_created", ["createdAt"]),
 
   auditEvents: defineTable({
     workspaceId: v.optional(v.string()),
