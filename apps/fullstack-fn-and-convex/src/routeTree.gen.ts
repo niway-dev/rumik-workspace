@@ -9,60 +9,64 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as TermsRouteImport } from './routes/terms'
-import { Route as PrivacyRouteImport } from './routes/privacy'
-import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as InviteTokenRouteImport } from './routes/invite/$token'
-import { Route as DevOnboardingRouteImport } from './routes/dev/onboarding'
-import { Route as DevMarkdownRouteImport } from './routes/dev/markdown'
-import { Route as AuthSignupRouteImport } from './routes/auth/signup'
-import { Route as AuthResetPasswordRouteImport } from './routes/auth/reset-password'
-import { Route as AuthLoginRouteImport } from './routes/auth/login'
-import { Route as AuthJoinRouteImport } from './routes/auth/join'
-import { Route as AuthForgotPasswordRouteImport } from './routes/auth/forgot-password'
-import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
+import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
-import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
+import { Route as AuthForgotPasswordRouteImport } from './routes/auth/forgot-password'
+import { Route as AuthJoinRouteImport } from './routes/auth/join'
+import { Route as AuthLoginRouteImport } from './routes/auth/login'
+import { Route as AuthResetPasswordRouteImport } from './routes/auth/reset-password'
+import { Route as AuthSignupRouteImport } from './routes/auth/signup'
+import { Route as DevMarkdownRouteImport } from './routes/dev/markdown'
+import { Route as DevOnboardingRouteImport } from './routes/dev/onboarding'
+import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as AuthenticatedWSlugRouteImport } from './routes/_authenticated/w/$slug'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as AuthenticatedWSlugIndexRouteImport } from './routes/_authenticated/w/$slug/index'
-import { Route as AuthenticatedWSlugWorkspaceRouteImport } from './routes/_authenticated/w/$slug/workspace'
-import { Route as AuthenticatedWSlugTrashRouteImport } from './routes/_authenticated/w/$slug/trash'
-import { Route as AuthenticatedWSlugTodayRouteImport } from './routes/_authenticated/w/$slug/today'
-import { Route as AuthenticatedWSlugThisWeekRouteImport } from './routes/_authenticated/w/$slug/this-week'
-import { Route as AuthenticatedWSlugTeamsRouteImport } from './routes/_authenticated/w/$slug/teams'
-import { Route as AuthenticatedWSlugPreferencesRouteImport } from './routes/_authenticated/w/$slug/preferences'
-import { Route as AuthenticatedWSlugNotesRouteImport } from './routes/_authenticated/w/$slug/notes'
-import { Route as AuthenticatedWSlugInboxRouteImport } from './routes/_authenticated/w/$slug/inbox'
-import { Route as AuthenticatedWSlugDocsRouteImport } from './routes/_authenticated/w/$slug/docs'
 import { Route as AuthenticatedWSlugCalendarRouteImport } from './routes/_authenticated/w/$slug/calendar'
+import { Route as AuthenticatedWSlugDocsRouteImport } from './routes/_authenticated/w/$slug/docs'
+import { Route as AuthenticatedWSlugInboxRouteImport } from './routes/_authenticated/w/$slug/inbox'
+import { Route as AuthenticatedWSlugNotesRouteImport } from './routes/_authenticated/w/$slug/notes'
+import { Route as AuthenticatedWSlugPreferencesRouteImport } from './routes/_authenticated/w/$slug/preferences'
+import { Route as AuthenticatedWSlugTeamsRouteImport } from './routes/_authenticated/w/$slug/teams'
+import { Route as AuthenticatedWSlugThisWeekRouteImport } from './routes/_authenticated/w/$slug/this-week'
+import { Route as AuthenticatedWSlugTodayRouteImport } from './routes/_authenticated/w/$slug/today'
+import { Route as AuthenticatedWSlugTrashRouteImport } from './routes/_authenticated/w/$slug/trash'
+import { Route as AuthenticatedWSlugWorkspaceRouteImport } from './routes/_authenticated/w/$slug/workspace'
 import { Route as AuthenticatedWSlugSettingsIndexRouteImport } from './routes/_authenticated/w/$slug/settings/index'
-import { Route as AuthenticatedWSlugSettingsUsageRouteImport } from './routes/_authenticated/w/$slug/settings/usage'
-import { Route as AuthenticatedWSlugSettingsTeamsRouteImport } from './routes/_authenticated/w/$slug/settings/teams'
-import { Route as AuthenticatedWSlugSettingsShortcutsRouteImport } from './routes/_authenticated/w/$slug/settings/shortcuts'
-import { Route as AuthenticatedWSlugSettingsMembersRouteImport } from './routes/_authenticated/w/$slug/settings/members'
-import { Route as AuthenticatedWSlugSettingsIssuesRouteImport } from './routes/_authenticated/w/$slug/settings/issues'
-import { Route as AuthenticatedWSlugSettingsIntegrationsRouteImport } from './routes/_authenticated/w/$slug/settings/integrations'
-import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/_authenticated/w/$slug/settings/general'
-import { Route as AuthenticatedWSlugSettingsDocsRouteImport } from './routes/_authenticated/w/$slug/settings/docs'
-import { Route as AuthenticatedWSlugSettingsDeveloperRouteImport } from './routes/_authenticated/w/$slug/settings/developer'
-import { Route as AuthenticatedWSlugSettingsAgentsRouteImport } from './routes/_authenticated/w/$slug/settings/agents'
 import { Route as AuthenticatedWSlugSettingsAccountsRouteImport } from './routes/_authenticated/w/$slug/settings/accounts'
+import { Route as AuthenticatedWSlugSettingsAgentsRouteImport } from './routes/_authenticated/w/$slug/settings/agents'
+import { Route as AuthenticatedWSlugSettingsDeveloperRouteImport } from './routes/_authenticated/w/$slug/settings/developer'
+import { Route as AuthenticatedWSlugSettingsDocsRouteImport } from './routes/_authenticated/w/$slug/settings/docs'
+import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/_authenticated/w/$slug/settings/general'
+import { Route as AuthenticatedWSlugSettingsIntegrationsRouteImport } from './routes/_authenticated/w/$slug/settings/integrations'
+import { Route as AuthenticatedWSlugSettingsIssuesRouteImport } from './routes/_authenticated/w/$slug/settings/issues'
+import { Route as AuthenticatedWSlugSettingsMembersRouteImport } from './routes/_authenticated/w/$slug/settings/members'
+import { Route as AuthenticatedWSlugSettingsShortcutsRouteImport } from './routes/_authenticated/w/$slug/settings/shortcuts'
+import { Route as AuthenticatedWSlugSettingsTeamsRouteImport } from './routes/_authenticated/w/$slug/settings/teams'
+import { Route as AuthenticatedWSlugSettingsUsageRouteImport } from './routes/_authenticated/w/$slug/settings/usage'
 import { Route as AuthenticatedWSlugTeamTeamKeyIndexRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/index'
-import { Route as AuthenticatedWSlugTeamTeamKeySprintsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/sprints'
-import { Route as AuthenticatedWSlugTeamTeamKeyIssuesRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/issues'
 import { Route as AuthenticatedWSlugTeamTeamKeyDocsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/docs'
+import { Route as AuthenticatedWSlugTeamTeamKeyIssuesRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/issues'
+import { Route as AuthenticatedWSlugTeamTeamKeySprintsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/sprints'
 import { Route as AuthenticatedWSlugTeamTeamKeySettingsIndexRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/index'
-import { Route as AuthenticatedWSlugTeamTeamKeySettingsStatusesRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/statuses'
-import { Route as AuthenticatedWSlugTeamTeamKeySettingsSprintsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/sprints'
-import { Route as AuthenticatedWSlugTeamTeamKeySettingsProjectsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/projects'
-import { Route as AuthenticatedWSlugTeamTeamKeySettingsMembersRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/members'
-import { Route as AuthenticatedWSlugTeamTeamKeySettingsLabelsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/labels'
 import { Route as AuthenticatedWSlugTeamTeamKeySettingsGithubRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/github'
+import { Route as AuthenticatedWSlugTeamTeamKeySettingsLabelsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/labels'
+import { Route as AuthenticatedWSlugTeamTeamKeySettingsMembersRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/members'
+import { Route as AuthenticatedWSlugTeamTeamKeySettingsProjectsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/projects'
+import { Route as AuthenticatedWSlugTeamTeamKeySettingsSprintsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/sprints'
+import { Route as AuthenticatedWSlugTeamTeamKeySettingsStatusesRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings/statuses'
 
-const TermsRoute = TermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedRoute = AuthenticatedRouteImport.update({
+  id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -70,58 +74,9 @@ const PrivacyRoute = PrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedRoute = AuthenticatedRouteImport.update({
-  id: '/_authenticated',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const InviteTokenRoute = InviteTokenRouteImport.update({
-  id: '/invite/$token',
-  path: '/invite/$token',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DevOnboardingRoute = DevOnboardingRouteImport.update({
-  id: '/dev/onboarding',
-  path: '/dev/onboarding',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DevMarkdownRoute = DevMarkdownRouteImport.update({
-  id: '/dev/markdown',
-  path: '/dev/markdown',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthSignupRoute = AuthSignupRouteImport.update({
-  id: '/auth/signup',
-  path: '/auth/signup',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthResetPasswordRoute = AuthResetPasswordRouteImport.update({
-  id: '/auth/reset-password',
-  path: '/auth/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthLoginRoute = AuthLoginRouteImport.update({
-  id: '/auth/login',
-  path: '/auth/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthJoinRoute = AuthJoinRouteImport.update({
-  id: '/auth/join',
-  path: '/auth/join',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
-  id: '/auth/forgot-password',
-  path: '/auth/forgot-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthCallbackRoute = AuthCallbackRouteImport.update({
-  id: '/auth/callback',
-  path: '/auth/callback',
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
@@ -129,9 +84,49 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
-const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth/callback',
+  path: '/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
+  id: '/auth/forgot-password',
+  path: '/auth/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthJoinRoute = AuthJoinRouteImport.update({
+  id: '/auth/join',
+  path: '/auth/join',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthLoginRoute = AuthLoginRouteImport.update({
+  id: '/auth/login',
+  path: '/auth/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthResetPasswordRoute = AuthResetPasswordRouteImport.update({
+  id: '/auth/reset-password',
+  path: '/auth/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthSignupRoute = AuthSignupRouteImport.update({
+  id: '/auth/signup',
+  path: '/auth/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevMarkdownRoute = DevMarkdownRouteImport.update({
+  id: '/dev/markdown',
+  path: '/dev/markdown',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevOnboardingRoute = DevOnboardingRouteImport.update({
+  id: '/dev/onboarding',
+  path: '/dev/onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteTokenRoute = InviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedWSlugRoute = AuthenticatedWSlugRouteImport.update({
@@ -139,57 +134,14 @@ const AuthenticatedWSlugRoute = AuthenticatedWSlugRouteImport.update({
   path: '/w/$slug',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedWSlugIndexRoute = AuthenticatedWSlugIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AuthenticatedWSlugRoute,
-} as any)
-const AuthenticatedWSlugWorkspaceRoute =
-  AuthenticatedWSlugWorkspaceRouteImport.update({
-    id: '/workspace',
-    path: '/workspace',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugTrashRoute = AuthenticatedWSlugTrashRouteImport.update({
-  id: '/trash',
-  path: '/trash',
-  getParentRoute: () => AuthenticatedWSlugRoute,
-} as any)
-const AuthenticatedWSlugTodayRoute = AuthenticatedWSlugTodayRouteImport.update({
-  id: '/today',
-  path: '/today',
-  getParentRoute: () => AuthenticatedWSlugRoute,
-} as any)
-const AuthenticatedWSlugThisWeekRoute =
-  AuthenticatedWSlugThisWeekRouteImport.update({
-    id: '/this-week',
-    path: '/this-week',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugTeamsRoute = AuthenticatedWSlugTeamsRouteImport.update({
-  id: '/teams',
-  path: '/teams',
-  getParentRoute: () => AuthenticatedWSlugRoute,
-} as any)
-const AuthenticatedWSlugPreferencesRoute =
-  AuthenticatedWSlugPreferencesRouteImport.update({
-    id: '/preferences',
-    path: '/preferences',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugNotesRoute = AuthenticatedWSlugNotesRouteImport.update({
-  id: '/notes',
-  path: '/notes',
-  getParentRoute: () => AuthenticatedWSlugRoute,
-} as any)
-const AuthenticatedWSlugInboxRoute = AuthenticatedWSlugInboxRouteImport.update({
-  id: '/inbox',
-  path: '/inbox',
-  getParentRoute: () => AuthenticatedWSlugRoute,
-} as any)
-const AuthenticatedWSlugDocsRoute = AuthenticatedWSlugDocsRouteImport.update({
-  id: '/docs',
-  path: '/docs',
   getParentRoute: () => AuthenticatedWSlugRoute,
 } as any)
 const AuthenticatedWSlugCalendarRoute =
@@ -198,70 +150,58 @@ const AuthenticatedWSlugCalendarRoute =
     path: '/calendar',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugDocsRoute = AuthenticatedWSlugDocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugInboxRoute = AuthenticatedWSlugInboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugNotesRoute = AuthenticatedWSlugNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugPreferencesRoute =
+  AuthenticatedWSlugPreferencesRouteImport.update({
+    id: '/preferences',
+    path: '/preferences',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugTeamsRoute = AuthenticatedWSlugTeamsRouteImport.update({
+  id: '/teams',
+  path: '/teams',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugThisWeekRoute =
+  AuthenticatedWSlugThisWeekRouteImport.update({
+    id: '/this-week',
+    path: '/this-week',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugTodayRoute = AuthenticatedWSlugTodayRouteImport.update({
+  id: '/today',
+  path: '/today',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugTrashRoute = AuthenticatedWSlugTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugWorkspaceRoute =
+  AuthenticatedWSlugWorkspaceRouteImport.update({
+    id: '/workspace',
+    path: '/workspace',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugSettingsIndexRoute =
   AuthenticatedWSlugSettingsIndexRouteImport.update({
     id: '/settings/',
     path: '/settings/',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsUsageRoute =
-  AuthenticatedWSlugSettingsUsageRouteImport.update({
-    id: '/settings/usage',
-    path: '/settings/usage',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsTeamsRoute =
-  AuthenticatedWSlugSettingsTeamsRouteImport.update({
-    id: '/settings/teams',
-    path: '/settings/teams',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsShortcutsRoute =
-  AuthenticatedWSlugSettingsShortcutsRouteImport.update({
-    id: '/settings/shortcuts',
-    path: '/settings/shortcuts',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsMembersRoute =
-  AuthenticatedWSlugSettingsMembersRouteImport.update({
-    id: '/settings/members',
-    path: '/settings/members',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsIssuesRoute =
-  AuthenticatedWSlugSettingsIssuesRouteImport.update({
-    id: '/settings/issues',
-    path: '/settings/issues',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsIntegrationsRoute =
-  AuthenticatedWSlugSettingsIntegrationsRouteImport.update({
-    id: '/settings/integrations',
-    path: '/settings/integrations',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsGeneralRoute =
-  AuthenticatedWSlugSettingsGeneralRouteImport.update({
-    id: '/settings/general',
-    path: '/settings/general',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsDocsRoute =
-  AuthenticatedWSlugSettingsDocsRouteImport.update({
-    id: '/settings/docs',
-    path: '/settings/docs',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsDeveloperRoute =
-  AuthenticatedWSlugSettingsDeveloperRouteImport.update({
-    id: '/settings/developer',
-    path: '/settings/developer',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugSettingsAgentsRoute =
-  AuthenticatedWSlugSettingsAgentsRouteImport.update({
-    id: '/settings/agents',
-    path: '/settings/agents',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
 const AuthenticatedWSlugSettingsAccountsRoute =
@@ -270,22 +210,70 @@ const AuthenticatedWSlugSettingsAccountsRoute =
     path: '/settings/accounts',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugSettingsAgentsRoute =
+  AuthenticatedWSlugSettingsAgentsRouteImport.update({
+    id: '/settings/agents',
+    path: '/settings/agents',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsDeveloperRoute =
+  AuthenticatedWSlugSettingsDeveloperRouteImport.update({
+    id: '/settings/developer',
+    path: '/settings/developer',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsDocsRoute =
+  AuthenticatedWSlugSettingsDocsRouteImport.update({
+    id: '/settings/docs',
+    path: '/settings/docs',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsGeneralRoute =
+  AuthenticatedWSlugSettingsGeneralRouteImport.update({
+    id: '/settings/general',
+    path: '/settings/general',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsIntegrationsRoute =
+  AuthenticatedWSlugSettingsIntegrationsRouteImport.update({
+    id: '/settings/integrations',
+    path: '/settings/integrations',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsIssuesRoute =
+  AuthenticatedWSlugSettingsIssuesRouteImport.update({
+    id: '/settings/issues',
+    path: '/settings/issues',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsMembersRoute =
+  AuthenticatedWSlugSettingsMembersRouteImport.update({
+    id: '/settings/members',
+    path: '/settings/members',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsShortcutsRoute =
+  AuthenticatedWSlugSettingsShortcutsRouteImport.update({
+    id: '/settings/shortcuts',
+    path: '/settings/shortcuts',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsTeamsRoute =
+  AuthenticatedWSlugSettingsTeamsRouteImport.update({
+    id: '/settings/teams',
+    path: '/settings/teams',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugSettingsUsageRoute =
+  AuthenticatedWSlugSettingsUsageRouteImport.update({
+    id: '/settings/usage',
+    path: '/settings/usage',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugTeamTeamKeyIndexRoute =
   AuthenticatedWSlugTeamTeamKeyIndexRouteImport.update({
     id: '/team/$teamKey/',
     path: '/team/$teamKey/',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugTeamTeamKeySprintsRoute =
-  AuthenticatedWSlugTeamTeamKeySprintsRouteImport.update({
-    id: '/team/$teamKey/sprints',
-    path: '/team/$teamKey/sprints',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugTeamTeamKeyIssuesRoute =
-  AuthenticatedWSlugTeamTeamKeyIssuesRouteImport.update({
-    id: '/team/$teamKey/issues',
-    path: '/team/$teamKey/issues',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
 const AuthenticatedWSlugTeamTeamKeyDocsRoute =
@@ -294,34 +282,28 @@ const AuthenticatedWSlugTeamTeamKeyDocsRoute =
     path: '/team/$teamKey/docs',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugTeamTeamKeyIssuesRoute =
+  AuthenticatedWSlugTeamTeamKeyIssuesRouteImport.update({
+    id: '/team/$teamKey/issues',
+    path: '/team/$teamKey/issues',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugTeamTeamKeySprintsRoute =
+  AuthenticatedWSlugTeamTeamKeySprintsRouteImport.update({
+    id: '/team/$teamKey/sprints',
+    path: '/team/$teamKey/sprints',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugTeamTeamKeySettingsIndexRoute =
   AuthenticatedWSlugTeamTeamKeySettingsIndexRouteImport.update({
     id: '/team/$teamKey/settings/',
     path: '/team/$teamKey/settings/',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
-const AuthenticatedWSlugTeamTeamKeySettingsStatusesRoute =
-  AuthenticatedWSlugTeamTeamKeySettingsStatusesRouteImport.update({
-    id: '/team/$teamKey/settings/statuses',
-    path: '/team/$teamKey/settings/statuses',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugTeamTeamKeySettingsSprintsRoute =
-  AuthenticatedWSlugTeamTeamKeySettingsSprintsRouteImport.update({
-    id: '/team/$teamKey/settings/sprints',
-    path: '/team/$teamKey/settings/sprints',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugTeamTeamKeySettingsProjectsRoute =
-  AuthenticatedWSlugTeamTeamKeySettingsProjectsRouteImport.update({
-    id: '/team/$teamKey/settings/projects',
-    path: '/team/$teamKey/settings/projects',
-    getParentRoute: () => AuthenticatedWSlugRoute,
-  } as any)
-const AuthenticatedWSlugTeamTeamKeySettingsMembersRoute =
-  AuthenticatedWSlugTeamTeamKeySettingsMembersRouteImport.update({
-    id: '/team/$teamKey/settings/members',
-    path: '/team/$teamKey/settings/members',
+const AuthenticatedWSlugTeamTeamKeySettingsGithubRoute =
+  AuthenticatedWSlugTeamTeamKeySettingsGithubRouteImport.update({
+    id: '/team/$teamKey/settings/github',
+    path: '/team/$teamKey/settings/github',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
 const AuthenticatedWSlugTeamTeamKeySettingsLabelsRoute =
@@ -330,10 +312,28 @@ const AuthenticatedWSlugTeamTeamKeySettingsLabelsRoute =
     path: '/team/$teamKey/settings/labels',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
-const AuthenticatedWSlugTeamTeamKeySettingsGithubRoute =
-  AuthenticatedWSlugTeamTeamKeySettingsGithubRouteImport.update({
-    id: '/team/$teamKey/settings/github',
-    path: '/team/$teamKey/settings/github',
+const AuthenticatedWSlugTeamTeamKeySettingsMembersRoute =
+  AuthenticatedWSlugTeamTeamKeySettingsMembersRouteImport.update({
+    id: '/team/$teamKey/settings/members',
+    path: '/team/$teamKey/settings/members',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugTeamTeamKeySettingsProjectsRoute =
+  AuthenticatedWSlugTeamTeamKeySettingsProjectsRouteImport.update({
+    id: '/team/$teamKey/settings/projects',
+    path: '/team/$teamKey/settings/projects',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugTeamTeamKeySettingsSprintsRoute =
+  AuthenticatedWSlugTeamTeamKeySettingsSprintsRouteImport.update({
+    id: '/team/$teamKey/settings/sprints',
+    path: '/team/$teamKey/settings/sprints',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugTeamTeamKeySettingsStatusesRoute =
+  AuthenticatedWSlugTeamTeamKeySettingsStatusesRouteImport.update({
+    id: '/team/$teamKey/settings/statuses',
+    path: '/team/$teamKey/settings/statuses',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
 
@@ -666,18 +666,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/terms': {
-      id: '/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof TermsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacy': {
-      id: '/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof PrivacyRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated': {
@@ -687,74 +680,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/invite/$token': {
-      id: '/invite/$token'
-      path: '/invite/$token'
-      fullPath: '/invite/$token'
-      preLoaderRoute: typeof InviteTokenRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dev/onboarding': {
-      id: '/dev/onboarding'
-      path: '/dev/onboarding'
-      fullPath: '/dev/onboarding'
-      preLoaderRoute: typeof DevOnboardingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dev/markdown': {
-      id: '/dev/markdown'
-      path: '/dev/markdown'
-      fullPath: '/dev/markdown'
-      preLoaderRoute: typeof DevMarkdownRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth/signup': {
-      id: '/auth/signup'
-      path: '/auth/signup'
-      fullPath: '/auth/signup'
-      preLoaderRoute: typeof AuthSignupRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth/reset-password': {
-      id: '/auth/reset-password'
-      path: '/auth/reset-password'
-      fullPath: '/auth/reset-password'
-      preLoaderRoute: typeof AuthResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth/login': {
-      id: '/auth/login'
-      path: '/auth/login'
-      fullPath: '/auth/login'
-      preLoaderRoute: typeof AuthLoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth/join': {
-      id: '/auth/join'
-      path: '/auth/join'
-      fullPath: '/auth/join'
-      preLoaderRoute: typeof AuthJoinRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth/forgot-password': {
-      id: '/auth/forgot-password'
-      path: '/auth/forgot-password'
-      fullPath: '/auth/forgot-password'
-      preLoaderRoute: typeof AuthForgotPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth/callback': {
-      id: '/auth/callback'
-      path: '/auth/callback'
-      fullPath: '/auth/callback'
-      preLoaderRoute: typeof AuthCallbackRouteImport
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/onboarding': {
@@ -764,11 +701,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/api/auth/$': {
-      id: '/api/auth/$'
-      path: '/api/auth/$'
-      fullPath: '/api/auth/$'
-      preLoaderRoute: typeof ApiAuthSplatRouteImport
+    '/auth/callback': {
+      id: '/auth/callback'
+      path: '/auth/callback'
+      fullPath: '/auth/callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/forgot-password': {
+      id: '/auth/forgot-password'
+      path: '/auth/forgot-password'
+      fullPath: '/auth/forgot-password'
+      preLoaderRoute: typeof AuthForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/join': {
+      id: '/auth/join'
+      path: '/auth/join'
+      fullPath: '/auth/join'
+      preLoaderRoute: typeof AuthJoinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/login': {
+      id: '/auth/login'
+      path: '/auth/login'
+      fullPath: '/auth/login'
+      preLoaderRoute: typeof AuthLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/reset-password': {
+      id: '/auth/reset-password'
+      path: '/auth/reset-password'
+      fullPath: '/auth/reset-password'
+      preLoaderRoute: typeof AuthResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/signup': {
+      id: '/auth/signup'
+      path: '/auth/signup'
+      fullPath: '/auth/signup'
+      preLoaderRoute: typeof AuthSignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dev/markdown': {
+      id: '/dev/markdown'
+      path: '/dev/markdown'
+      fullPath: '/dev/markdown'
+      preLoaderRoute: typeof DevMarkdownRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dev/onboarding': {
+      id: '/dev/onboarding'
+      path: '/dev/onboarding'
+      fullPath: '/dev/onboarding'
+      preLoaderRoute: typeof DevOnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite/$token': {
+      id: '/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/w/$slug': {
@@ -778,74 +771,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/w/$slug/': {
       id: '/_authenticated/w/$slug/'
       path: '/'
       fullPath: '/w/$slug/'
       preLoaderRoute: typeof AuthenticatedWSlugIndexRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/workspace': {
-      id: '/_authenticated/w/$slug/workspace'
-      path: '/workspace'
-      fullPath: '/w/$slug/workspace'
-      preLoaderRoute: typeof AuthenticatedWSlugWorkspaceRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/trash': {
-      id: '/_authenticated/w/$slug/trash'
-      path: '/trash'
-      fullPath: '/w/$slug/trash'
-      preLoaderRoute: typeof AuthenticatedWSlugTrashRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/today': {
-      id: '/_authenticated/w/$slug/today'
-      path: '/today'
-      fullPath: '/w/$slug/today'
-      preLoaderRoute: typeof AuthenticatedWSlugTodayRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/this-week': {
-      id: '/_authenticated/w/$slug/this-week'
-      path: '/this-week'
-      fullPath: '/w/$slug/this-week'
-      preLoaderRoute: typeof AuthenticatedWSlugThisWeekRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/teams': {
-      id: '/_authenticated/w/$slug/teams'
-      path: '/teams'
-      fullPath: '/w/$slug/teams'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/preferences': {
-      id: '/_authenticated/w/$slug/preferences'
-      path: '/preferences'
-      fullPath: '/w/$slug/preferences'
-      preLoaderRoute: typeof AuthenticatedWSlugPreferencesRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/notes': {
-      id: '/_authenticated/w/$slug/notes'
-      path: '/notes'
-      fullPath: '/w/$slug/notes'
-      preLoaderRoute: typeof AuthenticatedWSlugNotesRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/inbox': {
-      id: '/_authenticated/w/$slug/inbox'
-      path: '/inbox'
-      fullPath: '/w/$slug/inbox'
-      preLoaderRoute: typeof AuthenticatedWSlugInboxRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/docs': {
-      id: '/_authenticated/w/$slug/docs'
-      path: '/docs'
-      fullPath: '/w/$slug/docs'
-      preLoaderRoute: typeof AuthenticatedWSlugDocsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
     '/_authenticated/w/$slug/calendar': {
@@ -855,81 +792,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugCalendarRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/docs': {
+      id: '/_authenticated/w/$slug/docs'
+      path: '/docs'
+      fullPath: '/w/$slug/docs'
+      preLoaderRoute: typeof AuthenticatedWSlugDocsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/inbox': {
+      id: '/_authenticated/w/$slug/inbox'
+      path: '/inbox'
+      fullPath: '/w/$slug/inbox'
+      preLoaderRoute: typeof AuthenticatedWSlugInboxRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/notes': {
+      id: '/_authenticated/w/$slug/notes'
+      path: '/notes'
+      fullPath: '/w/$slug/notes'
+      preLoaderRoute: typeof AuthenticatedWSlugNotesRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/preferences': {
+      id: '/_authenticated/w/$slug/preferences'
+      path: '/preferences'
+      fullPath: '/w/$slug/preferences'
+      preLoaderRoute: typeof AuthenticatedWSlugPreferencesRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/teams': {
+      id: '/_authenticated/w/$slug/teams'
+      path: '/teams'
+      fullPath: '/w/$slug/teams'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/this-week': {
+      id: '/_authenticated/w/$slug/this-week'
+      path: '/this-week'
+      fullPath: '/w/$slug/this-week'
+      preLoaderRoute: typeof AuthenticatedWSlugThisWeekRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/today': {
+      id: '/_authenticated/w/$slug/today'
+      path: '/today'
+      fullPath: '/w/$slug/today'
+      preLoaderRoute: typeof AuthenticatedWSlugTodayRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/trash': {
+      id: '/_authenticated/w/$slug/trash'
+      path: '/trash'
+      fullPath: '/w/$slug/trash'
+      preLoaderRoute: typeof AuthenticatedWSlugTrashRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/workspace': {
+      id: '/_authenticated/w/$slug/workspace'
+      path: '/workspace'
+      fullPath: '/w/$slug/workspace'
+      preLoaderRoute: typeof AuthenticatedWSlugWorkspaceRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/settings/': {
       id: '/_authenticated/w/$slug/settings/'
       path: '/settings'
       fullPath: '/w/$slug/settings/'
       preLoaderRoute: typeof AuthenticatedWSlugSettingsIndexRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/usage': {
-      id: '/_authenticated/w/$slug/settings/usage'
-      path: '/settings/usage'
-      fullPath: '/w/$slug/settings/usage'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsUsageRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/teams': {
-      id: '/_authenticated/w/$slug/settings/teams'
-      path: '/settings/teams'
-      fullPath: '/w/$slug/settings/teams'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsTeamsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/shortcuts': {
-      id: '/_authenticated/w/$slug/settings/shortcuts'
-      path: '/settings/shortcuts'
-      fullPath: '/w/$slug/settings/shortcuts'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsShortcutsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/members': {
-      id: '/_authenticated/w/$slug/settings/members'
-      path: '/settings/members'
-      fullPath: '/w/$slug/settings/members'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsMembersRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/issues': {
-      id: '/_authenticated/w/$slug/settings/issues'
-      path: '/settings/issues'
-      fullPath: '/w/$slug/settings/issues'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsIssuesRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/integrations': {
-      id: '/_authenticated/w/$slug/settings/integrations'
-      path: '/settings/integrations'
-      fullPath: '/w/$slug/settings/integrations'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsIntegrationsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/general': {
-      id: '/_authenticated/w/$slug/settings/general'
-      path: '/settings/general'
-      fullPath: '/w/$slug/settings/general'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsGeneralRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/docs': {
-      id: '/_authenticated/w/$slug/settings/docs'
-      path: '/settings/docs'
-      fullPath: '/w/$slug/settings/docs'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsDocsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/developer': {
-      id: '/_authenticated/w/$slug/settings/developer'
-      path: '/settings/developer'
-      fullPath: '/w/$slug/settings/developer'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsDeveloperRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/settings/agents': {
-      id: '/_authenticated/w/$slug/settings/agents'
-      path: '/settings/agents'
-      fullPath: '/w/$slug/settings/agents'
-      preLoaderRoute: typeof AuthenticatedWSlugSettingsAgentsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
     '/_authenticated/w/$slug/settings/accounts': {
@@ -939,25 +869,81 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugSettingsAccountsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/settings/agents': {
+      id: '/_authenticated/w/$slug/settings/agents'
+      path: '/settings/agents'
+      fullPath: '/w/$slug/settings/agents'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsAgentsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/developer': {
+      id: '/_authenticated/w/$slug/settings/developer'
+      path: '/settings/developer'
+      fullPath: '/w/$slug/settings/developer'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsDeveloperRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/docs': {
+      id: '/_authenticated/w/$slug/settings/docs'
+      path: '/settings/docs'
+      fullPath: '/w/$slug/settings/docs'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsDocsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/general': {
+      id: '/_authenticated/w/$slug/settings/general'
+      path: '/settings/general'
+      fullPath: '/w/$slug/settings/general'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsGeneralRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/integrations': {
+      id: '/_authenticated/w/$slug/settings/integrations'
+      path: '/settings/integrations'
+      fullPath: '/w/$slug/settings/integrations'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsIntegrationsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/issues': {
+      id: '/_authenticated/w/$slug/settings/issues'
+      path: '/settings/issues'
+      fullPath: '/w/$slug/settings/issues'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsIssuesRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/members': {
+      id: '/_authenticated/w/$slug/settings/members'
+      path: '/settings/members'
+      fullPath: '/w/$slug/settings/members'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsMembersRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/shortcuts': {
+      id: '/_authenticated/w/$slug/settings/shortcuts'
+      path: '/settings/shortcuts'
+      fullPath: '/w/$slug/settings/shortcuts'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsShortcutsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/teams': {
+      id: '/_authenticated/w/$slug/settings/teams'
+      path: '/settings/teams'
+      fullPath: '/w/$slug/settings/teams'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsTeamsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/usage': {
+      id: '/_authenticated/w/$slug/settings/usage'
+      path: '/settings/usage'
+      fullPath: '/w/$slug/settings/usage'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsUsageRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/team/$teamKey/': {
       id: '/_authenticated/w/$slug/team/$teamKey/'
       path: '/team/$teamKey'
       fullPath: '/w/$slug/team/$teamKey/'
       preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeyIndexRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/team/$teamKey/sprints': {
-      id: '/_authenticated/w/$slug/team/$teamKey/sprints'
-      path: '/team/$teamKey/sprints'
-      fullPath: '/w/$slug/team/$teamKey/sprints'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySprintsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/team/$teamKey/issues': {
-      id: '/_authenticated/w/$slug/team/$teamKey/issues'
-      path: '/team/$teamKey/issues'
-      fullPath: '/w/$slug/team/$teamKey/issues'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeyIssuesRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
     '/_authenticated/w/$slug/team/$teamKey/docs': {
@@ -967,6 +953,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeyDocsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/team/$teamKey/issues': {
+      id: '/_authenticated/w/$slug/team/$teamKey/issues'
+      path: '/team/$teamKey/issues'
+      fullPath: '/w/$slug/team/$teamKey/issues'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeyIssuesRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/team/$teamKey/sprints': {
+      id: '/_authenticated/w/$slug/team/$teamKey/sprints'
+      path: '/team/$teamKey/sprints'
+      fullPath: '/w/$slug/team/$teamKey/sprints'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySprintsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/team/$teamKey/settings/': {
       id: '/_authenticated/w/$slug/team/$teamKey/settings/'
       path: '/team/$teamKey/settings'
@@ -974,32 +974,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsIndexRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
-    '/_authenticated/w/$slug/team/$teamKey/settings/statuses': {
-      id: '/_authenticated/w/$slug/team/$teamKey/settings/statuses'
-      path: '/team/$teamKey/settings/statuses'
-      fullPath: '/w/$slug/team/$teamKey/settings/statuses'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsStatusesRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/team/$teamKey/settings/sprints': {
-      id: '/_authenticated/w/$slug/team/$teamKey/settings/sprints'
-      path: '/team/$teamKey/settings/sprints'
-      fullPath: '/w/$slug/team/$teamKey/settings/sprints'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsSprintsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/team/$teamKey/settings/projects': {
-      id: '/_authenticated/w/$slug/team/$teamKey/settings/projects'
-      path: '/team/$teamKey/settings/projects'
-      fullPath: '/w/$slug/team/$teamKey/settings/projects'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsProjectsRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
-    '/_authenticated/w/$slug/team/$teamKey/settings/members': {
-      id: '/_authenticated/w/$slug/team/$teamKey/settings/members'
-      path: '/team/$teamKey/settings/members'
-      fullPath: '/w/$slug/team/$teamKey/settings/members'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsMembersRouteImport
+    '/_authenticated/w/$slug/team/$teamKey/settings/github': {
+      id: '/_authenticated/w/$slug/team/$teamKey/settings/github'
+      path: '/team/$teamKey/settings/github'
+      fullPath: '/w/$slug/team/$teamKey/settings/github'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsGithubRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
     '/_authenticated/w/$slug/team/$teamKey/settings/labels': {
@@ -1009,11 +988,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsLabelsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
-    '/_authenticated/w/$slug/team/$teamKey/settings/github': {
-      id: '/_authenticated/w/$slug/team/$teamKey/settings/github'
-      path: '/team/$teamKey/settings/github'
-      fullPath: '/w/$slug/team/$teamKey/settings/github'
-      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsGithubRouteImport
+    '/_authenticated/w/$slug/team/$teamKey/settings/members': {
+      id: '/_authenticated/w/$slug/team/$teamKey/settings/members'
+      path: '/team/$teamKey/settings/members'
+      fullPath: '/w/$slug/team/$teamKey/settings/members'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsMembersRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/team/$teamKey/settings/projects': {
+      id: '/_authenticated/w/$slug/team/$teamKey/settings/projects'
+      path: '/team/$teamKey/settings/projects'
+      fullPath: '/w/$slug/team/$teamKey/settings/projects'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsProjectsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/team/$teamKey/settings/sprints': {
+      id: '/_authenticated/w/$slug/team/$teamKey/settings/sprints'
+      path: '/team/$teamKey/settings/sprints'
+      fullPath: '/w/$slug/team/$teamKey/settings/sprints'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsSprintsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/team/$teamKey/settings/statuses': {
+      id: '/_authenticated/w/$slug/team/$teamKey/settings/statuses'
+      path: '/team/$teamKey/settings/statuses'
+      fullPath: '/w/$slug/team/$teamKey/settings/statuses'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsStatusesRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
   }
