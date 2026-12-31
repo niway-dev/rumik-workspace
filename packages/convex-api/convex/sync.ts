@@ -2,6 +2,7 @@ import { parseScopeKey, type Actor, type OperationEnvelope } from "@rumik/domain
 import { ConvexError, getDocumentSize, v, type Value } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { appError } from "./lib/errors";
+import { hiddenOpsOf, needsAccessCheck, type HiddenOp } from "./lib/feedAccess";
 import { guardedQuery } from "./lib/guard";
 import { BOOTSTRAP_TABLES, ROOT_KINDS, isRootKind, toLogicalRow } from "./lib/rootKinds";
 import { warmScopes } from "./model/sync";
@@ -12,6 +13,8 @@ const PAGE_SIZE = 200;
 export const CHANGESET_OPS_BOOTSTRAP_PAGE_SIZE = 8;
 /** The bytes of operations one `syncPull` reads over all scopes, well under the 16 MiB limit. */
 export const MAX_PULL_BYTES = 4 * 1024 * 1024;
+/** The roots one `syncPull` looks up over all scopes: docs/features/scoped-sync.md. */
+export const MAX_PULL_ROOTS = 500;
 
 export type FeedOp = {
   seq: number;
@@ -54,6 +57,17 @@ function toFeedOp(op: Doc<"operations">): FeedOp {
     rootRev: op.rootRev,
     actor: op.actor,
     createdAt: op.createdAt,
+  };
+}
+
+function toExitOp(op: FeedOp): FeedOp {
+  return {
+    ...op,
+    kind: "exit",
+    fromScopeKey: op.scopeKey,
+    entityKind: op.rootKind,
+    entityId: op.rootId,
+    patch: {},
   };
 }
 
@@ -119,6 +133,8 @@ export const syncPull = guardedQuery({
     }[] = [];
     let readBytes = 0;
     let returned = 0;
+    let rootsSpent = false;
+    const roots = new Map<string, HiddenOp>();
     for (const scope of warm) {
       if (!keys.includes(scope)) {
         scopes.push({ scopeKey: scope, ops: [], hasMore: false, needsBootstrap: true });
@@ -126,7 +142,7 @@ export const syncPull = guardedQuery({
       }
       const cursor = args.cursors[scope]!;
       // Budget spent: the scope's sequence says whether it has more, without reading an operation.
-      if (returned > 0 && readBytes >= MAX_PULL_BYTES) {
+      if (returned > 0 && (rootsSpent || readBytes >= MAX_PULL_BYTES)) {
         const head = await currentSeq(ctx.sys.db, ctx.access.workspaceId, scope);
         scopes.push({ scopeKey: scope, ops: [], hasMore: head > cursor });
         continue;
@@ -144,7 +160,22 @@ export const syncPull = guardedQuery({
           hasMore = true;
           break;
         }
-        ops.push(toFeedOp(row));
+        let hidden = false;
+        if (needsAccessCheck(row)) {
+          const root = `${row.rootKind}:${row.rootId}`;
+          let isHidden = roots.get(root);
+          if (isHidden === undefined) {
+            if (roots.size === MAX_PULL_ROOTS) {
+              rootsSpent = true;
+              hasMore = true;
+              break;
+            }
+            isHidden = await hiddenOpsOf(ctx, row);
+            roots.set(root, isHidden);
+          }
+          hidden = isHidden(row);
+        }
+        ops.push(hidden ? toExitOp(toFeedOp(row)) : toFeedOp(row));
         returned += 1;
       }
       scopes.push({ scopeKey: scope, ops, hasMore });
