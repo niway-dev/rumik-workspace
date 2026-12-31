@@ -29,20 +29,25 @@ function gitRoot(cwd: string): string | null {
   }
 }
 
-export function linkTarget(rt: Runtime): string {
-  return join(gitRoot(rt.cwd) ?? rt.cwd, LINK_FILE);
-}
-
 // Never look above the git root: docs/features/cli.md (Decisions, rumik.json).
-export function findLink(rt: Runtime): FoundLink | null {
+function nearestLink(rt: Runtime): string | null {
   const root = gitRoot(rt.cwd) ?? rt.cwd;
   let dir = rt.cwd;
   for (;;) {
     const path = join(dir, LINK_FILE);
-    if (existsSync(path)) return { path, link: parseLink(path) };
+    if (existsSync(path)) return path;
     if (dir === root) return null;
     dir = dirname(dir);
   }
+}
+
+export function findLink(rt: Runtime): FoundLink | null {
+  const path = nearestLink(rt);
+  return path === null ? null : { path, link: parseLink(path) };
+}
+
+export function linkTarget(rt: Runtime): string {
+  return nearestLink(rt) ?? join(gitRoot(rt.cwd) ?? rt.cwd, LINK_FILE);
 }
 
 function parseLink(path: string): RepoLink {

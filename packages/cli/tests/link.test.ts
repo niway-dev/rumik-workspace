@@ -55,6 +55,19 @@ describe("rumik link", () => {
     expect(readLink(env)).toEqual(LINKED);
   });
 
+  it("updates the nearest link, the one commands read, instead of writing another at the root", async () => {
+    const env = repo();
+    const sub = join(env.cwd, "packages", "api");
+    mkdirSync(sub, { recursive: true });
+    const nested = join(sub, "rumik.json");
+    writeFileSync(nested, JSON.stringify({ ...LINKED, queue: "Todo" }));
+    const r = await env.rumik(["link", "--team", "WEB", "--json"], { cwd: sub });
+    expect(r.code).toBe(0);
+    expect(r.json.path).toBe(nested);
+    expect(JSON.parse(readFileSync(nested, "utf8"))).toEqual({ ...LINKED, team: "WEB" });
+    expect(existsSync(linkPath(env))).toBe(false);
+  });
+
   it("shows the current link without writing when it takes no flag", async () => {
     const env = repo();
     writeLink(env, { ...LINKED, queue: "Todo" });
