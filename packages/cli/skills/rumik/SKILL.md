@@ -31,8 +31,7 @@ The loop with a person: agree the plan in chat, move the issue to the queue stat
 `rumik issues update CORE-11 --status "Ready for Agent work"`, then take the next one:
 
 ```bash
-rumik issues next --team CORE --status "Ready for Agent work" --start  # next unleased issue, claims it, saves its snapshot
-rumik issues get CORE-11 --comments     # the issue as Markdown
+rumik issues next --team CORE --status "Ready for Agent work" --start  # claims the next unleased issue, saves its snapshot, prints it
 rumik leases renew CORE-11              # before the lease ends
 rumik issues diff CORE-11               # what people changed since you started: run it before writing back
 rumik issues history CORE-11            # who did what, newest first
@@ -43,6 +42,7 @@ rumik leases release CORE-11
 
 - `issues next` orders the queue status by priority, then sort order, and skips leased issues.
   `--start` claims the first one; `rumik issues start <KEY>` claims a named issue instead.
+  Both print the description and all comments; `issues get <KEY> --comments` only reads.
 - Run `issues diff` before every write back. A write against a stale description is refused
   with exit 4 (conflict); read the new text, merge by hand, retry. Never use `--force` unless the
   person asked for it.

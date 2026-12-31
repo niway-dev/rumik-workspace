@@ -6,13 +6,12 @@ SETUP    rumik auth login --key rmk_...   (Cloud; add --url <site> for other ser
 CHECK    rumik doctor | rumik whoami | rumik context --json     (teams, statuses, labels, projects; errors list valid names)
 
 WORKFLOW on an issue
- 1. rumik issues next --team CORE --status "Ready for Agent work" --start   claims next unleased issue, saves .rumik/sessions/<KEY>.json
- 2. rumik issues get CORE-11 --comments     issue as Markdown
- 3. rumik leases renew CORE-11              before 15 min lease ends
- 4. rumik issues diff CORE-11               what changed since start; run before writing back
- 5. rumik issues update CORE-11 --status "In Review" --body-file description.md
- 6. rumik comments add CORE-11 --body "..."; rumik leases release CORE-11
- Also: issues list --team CORE --status <name>, issues history, comments list, drafts publish <changesetId>.
+ 1. rumik issues next --team CORE --status "Ready for Agent work" --start   claims next unleased issue, prints it with comments, saves .rumik/sessions/<KEY>.json
+ 2. rumik leases renew CORE-11              before 15 min lease ends
+ 3. rumik issues diff CORE-11               what changed since start; run before writing back
+ 4. rumik issues update CORE-11 --status "In Review" --body-file description.md
+ 5. rumik comments add CORE-11 --body "..."; rumik leases release CORE-11
+ Also: issues start <KEY>, issues get <KEY> --comments, issues list --team CORE --status <name>, issues history, comments list, drafts publish <changesetId>.
 
 DOCS     rumik docs list --team CORE | docs get DOC-3 --md | docs create --team CORE --title T --file f.md [--spec-for CORE-11]
          rumik docs update DOC-3 --file f.md | docs publish DOC-3 --team CORE

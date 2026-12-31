@@ -154,10 +154,13 @@ const list: Command = {
 
 // ---- get ------------------------------------------------------------------------------------
 
+const liveComments = (comments: CommentView[]): CommentView[] =>
+  comments.filter((comment) => comment.deletedAt === undefined);
+
 function commentLines(comments: CommentView[]): string {
-  if (comments.length === 0) return "No comments.";
-  return comments
-    .filter((comment) => comment.deletedAt === undefined)
+  const live = liveComments(comments);
+  if (live.length === 0) return "No comments.";
+  return live
     .map(
       (comment) =>
         `- ${comment.author.kind} ${comment.author.id}, ${fmtTime(comment.createdAt)}${comment.editedAt === undefined ? "" : " (edited)"} [${comment.id}]\n${indent(comment.body, "  ")}`,
@@ -165,16 +168,27 @@ function commentLines(comments: CommentView[]): string {
     .join("\n");
 }
 
+function issueFacts(
+  issue: IssueView,
+  names: NameBook,
+  { bodyRev, branchName }: { bodyRev?: number; branchName?: string } = {},
+): string[] {
+  const labels = issue.labelIds.map((id) => names.label(id));
+  return [
+    `${issue.key}  ${issue.title}`,
+    `status: ${names.status(issue.statusId)} | priority: ${priorityName(issue.priority)} | rev ${issue.rev}${bodyRev === undefined ? "" : ` | body rev ${bodyRev}`}`,
+    `labels: ${labels.join(", ") || "none"} | project: ${issue.projectId === undefined ? "none" : names.project(issue.projectId)}${issue.assigneeMemberId === undefined ? "" : ` | assignee: ${issue.assigneeMemberId}`}`,
+    ...(branchName === undefined ? [] : [`branch: ${branchName}`]),
+    ...(issue.specDocId === undefined ? [] : [`spec doc id: ${issue.specDocId}`]),
+  ];
+}
+
 function issueHeader(read: IssueRead, names: NameBook): string {
   const { issue, lease } = read;
-  const labels = issue.labelIds.map((id) => names.label(id));
-  const lines = [
-    `${issue.key}  ${issue.title}`,
-    `status: ${names.status(issue.statusId)} | priority: ${priorityName(issue.priority)} | rev ${issue.rev} | body rev ${read.description?.bodyRev ?? 0}`,
-    `labels: ${labels.join(", ") || "none"} | project: ${issue.projectId === undefined ? "none" : names.project(issue.projectId)}${issue.assigneeMemberId === undefined ? "" : ` | assignee: ${issue.assigneeMemberId}`}`,
-    `branch: ${read.branchName}`,
-  ];
-  if (issue.specDocId !== undefined) lines.push(`spec doc id: ${issue.specDocId}`);
+  const lines = issueFacts(issue, names, {
+    bodyRev: read.description?.bodyRev ?? 0,
+    branchName: read.branchName,
+  });
   if (issue.archivedAt !== undefined) lines.push("archived");
   lines.push(
     lease?.holder
@@ -183,6 +197,14 @@ function issueHeader(read: IssueRead, names: NameBook): string {
   );
   return lines.join("\n");
 }
+
+const descriptionValue = (read: IssueRead) =>
+  read.description === null
+    ? null
+    : { markdown: read.descriptionMarkdown, bodyRev: read.description.bodyRev };
+
+const descriptionText = (read: IssueRead): string =>
+  read.descriptionMarkdown === null ? "(no description)" : read.descriptionMarkdown.trimEnd();
 
 const get: Command = {
   path: ["issues", "get"],
@@ -238,17 +260,10 @@ const get: Command = {
       issue: read.issue,
       lease: read.lease,
       branchName: read.branchName,
-      description:
-        read.description === null ? null : { markdown, bodyRev: read.description.bodyRev },
-      ...(ctx.opts.bool("comments")
-        ? { comments: comments.filter((c) => c.deletedAt === undefined) }
-        : {}),
+      description: descriptionValue(read),
+      ...(ctx.opts.bool("comments") ? { comments: liveComments(comments) } : {}),
     };
-    const parts = [
-      issueHeader(read, names),
-      "",
-      markdown === null ? "(no description)" : markdown.trimEnd(),
-    ];
+    const parts = [issueHeader(read, names), "", descriptionText(read)];
     if (ctx.opts.bool("comments")) parts.push("", "Comments", commentLines(comments));
     ctx.print(value, parts.join("\n"));
   },
@@ -564,6 +579,8 @@ const update: Command = {
 
 // ---- start ----------------------------------------------------------------------------------
 
+type StartedContent = { read: IssueRead; comments: CommentView[] } | null;
+
 type StartRequest = { ttlMinutes?: number; runUrl?: string; ifStatusId?: string };
 
 async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
@@ -591,21 +608,22 @@ async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
       leaseToken: started.leaseToken,
       lease: leaseInfo,
     });
-  let read: IssueRead = {
+  const minimal: IssueRead = {
     issue: started.issue,
     lease: started.lease,
     description: null,
     branchName: started.branchName,
     descriptionMarkdown: null,
   };
-  writeSnapshot(ctx.rt, snapshotOf(read, []));
+  writeSnapshot(ctx.rt, snapshotOf(minimal, []));
   // The enriched snapshot is taken after the start, so its baseline already includes the move
   // to started. A failure here leaves the minimal snapshot (and the token) on disk.
-  let complete = true;
+  let content: StartedContent = null;
   try {
-    read = await client.issues.get(key);
+    const read = await client.issues.get(key);
     const comments = (await client.comments.list(key)).comments;
     writeSnapshot(ctx.rt, snapshotOf(read, comments));
+    content = { read, comments };
   } catch (error) {
     if (!(error instanceof RumikApiError) || error.code !== "FORBIDDEN") {
       ctx.note(
@@ -613,19 +631,68 @@ async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
       );
       throw error;
     }
-    complete = false;
-  }
-  if (!complete) {
     ctx.note(
       "The key cannot read (no read scope), so the snapshot has no description or comments; `issues diff` will be limited.",
     );
   }
-  return { started, expiresAt, leaseInfo };
+  return { key, started, expiresAt, leaseInfo, content };
+}
+
+async function printStarted(
+  ctx: Ctx,
+  outcome: Awaited<ReturnType<typeof startAndSave>>,
+  meta?: Meta,
+): Promise<void> {
+  const { key, started, expiresAt, leaseInfo, content } = outcome;
+  const names = await loadNames(ctx.client());
+  const status = names.status(started.issue.statusId);
+  ctx.print(
+    {
+      ...meta,
+      key,
+      status,
+      issue: started.issue,
+      branchName: started.branchName,
+      lease: leaseInfo,
+      operationId: started.operationId,
+      snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, key)),
+      ...(content === null
+        ? {}
+        : {
+            description: descriptionValue(content.read),
+            comments: liveComments(content.comments),
+          }),
+    },
+    [
+      ...(meta === undefined ? [] : [...metaLines(meta), ""]),
+      `Started ${key} (${status}). Branch: ${started.branchName}`,
+      `Lease until ${fmtTime(expiresAt)}; renew with: rumik leases renew ${key}`,
+      `Snapshot: ${snapshotLabel(ctx, key)}. Before you write back, run: rumik issues diff ${key}`,
+      "",
+      ...(content === null
+        ? [
+            ...issueFacts(started.issue, names),
+            "",
+            "(description and comments not read: the key has no read scope)",
+          ]
+        : [
+            ...issueFacts(content.read.issue, names, {
+              bodyRev: content.read.description?.bodyRev ?? 0,
+            }),
+            "",
+            descriptionText(content.read),
+            "",
+            "Comments",
+            commentLines(content.comments),
+          ]),
+    ].join("\n"),
+  );
 }
 
 const start: Command = {
   path: ["issues", "start"],
-  summary: "Claim the lease, move the issue to started and save the session snapshot.",
+  summary:
+    "Claim the lease, start the issue, save the session snapshot and print the issue with its comments.",
   usage: "issues start <KEY> [--ttl 15] [--run-url <url>] [--json]",
   example: "rumik issues start CORE-11 --ttl 30 --run-url https://ci.example.com/run/42",
   options: {
@@ -642,31 +709,14 @@ const start: Command = {
   },
   positionals: ["KEY"],
   async run(ctx) {
-    const client = ctx.client();
     const key = keyArg(ctx);
     const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
     const runUrl = ctx.opts.str("run-url");
-    const { started, expiresAt, leaseInfo } = await startAndSave(ctx, key, {
+    const outcome = await startAndSave(ctx, key, {
       ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
       ...(runUrl === undefined ? {} : { runUrl }),
     });
-    const names = await loadNames(client);
-    ctx.print(
-      {
-        key,
-        status: names.status(started.issue.statusId),
-        issue: started.issue,
-        branchName: started.branchName,
-        lease: leaseInfo,
-        operationId: started.operationId,
-        snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, key)),
-      },
-      [
-        `Started ${key} (${names.status(started.issue.statusId)}). Branch: ${started.branchName}`,
-        `Lease until ${fmtTime(expiresAt)}; renew with: rumik leases renew ${key}`,
-        `Snapshot: ${snapshotLabel(ctx, key)}. Before you write back, run: rumik issues diff ${key}`,
-      ].join("\n"),
-    );
+    await printStarted(ctx, outcome);
   },
 };
 
@@ -722,7 +772,8 @@ function printEmptyQueue(ctx: Ctx, meta: Meta): void {
 
 const next: Command = {
   path: ["issues", "next"],
-  summary: "Show the next unleased issue in a status queue; --start claims it.",
+  summary:
+    "Show the next unleased issue in a status queue; --start claims it and prints its comments too.",
   usage: "issues next --team <KEY> --status <name> [--start] [--ttl 15] [--run-url <url>] [--json]",
   example: 'rumik issues next --team CORE --status "Ready for Agent work" --start',
   options: {
@@ -781,20 +832,9 @@ const next: Command = {
             issue: read.issue,
             lease: read.lease,
             branchName: read.branchName,
-            description:
-              read.description === null
-                ? null
-                : { markdown: read.descriptionMarkdown, bodyRev: read.description.bodyRev },
+            description: descriptionValue(read),
           },
-          [
-            ...metaLines(meta),
-            "",
-            issueHeader(read, names),
-            "",
-            read.descriptionMarkdown === null
-              ? "(no description)"
-              : read.descriptionMarkdown.trimEnd(),
-          ].join("\n"),
+          [...metaLines(meta), "", issueHeader(read, names), "", descriptionText(read)].join("\n"),
         );
         return;
       }
@@ -819,27 +859,7 @@ const next: Command = {
         }
         throw error;
       }
-      const { started, expiresAt, leaseInfo } = outcome;
-      const names = await loadNames(client);
-      ctx.print(
-        {
-          ...meta,
-          key: candidate.key,
-          status: names.status(started.issue.statusId),
-          issue: started.issue,
-          branchName: started.branchName,
-          lease: leaseInfo,
-          operationId: started.operationId,
-          snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, candidate.key)),
-        },
-        [
-          ...metaLines(meta),
-          "",
-          `Started ${candidate.key} (${names.status(started.issue.statusId)}). Branch: ${started.branchName}`,
-          `Lease until ${fmtTime(expiresAt)}; renew with: rumik leases renew ${candidate.key}`,
-          `Snapshot: ${snapshotLabel(ctx, candidate.key)}. Before you write back, run: rumik issues diff ${candidate.key}`,
-        ].join("\n"),
-      );
+      await printStarted(ctx, outcome, meta);
       return;
     }
     printEmptyQueue(ctx, meta);
