@@ -44,6 +44,40 @@ describe("issues list", () => {
     expect(env.server.calls).toHaveLength(0);
   });
 
+  it("filters by an exact status name and refuses it with a category", async () => {
+    const env = makeEnv();
+    env.server.addIssue({ title: "Triage me", statusId: "st-backlog" });
+    const r = await env.rumik([
+      "issues",
+      "list",
+      "--team",
+      "CORE",
+      "--status",
+      "Backlog",
+      "--json",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.json.issues.map((issue: { title: string }) => issue.title)).toEqual(["Triage me"]);
+    expect(env.server.callsTo("issues.list")[0]!.body.statusId).toBe("st-backlog");
+    const both = await env.rumik([
+      "issues",
+      "list",
+      "--team",
+      "CORE",
+      "--status",
+      "Backlog",
+      "--status-category",
+      "backlog",
+    ]);
+    expect(both.code).toBe(2);
+    expect(both.err).toContain("not both");
+    const callsBefore = env.server.callsTo("issues.list").length;
+    const unknown = await env.rumik(["issues", "list", "--team", "CORE", "--status", "Doing"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toContain("Backlog");
+    expect(env.server.callsTo("issues.list")).toHaveLength(callsBefore);
+  });
+
   it("pages with --limit and follows every page with --all", async () => {
     const env = makeEnv();
     env.server.addIssue({ title: "B" });
@@ -407,6 +441,229 @@ describe("issues start and snapshots", () => {
     expect(r.code).toBe(3);
     expect(r.err).toContain("scope");
     expect(() => statSync(snapshotPath(env))).toThrow();
+  });
+});
+
+describe("issues next", () => {
+  const conflictResponse = (reason: string) =>
+    new Response(
+      JSON.stringify({ error: { code: "CONFLICT", message: "Conflict.", data: { reason } } }),
+      { status: 409 },
+    );
+
+  it("orders by priority, then list order, and prints the workspace and team", async () => {
+    const env = makeEnv();
+    env.server.addIssue({ title: "No priority", priority: 0 });
+    env.server.addIssue({ title: "Medium", priority: 3 });
+    const urgentFirst = env.server.addIssue({ title: "Urgent first", priority: 1 });
+    env.server.addIssue({ title: "Urgent second", priority: 1 });
+    const r = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Todo", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.issue.key).toBe(urgentFirst);
+    expect(r.json.workspace).toMatchObject({ name: "Acme", slug: "acme" });
+    expect(r.json.team).toMatchObject({ key: "CORE", name: "Core" });
+    expect(env.server.callsTo("issues.start")).toHaveLength(0);
+    const human = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Todo"]);
+    expect(human.code).toBe(0);
+    expect(human.out).toContain("workspace: Acme (acme)");
+    expect(human.out).toContain("team: CORE (Core)");
+    expect(human.out).toContain(`CORE-${Number(urgentFirst.split("-")[1])}  Urgent first`);
+  });
+
+  it("without --start skips issues that hold a lease", async () => {
+    const env = makeEnv();
+    const held = env.server.addIssue({ title: "Held", priority: 1 });
+    const free = env.server.addIssue({ title: "Free", priority: 2 });
+    env.server.holdLease(held);
+    const r = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Todo", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.issue.key).toBe(free);
+    expect(r.json.lease).toBeNull();
+    expect(env.server.callsTo("issues.get").map((call) => call.body.key)).toEqual([held, free]);
+    expect(env.server.callsTo("issues.start")).toHaveLength(0);
+  });
+
+  it("with --start claims the issue, saves its snapshot, and two calls get different issues", async () => {
+    const env = makeEnv();
+    const firstKey = env.server.addIssue({ title: "First up", priority: 1 });
+    const secondKey = env.server.addIssue({ title: "Second up", priority: 2 });
+    const r1 = await env.rumik([
+      "issues",
+      "next",
+      "--team",
+      "CORE",
+      "--status",
+      "Todo",
+      "--start",
+      "--ttl",
+      "20",
+      "--run-url",
+      "https://ci.example/run/1",
+      "--json",
+    ]);
+    expect(r1.code).toBe(0);
+    expect(r1.json).toMatchObject({
+      key: firstKey,
+      issue: { key: firstKey },
+      workspace: { slug: "acme" },
+      team: { key: "CORE" },
+    });
+    const sent = env.server.callsTo("issues.start")[0]!.body;
+    expect(sent).toMatchObject({
+      key: firstKey,
+      ifStatusId: "st-todo",
+      ttlMinutes: 20,
+      runUrl: "https://ci.example/run/1",
+    });
+    const snap = readSnap(env, firstKey);
+    expect(snap.key).toBe(firstKey);
+    expect(snap.leaseToken).toBe(sent.leaseToken);
+    expect(snap.lease.runUrl).toBe("https://ci.example/run/1");
+
+    const r2 = await env.rumik([
+      "issues",
+      "next",
+      "--team",
+      "CORE",
+      "--status",
+      "Todo",
+      "--start",
+      "--json",
+    ]);
+    expect(r2.code).toBe(0);
+    expect(r2.json.issue.key).toBe(secondKey);
+    expect(r2.json.issue.key).not.toBe(firstKey);
+    expect(statSync(snapshotPath(env, secondKey)).isFile()).toBe(true);
+  });
+
+  it.each(["leased", "status", "archived"])(
+    "with --start moves on after a CONFLICT %s",
+    async (reason) => {
+      const env = makeEnv();
+      const skipped = env.server.addIssue({ title: "Skip me", priority: 1 });
+      const nextKey = env.server.addIssue({ title: "Take me", priority: 2 });
+      env.server.failOnce.set("issues.start", conflictResponse(reason));
+      const r = await env.rumik([
+        "issues",
+        "next",
+        "--team",
+        "CORE",
+        "--status",
+        "Todo",
+        "--start",
+        "--json",
+      ]);
+      expect(r.code).toBe(0);
+      expect(r.json.issue.key).toBe(nextKey);
+      expect(env.server.callsTo("issues.start").map((call) => call.body.key)).toEqual([
+        skipped,
+        nextKey,
+      ]);
+      expect(() => statSync(snapshotPath(env, skipped))).toThrow();
+    },
+  );
+
+  it("with --start stops on any other error", async () => {
+    const env = makeEnv();
+    const failed = env.server.addIssue({ title: "Fails", priority: 1 });
+    env.server.addIssue({ title: "Would be next", priority: 2 });
+    env.server.failOnce.set(
+      "issues.start",
+      new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "Gone.", data: {} } }), {
+        status: 404,
+      }),
+    );
+    const r = await env.rumik([
+      "issues",
+      "next",
+      "--team",
+      "CORE",
+      "--status",
+      "Todo",
+      "--start",
+      "--json",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.json.error.code).toBe("NOT_FOUND");
+    expect(env.server.callsTo("issues.start").map((call) => call.body.key)).toEqual([failed]);
+    expect(() => statSync(snapshotPath(env, failed))).toThrow();
+  });
+
+  it("says No issues ready on an empty queue, with and without --start", async () => {
+    const env = makeEnv();
+    const json = await env.rumik([
+      "issues",
+      "next",
+      "--team",
+      "CORE",
+      "--status",
+      "Backlog",
+      "--json",
+    ]);
+    expect(json.code).toBe(0);
+    expect(json.json.issue).toBeNull();
+    expect(json.json.workspace).toMatchObject({ slug: "acme" });
+    const text = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Backlog"]);
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("No issues ready.");
+    const started = await env.rumik([
+      "issues",
+      "next",
+      "--team",
+      "CORE",
+      "--status",
+      "Backlog",
+      "--start",
+      "--json",
+    ]);
+    expect(started.code).toBe(0);
+    expect(started.json.issue).toBeNull();
+    expect(env.server.callsTo("issues.start")).toHaveLength(0);
+  });
+
+  it("says No issues ready when every issue in the queue is leased", async () => {
+    const env = makeEnv();
+    env.server.holdLease("CORE-11");
+    const r = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Todo", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.issue).toBeNull();
+  });
+
+  it("with --start refuses a queue status outside backlog and unstarted", async () => {
+    for (const status of ["In Progress", "In Review", "Done"]) {
+      const env = makeEnv();
+      const r = await env.rumik([
+        "issues",
+        "next",
+        "--team",
+        "CORE",
+        "--status",
+        status,
+        "--start",
+      ]);
+      expect(r.code, status).toBe(2);
+      expect(r.err).toContain("--start");
+      expect(env.server.callsTo("issues.list")).toHaveLength(0);
+      expect(env.server.callsTo("issues.start")).toHaveLength(0);
+    }
+  });
+
+  it("answers NOT_FOUND and writes nothing for a team the key does not cover", async () => {
+    const server = new FakeServer();
+    server.coveredTeams = ["WEB"];
+    const env = makeEnv({ server });
+    const r = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Todo", "--start"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("NOT_FOUND");
+    expect(server.callsTo("issues.start")).toHaveLength(0);
+    expect(() => statSync(snapshotPath(env))).toThrow();
+  });
+
+  it("missing or unknown --status lists the team's statuses", async () => {
+    const env = makeEnv();
+    const unknown = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Doing"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toContain("In Progress");
   });
 });
 
