@@ -148,6 +148,12 @@ Authorized redirect URIs in Google Cloud Console (OAuth 2.0 Web application clie
 - **Google sign-in is not asked for a code:** Google authenticates the person and has its own two-step verification, which the person turns on there. _Rejected:_ asking again after Google (two second steps for one sign-in, and accounts without a password cannot enrol). _Reopen when:_ a workspace requirement must cover members who use Google.
 - **Every password sign-in asks for the code; no device is remembered:** neither app offers "trust this device". _Rejected:_ a 30-day trusted device (a lasting skip that no screen lists or revokes). _Reopen when:_ members can see and revoke their trusted devices.
 - **A lost phone with no recovery codes is handled by the operator, after an identity check:** there is no self-service way around the second step. _Rejected:_ turning it off from a password-reset email (the mailbox alone would then replace the second step). _Reopen when:_ lost-device requests become frequent enough to need their own audited operator route.
+- **A deleted account can open no session, and its old tokens are refused:** an `accountDeletions`
+  row under the user id makes the session hook refuse a new session, and `lib/guard.ts` refuses a
+  token issued before the deletion, which stays signed until it expires. _Rejected:_ relying on the
+  deleted rows alone (a signed token needs no lookup). _Reopen when:_ tokens are checked against
+  the session on each call. What a deletion removes is in
+  [data export and deletion](data-export-and-deletion.md#account-export-and-deletion).
 
 ## Rotating the auth secret
 

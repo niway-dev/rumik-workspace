@@ -1,6 +1,6 @@
 ---
 title: Data export and deletion
-description: Operator-run export of a workspace and its permanent deletion after a 14-day waiting period
+description: Operator-run export and permanent deletion of a workspace or of one person's account
 lastVerified: 2026-12-31
 paths:
   - packages/convex-api/convex/workspaceExport.ts
@@ -12,16 +12,24 @@ paths:
   - packages/convex-api/convex/lib/attachmentGc.ts
   - packages/convex-api/convex/schema.ts
   - packages/convex-api/convex/crons.ts
+  - packages/convex-api/convex/accountExport.ts
+  - packages/convex-api/convex/accountDeletion.ts
+  - packages/convex-api/convex/lib/personManifest.ts
+  - packages/convex-api/convex/lib/personRedaction.ts
+  - packages/convex-api/convex/lib/guard.ts
+  - packages/convex-api/convex/auth.ts
 ---
 
 # Data export and deletion
 
 ## What it does
 
-The operator exports a workspace or deletes it for good when its owner asks. Both are internal
-Convex functions: the product has no button for them.
+The operator exports a workspace or deletes it for good when its owner asks, and exports or
+deletes one person's account when that person asks. All of these are internal Convex functions:
+the product has no button for them. Accounts are covered in [Account export and
+deletion](#account-export-and-deletion).
 
-A deletion has two stages:
+A workspace deletion has two stages:
 
 1. **Waiting (14 days).** The workspace is closed at once. Members, agents, invitation links,
    operator quota routes, GitHub webhooks and the OAuth callback, sprint crons, the importer and
@@ -76,6 +84,7 @@ deleted unless another workspace uses the same installation.
 | `externalEvents`, `webhookRedeliveries`     | Webhook delivery records of the whole deployment: delivery, installation, repository and pull request numbers. Finished events are removed after 30 days            |
 | `webhookDeliveryCursors`, `githubAppConfig` | Settings of the deployment, not of a workspace                                                                                                                      |
 | `signupAllowlist`                           | Which email addresses may create an account                                                                                                                         |
+| `accountDeletions`                          | The record that an account was deleted, by opaque id                                                                                                                |
 | Accounts and sessions                       | An account belongs to a person, who may be in other workspaces                                                                                                      |
 | The GitHub App installation on GitHub       | It belongs to the customer's GitHub account; they uninstall it there                                                                                                |
 
@@ -132,6 +141,90 @@ npx convex run workspaceDeletion:workspaceDeletionReport '{"workspaceId":"<works
   keyed by a member or an agent key are deleted together with that row and are not counted again
   afterwards.
 
+## Account export and deletion
+
+A person who owns a workspace cannot be deleted. The command refuses and lists the workspaces, so
+each one gets a new owner or is deleted first. No workspace is deleted on a person's behalf.
+
+A deletion has no waiting period and cannot be cancelled:
+
+1. **At once, in one transaction.** Sessions, sign-in methods and the second step are deleted,
+   every membership is anonymised, the keys of the person's agents are revoked, and an
+   `accountDeletions` row is written under the Better Auth user id.
+2. **In batches.** A scheduled chain removes or scrubs the rest, first for the account and then
+   workspace by workspace. It repeats until a full pass finds nothing, then deletes the user row.
+
+While the row exists, no session can be created for that user and a token issued earlier answers
+`UNAUTHENTICATED`. Signing up again with the same email, after the deletion completes, makes a new
+person with no access to anything from before.
+
+### What happens to each kind of data
+
+`lib/personManifest.ts` gives every table one rule for a person, with the same type check as the
+workspace manifest. The order of its entries is the order of the deletion.
+
+| Data                                                                                                                                                 | Rule                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Better Auth `user`, `session`, `account`, `twoFactor`, `verification` (including remembered devices, second-step, reset and verify entries)          | Deleted through the component's adapter. `jwks` belongs to the deployment and stays                                                          |
+| Private docs and issues, with their bodies, comments, history, links and attached files                                                              | Deleted                                                                                                                                      |
+| Notes, preferences, private views, labels, projects and folders, draft versions, changesets, private notifications, private operations and sequences | Deleted                                                                                                                                      |
+| Uploads of the person or their agents that were never attached                                                                                       | Deleted, with their files                                                                                                                    |
+| Team memberships, join requests, GitHub identities and OAuth states, presence, rate limit counters                                                   | Deleted. A linked GitHub login is also blanked in its earlier operations                                                                     |
+| Leases held on the person's behalf                                                                                                                   | Released                                                                                                                                     |
+| `members`                                                                                                                                            | Kept as `removed`, named "Deleted user", with no email and a `userId` that no sign-in can match, so authorship in shared work still resolves |
+| The member's name and email in earlier sync operations and in other people's notifications                                                           | Replaced in place                                                                                                                            |
+| Their agents and agent keys                                                                                                                          | Agents archived and named "Deleted agent"; keys revoked and labels dropped                                                                   |
+| Invitations to their email                                                                                                                           | Email blanked, accepted ones too; open ones revoked                                                                                          |
+| Open invitations they sent                                                                                                                           | Revoked and email blanked                                                                                                                    |
+| Their `signupAllowlist` entry                                                                                                                        | Deleted                                                                                                                                      |
+| Stored exports: their own, and every workspace or account export of a workspace they belonged to or were invited to                                  | Deleted, with their files                                                                                                                    |
+| Shared docs, issues, comments, their history and attached files; teams, statuses, sprints, GitHub links                                              | Kept: workspace content                                                                                                                      |
+| `auditEvents`, `accountDeletions`                                                                                                                    | Kept: opaque ids only                                                                                                                        |
+
+### What still mentions the person
+
+- **Text that people wrote.** A name or email typed into a doc, issue, comment or title stays, and
+  so do its copies in history and notification previews. It is content of the workspace.
+- **GitHub logins that describe the repository,** such as a pull request's author and the account
+  that installed the App.
+- **A workspace whose purge has started** is left to the purge, which removes all of it. The report
+  counts none of its private docs and issues.
+- **Copies outside the database:** backups, deployment logs, the arguments of scheduled jobs that
+  Convex still holds, desktop replicas and CLI checkouts.
+
+Some screens call a removed member "Former member" instead of showing the stored "Deleted user".
+
+### How to run it
+
+```sh
+npx convex run accountExport:exportAccount '{"email":"person@example.com"}'
+npx convex run accountExport:exportAccount '{"email":"person@example.com","confirmEmail":"person@example.com","operatorEmail":"operator@example.com"}'
+npx convex run accountExport:deleteAccountExport '{"userId":"<userId>","exportId":"<exportId>"}'
+
+npx convex run accountDeletion:deleteAccount '{"email":"person@example.com"}'
+npx convex run accountDeletion:deleteAccount '{"email":"person@example.com","confirmEmail":"person@example.com","operatorEmail":"operator@example.com"}'
+npx convex run accountDeletion:accountDeletionReport '{"userId":"<userId>","email":"person@example.com"}'
+```
+
+- Without `confirmEmail` both commands are a dry run that returns row counts.
+- Keep the `userId` from the result: the email stops resolving once the deletion completes. The
+  report takes the id, and the email to find rows that hold only the address. `status` is `none`,
+  `running` or `completed`, and a completed deletion reports a `total` of 0.
+- Running `deleteAccount` again while it is running restarts a chain that stopped and never starts
+  a second one. There is no cron that restarts it.
+- While a deletion runs, an export of any workspace of that person fails with `CONFLICT`. Run the
+  export again when the report says `completed`.
+- The sign-in entries have no index by person, so the deletion reads all of them.
+
+### What an account export holds
+
+NDJSON files that expire after seven days: the profile, and for each workspace the person's member
+row, team memberships, join requests, GitHub identities, agents and keys without hashes, private
+scope, the comments and doc revisions they wrote, the shared docs and issues they or their agents
+created (with their bodies, also the bodies they edited last), and the list of files they
+uploaded. It is written with the same line format as a workspace
+export. Delete it as soon as it has been delivered.
+
 ## Decisions
 
 - **Operator-run internal functions, no product button:** requests are rare, and a person checks
@@ -170,4 +263,31 @@ npx convex run workspaceDeletion:workspaceDeletionReport '{"workspaceId":"<works
 - **The export holds shared content only, in files that expire after seven days:** the request
   comes from the workspace, not from each member, and a stored copy should not outlive its use.
   _Rejected:_ exporting private scopes and drafts, or keeping the files until someone deletes
-  them. _Reopen when:_ a person asks for their own private content.
+  them (a person's own private content goes in the account export). _Reopen when:_ a workspace
+  needs its members' private content.
+- **An account deletion anonymises the member row and keeps shared work:** other people's issues
+  and comments stay whole and still name an author. _Rejected:_ deleting the member row and what
+  the person wrote (holes in other people's history). _Reopen when:_ a person or a regulation
+  requires removal of the text they wrote in shared work.
+- **Earlier operations and notifications are rewritten in place:** the data has to be gone, not
+  superseded, and the member update moves replicas on. _Rejected:_ only appending a correction.
+  _Reopen when:_ operations must be immutable.
+- **Owning a workspace blocks the deletion:** a workspace holds other people's work, so someone
+  decides what happens to it. _Rejected:_ deleting or reassigning it automatically. _Reopen when:_
+  abandoned single-person workspaces make the manual step frequent.
+- **Sign-in ends in the first transaction, the rest follows in batches:** nothing new is written by
+  the person while their data goes. _Rejected:_ one transaction (over the limits) and batches with
+  the session still open. _Reopen when:_ the first transaction nears the limits.
+- **The deletion record stays, holding the user id:** it refuses tokens issued before the deletion,
+  which stay signed until they expire. _Rejected:_ removing it on completion. _Reopen when:_ a
+  token cannot outlive the rows it points to.
+- **A pass repeats until it finds nothing:** rows written between batches are caught, and a restart
+  needs only the position. _Rejected:_ a single pass. _Reopen when:_ repeated passes make deletions
+  too slow.
+- **A deletion removes whole stored exports of the person's workspaces, and no export is recorded
+  while one runs:** a stored file cannot be rewritten row by row, and a page read earlier may still
+  hold the name. _Rejected:_ rewriting the files. _Reopen when:_ exports are kept longer than seven
+  days or are expensive to produce again.
+- **Words that people typed stay:** finding a name inside free text would change what others
+  wrote and still miss spellings. _Rejected:_ search and replace over bodies. _Reopen when:_
+  mentions become structured references to a member.
