@@ -31,7 +31,7 @@ async function insertBuckets(t: ReturnType<typeof newPruneTest>, rows: RateLimit
 }
 
 describe("auth rate-limit bucket pruning", () => {
-  it("prunes old buckets for every address-keyed auth limit and keeps fresh and unrelated ones", async () => {
+  it("prunes old buckets for every address-keyed limit and keeps fresh and unrelated ones", async () => {
     vi.useFakeTimers();
     const t = newPruneTest();
     const now = Date.now();
@@ -103,6 +103,7 @@ describe("auth rate-limit bucket pruning", () => {
     expect([...new Set(AUTH_RATE_LIMITED_ROUTES.map((route) => route.limit))].sort()).toEqual(
       [...AUTH_RATE_LIMIT_NAMES].sort(),
     );
+    expect(AUTH_IP_BUCKET_NAMES).toContain("opsAuthFailures");
     for (const name of AUTH_IP_BUCKET_NAMES) {
       const config = RATE_LIMIT_CONFIGS[name];
       expect(["token bucket", "fixed window"]).toContain(config.kind);

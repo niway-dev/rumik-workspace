@@ -15,7 +15,11 @@ export const AUTH_RATE_LIMIT_NAMES = [
 ] as const;
 
 /** Every IP-keyed bucket, the only names the daily prune deletes. */
-export const AUTH_IP_BUCKET_NAMES = [...AUTH_RATE_LIMIT_NAMES, "authCallbackFailures"] as const;
+export const AUTH_IP_BUCKET_NAMES = [
+  ...AUTH_RATE_LIMIT_NAMES,
+  "authCallbackFailures",
+  "opsAuthFailures",
+] as const;
 
 /**
  * Named limits for `convex-helpers/server/rateLimit`; the `rateLimits` table is `serverOnly`.
@@ -41,6 +45,8 @@ export const AUTH_IP_BUCKET_NAMES = [...AUTH_RATE_LIMIT_NAMES, "authCallbackFail
  * email-sending routes 3 per 10 minutes, email sign-in 10 per 5 minutes.
  * `authCallbackFailures`: one bucket per client address (hashed) for failed OAuth callback audit
  * writes, 5 per 10 minutes.
+ * `opsCalls` and `opsAuthFailures`: the operator API call bucket (120 per minute, one key) and
+ * failed-authorization bucket per hashed client address (30 per minute); see docs/features/auth.md.
  */
 export const RATE_LIMIT_CONFIGS = {
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
@@ -57,6 +63,8 @@ export const RATE_LIMIT_CONFIGS = {
   authPasswordReset: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
   authSignInEmail: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authCallbackFailures: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 5 },
+  opsCalls: { kind: "token bucket", rate: 120, period: MINUTE, capacity: 120 },
+  opsAuthFailures: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },
 } as const satisfies Record<string, RateLimitConfig>;
 
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits(RATE_LIMIT_CONFIGS);

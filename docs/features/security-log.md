@@ -51,6 +51,10 @@ with load more; plain members, agents and other workspaces' admins are refused.
   successful callback sessions log nothing or a sign-in. Account failures without a known user
   store no address; no event ever stores a title, body, name, email, token, secret, IP or user
   agent.
+- Operator routes record `actor` as `{ kind: "operator", id }`, where `id` is the SHA-256 of
+  the trimmed, lower-case `x-ops-operator` email (`hashToken`) or `unknown` when the header is
+  absent; the email itself is never stored (see [auth](auth.md) for matching a person's address
+  to the hash).
 - `model/workflow.ts` and `githubRules.ts` record rule create, update and archive events,
   including `workflow.apply` and `seedDefaultRules`; a GitHub-removed installation records a
   system disconnect; accepted invitations list only teams actually joined.

@@ -9,15 +9,16 @@ import type { ActionCtx } from "../_generated/server";
 import { MAX_APPROVE_BATCH, MAX_STATUS_LIMIT } from "../signupAllowlist";
 import { appError } from "./errors";
 import { errorResponse, MAX_AGENT_BODY_BYTES, okResponse, readLimited } from "./agentTransport";
+import { addressKey, clientAddress, retryAfterSeconds } from "./authRateLimit";
+import { normalizeAllowlistEmail } from "./signupGate";
 
-// The operator API: `POST /ops/v1/<name>`, one entry per route in `OPS_ROUTES`. The credential is
-// ONE shared secret, `OPS_API_SECRET`, compared in constant time. It carries no user and no
-// workspace identity, so every route is an explicit operator action that returns counts, flags and
-// states, never a title, name, body or comment. No CORS (a browser must never call it) and no
-// session auth: the route table is the whole surface (`tests/agentRoutes.test.ts` audits it).
+// The operator API: `POST /ops/v1/<name>`, one entry per route in `OPS_ROUTES`. The bearer is the
+// service credential (`OPS_API_SECRET`), compared in constant time. `x-ops-operator` is attribution
+// by a trusted service, not a second authentication. See docs/features/auth.md.
 
 /** An unset or shorter secret turns the whole API off (404), so a typo cannot open a weak door. */
 export const MIN_OPS_SECRET_LENGTH = 32;
+export const MAX_OPS_OPERATOR_EMAIL_LENGTH = 254;
 
 const BASE_HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
 
@@ -56,6 +57,9 @@ export async function authorizeOpsRequest(
   if (secret === undefined || secret.length < MIN_OPS_SECRET_LENGTH) {
     return plain(404, { error: { code: "NOT_FOUND", message: "Not found." } });
   }
+  const previousRaw = env.OPS_API_SECRET_PREVIOUS?.trim();
+  const previous =
+    previousRaw !== undefined && previousRaw.length >= MIN_OPS_SECRET_LENGTH ? previousRaw : "";
   const unauthorized = () =>
     plain(
       401,
@@ -66,12 +70,46 @@ export async function authorizeOpsRequest(
     );
   const header = request.headers.get("authorization");
   const match = header === null ? null : /^bearer +(\S+)$/i.exec(header.trim());
-  if (match === null) {
-    // Spend the same work as a real comparison so a missing header is not a faster answer.
-    await timingSafeEqualText("", secret);
-    return unauthorized();
+  const token = match === null ? "" : match[1]!;
+  const [currentMatch, previousMatch] = await Promise.all([
+    timingSafeEqualText(token, secret),
+    timingSafeEqualText(token, previous),
+  ]);
+  if (match !== null && (currentMatch || (previous !== "" && previousMatch))) return null;
+  return unauthorized();
+}
+
+export function resolveOpsOperator(
+  request: Request,
+  env: Record<string, string | undefined> = process.env,
+): Response | string | undefined {
+  const raw = request.headers.get("x-ops-operator");
+  if (raw === null) {
+    if (env.OPS_REQUIRE_OPERATOR === "true") {
+      return plain(400, {
+        error: { code: "VALIDATION", message: "Send the operator email in x-ops-operator." },
+      });
+    }
+    return undefined;
   }
-  return (await timingSafeEqualText(match[1]!, secret)) ? null : unauthorized();
+  const email = normalizeAllowlistEmail(raw);
+  if (email === null || email.length > MAX_OPS_OPERATOR_EMAIL_LENGTH) {
+    return plain(400, {
+      error: {
+        code: "VALIDATION",
+        message: `x-ops-operator must be an email address of at most ${MAX_OPS_OPERATOR_EMAIL_LENGTH} characters.`,
+      },
+    });
+  }
+  return email;
+}
+
+function rateLimited(retryAfterMs: number): Response {
+  return plain(
+    429,
+    { error: { code: "RATE_LIMITED", message: "Too many requests. Try again later." } },
+    { "retry-after": String(retryAfterSeconds(retryAfterMs)) },
+  );
 }
 
 type Body = Record<string, unknown>;
@@ -136,13 +174,13 @@ const compact = <T extends Record<string, unknown>>(value: T): T =>
 export type OpsRouteDef = {
   /** `<group>.<verb>`; the path is `/ops/v1/<name>`. */
   name: string;
-  run: (ctx: ActionCtx, body: Body) => Promise<unknown>;
+  run: (ctx: ActionCtx, body: Body, operatorEmail: string | undefined) => Promise<unknown>;
 };
 
 export const OPS_ROUTES: readonly OpsRouteDef[] = [
   {
     name: "allowlist.approve",
-    run: (ctx, body) => {
+    run: (ctx, body, operatorEmail) => {
       onlyKeys(body, ["emails", "batchLabel", "note"]);
       return ctx.runMutation(
         internal.signupAllowlist.approveEmails,
@@ -150,23 +188,28 @@ export const OPS_ROUTES: readonly OpsRouteDef[] = [
           emails: emailList(body, "emails", MAX_APPROVE_BATCH, true)!,
           batchLabel: stringField(body, "batchLabel"),
           note: stringField(body, "note"),
+          operatorEmail,
         }),
       );
     },
   },
   {
     name: "allowlist.revoke",
-    run: (ctx, body) => {
+    run: (ctx, body, operatorEmail) => {
       onlyKeys(body, ["email", "note"]);
       return ctx.runMutation(
         internal.signupAllowlist.revokeEmail,
-        compact({ email: stringField(body, "email", true)!, note: stringField(body, "note") }),
+        compact({
+          email: stringField(body, "email", true)!,
+          note: stringField(body, "note"),
+          operatorEmail,
+        }),
       );
     },
   },
   {
     name: "allowlist.status",
-    run: async (ctx, body) => {
+    run: async (ctx, body, operatorEmail) => {
       onlyKeys(body, ["emails", "status", "limit"]);
       const status = stringField(body, "status");
       if (status !== undefined && status !== "approved" && status !== "revoked") {
@@ -184,15 +227,16 @@ export const OPS_ROUTES: readonly OpsRouteDef[] = [
           limit: limit as number | undefined,
         }),
       );
-      await ctx.runMutation(internal.signupAllowlist.recordAllowlistStatusRead, {
-        count: result.entries.length,
-      });
+      await ctx.runMutation(
+        internal.signupAllowlist.recordAllowlistStatusRead,
+        compact({ count: result.entries.length, operatorEmail }),
+      );
       return result;
     },
   },
   {
     name: "quotas.override",
-    run: (ctx, body) => {
+    run: (ctx, body, operatorEmail) => {
       onlyKeys(body, [
         "workspaceId",
         "workspaceSlug",
@@ -218,6 +262,7 @@ export const OPS_ROUTES: readonly OpsRouteDef[] = [
           allowAgentKeys: nullableBoolean(body, "allowAgentKeys"),
           note: nullableString(body, "note"),
           plan: plan as "free" | "pro" | "enterprise" | undefined,
+          operatorEmail,
         }),
       );
     },
@@ -258,11 +303,25 @@ export function opsRoute(http: HttpRouter, def: OpsRouteDef): void {
     method: "POST",
     handler: httpAction(async (ctx, request) => {
       const refusal = await authorizeOpsRequest(request);
-      if (refusal !== null) return refusal;
+      if (refusal !== null) {
+        if (refusal.status !== 401) return refusal;
+        const verdict = await ctx.runMutation(internal.authRateLimit.consume, {
+          name: "opsAuthFailures",
+          key: await addressKey(clientAddress(request.headers)),
+        });
+        return verdict.ok ? refusal : rateLimited(verdict.retryAfterMs);
+      }
+      const callVerdict = await ctx.runMutation(internal.authRateLimit.consume, {
+        name: "opsCalls",
+        key: "ops",
+      });
+      if (!callVerdict.ok) return rateLimited(callVerdict.retryAfterMs);
+      const operator = resolveOpsOperator(request);
+      if (operator instanceof Response) return operator;
       const body = await readBody(request);
       if (body instanceof Response) return body;
       try {
-        return okResponse(await def.run(ctx, body));
+        return okResponse(await def.run(ctx, body, operator));
       } catch (error) {
         return errorResponse(error);
       }
