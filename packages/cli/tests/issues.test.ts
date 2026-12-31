@@ -483,7 +483,37 @@ describe("issues next", () => {
     expect(env.server.callsTo("issues.start")).toHaveLength(0);
   });
 
-  it("with --start claims the issue, saves its snapshot, and two calls get different issues", async () => {
+  it.each([{ statusId: "st-moved" }, { statusId: "st-todo", archivedAt: 1 }])(
+    "without --start skips an issue that left the queue after the list: %o",
+    async (left) => {
+      const env = makeEnv();
+      env.server.addIssue({ title: "Gone", priority: 1 });
+      const free = env.server.addIssue({ title: "Free", priority: 2 });
+      env.server.failOnce.set(
+        "issues.get",
+        new Response(JSON.stringify({ data: { issue: left, lease: null, description: null } }), {
+          status: 200,
+        }),
+      );
+      const r = await env.rumik(["issues", "next", "--team", "CORE", "--status", "Todo", "--json"]);
+      expect(r.code).toBe(0);
+      expect(r.json.issue.key).toBe(free);
+    },
+  );
+
+  it("two concurrent calls with --start never take the same issue", async () => {
+    const env = makeEnv();
+    const firstKey = env.server.addIssue({ title: "First up", priority: 1 });
+    const secondKey = env.server.addIssue({ title: "Second up", priority: 2 });
+    const args = ["issues", "next", "--team", "CORE", "--status", "Todo", "--start", "--json"];
+    const results = await Promise.all([env.rumik(args), env.rumik(args)]);
+    expect(results.map((r) => r.code)).toEqual([0, 0]);
+    expect(results.map((r) => r.json.issue.key).sort()).toEqual([firstKey, secondKey].sort());
+    const claims = env.server.callsTo("issues.start").filter((c) => c.body.key === firstKey);
+    expect(claims).toHaveLength(2);
+  });
+
+  it("with --start claims the issue, saves its snapshot, and the next call gets another", async () => {
     const env = makeEnv();
     const firstKey = env.server.addIssue({ title: "First up", priority: 1 });
     const secondKey = env.server.addIssue({ title: "Second up", priority: 2 });
