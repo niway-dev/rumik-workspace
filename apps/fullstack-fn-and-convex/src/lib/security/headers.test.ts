@@ -66,6 +66,26 @@ describe("security headers", () => {
     expect(headers["Strict-Transport-Security"]).toBeUndefined();
   });
 
+  it("treats an empty or malformed Host header as absent", () => {
+    for (const host of ["", "   ", "[", "bad host", "example.com:notaport", ":"]) {
+      const headers = buildSecurityHeaders({
+        url: "https://app.example.test/",
+        host,
+        nonce: "abc123",
+        env,
+      });
+      expect(headers["Strict-Transport-Security"]).toBe(STRICT_TRANSPORT_SECURITY);
+      expect(headers["Content-Security-Policy"]).toBe(ENFORCED_CONTENT_SECURITY_POLICY);
+    }
+    const local = buildSecurityHeaders({
+      url: "http://localhost:3004/",
+      host: "bad host",
+      nonce: "abc123",
+      env,
+    });
+    expect(local["Strict-Transport-Security"]).toBeUndefined();
+  });
+
   it("enforces the directives that cannot break the app", () => {
     const headers = buildSecurityHeaders({
       url: "https://app.example.test/",
@@ -77,7 +97,21 @@ describe("security headers", () => {
     expect(map.get("frame-ancestors")).toEqual(["'none'"]);
     expect(map.get("base-uri")).toEqual(["'self'"]);
     expect(map.get("object-src")).toEqual(["'none'"]);
-    expect(map.get("form-action")).toEqual(["'self'"]);
+    expect(map.get("form-action")).toEqual(["'self'", "https://github.com"]);
+  });
+
+  it("allows the GitHub App manifest form post in both policies", () => {
+    const headers = buildSecurityHeaders({
+      url: "https://app.example.test/",
+      nonce: "abc123",
+      env,
+    });
+    for (const name of ["Content-Security-Policy", "Content-Security-Policy-Report-Only"]) {
+      expect(directives(headers[name] ?? "").get("form-action")).toEqual([
+        "'self'",
+        "https://github.com",
+      ]);
+    }
   });
 
   it("builds the full policy as report-only with the request nonce and env origins", () => {

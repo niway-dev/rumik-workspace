@@ -13,7 +13,7 @@ export const ENFORCED_CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "object-src 'none'",
-  "form-action 'self'",
+  "form-action 'self' https://github.com",
 ].join("; ");
 
 export type SecurityHeaderEnv = {
@@ -94,12 +94,17 @@ export function fullContentSecurityPolicy({
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "object-src 'none'",
-    "form-action 'self'",
+    "form-action 'self' https://github.com",
   ].join("; ");
 }
 
-function hostNameOf(hostHeader: string): string {
-  return new URL(`http://${hostHeader}`).hostname;
+function hostNameOf(hostHeader: string): string | undefined {
+  if (hostHeader.trim() === "") return undefined;
+  try {
+    return new URL(`http://${hostHeader}`).hostname;
+  } catch {
+    return undefined;
+  }
 }
 
 export function buildSecurityHeaders({
