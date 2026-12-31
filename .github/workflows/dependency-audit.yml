@@ -1,9 +1,6 @@
 name: Dependency audit
 
-# Tier: scheduled (docs/features/ci-and-release.md). Runs every week and on demand to check the
-# JavaScript and Rust lockfiles for known vulnerabilities. A reported vulnerability fails the job,
-# so GitHub notifies the repository owner. This is not a pull request check and is not part of
-# `verify`.
+# Tier: scheduled (docs/features/ci-and-release.md).
 
 on:
   schedule:
@@ -18,9 +15,11 @@ permissions:
   contents: read
 
 jobs:
-  audit:
-    name: Audit dependencies
+  javascript:
+    name: Audit JavaScript dependencies
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -43,6 +42,15 @@ jobs:
 
       - name: Audit JavaScript dependencies
         run: bun audit --audit-level=high
+
+  rust:
+    name: Audit Rust dependencies
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

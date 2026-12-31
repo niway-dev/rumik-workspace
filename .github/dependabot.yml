@@ -22,25 +22,16 @@ updates:
       tanstack:
         patterns:
           - "@tanstack/*"
-        update-types:
-          - minor
-          - patch
       convex:
         patterns:
           - convex
           - "@convex-dev/*"
-        update-types:
-          - minor
-          - patch
       react:
         patterns:
           - react
           - react-dom
           - "@types/react"
           - "@types/react-dom"
-        update-types:
-          - minor
-          - patch
       minor-and-patch:
         patterns:
           - "*"
@@ -59,9 +50,6 @@ updates:
           - "tauri*"
           - "tauri-specta*"
           - "specta*"
-        update-types:
-          - minor
-          - patch
       minor-and-patch:
         patterns:
           - "*"
