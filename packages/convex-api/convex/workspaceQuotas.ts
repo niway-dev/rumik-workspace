@@ -11,6 +11,7 @@ import {
   type QuotaTier,
 } from "./lib/usagePolicy";
 import { requireAdmin, requireMemberActor } from "./model/access";
+import { requireActiveWorkspace } from "./lib/workspaceState";
 
 const tierValidator = v.union(v.literal("normal"), v.literal("soft_cap"), v.literal("hard_cap"));
 const planValidator = v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"));
@@ -37,6 +38,7 @@ export const setWorkspaceQuota = internalMutation({
     if (args.alertThresholds?.some((limit) => !QUOTA_ALERT_THRESHOLDS.includes(limit))) {
       throw appError("VALIDATION", "alertThresholds may only hold 75, 90 and 100");
     }
+    await requireActiveWorkspace(ctx.db, args.workspaceId);
     const existing = await ctx.db
       .query("workspaceQuotas")
       .withIndex("by_ws", (q) => q.eq("workspaceId", args.workspaceId))
@@ -103,6 +105,7 @@ export async function applyWorkspacePlan(
 export const setWorkspacePlan = internalMutation({
   args: { workspaceId: v.string(), plan: planValidator },
   handler: async (ctx, args): Promise<null> => {
+    await requireActiveWorkspace(ctx.db, args.workspaceId);
     await applyWorkspacePlan(ctx, args.workspaceId, args.plan);
     return null;
   },

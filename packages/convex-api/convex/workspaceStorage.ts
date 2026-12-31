@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { STORAGE_PLANS, planLimitBytes, planOf, type StoragePlan } from "./lib/storagePlans";
+import { requireActiveWorkspace } from "./lib/workspaceState";
 
 /** What the operator reads for one workspace: its plan and cap, the counter, and the real rows. */
 export type WorkspaceStorageUsage = {
@@ -76,6 +77,7 @@ export const recount = internalMutation({
     before: { bytes: number; files: number };
     after: { bytes: number; files: number };
   }> => {
+    await requireActiveWorkspace(ctx.db, workspaceId);
     const rows = await ctx.db
       .query("attachments")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))

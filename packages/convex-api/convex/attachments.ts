@@ -32,6 +32,7 @@ import {
 } from "./lib/guard";
 import { rootKindValidator } from "./lib/validators";
 import * as model from "./model/attachments";
+import { findActiveWorkspace } from "./lib/workspaceState";
 
 // An issue upload names the team the issue is (or will be) filed in; a doc upload names none.
 const target = {
@@ -311,7 +312,7 @@ export const fileForServing = internalQuery({
       .query("attachments")
       .withIndex("by_logical_id", (q) => q.eq("id", attachmentId))
       .first();
-    return row === null
+    return row === null || (await findActiveWorkspace(ctx.db, row.workspaceId)) === null
       ? null
       : {
           storageId: row.storageId,

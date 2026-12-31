@@ -10,6 +10,7 @@ import { rateLimit } from "../lib/rateLimits";
 import { requireTrialMemberQuota } from "../lib/trialQuotas";
 import { hashToken, newInviteToken } from "../lib/tokens";
 import { requireAdmin, requireMemberActor, requireOwner } from "./access";
+import { isWorkspaceActive } from "../lib/workspaceState";
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Active (pending and not expired) invitations one workspace may hold at once. */
@@ -246,7 +247,7 @@ export async function previewInvitation(
     .query("members")
     .withIndex("by_logical_id", (q) => q.eq("id", invitation.invitedBy))
     .first();
-  if (workspace === null) return null;
+  if (!isWorkspaceActive(workspace)) return null;
   const teamNames: string[] = [];
   for (const teamId of invitation.teamIds) {
     const team = await loadTeamById(ctx.db, teamId);
@@ -298,7 +299,7 @@ export async function acceptInvitation(
     .query("workspaces")
     .withIndex("by_logical_id", (q) => q.eq("id", invitation.workspaceId))
     .first();
-  if (workspace === null) throw appError("NOT_FOUND", "Workspace not found");
+  if (!isWorkspaceActive(workspace)) throw appError("NOT_FOUND", "Workspace not found");
 
   // A row of this user, or of this email under another sign-in: neither may get a second member row.
   const existing: Doc<"members">[] = [];

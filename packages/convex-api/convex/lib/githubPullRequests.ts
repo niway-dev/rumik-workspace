@@ -18,6 +18,7 @@ import type { DataModel, Doc } from "../_generated/dataModel";
 import { completionFor } from "../model/issues";
 import { ensureDefaultRules } from "./githubDefaultRules";
 import { appendOperationWith } from "./guard";
+import { findActiveWorkspace } from "./workspaceState";
 
 /** Active pull request links per issue. */
 export const MAX_ACTIVE_LINKS_PER_ISSUE = 50;
@@ -317,6 +318,8 @@ export async function applyPullRequestSnapshot(
   const { workspaceId, repoExternalId, pr } = input;
   const result: ApplySnapshotResult = { stale: false, linked: 0, dropped: 0, moved: 0 };
   const now = Date.now();
+  const workspace = await findActiveWorkspace(db, workspaceId);
+  if (workspace === null) return result;
 
   const installation = await db
     .query("githubInstallations")
@@ -371,11 +374,6 @@ export async function applyPullRequestSnapshot(
     }
   }
 
-  const workspace = await db
-    .query("workspaces")
-    .withIndex("by_logical_id", (q) => q.eq("id", workspaceId))
-    .first();
-  if (workspace === null) return result;
   const { references } = extractIssueReferences({
     prefixes: [workspace.issuePrefix, ...workspace.previousPrefixes],
     branch: pr.headRef,

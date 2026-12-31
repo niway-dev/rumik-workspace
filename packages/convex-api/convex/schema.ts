@@ -44,10 +44,19 @@ export default defineSchema({
     branchNameTemplate: v.optional(v.string()),
     /** Optional plain text, at most 500 characters, rendered as text and never as Markdown or HTML. */
     description: v.optional(v.string()),
+    /** Set from a deletion request on: see docs/features/data-export-and-deletion.md. */
+    deletion: v.optional(
+      v.object({
+        requestedAt: v.number(),
+        purgeAfter: v.number(),
+        purgingAt: v.optional(v.number()),
+      }),
+    ),
   })
     .index("by_logical_id", ["id"])
     .index("by_slug", ["slug"])
-    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_purge_after", ["deletion.purgeAfter"]),
 
   issueCounters: defineTable({
     workspaceId: v.string(),

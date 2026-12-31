@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import { appendOperationWith } from "./lib/guard";
 import { toLogicalRow } from "./lib/rootKinds";
+import { findActiveWorkspace } from "./lib/workspaceState";
 
 /**
  * The one-shot move of every `teamMembers` row from `team:<teamId>` to `ws`, so that a team's roster
@@ -32,6 +33,7 @@ export const moveTeamMemberToWs = internalMutation({
       .withIndex("by_logical_id", (q) => q.eq("id", args.rowId))
       .first();
     if (row === null || row.scopeKey === scopeKey.ws()) return "skipped";
+    if ((await findActiveWorkspace(ctx.db, row.workspaceId)) === null) return "skipped";
 
     const fromScope = row.scopeKey as ReturnType<typeof scopeKey.team>;
     const rev = row.rev + 1;

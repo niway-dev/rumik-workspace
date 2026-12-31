@@ -6,6 +6,7 @@ import { RETRY_BACKOFF_MS } from "./lib/githubClient";
 import { deploymentEnv } from "./lib/githubEnv";
 import { applyPullRequestSnapshot as applySnapshot } from "./lib/githubPullRequests";
 import { leaseHeld, PROCESSING_LEASE_MS } from "./lib/githubWebhook";
+import { findActiveWorkspace } from "./lib/workspaceState";
 
 /** One run plus every backoff retry; a run that dies on the last one has nothing left to try. */
 const MAX_EVENT_ATTEMPTS = RETRY_BACKOFF_MS.length + 1;
@@ -246,7 +247,8 @@ export const getOAuthStateForCallback = internalQuery({
       !kinds.includes(row.kind) ||
       row.callbackCompletedAt !== undefined ||
       row.consumedAt !== undefined ||
-      row.expiresAt <= Date.now()
+      row.expiresAt <= Date.now() ||
+      (await findActiveWorkspace(ctx.db, row.workspaceId)) === null
     ) {
       return null;
     }
@@ -282,7 +284,8 @@ export const completeOAuthCallback = internalMutation({
       !kinds.includes(row.kind) ||
       row.callbackCompletedAt !== undefined ||
       row.consumedAt !== undefined ||
-      row.expiresAt <= now
+      row.expiresAt <= now ||
+      (await findActiveWorkspace(ctx.db, row.workspaceId)) === null
     ) {
       return false;
     }
@@ -323,6 +326,7 @@ export const getInstallationForSync = internalQuery({
       .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
       .first();
     if (row === null || row.status === "removed" || row.status === "suspended") return null;
+    if ((await findActiveWorkspace(ctx.db, row.workspaceId)) === null) return null;
     return { installationId: row.installationId, workspaceId: row.workspaceId };
   },
 });
@@ -352,6 +356,9 @@ export const replaceInstallationRepos = internalMutation({
       .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
       .first();
     if (installation === null || installation.status === "removed") return { count: 0 };
+    if ((await findActiveWorkspace(ctx.db, installation.workspaceId)) === null) {
+      return { count: 0 };
+    }
     const now = Date.now();
     const existing = await ctx.db
       .query("installationRepos")
@@ -401,6 +408,7 @@ export const markInstallationDegraded = internalMutation({
       .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
       .first();
     if (row === null || row.status === "removed" || row.status === "suspended") return;
+    if ((await findActiveWorkspace(ctx.db, row.workspaceId)) === null) return;
     await ctx.db.patch(row._id, {
       status: "degraded",
       statusMessage: message.slice(0, 200),
@@ -425,6 +433,7 @@ export const getEventInstallation = internalQuery({
         .collect()
     ).find((installation) => installation.status !== "removed");
     if (row === undefined) return null;
+    if ((await findActiveWorkspace(ctx.db, row.workspaceId)) === null) return null;
     return {
       installationLogicalId: row.id,
       workspaceId: row.workspaceId,
@@ -495,6 +504,7 @@ export const applyInstallationState = internalMutation({
         .collect()
     ).find((installation) => installation.status !== "removed");
     if (row === undefined) return null;
+    if ((await findActiveWorkspace(ctx.db, row.workspaceId)) === null) return null;
     const now = Date.now();
     if (state === "removed") {
       await ctx.db.patch(row._id, {
@@ -780,6 +790,9 @@ export const listOpenPullRequestTargets = internalQuery({
     limit: v.number(),
   },
   handler: async (ctx, { workspaceId, installationLogicalId, state, cursor, limit }) => {
+    if ((await findActiveWorkspace(ctx.db, workspaceId)) === null) {
+      return { targets: [], next: null };
+    }
     const page = await ctx.db
       .query("pullRequestLinks")
       .withIndex("by_ws_state", (q) => q.eq("workspaceId", workspaceId).eq("state", state))

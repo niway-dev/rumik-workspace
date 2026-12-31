@@ -10,6 +10,7 @@ import {
   type ImportItem,
   type ItemResult,
 } from "./model/linearImport";
+import { isWorkspaceActive, requireActiveWorkspace } from "./lib/workspaceState";
 
 /**
  * The server half of the one-shot Linear importer (`packages/linear-importer`). Internal only: it
@@ -83,7 +84,7 @@ export const describeTarget = internalQuery({
       .query("workspaces")
       .withIndex("by_slug", (q) => q.eq("slug", workspaceSlug))
       .first();
-    if (workspace === null)
+    if (!isWorkspaceActive(workspace))
       throw appError("NOT_FOUND", `No workspace with slug "${workspaceSlug}"`);
     const workspaceId = workspace.id;
 
@@ -163,6 +164,7 @@ export const describeTarget = internalQuery({
 export const mappedIds = internalQuery({
   args: { workspaceId: v.string(), kind: v.string(), linearIds: v.array(v.string()) },
   handler: async (ctx, { workspaceId, kind, linearIds }) => {
+    await requireActiveWorkspace(ctx.db, workspaceId);
     const mapped: string[] = [];
     for (const linearId of linearIds) {
       const row = await ctx.db
@@ -180,8 +182,10 @@ export const mappedIds = internalQuery({
 /** One item in its own transaction: a failure rolls back that item only (see `importBatch`). */
 export const importOne = internalMutation({
   args: { workspaceId: v.string(), actingMemberId: v.string(), item: itemValidator },
-  handler: async (ctx, { workspaceId, actingMemberId, item }): Promise<ItemResult> =>
-    await importItem(ctx, workspaceId, actingMemberId, item as ImportItem),
+  handler: async (ctx, { workspaceId, actingMemberId, item }): Promise<ItemResult> => {
+    await requireActiveWorkspace(ctx.db, workspaceId);
+    return await importItem(ctx, workspaceId, actingMemberId, item as ImportItem);
+  },
 });
 
 /**
@@ -196,6 +200,7 @@ export const importBatch = internalMutation({
     items: v.array(itemValidator),
   },
   handler: async (ctx, { workspaceId, actingMemberId, items }): Promise<ItemResult[]> => {
+    await requireActiveWorkspace(ctx.db, workspaceId);
     const results: ItemResult[] = [];
     for (const item of items) {
       try {

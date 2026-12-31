@@ -8,6 +8,7 @@ import { internalQuery, query } from "./_generated/server";
 import { emailProviderSends } from "./lib/email";
 import { guardedMutation, guardedQuery, identityMutation } from "./lib/guard";
 import * as model from "./model/invitations";
+import { findActiveWorkspace } from "./lib/workspaceState";
 
 export const createInvitation = guardedMutation({
   args: {
@@ -62,7 +63,8 @@ export const isInvitationDeliverable = internalQuery({
       row !== null &&
       row.acceptedAt === undefined &&
       row.revokedAt === undefined &&
-      row.expiresAt > Date.now()
+      row.expiresAt > Date.now() &&
+      (await findActiveWorkspace(ctx.db, row.workspaceId)) !== null
     );
   },
 });

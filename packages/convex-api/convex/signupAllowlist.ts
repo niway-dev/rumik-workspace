@@ -11,6 +11,7 @@ import {
   normalizeAllowlistEmail,
 } from "./lib/signupGate";
 import { effectiveWorkspaceTrialLimits, type TrialLimits } from "./lib/trialQuotas";
+import { findActiveWorkspace, isWorkspaceActive } from "./lib/workspaceState";
 
 /** Most emails one `approveEmails` call accepts. */
 export const MAX_APPROVE_BATCH = 100;
@@ -70,10 +71,15 @@ export const checkAndConsumeForSignup = internalMutation({
       .query("invitations")
       .withIndex("by_email", (q) => q.eq("email", email))
       .collect();
-    const live = invitations.some(
-      (row) => row.acceptedAt === undefined && row.revokedAt === undefined && row.expiresAt >= now,
-    );
-    return live ? { allowed: true, reason: "invitation" } : { allowed: false };
+    for (const row of invitations) {
+      if (row.acceptedAt !== undefined || row.revokedAt !== undefined || row.expiresAt < now) {
+        continue;
+      }
+      if ((await findActiveWorkspace(ctx.db, row.workspaceId)) !== null) {
+        return { allowed: true, reason: "invitation" };
+      }
+    }
+    return { allowed: false };
   },
 });
 
@@ -296,7 +302,7 @@ async function allowlistStatus(
           .query("workspaces")
           .withIndex("by_logical_id", (q) => q.eq("id", member.workspaceId))
           .first();
-        if (workspace === null) continue;
+        if (!isWorkspaceActive(workspace)) continue;
         const active = await db
           .query("members")
           .withIndex("by_ws_status", (q) =>
