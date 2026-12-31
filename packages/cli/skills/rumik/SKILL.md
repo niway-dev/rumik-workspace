@@ -1,6 +1,6 @@
 ---
 name: rumik
-description: Work with a Rumik workspace from the shell through the rumik CLI. Use when asked to read, start, update or comment on Rumik issues, create or edit Rumik docs (the docs bank), link a spec doc to an issue, import Linear issues, or when a task mentions rumik, rmk_ keys, issue keys like CORE-11 or doc keys like DOC-3.
+description: Work with a Rumik workspace from the shell through the rumik CLI. Use when asked to read, start, update or comment on Rumik issues, create or edit Rumik docs (the docs bank), link a spec doc to an issue, import Linear issues, or when the repository has a rumik.json, or a task mentions rumik, rmk_ keys, issue keys like CORE-11 or doc keys like DOC-3.
 ---
 
 # rumik
@@ -22,30 +22,43 @@ If `doctor` fails on credentials, the person needs a key: Settings, then Agents,
 or set both `RUMIK_URL` and `RUMIK_API_KEY` (a single leftover variable is an error; pass
 `--profile <name>` to ignore the environment and use a stored profile). Never print, log or commit a key.
 
+**Which team?** When the repository has a `rumik.json`, it names the workspace, the team, the default
+project and the queue: omit `--team`. Without it, and when the person says which team the
+repository belongs to, run `rumik link --team CORE --queue "Ready for Agent work"` once and
+commit the file (it holds no secret). The examples below show `--team CORE` for a repository
+without a link. `docs publish`, `workflow apply` and `import linear` always need `--team`.
+
 A wrong name is not a dead end: `--team`, `--status`, `--labels` and `--project` errors list
 the valid values, so read the error and retry with one of them.
 
 ## 2. Work on an issue
 
 The loop with a person: agree the plan in chat, move the issue to the queue status with
-`rumik issues update CORE-11 --status "Ready for Agent work"`, then take the next one:
+`rumik issues update CORE-11 --status "Ready for Agent work"`, then take the next one. In a
+repository with a `rumik.json`, the whole loop is two commands:
 
 ```bash
-rumik issues next --team CORE --status "Ready for Agent work" --start  # claims the next unleased issue, saves its snapshot, prints it
-rumik leases renew CORE-11              # before the lease ends
-rumik issues diff CORE-11               # what people changed since you started: run it before writing back
-rumik issues history CORE-11            # who did what, newest first
-rumik issues update CORE-11 --status "In Review" --body-file description.md
-rumik comments add CORE-11 --body "Done in the linked PR."
-rumik leases release CORE-11
+rumik issues next --start                # claims the next unleased issue, saves its snapshot, prints it
+rumik issues finish CORE-11 --status "In Review" --comment "Done in the linked PR."
+```
+
+While you work, only when needed:
+
+```bash
+rumik leases renew CORE-11               # before the lease ends
+rumik issues diff CORE-11                # what people changed since you started
+rumik issues history CORE-11             # who did what, newest first
+rumik issues update CORE-11 --body-file description.md
+rumik comments add CORE-11 --body "Blocked: which provider?"
+rumik leases release CORE-11             # give it back without finishing
 ```
 
 - `issues next` orders the queue status by priority, then sort order, and skips leased issues.
   `--start` claims the first one; `rumik issues start <KEY>` claims a named issue instead.
   Both print the description and all comments; `issues get <KEY> --comments` only reads.
-- Run `issues diff` before every write back. A write against a stale description is refused
-  with exit 4 (conflict); read the new text, merge by hand, retry. Never use `--force` unless the
-  person asked for it.
+- `issues finish` checks first: when people changed the issue since you started it writes nothing and
+  exits 4 (conflict). Run `rumik issues diff <KEY> --accept`, act on what you read, then finish again.
+  Never use `--force` unless the person asked for it.
 - `rumik issues create --team CORE --title T --body-file d.md --comments-file c.json` creates an
   issue with its description and all its comments in one command (`c.json` is a JSON array of strings).
 

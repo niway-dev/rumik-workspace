@@ -4,7 +4,9 @@ import { authCommands } from "./commands/auth";
 import { checkoutCommands } from "./commands/checkout";
 import { docCommands } from "./commands/docs";
 import { importCommands } from "./commands/import";
+import { finishCommands } from "./commands/finish";
 import { issueCommands } from "./commands/issues";
+import { linkCommands } from "./commands/link";
 import { orientationCommands } from "./commands/orientation";
 import { skillCommands } from "./commands/skill";
 import { workflowCommands } from "./commands/workflow";
@@ -20,8 +22,10 @@ import { missingFlag } from "./suggest";
 /** Every command, in the order the help lists them. */
 export const COMMANDS: Command[] = [
   ...authCommands,
+  ...linkCommands,
   ...orientationCommands,
   ...issueCommands,
+  ...finishCommands,
   ...workCommands,
   ...docCommands,
   ...checkoutCommands,

@@ -30,7 +30,8 @@ import {
   type Snapshot,
   type TrackedField,
 } from "../session";
-import { STATUS_CATEGORIES, missingFlag, requireTeam } from "../suggest";
+import { resolveTeam } from "../link";
+import { STATUS_CATEGORIES, missingFlag } from "../suggest";
 import {
   FIELD_TITLES,
   describeValue,
@@ -68,13 +69,13 @@ const list: Command = {
   path: ["issues", "list"],
   summary: "List a team's issues in sort-key order.",
   usage:
-    "issues list --team <KEY> [--status <name> | --status-category <c>] [--text <t>] [--limit N] [--cursor c | --all] [--json]",
+    "issues list [--team <KEY>] [--status <name> | --status-category <c>] [--text <t>] [--limit N] [--cursor c | --all] [--json]",
   example: "rumik issues list --team CORE --status-category started",
   options: {
     team: {
       type: "string",
       placeholder: "KEY",
-      description: "Team key (required); the error lists the valid ones.",
+      description: "Team key (default: the linked team); the error lists the valid ones.",
     },
     status: {
       type: "string",
@@ -101,7 +102,7 @@ const list: Command = {
   },
   positionals: [],
   async run(ctx) {
-    const team = await requireTeam(ctx, "rumik issues list --team CORE");
+    const { team } = await resolveTeam(ctx, "rumik issues list --team CORE");
     const category = ctx.opts.oneOf("status-category", STATUS_CATEGORIES) as
       | StatusCategory
       | undefined;
@@ -307,11 +308,15 @@ const create: Command = {
   path: ["issues", "create"],
   summary: "Create an issue (a private draft when the key lacks the publish scope).",
   usage:
-    "issues create --team <KEY> --title <t> [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3] [--body-file f.md | --body t] [--comments-file c.json] [--json]",
+    "issues create [--team <KEY>] --title <t> [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3] [--body-file f.md | --body t] [--comments-file c.json] [--json]",
   example:
     'rumik issues create --team CORE --title "Fix login" --priority high --labels bug --body-file plan.md',
   options: {
-    team: { type: "string", placeholder: "KEY", description: "Team key (required)." },
+    team: {
+      type: "string",
+      placeholder: "KEY",
+      description: "Team key (default: the linked team).",
+    },
     title: { type: "string", placeholder: "text", description: "Issue title (required)." },
     status: {
       type: "string",
@@ -324,7 +329,11 @@ const create: Command = {
       description: `${PRIORITY_NAMES.join(", ")} or 0 to 4.`,
     },
     labels: { type: "string", placeholder: "a,b", description: "Comma-separated label names." },
-    project: { type: "string", placeholder: "name", description: "A project of the team." },
+    project: {
+      type: "string",
+      placeholder: "name",
+      description: 'A project of the team (default: the linked one; "" for none).',
+    },
     spec: { type: "string", placeholder: "DOC-3", description: "Link a spec document." },
     body: { type: "string", placeholder: "markdown", description: "Description as Markdown." },
     "body-file": {
@@ -340,7 +349,10 @@ const create: Command = {
   },
   positionals: [],
   async run(ctx) {
-    const team = await requireTeam(ctx, 'rumik issues create --team CORE --title "Fix login"');
+    const { team, link } = await resolveTeam(
+      ctx,
+      'rumik issues create --team CORE --title "Fix login"',
+    );
     const title = ctx.opts.str("title");
     if (title === undefined || title.trim() === "") {
       throw usageError(
@@ -358,7 +370,7 @@ const create: Command = {
     const client = ctx.client();
     const status = ctx.opts.str("status");
     const labels = ctx.opts.csv("labels");
-    const project = ctx.opts.str("project");
+    const project = ctx.opts.str("project") ?? link?.project;
     const spec = ctx.opts.str("spec");
     const result = await client.issues.create({
       teamKey: team,
@@ -366,7 +378,7 @@ const create: Command = {
       ...(status === undefined ? {} : { status }),
       ...(priority === undefined ? {} : { priority }),
       ...(labels === undefined ? {} : { labels }),
-      ...(project === undefined ? {} : { project }),
+      ...(project === undefined || project.trim() === "" ? {} : { project }),
       ...(spec === undefined ? {} : { specDocKey: spec }),
       ...(description === undefined ? {} : { description }),
     });
@@ -415,6 +427,41 @@ const create: Command = {
     );
   },
 };
+
+/** Moves the snapshot past this CLI's own write; a failure is a note, because the write is done. */
+export async function rebaseSnapshot(
+  ctx: Ctx,
+  snapshot: Snapshot,
+  write: {
+    rev: number;
+    bodyRev?: number | undefined;
+    descriptionMd: string | undefined;
+    patched: TrackedField[];
+  },
+): Promise<void> {
+  const { key } = snapshot;
+  try {
+    const fresh = await ctx.client().issues.get(key);
+    writeSnapshot(
+      ctx.rt,
+      rebaseAfterWrite(snapshot, {
+        rev: write.rev,
+        bodyRev: write.bodyRev,
+        ...(write.descriptionMd === undefined
+          ? {}
+          : { descriptionMd: fresh.descriptionMarkdown ?? write.descriptionMd }),
+        patched: write.patched,
+        issue: fresh.issue,
+        now: ctx.rt.now(),
+      }),
+    );
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, "");
+    ctx.note(
+      `Updated ${key} at rev ${write.rev}, but refreshing its snapshot failed: ${reason}. Run \`rumik issues diff ${key} --accept\` to complete it.`,
+    );
+  }
+}
 
 // ---- update ---------------------------------------------------------------------------------
 
@@ -530,37 +577,14 @@ const update: Command = {
     });
 
     if (snapshot !== null) {
-      try {
-        const fresh = await client.issues.get(key);
-        const patched: TrackedField[] = [];
-        if (title !== undefined) patched.push("title");
-        if (status !== undefined) patched.push("statusId");
-        if (priority !== undefined) patched.push("priority");
-        if (labels !== undefined) patched.push("labelIds");
-        if (project !== undefined) patched.push("projectId");
-        if (spec !== undefined || clearSpec) patched.push("specDocId");
-        writeSnapshot(
-          ctx.rt,
-          rebaseAfterWrite(snapshot, {
-            rev: result.rev,
-            bodyRev: result.bodyRev,
-            ...(description === undefined
-              ? {}
-              : { descriptionMd: fresh.descriptionMarkdown ?? description }),
-            patched,
-            issue: fresh.issue,
-            now: ctx.rt.now(),
-          }),
-        );
-      } catch (error) {
-        const reason = (error instanceof Error ? error.message : String(error)).replace(
-          /[.\s]+$/,
-          "",
-        );
-        ctx.note(
-          `Updated ${key} at rev ${result.rev}, but refreshing its snapshot failed: ${reason}. Run \`rumik issues diff ${key} --accept\` to complete it.`,
-        );
-      }
+      const patched: TrackedField[] = [];
+      if (title !== undefined) patched.push("title");
+      if (status !== undefined) patched.push("statusId");
+      if (priority !== undefined) patched.push("priority");
+      if (labels !== undefined) patched.push("labelIds");
+      if (project !== undefined) patched.push("projectId");
+      if (spec !== undefined || clearSpec) patched.push("specDocId");
+      await rebaseSnapshot(ctx, snapshot, { ...result, patched, descriptionMd: description });
     }
     ctx.print(
       {
@@ -774,18 +798,19 @@ const next: Command = {
   path: ["issues", "next"],
   summary:
     "Show the next unleased issue in a status queue; --start claims it and prints its comments too.",
-  usage: "issues next --team <KEY> --status <name> [--start] [--ttl 15] [--run-url <url>] [--json]",
+  usage:
+    "issues next [--team <KEY>] [--status <name>] [--start] [--ttl 15] [--run-url <url>] [--json]",
   example: 'rumik issues next --team CORE --status "Ready for Agent work" --start',
   options: {
     team: {
       type: "string",
       placeholder: "KEY",
-      description: "Team key (required); the error lists the valid ones.",
+      description: "Team key (default: the linked team); the error lists the valid ones.",
     },
     status: {
       type: "string",
       placeholder: "name",
-      description: "The queue status of the team; the error lists them.",
+      description: "The queue status (default: the linked queue); the error lists them.",
     },
     start: { type: "boolean", description: "Claim the lease and start the issue." },
     ttl: {
@@ -802,8 +827,8 @@ const next: Command = {
   positionals: [],
   async run(ctx) {
     const example = 'rumik issues next --team CORE --status "Ready for Agent work" --start';
-    const teamInput = await requireTeam(ctx, example);
-    const statusInput = ctx.opts.str("status");
+    const { team: teamInput, link } = await resolveTeam(ctx, example);
+    const statusInput = ctx.opts.str("status") ?? link?.queue;
     if (statusInput === undefined || statusInput.trim() === "") {
       throw await missingFlag(ctx, "status", example);
     }

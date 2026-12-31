@@ -3,6 +3,7 @@ import type { Command, Ctx } from "../ctx";
 import { usageError } from "../errors";
 import { readMarkdownFile } from "../files";
 import { table, truncate } from "../format";
+import { resolveTeam } from "../link";
 import { requireTeam } from "../suggest";
 
 const docKeyArg = (ctx: Ctx) => ctx.client().docKey(ctx.args[0] ?? "");
@@ -91,11 +92,15 @@ const create: Command = {
   summary:
     "Create a document (a private draft when the key lacks publish); optionally make it an issue's spec.",
   usage:
-    "docs create --team <KEY> --title <t> [--file f.md] [--tags a,b] [--spec-for CORE-11] [--json]",
+    "docs create [--team <KEY>] --title <t> [--file f.md] [--tags a,b] [--spec-for CORE-11] [--json]",
   example:
     'rumik docs create --team CORE --title "Login design" --file design.md --spec-for CORE-11',
   options: {
-    team: { type: "string", placeholder: "KEY", description: "Team key (required)." },
+    team: {
+      type: "string",
+      placeholder: "KEY",
+      description: "Team key (default: the linked team).",
+    },
     title: {
       type: "string",
       placeholder: "text",
@@ -115,7 +120,7 @@ const create: Command = {
   },
   positionals: [],
   async run(ctx) {
-    const team = await requireTeam(ctx, 'rumik docs create --team CORE --title "Login design"');
+    const { team } = await resolveTeam(ctx, 'rumik docs create --team CORE --title "Login design"');
     const file = ctx.opts.str("file");
     const parsed = file === undefined ? undefined : await readMarkdownFile(ctx, file, "file");
     const title = (ctx.opts.str("title") ?? parsed?.title)?.trim();

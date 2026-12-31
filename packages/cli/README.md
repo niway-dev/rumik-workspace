@@ -54,6 +54,18 @@ Teach your coding agent the CLI (Claude Code, Codex, Cursor, or `.agents/skills`
 rumik skill install
 ```
 
+### Link a repository to a team
+
+```bash
+rumik link --team CORE --queue "Ready for Agent work"   # writes rumik.json at the Git root
+```
+
+Commit `rumik.json`: it names the workspace and the team and holds no secret. In that repository
+`issues list`, `issues create`, `issues next`, `docs create` and `workflow show` then need no `--team`,
+and `rumik issues next --start` takes the next issue of the queue. A key of another workspace is
+refused before anything is sent. `docs publish`, `workflow apply` and `import linear` still ask for
+`--team`.
+
 ## Common workflows
 
 ### Issues and sessions
@@ -64,9 +76,8 @@ rumik issues start CORE-11              # claims lease, saves .rumik/sessions/CO
 rumik issues get CORE-11 --comments     # the same content without claiming it
 rumik issues diff CORE-11               # shows teammate edits since you started
 rumik issues history CORE-11            # chronological activity log
-rumik issues update CORE-11 --status "In Review" --body-file description.md
-rumik comments add CORE-11 --body "Implemented in the linked PR."
-rumik leases release CORE-11
+rumik issues finish CORE-11 --status "In Review" --comment "Implemented in the linked PR."
+                                        # updates, comments, releases the lease; exit 4 if people changed it
 ```
 
 ### Online docs and Git-style docs checkout

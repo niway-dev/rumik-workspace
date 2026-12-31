@@ -3,7 +3,8 @@ import type { Command } from "../ctx";
 import { resolveCredentials } from "../config";
 import { fmtTime } from "../format";
 import { GUIDE } from "../guide";
-import { normalizeError } from "../errors";
+import { normalizeError, usageError } from "../errors";
+import { assertSameWorkspace, findLink, type FoundLink } from "../link";
 
 const KEY_SHAPE = /^rmk_[A-Za-z0-9_-]{43}$/;
 
@@ -112,6 +113,13 @@ const doctor: Command = {
       checks.push({ name, status: "fail", detail: detail ?? normalizeError(error).message });
     };
 
+    let link: FoundLink | null = null;
+    try {
+      link = findLink(ctx.rt);
+    } catch (error) {
+      fail("link", error);
+    }
+
     let creds: ReturnType<typeof resolveCredentials> | undefined;
     try {
       creds = ctx.creds();
@@ -213,6 +221,20 @@ const doctor: Command = {
             });
           } catch (error) {
             fail("context", error);
+          }
+        }
+        if (link !== null) {
+          try {
+            const { team } = link.link;
+            assertSameWorkspace(link, who);
+            if (!who.teams.some((row) => row.key.toUpperCase() === team.toUpperCase())) {
+              throw usageError(
+                `${link.path} links team ${team}, which this key does not cover (${who.teams.map((row) => row.key).join(", ") || "none"}). Add it in Settings > Agents, or run \`rumik link --team <KEY>\`.`,
+              );
+            }
+            checks.push({ name: "link", status: "ok", detail: `team ${team} (${link.path})` });
+          } catch (error) {
+            fail("link", error);
           }
         }
       }
