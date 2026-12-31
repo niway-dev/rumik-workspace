@@ -18,7 +18,7 @@ const INSTALLATION = "1001";
 
 type FakeReview = {
   id: number;
-  user: { id: number; login: string } | null;
+  user: { id: number; login: string; type?: string } | null;
   state: string;
   submitted_at: string;
 };
@@ -757,6 +757,24 @@ describe("AC11: the default rules move an issue forward and never back", () => {
     );
     await process(h, 7, "pull_request", "closed");
     expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+  });
+
+  it("leaves the issue in progress when only bots comment or are asked to review", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const title = `${a.key} work`;
+    const submitted_at = new Date(Date.now()).toISOString();
+    const bot = { id: 41, login: "ci[bot]", type: "Bot" };
+    world.reviews.set(7, [{ id: 1, user: bot, state: "COMMENTED", submitted_at }]);
+    putPr(makePr(7, { title, requested_reviewers: [bot] }));
+    await process(h, 7, "pull_request_review", "submitted");
+    expect((await activeLinks(h))[0]?.reviewState).toBe("none");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+
+    const person = { id: 77, login: "rev", type: "User" };
+    world.reviews.get(7)?.push({ id: 2, user: person, state: "COMMENTED", submitted_at });
+    await process(h, 7, "pull_request_review", "submitted");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Review"));
   });
 
   it("never moves an issue back: a closed unmerged pull request and a later draft change nothing", async () => {
