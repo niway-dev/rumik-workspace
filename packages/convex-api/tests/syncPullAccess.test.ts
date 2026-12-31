@@ -130,7 +130,7 @@ const exitOf = (op: FeedOp) => ({
   fromScopeKey: op.scopeKey,
   entityKind: op.rootKind,
   entityId: op.rootId,
-  patch: {},
+  patch: expect.toSatisfy((patch: object) => Object.keys(patch).length === 0),
 });
 
 describe("syncPull follows current access", () => {
