@@ -222,8 +222,9 @@ describe("static asset headers", () => {
     expect(text).toContain("/assets/*");
     expect(text).toContain("Cache-Control: public, max-age=31536000, immutable");
     expect(text).toContain("Strict-Transport-Security: max-age=31536000");
+    const lines = text.split("\n").map((line) => line.trim());
     for (const [name, value] of Object.entries(STATIC_SECURITY_HEADERS)) {
-      expect(text).toMatch(new RegExp(`^\\s*${name}: ${value.replace(/[()]/g, "\\$&")}$`, "m"));
+      expect(lines).toContain(`${name}: ${value}`);
     }
   });
 });
