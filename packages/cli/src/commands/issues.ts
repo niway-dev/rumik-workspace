@@ -773,7 +773,6 @@ const next: Command = {
       const names = await loadNames(client);
       for (const candidate of queue) {
         const read = await client.issues.get(candidate.key);
-        // The issue can leave the queue between the list and this read.
         if (read.lease !== null || read.issue.statusId !== status.id) continue;
         if (read.issue.archivedAt !== undefined) continue;
         ctx.print(
