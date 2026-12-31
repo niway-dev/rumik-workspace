@@ -40,6 +40,14 @@ const styles = stylex.create({
     transform: "translateX(-50%)",
     zIndex: layers.toast,
   },
+  // Desktop draws the replay under the title-bar strip: fill that box and keep the pill inside it.
+  contained: {
+    height: "100%",
+    position: "relative",
+  },
+  pillContained: {
+    position: "absolute",
+  },
   pillText: {
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -118,7 +126,11 @@ export function OnboardingReplay({
   };
 
   return (
-    <div onClickCapture={stopLink} onAuxClickCapture={stopLink}>
+    <div
+      onClickCapture={stopLink}
+      onAuxClickCapture={stopLink}
+      {...stylex.props(app === "desktop" && styles.contained)}
+    >
       <OnboardingFlowView
         app={app}
         sessionName={sessionName}
@@ -134,7 +146,7 @@ export function OnboardingReplay({
         onNavigateStep={publishTeams}
         onComplete={exit}
       />
-      <div {...stylex.props(styles.pill)}>
+      <div {...stylex.props(styles.pill, app === "desktop" && styles.pillContained)}>
         <span {...stylex.props(styles.pillText)}>Onboarding replay · nothing is saved</span>
         <Button type="button" variant="ghost" size="xs" onClick={exit}>
           Exit

@@ -67,7 +67,7 @@ export default function OnboardingReplayOverlay({
         <div role="alert" {...stylex.props(toast.notice)}>
           <span>{notice}</span>
           <Button type="button" variant="ghost" size="xs" onClick={() => setNotice(null)}>
-            Dismiss
+            {t("dismiss")}
           </Button>
         </div>
       )}

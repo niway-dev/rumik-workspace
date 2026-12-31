@@ -1545,7 +1545,8 @@
       "onboardingGroup": "Onboarding",
       "replayLabel": "Repetir onboarding",
       "replayHint": "Recorre de nuevo el flujo inicial desde Bienvenida. No se crea ni se guarda nada.",
-      "replayButton": "Repetir onboarding"
+      "replayButton": "Repetir onboarding",
+      "dismiss": "Descartar"
     }
   },
   "membersSettings": {

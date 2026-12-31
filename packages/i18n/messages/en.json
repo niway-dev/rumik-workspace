@@ -1545,7 +1545,8 @@
       "onboardingGroup": "Onboarding",
       "replayLabel": "Replay onboarding",
       "replayHint": "Walk through the first-run flow from Welcome. Nothing is created or saved.",
-      "replayButton": "Replay onboarding"
+      "replayButton": "Replay onboarding",
+      "dismiss": "Dismiss"
     }
   },
   "membersSettings": {

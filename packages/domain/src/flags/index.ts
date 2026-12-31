@@ -9,8 +9,6 @@ export type FeatureFlagDefinition = { id: string; label: string; description: st
 
 const DECLARED = [] as const satisfies readonly FeatureFlagDefinition[];
 
-/** The ids product code may pass to `useFeatureFlag`. Never while the list is empty. */
 export type FeatureFlagId = (typeof DECLARED)[number]["id"];
 
-/** Every flag, in the order the Developer settings page lists them. */
 export const FEATURE_FLAGS: readonly FeatureFlagDefinition[] = DECLARED;
