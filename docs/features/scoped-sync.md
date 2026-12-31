@@ -1,13 +1,14 @@
 ---
 title: Scoped sync
 description: The scoped feed - the server functions (heads, pull, bootstrap, fetchRoot, the issue move), the client sync engine that follows them, the web screens that read and write through it, and the bodies and comments that ride it as pointers
-lastVerified: 2026-12-23
+lastVerified: 2026-12-31
 paths:
   - packages/convex-api/convex/sync.ts
   - packages/convex-api/convex/model/sync.ts
   - packages/convex-api/convex/lib/rootKinds.ts
   - packages/convex-api/convex/lib/guard.ts
   - packages/convex-api/convex/lib/policy.ts
+  - packages/convex-api/convex/lib/feedAccess.ts
   - packages/convex-api/convex/model/children.ts
   - packages/convex-api/convex/bodies.ts
   - packages/convex-api/convex/comments.ts
@@ -56,6 +57,16 @@ Every write appends an operation to the log of one scope (`ws`, `user:<memberId>
 
 - **`syncHeads`** returns the caller's warm scopes with each scope's current `seq`. Warm means `ws`, the caller's own `user:<memberId>` and `team:<id>` for the teams the caller belongs to. An admin reads every team but is warm only in the teams they joined.
 - **`syncPull`** takes the client's access version and a cursor per scope. If the access version is stale, or a cursor names a scope that is not warm, the answer is `reconcile` and no operation is returned. Otherwise it answers `ok` with at most 200 operations per scope and about 4 MiB of operations over all scopes (`MAX_PULL_BYTES`; scopes the budget did not reach come back empty with `hasMore` read from their sequence), a `hasMore` flag per scope and `needsBootstrap` for warm scopes the client has no cursor for. A cursor ahead of the scope counts as current.
+- **The feed follows current access.** `syncPull` decides at read time what it gives of each stored operation (`lib/feedAccess.ts`). An operation the reader may no longer see keeps its place (`seq`, `operationId`, `scopeKey`, `rootKind`, `rootId`, `rootRev`, `actor`, `createdAt`) and is delivered as an `exit` of its root with `patch: {}`, which clients already apply: a row at a higher `rev` stays. It is never dropped, because a client moves its cursor only by the `seq` of what it receives. The cases:
+
+  | Root                   | Delivered as an `exit`                                                                                                                                          |
+  | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `issue`, `doc`, `view` | every operation older than the root's latest `exit` from the same scope (a move to another scope, or a purge)                                                   |
+  | `docGrant`             | while the grant is revoked, every operation older than its final `archive`, which is delivered as written; a grant that is active again is delivered as written |
+  | `notification`         | every operation while the policy does not let the recipient read the row                                                                                        |
+
+  `pointer` operations carry no text and are delivered as written. After A to B to A, a reader of A receives the earlier history as exits and then the later `enter`, which carries the whole row. A call looks up each distinct root once and at most 500 distinct roots (`MAX_PULL_ROOTS`); at that limit the page ends with `hasMore: true`, as at the byte budget. The other readers of `operations` (issue history, agent reads, replay checks) check access on the item first and read the stored text.
+
 - **`bootstrapScope`** pages the rows of one warm scope table by table (`BOOTSTRAP_TABLES[kind]`), 200 rows per page (8 for `changesetOps`, whose rows can be near 1 MiB), through the `by_ws_scope` index. Every page returns `startSeq`, the scope's `seq` when that page was read; the client keeps the first page's. `next` is null only after the last table. A scope that is not warm answers `ACCESS_LOST`; a bad `tableIndex` or cursor answers `VALIDATION`.
 - **`fetchRoot`** answers `gone` when the row no longer exists in a scope the caller reads, or `ok` with the row and the scope's `asOfSeq`.
 - **Documents on the feed (Layer 7.1).** `docFolder`, `doc` and `docGrant` are root kinds. `ws` carries folders and docs; a team scope also carries its docs, folders and the `docGrant` shells of docs shared with that team; `user:` carries a member's draft folders and docs. A doc's body, revisions and links are not on the feed (bodies are read online, as for issues). `publishDoc` and a scope `moveDoc` write `exit` and `enter` operations like `moveIssue`; a revoked grant arrives as an `archive` of a scrubbed row. The client's `ENTITY_TABLES` gains the three kinds; the replica stores them as ordinary `rows`, and Layer 7.2 adds replica v2 (`replica-v2.sql`): the FTS5 index `doc_search` (title only, prefix match) with `doc_search_ids`, read through `ILocalStore.searchDocs` on every store. A v1 replica migrates in place on open (web and desktop both read `PRAGMA user_version`); `withBodyDrop` also drops a stale `docs` row's body. The UI is in [docs-bank](docs-bank.md#docs-workspace-ui-layer-72).
@@ -123,6 +134,7 @@ Gotchas: `toRules(policy, rawDb)` now takes the raw database because the `child`
 
 - **Reconcile is answered before any operation**: a stale access version or a non-warm cursor returns `reconcile` and nothing else, and `ACCESS_LOST` never names the scope it hides. _Rejected:_ returning the allowed scopes' operations next to a reconcile flag (a client could apply ops it should have dropped). _Reopen when:_ reconcile becomes a measurable cost for large workspaces.
 - **The client keeps the first page's `startSeq` and skips operations by `rootRev`**: a bootstrap spans several queries, so rows can change between pages; replaying the log from `startSeq` and skipping any operation whose `rootRev` the row already has converges without a snapshot. _Rejected:_ one read of the whole scope (exceeds the read limit). _Reopen when:_ a scope is small enough to read in one query.
+- **The feed decides at read time what a reader receives, and stored operations keep their text**: access changes after an operation is written, and issue history and replay checks need what was written. _Rejected:_ rewriting stored operations when an item leaves a scope or a member leaves a team (a scheduled job over unbounded history, and the history screen would lose the old values). _Reopen when:_ the root lookups dominate the time of a pull.
 - **`exit` is delivered in the old scope and `enter` in the new one, both with `fromScopeKey`**: each scope's log stays self-contained, and a reader of only one side still learns the row left or arrived. _Rejected:_ one `move` operation in a single scope (a reader of the other scope would never see it). _Reopen when:_ scopes stop being the unit of access.
 - **An admin's non-member teams are readable but not warm**: warm scopes are the ones synced into the local database, and an admin who is in 40 teams should not download them all. _Rejected:_ every team warm for admins. _Reopen when:_ an admin screen needs offline access to a team the admin has not joined.
 - **A member's `email` and `userId` never ride the feed**: the feed reaches every reader of a scope, and the identity link is private to the server. _Rejected:_ stripping on the client (the data would already have left). _Reopen when:_ a screen shows a teammate's email and the owner approves the exposure.

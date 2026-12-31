@@ -1,11 +1,12 @@
 ---
 title: Inbox and notifications
 description: Scoped per-recipient notifications, server-side emission from issues, comments and agent leases, the replica hooks, and the Inbox screen and Home blocks on Web and Desktop
-lastVerified: 2026-12-20
+lastVerified: 2026-12-31
 paths:
   - packages/convex-api/convex/schema.ts
   - packages/convex-api/convex/lib/rootKinds.ts
   - packages/convex-api/convex/lib/policy.ts
+  - packages/convex-api/convex/lib/feedAccess.ts
   - packages/convex-api/convex/lib/guard.ts
   - packages/convex-api/convex/lib/functionClasses.ts
   - packages/convex-api/convex/lib/validators.ts
@@ -79,5 +80,5 @@ Every member has a private Inbox of work that is waiting on them or changing on 
 - **The actor is not the recipient.** Never use the caller's guarded `ctx.db` to insert a notification for someone else; use `ctx.sys.insertNotification` (raw db) from `emitNotification`.
 - **Comments mention a display name, not a member id.** A mention only applies to the issue's assignee and creator; `@Name` matching another member or only a prefix of a longer name is not a mention.
 - **The desktop stored-tabs envelope stays version 2.** `inbox` is parsed by `parseLocation`; older builds keep their own v2 key and simply cannot open an Inbox location until upgraded.
-- **Team access is checked on emission, and by the policy and client on read.** Emission skips a recipient who cannot read the issue's team (including archived `teamMembers` rows and admins/owners); the policy read rule hides old rows for a removed membership from guarded `ctx.db` reads and `bootstrapScope`, and `useInbox` filters them out of the replica. The `syncPull` operation feed is not filtered: earlier `user:`-scope operations written before the removal are still delivered and can land in the replica, so the guarantee is guarded reads, bootstrap and the client filter, not the operation feed.
+- **Team access is checked on emission, and by the policy and client on read.** Emission skips a recipient who cannot read the issue's team (including archived `teamMembers` rows and admins/owners); the policy read rule hides old rows for a removed membership from guarded `ctx.db` reads and `bootstrapScope`, and `syncPull` delivers every operation of such a row as an `exit` (see [scoped-sync](scoped-sync.md#decisions)), so a replica that pulls it holds nothing. A row a replica already held before the removal gets no new operation, so `useInbox` still filters it out. A member who returns to the team gets the rows again from the next bootstrap or the next change of the row: a cursor that already passed the exits does not go back.
 - **No-op and empty `markAllRead` operations are markers on real roots.** Per-row no-ops sit on the row at its current rev; an empty `markAllRead` sits on the scope's first notification row or, with no rows at all, on the workspace root at rev 0. Clients skip both without a hydration fetch, while a retry still cannot consume a new notification or reapply a read state.
