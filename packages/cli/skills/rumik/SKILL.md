@@ -106,5 +106,22 @@ If a push says `unsupported construct`, fix that line; do not try to work around
 - Documents and issues reach the server only through `rumik`. Never edit the desktop app's
   Markdown mirror folder, and never use developer shortcuts such as `npx convex run`
   (or `--identity`) against the deployment: they skip the access checks.
-- Every write has an operationId, so retrying a command is safe. Exit codes: 0 ok, 1 error,
-  2 bad input, 3 auth or permission, 4 conflict. Add `--json` for one parseable JSON value.
+- Every write has an operationId, so retrying a command is safe (except `workflow apply`, which is
+  idempotent by state). Exit codes: 0 ok, 1 error, 2 bad input, 3 auth or permission, 4 conflict.
+  Add `--json` for one parseable JSON value.
+
+## 7. A team's workflow (statuses and GitHub rules)
+
+With the `workflow:write` scope, on a team the delegator leads or administers:
+
+```bash
+rumik workflow show --team CORE --json > workflow.json
+rumik workflow apply --team CORE --file workflow.json --dry-run
+rumik workflow apply --team CORE --file workflow.json
+rumik workflow apply --team CORE --preset agentic
+```
+
+Edit `workflow.json` (statuses by name and category, rules by `on`, `moveTo`, `repo`, `branch`)
+before applying. The statuses list adds missing statuses and renames with `renameFrom`; nothing is
+deleted. When `rules` is present it replaces the team's rules. `--dry-run` lists the changes and
+writes nothing; applying the same document again says "No changes".

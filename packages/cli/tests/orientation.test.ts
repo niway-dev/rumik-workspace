@@ -132,6 +132,18 @@ describe("doctor", () => {
     expect(r.out).toContain("lease");
   });
 
+  it("does not warn when the optional workflow:write scope is missing", async () => {
+    const server = new FakeServer();
+    server.scopes = ["read", "drafts:write", "publish", "lease"];
+    const env = makeEnv({ server });
+    const r = await env.rumik(["doctor", "--json"]);
+    expect(r.code).toBe(0);
+    const scopes = r.json.checks.find((check: { name: string }) => check.name === "scopes");
+    expect(scopes.status).toBe("ok");
+    expect(scopes.detail).not.toContain("all four");
+    expect(scopes.detail).toContain("read");
+  });
+
   it("warns when the key expires within a week", async () => {
     const server = new FakeServer();
     server.keyExpiresAt = server.now + 2 * 86_400_000;

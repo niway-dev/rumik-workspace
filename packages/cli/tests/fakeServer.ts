@@ -1,5 +1,6 @@
 import { ROUTES, parseMarkdown, type FetchLike, type RouteName } from "@rumik/agent-sdk";
 import { mergeDocuments } from "@rumik/domain/docs";
+import { RULE_TRIGGERS, validateBranchGlob } from "@rumik/domain/git";
 
 /* An in-memory `/agent/v1`: just enough of the server's behaviour (scopes, revisions, `baseRev`
    conflicts, leases, drafts) for the CLI's commands to run end to end through the real SDK. */
@@ -44,7 +45,7 @@ const STATUSES = [
 
 export class FakeServer {
   validKeys = new Set<string>([KEY]);
-  scopes: string[] = ["read", "drafts:write", "publish", "lease"];
+  scopes: string[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
   keyExpiresAt: number | undefined;
   now = Date.UTC(2026, 11, 17, 10, 0, 0);
   calls: Call[] = [];
@@ -52,6 +53,22 @@ export class FakeServer {
   issues = new Map<string, FakeIssue>();
   docs = new Map<string, FakeDoc>();
   changesets = new Set<string>();
+  teamStatuses = new Map<string, Array<Json>>([
+    ["CORE", STATUSES.map((status, position) => ({ ...status, position }))],
+    ["WEB", []],
+  ]);
+  teamRules = new Map<string, Array<Json>>([
+    ["CORE", []],
+    ["WEB", []],
+  ]);
+  teamRepoLinks = new Map<string, Array<{ id: string; repoFullName: string }>>([
+    ["CORE", []],
+    ["WEB", []],
+  ]);
+  unlinkedRepoRules = new Map<string, Array<Json>>([
+    ["CORE", []],
+    ["WEB", []],
+  ]);
   /** The operations `drafts.create` appended, by changeset id. */
   proposals = new Map<string, Array<Record<string, any>>>();
   /** A canned answer for the next call of a route. */
@@ -271,6 +288,11 @@ export class FakeServer {
   }
 
   private context(): Json {
+    const statuses = (this.teamStatuses.get("CORE") ?? []).map((status) => ({
+      id: status.id,
+      name: status.name,
+      category: status.category,
+    }));
     return {
       workspace: {
         labels: [{ id: "lb-customer", name: "Customer", scopeKey: "ws" }],
@@ -280,7 +302,7 @@ export class FakeServer {
         {
           teamKey: "CORE",
           teamId: "team-core",
-          statuses: STATUSES,
+          statuses,
           labels: [
             { id: "lb-bug", name: "Bug", scopeKey: "team:team-core" },
             { id: "lb-api", name: "API", scopeKey: "team:team-core" },
@@ -290,6 +312,299 @@ export class FakeServer {
         { teamKey: "WEB", teamId: "team-web", statuses: [], labels: [], projects: [] },
       ],
     };
+  }
+
+  private ruleView(rule: Json): Json {
+    return {
+      on: rule.on,
+      moveTo: rule.moveTo,
+      ...(rule.repo === undefined ? {} : { repo: rule.repo }),
+      ...(rule.branch === undefined ? {} : { branch: rule.branch }),
+      ...(rule.allowBackward === true ? { allowBackward: true } : {}),
+      ...(rule.enabled === false ? { enabled: false } : {}),
+    };
+  }
+
+  private ruleIdentity(rule: Json): string {
+    return JSON.stringify([
+      rule.on,
+      rule.moveTo ?? null,
+      rule.repo ?? null,
+      rule.branch ?? null,
+      rule.allowBackward === true,
+      rule.enabled !== false,
+    ]);
+  }
+
+  private applyWorkflow(teamKey: string, rawDocument: unknown, dryRun: boolean): Json {
+    const invalid = (message: string, field: string) =>
+      this.error(400, "VALIDATION", message, { field });
+    if (typeof rawDocument !== "object" || rawDocument === null || Array.isArray(rawDocument)) {
+      throw invalid("document must be an object", "document");
+    }
+    const document = rawDocument as Json;
+    const categories = ["backlog", "unstarted", "started", "review", "completed", "canceled"];
+    const parsedStatuses: {
+      name: string;
+      category: string;
+      renameFrom?: string;
+    }[] = [];
+    if (document.statuses !== undefined) {
+      if (!Array.isArray(document.statuses)) throw invalid("statuses must be an array", "statuses");
+      const seenNames = new Set<string>();
+      const seenFrom = new Set<string>();
+      document.statuses.forEach((entry: unknown, index: number) => {
+        const field = `statuses[${index}]`;
+        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+          throw invalid("Each status must be an object", field);
+        }
+        const row = entry as Json;
+        if (typeof row.name !== "string") throw invalid("name must be a string", `${field}.name`);
+        const name = row.name.trim();
+        if (name === "" || name.length > 80) throw invalid("name is required", `${field}.name`);
+        if (seenNames.has(name.toLowerCase()))
+          throw invalid("Duplicate status name", `${field}.name`);
+        seenNames.add(name.toLowerCase());
+        if (typeof row.category !== "string" || !categories.includes(row.category)) {
+          throw invalid("Unknown status category", `${field}.category`);
+        }
+        let renameFrom: string | undefined;
+        if (row.renameFrom !== undefined) {
+          if (typeof row.renameFrom !== "string") {
+            throw invalid("renameFrom must be a string", `${field}.renameFrom`);
+          }
+          renameFrom = row.renameFrom.trim();
+          if (renameFrom === "" || renameFrom.length > 80) {
+            throw invalid("renameFrom is required", `${field}.renameFrom`);
+          }
+          if (seenFrom.has(renameFrom.toLowerCase())) {
+            throw invalid("Duplicate renameFrom", `${field}.renameFrom`);
+          }
+          seenFrom.add(renameFrom.toLowerCase());
+        }
+        parsedStatuses.push({
+          name,
+          category: row.category,
+          ...(renameFrom === undefined ? {} : { renameFrom }),
+        });
+      });
+    }
+
+    const working = (this.teamStatuses.get(teamKey) ?? [])
+      .map((row) => ({ ...row }))
+      .sort((a, b) => a.position - b.position || String(a.id).localeCompare(String(b.id)));
+    const used = new Set<string>();
+    const statusWrites: Json[] = [];
+    let lastPosition: number | undefined;
+    parsedStatuses.forEach((entry, index) => {
+      const field = `statuses[${index}]`;
+      const wanted = entry.name.toLowerCase();
+      const byName = working.find((row) => String(row.name).toLowerCase() === wanted);
+      if (byName !== undefined) {
+        if (used.has(String(byName.id)))
+          throw invalid("Status is listed more than once", `${field}.name`);
+        if (byName.category !== entry.category) {
+          throw invalid(`Status "${byName.name}" cannot change category`, `${field}.category`);
+        }
+        used.add(String(byName.id));
+        lastPosition = Number(byName.position);
+        return;
+      }
+      const source =
+        entry.renameFrom === undefined
+          ? undefined
+          : working.find(
+              (row) => String(row.name).toLowerCase() === entry.renameFrom!.toLowerCase(),
+            );
+      if (source !== undefined) {
+        if (used.has(String(source.id))) {
+          throw invalid("Status is listed more than once", `${field}.renameFrom`);
+        }
+        if (source.category !== entry.category) {
+          throw invalid(`Status "${source.name}" cannot change category`, `${field}.category`);
+        }
+        used.add(String(source.id));
+        const from = String(source.name);
+        source.name = entry.name;
+        statusWrites.push({ kind: "status.rename", from, to: entry.name });
+        lastPosition = Number(source.position);
+        return;
+      }
+      const positions = working.map((row) => Number(row.position));
+      let position: number;
+      if (index === 0) {
+        position = positions.length === 0 ? 0 : Math.min(...positions) - 1;
+      } else {
+        const prev = lastPosition!;
+        const greater = positions.filter((candidate) => candidate > prev);
+        position = greater.length === 0 ? prev + 1 : (prev + Math.min(...greater)) / 2;
+      }
+      const row = { id: `st-${++this.seq}`, name: entry.name, category: entry.category, position };
+      working.push(row);
+      used.add(String(row.id));
+      statusWrites.push({
+        kind: "status.create",
+        name: entry.name,
+        category: entry.category,
+        position,
+      });
+      lastPosition = position;
+    });
+
+    let parsedRules:
+      | {
+          rule: Json;
+          identity: string;
+        }[]
+      | undefined;
+    if (document.rules !== undefined) {
+      if (!Array.isArray(document.rules)) throw invalid("rules must be an array", "rules");
+      const links = this.teamRepoLinks.get(teamKey) ?? [];
+      const seen = new Set<string>();
+      parsedRules = document.rules.map((entry: unknown, index: number) => {
+        const field = `rules[${index}]`;
+        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+          throw invalid("Each rule must be an object", field);
+        }
+        const row = entry as Json;
+        if (
+          typeof row.on !== "string" ||
+          !RULE_TRIGGERS.includes(row.on as (typeof RULE_TRIGGERS)[number])
+        ) {
+          throw invalid("Unknown trigger", `${field}.on`);
+        }
+        if (!("moveTo" in row)) {
+          throw invalid("moveTo is required (use null for no action)", `${field}.moveTo`);
+        }
+        let moveTo: string | null;
+        if (row.moveTo === null) {
+          moveTo = null;
+        } else if (typeof row.moveTo === "string") {
+          const match = working.find(
+            (status) => String(status.name).toLowerCase() === row.moveTo.trim().toLowerCase(),
+          );
+          if (match === undefined) {
+            throw invalid(`Unknown status "${row.moveTo}"`, `${field}.moveTo`);
+          }
+          moveTo = String(match.name);
+        } else {
+          throw invalid("moveTo must be a status name or null", `${field}.moveTo`);
+        }
+        if (row.allowBackward !== undefined && typeof row.allowBackward !== "boolean") {
+          throw invalid("allowBackward must be true or false", `${field}.allowBackward`);
+        }
+        if (row.enabled !== undefined && typeof row.enabled !== "boolean") {
+          throw invalid("enabled must be true or false", `${field}.enabled`);
+        }
+        let repo: string | undefined;
+        if (row.repo !== undefined && row.repo !== null) {
+          if (typeof row.repo !== "string") throw invalid("repo must be a string", `${field}.repo`);
+          const link = links.find(
+            (candidate) => candidate.repoFullName.toLowerCase() === row.repo.trim().toLowerCase(),
+          );
+          if (link === undefined) {
+            throw invalid("The repository is not linked to this team", `${field}.repo`);
+          }
+          repo = link.repoFullName;
+        }
+        let branch: string | undefined;
+        if (row.branch !== undefined && row.branch !== null) {
+          if (typeof row.branch !== "string") {
+            throw invalid("branch must be a string", `${field}.branch`);
+          }
+          const problem = validateBranchGlob(row.branch);
+          if (problem !== null) throw invalid(problem, `${field}.branch`);
+          branch = row.branch;
+        }
+        const allowBackward = row.allowBackward === true;
+        const enabled = row.enabled !== false;
+        const display: Json = {
+          on: row.on,
+          moveTo,
+          ...(repo === undefined ? {} : { repo }),
+          ...(branch === undefined ? {} : { branch }),
+          ...(allowBackward ? { allowBackward: true } : {}),
+          ...(enabled ? {} : { enabled: false }),
+        };
+        const identity = this.ruleIdentity({
+          ...display,
+          allowBackward,
+          enabled,
+        });
+        if (seen.has(identity)) throw invalid("Duplicate rule", field);
+        seen.add(identity);
+        return { rule: display, identity };
+      });
+    }
+
+    const changes: Json[] = [...statusWrites];
+    const existingRules = (this.teamRules.get(teamKey) ?? [])
+      .map((row) => ({ ...row }))
+      .sort(
+        (a, b) =>
+          Number(a.position) - Number(b.position) || String(a.id).localeCompare(String(b.id)),
+      );
+    const matched = new Set<string>();
+    const creates: Json[] = [];
+    const reorders: { row: Json; position: number }[] = [];
+    const archives: Json[] = [];
+    if (parsedRules !== undefined) {
+      parsedRules.forEach((entry, index) => {
+        const position = (index + 1) * 10;
+        const found = existingRules.find(
+          (row) => !matched.has(String(row.id)) && this.ruleIdentity(row) === entry.identity,
+        );
+        if (found === undefined) {
+          creates.push({ rule: entry.rule, position });
+          changes.push({ kind: "rule.create", rule: entry.rule, position });
+        } else {
+          matched.add(String(found.id));
+          if (Number(found.position) !== position) {
+            reorders.push({ row: found, position });
+            changes.push({
+              kind: "rule.reorder",
+              rule: entry.rule,
+              from: Number(found.position),
+              to: position,
+            });
+          }
+        }
+      });
+      for (const row of existingRules) {
+        if (matched.has(String(row.id))) continue;
+        archives.push(row);
+        changes.push({
+          kind: "rule.archive",
+          rule: this.ruleView(row),
+          position: Number(row.position),
+        });
+      }
+    }
+
+    if (!dryRun) {
+      this.teamStatuses.set(teamKey, working);
+      if (parsedRules !== undefined) {
+        const archivedIds = new Set(archives.map((row) => String(row.id)));
+        const next = existingRules.filter((row) => !archivedIds.has(String(row.id)));
+        for (const reorder of reorders) {
+          const row = next.find((candidate) => String(candidate.id) === String(reorder.row.id));
+          if (row !== undefined) row.position = reorder.position;
+        }
+        for (const create of creates) {
+          next.push({
+            id: `rule-${++this.seq}`,
+            ...create.rule,
+            position: create.position,
+          });
+        }
+        next.sort(
+          (a, b) =>
+            Number(a.position) - Number(b.position) || String(a.id).localeCompare(String(b.id)),
+        );
+        this.teamRules.set(teamKey, next);
+      }
+    }
+    return { changes };
   }
 
   private handle(route: string, body: Json): unknown {
@@ -320,7 +635,8 @@ export class FakeServer {
       case "issues.list": {
         this.teamCheck(body.teamKey);
         const all = [...this.issues.values()].map((row) => row.issue);
-        const statusOf = (id: string) => STATUSES.find((s) => s.id === id)?.category;
+        const statuses = [...this.teamStatuses.values()].flat();
+        const statusOf = (id: string) => statuses.find((s) => s.id === id)?.category;
         const filtered = all
           .filter(
             (issue) =>
@@ -435,7 +751,9 @@ export class FakeServer {
         ) {
           throw this.error(409, "CONFLICT", "Another agent holds the lease.", { reason: "leased" });
         }
-        const started = STATUSES.find((s) => s.category === "started")!;
+        const started = (this.teamStatuses.get("CORE") ?? []).find(
+          (s) => s.category === "started",
+        )!;
         if (row.issue.statusId !== started.id) {
           row.issue.statusId = started.id;
           row.issue.rev += 1;
@@ -517,6 +835,24 @@ export class FakeServer {
           throw this.error(404, "NOT_FOUND", "No such changeset.");
         this.changesets.delete(body.changesetId);
         return { published: true, changesetId: body.changesetId };
+      }
+      case "workflow.get": {
+        this.teamCheck(body.teamKey);
+        const statuses = (this.teamStatuses.get(String(body.teamKey)) ?? []).map((row) => ({
+          name: row.name,
+          category: row.category,
+        }));
+        return {
+          statuses,
+          rules: (this.teamRules.get(String(body.teamKey)) ?? []).map((rule) =>
+            this.ruleView(rule),
+          ),
+          unlinkedRepoRules: this.unlinkedRepoRules.get(String(body.teamKey)) ?? [],
+        };
+      }
+      case "workflow.apply": {
+        this.teamCheck(body.teamKey);
+        return this.applyWorkflow(String(body.teamKey), body.document, body.dryRun === true);
       }
       case "docs.list": {
         const all = [...this.docs.values()].map((row) => row.doc);
