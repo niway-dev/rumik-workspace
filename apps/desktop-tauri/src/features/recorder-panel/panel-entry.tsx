@@ -1,3 +1,4 @@
+import { FeatureFlagsProvider } from "@rumik/web-ui";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createTauriPanelTransport } from "./panel-transport";
@@ -11,7 +12,9 @@ export function mountRecorderPanel(): void {
   document.body.style.overflow = "hidden";
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <RecorderPanelWindow transport={createTauriPanelTransport()} />
+      <FeatureFlagsProvider enabled={import.meta.env.DEV}>
+        <RecorderPanelWindow transport={createTauriPanelTransport()} />
+      </FeatureFlagsProvider>
     </StrictMode>,
   );
 }

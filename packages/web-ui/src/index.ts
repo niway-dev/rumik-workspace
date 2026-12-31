@@ -1069,6 +1069,32 @@ export type {
   OnboardingWorkspace,
 } from "./components/rumik/onboarding/onboarding-flow-view";
 
+// Dev-build tools: the flag store, deployment badge, Developer settings and onboarding replay.
+export {
+  FEATURE_FLAG_STORAGE_KEY,
+  FeatureFlagsProvider,
+  useFeatureFlag,
+  useFeatureFlagSwitches,
+} from "./lib/dev/feature-flags";
+export type {
+  FeatureFlagSwitch,
+  FeatureFlagSwitches,
+  FeatureFlagsProviderProps,
+} from "./lib/dev/feature-flags";
+export { deploymentLabel } from "./components/rumik/dev/deployment-label";
+export { DevBadge } from "./components/rumik/dev/dev-badge";
+export type { DevBadgeProps } from "./components/rumik/dev/dev-badge";
+export {
+  DEFAULT_DEVELOPER_SETTINGS_COPY,
+  DeveloperSettingsView,
+} from "./components/rumik/dev/developer-settings";
+export type {
+  DeveloperSettingsCopy,
+  DeveloperSettingsViewProps,
+} from "./components/rumik/dev/developer-settings";
+export { OnboardingReplay } from "./components/rumik/dev/onboarding-replay";
+export type { OnboardingReplayProps } from "./components/rumik/dev/onboarding-replay";
+
 // Shared workspace pre-session screens (Sign-in, Invite, Join, Chooser).
 export { AuthScreenFrame } from "./components/rumik/workspace-auth/auth-screen-frame";
 export type { AuthScreenFrameProps } from "./components/rumik/workspace-auth/auth-screen-frame";

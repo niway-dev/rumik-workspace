@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
+import { FeatureFlagsProvider } from "@rumik/web-ui";
 import { createTauriDesktopApi } from "../api/tauri-desktop-api";
 import { ServerSessionProvider } from "../features/servers/server-session-provider";
 import { AppToasts } from "../features/updates/app-toasts";
@@ -29,23 +30,25 @@ export async function bootstrap(): Promise<void> {
       <SettingsProvider initialSettings={settings}>
         <ThemeEffect />
         <I18nRoot>
-          <ServerSessionProvider registry={registry} manager={manager}>
-            {(runtime) => (
-              <ConvexBetterAuthProvider
-                client={runtime.convexClient}
-                authClient={runtime.auth.authClient}
-              >
-                <App
-                  serverProfile={runtime.profile}
+          <FeatureFlagsProvider enabled={import.meta.env.DEV}>
+            <ServerSessionProvider registry={registry} manager={manager}>
+              {(runtime) => (
+                <ConvexBetterAuthProvider
+                  client={runtime.convexClient}
                   authClient={runtime.auth.authClient}
-                  convexClient={runtime.convexClient}
-                  sessionStore={runtime.auth.sessionStore}
-                  onClearSession={runtime.auth.clearSession}
-                />
-              </ConvexBetterAuthProvider>
-            )}
-          </ServerSessionProvider>
-          <AppToasts />
+                >
+                  <App
+                    serverProfile={runtime.profile}
+                    authClient={runtime.auth.authClient}
+                    convexClient={runtime.convexClient}
+                    sessionStore={runtime.auth.sessionStore}
+                    onClearSession={runtime.auth.clearSession}
+                  />
+                </ConvexBetterAuthProvider>
+              )}
+            </ServerSessionProvider>
+            <AppToasts />
+          </FeatureFlagsProvider>
         </I18nRoot>
       </SettingsProvider>
     </StrictMode>,

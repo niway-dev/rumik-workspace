@@ -59,6 +59,8 @@ here):
   stay.
 - **Open the linked document before you edit:** when the code you are about to change points to a
   document, read the section it names first.
+- **Feature flags are declared in `packages/domain/src/flags`, dev builds only:** never add a
+  server-side or environment-variable flag; see `docs/features/developer-tools.md`.
 - **Skill Configuration:** Skills in `.claude/skills/` may have a **Configuration** table with paths
   (e.g. `DOCS_BASE`). If a skill's configured path no longer matches the actual project path, update
   the skill's Configuration table directly so future sessions don't re-discover it.

@@ -1183,6 +1183,10 @@
         "title": "Connected accounts",
         "description": "Services linked to you, not to the workspace."
       },
+      "developer": {
+        "title": "Developer",
+        "description": "Feature flags and the onboarding replay, on dev builds only."
+      },
       "issues": {
         "title": "Issues",
         "description": "Branch names and keys. Statuses, labels and projects belong to each team."
@@ -1284,6 +1288,14 @@
       "github-account": {
         "label": "GitHub",
         "hint": "Connect it so pull requests you open are credited to you."
+      },
+      "developer-flags": {
+        "label": "Feature flags",
+        "hint": "Each flag is off or on for this device only."
+      },
+      "developer-onboarding": {
+        "label": "Replay onboarding",
+        "hint": "Walk through the first-run flow from Welcome. Nothing is created or saved."
       },
       "start-on-branch-copy": {
         "label": "Start the issue when I copy its branch name",
@@ -1526,7 +1538,16 @@
     "teamOverviewHint": "People, issues and docs of this team.",
     "openHere": "Open {name}",
     "notSet": "Not set",
-    "copiedNamed": "Copied the link to {name}"
+    "copiedNamed": "Copied the link to {name}",
+    "developer": {
+      "flagsGroup": "Feature flags",
+      "flagsEmpty": "No feature flags are declared yet. Add one in packages/domain/src/flags/index.ts.",
+      "onboardingGroup": "Onboarding",
+      "replayLabel": "Replay onboarding",
+      "replayHint": "Walk through the first-run flow from Welcome. Nothing is created or saved.",
+      "replayButton": "Replay onboarding",
+      "dismiss": "Dismiss"
+    }
   },
   "membersSettings": {
     "title": "Members",

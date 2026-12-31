@@ -14,8 +14,14 @@ const teams: SettingsTeam[] = [
 const routes = new Set(treeFullPaths().map((path) => path.replace(/\/$/, "")));
 
 /** Every result a member can get, by typing the whole name of each page and setting. */
-function everyResult(role: "owner" | "member") {
-  const visible = visibleSettings({ app: "web", signedIn: true, role, teams });
+function everyResult(role: "owner" | "member", developer = false) {
+  const visible = visibleSettings({
+    app: "web",
+    signedIn: true,
+    role,
+    teams,
+    ...(developer ? { developer: true } : {}),
+  });
   const pages = [...visible.pages, ...visible.teams.flatMap((team) => team.pages)];
   const queries = pages.flatMap((page) => [
     page.title,
@@ -40,5 +46,21 @@ describe("every search result opens a real page", () => {
     expect([...results.keys()]).toEqual(
       expect.arrayContaining(["team-sprints:t1", "team-sprints:t1:sprint-close"]),
     );
+  });
+
+  it("opens the Developer page and its settings for a developer", () => {
+    const results = everyResult("owner", true);
+    expect([...results.keys()]).toEqual(
+      expect.arrayContaining([
+        "developer",
+        "developer:developer-flags",
+        "developer:developer-onboarding",
+      ]),
+    );
+    const nowhere = [...results.values()].filter((result) => {
+      const destination = settingsDestinationOf("acme", result.target, teams);
+      return destination === null || !routes.has(destination.to);
+    });
+    expect(nowhere.map((result) => result.key)).toEqual([]);
   });
 });

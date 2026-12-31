@@ -4,6 +4,21 @@
   height: 100%;
 }
 
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+
+.bodyLayer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* The issues screen owns its own padding and scrolling: it fills the space under the chrome strip. */
 .mainFull {
   display: flex;
@@ -26,6 +41,16 @@
 /* Join and Invite overlay the shell; why in docs/features/desktop-tauri.md. */
 .preSessionOverlay {
   /* It takes focus itself only while it loads and has no control yet. */
+  outline: none;
+  background-color: var(--background);
+  inset: 0;
+  overflow-y: auto;
+  position: absolute;
+  z-index: 20;
+}
+
+/* The onboarding replay covers the app body, under the chrome strip. */
+.replayOverlay {
   outline: none;
   background-color: var(--background);
   inset: 0;

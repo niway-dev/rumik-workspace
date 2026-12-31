@@ -22,7 +22,7 @@ import {
   type DeploymentMode,
   type ParsedJoinLink,
 } from "@rumik/application/byoc";
-import { Button, type InviteAccountInput, type InvitePreview } from "@rumik/web-ui";
+import { Button, DevBadge, type InviteAccountInput, type InvitePreview } from "@rumik/web-ui";
 import { commands } from "@/bindings";
 import {
   completeAuthCallback,
@@ -1381,6 +1381,9 @@ export function ServerSessionProvider({
   return (
     <ServersContext.Provider value={api}>
       {body}
+      {import.meta.env.DEV && currentView === null ? (
+        <DevBadge floating deploymentUrl={activeProfile?.convexUrl} />
+      ) : null}
       {notice !== null ? (
         <div role="alert" className={`${styles.error} ${styles.notice}`}>
           <span>{notice}</span>

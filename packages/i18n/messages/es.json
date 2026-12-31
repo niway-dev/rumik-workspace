@@ -1183,6 +1183,10 @@
         "title": "Cuentas conectadas",
         "description": "Servicios vinculados a ti, no al espacio de trabajo."
       },
+      "developer": {
+        "title": "Desarrollo",
+        "description": "Banderas de funciones y la repetición del onboarding, solo en compilaciones de desarrollo."
+      },
       "issues": {
         "title": "Incidencias",
         "description": "Nombres de ramas y claves. Los estados, etiquetas y proyectos son de cada equipo."
@@ -1284,6 +1288,14 @@
       "github-account": {
         "label": "GitHub",
         "hint": "Conéctala para que los pull requests que abras se te atribuyan."
+      },
+      "developer-flags": {
+        "label": "Banderas de funciones",
+        "hint": "Cada bandera está activada o desactivada solo en este dispositivo."
+      },
+      "developer-onboarding": {
+        "label": "Repetir onboarding",
+        "hint": "Recorre de nuevo el flujo inicial desde Bienvenida. No se crea ni se guarda nada."
       },
       "start-on-branch-copy": {
         "label": "Empezar la incidencia al copiar el nombre de su rama",
@@ -1526,7 +1538,16 @@
     "teamOverviewHint": "Personas, incidencias y documentos de este equipo.",
     "openHere": "Abrir {name}",
     "notSet": "Sin definir",
-    "copiedNamed": "Enlace de {name} copiado"
+    "copiedNamed": "Enlace de {name} copiado",
+    "developer": {
+      "flagsGroup": "Banderas de funciones",
+      "flagsEmpty": "Aún no hay banderas de funciones declaradas. Añade una en packages/domain/src/flags/index.ts.",
+      "onboardingGroup": "Onboarding",
+      "replayLabel": "Repetir onboarding",
+      "replayHint": "Recorre de nuevo el flujo inicial desde Bienvenida. No se crea ni se guarda nada.",
+      "replayButton": "Repetir onboarding",
+      "dismiss": "Descartar"
+    }
   },
   "membersSettings": {
     "title": "Miembros",

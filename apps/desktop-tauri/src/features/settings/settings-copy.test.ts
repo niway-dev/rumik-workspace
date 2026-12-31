@@ -6,6 +6,7 @@ const VIEWER: SettingsViewer = {
   app: "desktop",
   signedIn: true,
   role: "owner",
+  developer: true,
   teams: [{ id: "t1", key: "ENG", name: "Engineering", canManage: true, isMember: true }],
 };
 
