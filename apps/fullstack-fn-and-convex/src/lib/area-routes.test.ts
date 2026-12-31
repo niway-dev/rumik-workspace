@@ -51,6 +51,7 @@ describe("every workspace route belongs to a rail area", () => {
       "/w/$slug/settings/integrations": "settings",
       "/w/$slug/settings/members": "settings",
       "/w/$slug/settings/usage": "settings",
+      "/w/$slug/settings/security-log": "settings",
       "/w/$slug/preferences": "settings",
       "/w/$slug/workspace": "settings",
       "/w/$slug/teams": "settings",

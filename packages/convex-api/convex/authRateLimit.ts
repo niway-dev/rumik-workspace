@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { AUTH_BUCKET_RETENTION_MS, AUTH_RATE_LIMIT_NAMES, rateLimit } from "./lib/rateLimits";
+import { AUTH_BUCKET_RETENTION_MS, AUTH_IP_BUCKET_NAMES, rateLimit } from "./lib/rateLimits";
 
 /**
  * Takes one token from an auth bucket (`AUTH_RATE_LIMITED_ROUTES`) for one client. The key is
@@ -43,7 +43,7 @@ export const pruneExpiredBuckets = internalMutation({
   },
   handler: async (ctx, args): Promise<{ deleted: number }> => {
     const nameIndex = args.nameIndex ?? 0;
-    const name = AUTH_RATE_LIMIT_NAMES[nameIndex];
+    const name = AUTH_IP_BUCKET_NAMES[nameIndex];
     if (name === undefined) return { deleted: 0 };
     const now = Date.now();
     const page = await ctx.db
@@ -62,7 +62,7 @@ export const pruneExpiredBuckets = internalMutation({
         nameIndex,
         cursor: page.continueCursor,
       });
-    } else if (nameIndex + 1 < AUTH_RATE_LIMIT_NAMES.length) {
+    } else if (nameIndex + 1 < AUTH_IP_BUCKET_NAMES.length) {
       await ctx.scheduler.runAfter(0, internal.authRateLimit.pruneExpiredBuckets, {
         nameIndex: nameIndex + 1,
         cursor: null,

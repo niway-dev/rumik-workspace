@@ -31,6 +31,7 @@ export const SETTINGS_PAGE_IDS = [
   "agents",
   "integrations",
   "usage",
+  "security-log",
 ] as const;
 
 export const TEAM_SETTINGS_PAGE_IDS = [
@@ -69,6 +70,7 @@ export type SettingsIcon =
   | "agents"
   | "integrations"
   | "usage"
+  | "security-log"
   | "statuses"
   | "labels"
   | "projects"
@@ -106,6 +108,7 @@ export type SettingDefinition = {
 };
 
 const BOTH: readonly SettingsApp[] = ["web", "desktop"];
+const WEB: readonly SettingsApp[] = ["web"];
 const DESKTOP: readonly SettingsApp[] = ["desktop"];
 
 export const SETTINGS_GROUP_LABELS: Readonly<Record<SettingsGroupId, string>> = {
@@ -260,6 +263,16 @@ export const SETTINGS_PAGES: readonly SettingsPageDefinition[] = [
     apps: BOTH,
     needs: "admin",
     opensBrowser: DESKTOP,
+  },
+  {
+    id: "security-log",
+    group: "workspace",
+    icon: "security-log",
+    title: "Security log",
+    description: "Who changed access in this workspace, and when.",
+    aliases: "audit security access events registro seguridad",
+    apps: WEB,
+    needs: "admin",
   },
   {
     id: "team-general",
@@ -695,6 +708,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: "File storage",
     hint: "",
     aliases: "quota limit files plan espacio",
+    scope: "workspace",
+  },
+  {
+    id: "security-log-events",
+    page: "security-log",
+    label: "Logged events",
+    hint: "Access changes, newest first.",
+    aliases: "audit history activity registro eventos",
     scope: "workspace",
   },
 

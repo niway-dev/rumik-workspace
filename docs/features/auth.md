@@ -46,6 +46,7 @@ The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the depl
 - Password reset revokes every active Better Auth session (`revokeSessionsOnPasswordReset`); Convex JWTs already issued remain valid until their 15-minute expiry.
 - Every Convex function that needs the caller reads the identity through `requireVerifiedIdentity`. An absent or unverified identity throws `UNAUTHENTICATED`.
 - `getCurrentUser` is the only public function this adds. It returns the signed-in user or `undefined`, and reads no verified-email rule.
+- Account security events (sign-in success and failure, password reset requested and completed, email verified) are recorded by the security-log Better Auth plugin, described in [security-log](security-log.md).
 
 ## How it works
 

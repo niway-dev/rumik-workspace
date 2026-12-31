@@ -768,6 +768,7 @@ describe("agent wrappers", () => {
         dbHasInsert: false,
         sysKeys: [
           "agentDirectory",
+          "auditName",
           "db",
           "docRoot",
           "issueScope",

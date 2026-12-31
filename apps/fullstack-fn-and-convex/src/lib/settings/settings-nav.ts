@@ -35,6 +35,7 @@ const PAGE_PATHS = {
   agents: "/w/$slug/settings/agents",
   integrations: "/w/$slug/settings/integrations",
   usage: "/w/$slug/settings/usage",
+  "security-log": "/w/$slug/settings/security-log",
 } as const satisfies Partial<Record<SettingsPageId, string>>;
 
 function hasWebPage(page: SettingsPageId): page is keyof typeof PAGE_PATHS {

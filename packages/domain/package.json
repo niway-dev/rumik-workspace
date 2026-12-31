@@ -17,6 +17,7 @@
   "type": "module",
   "exports": {
     "./access": "./src/access/index.ts",
+    "./audit": "./src/audit/index.ts",
     "./constants": "./src/constants/index.ts",
     "./deployment": "./src/deployment/index.ts",
     "./docs": "./src/docs/index.ts",
@@ -38,6 +39,7 @@
   "publishConfig": {
     "exports": {
       "./access": "./dist/access.mjs",
+      "./audit": "./dist/audit.mjs",
       "./constants": "./dist/constants.mjs",
       "./deployment": "./dist/deployment.mjs",
       "./docs": "./dist/docs.mjs",

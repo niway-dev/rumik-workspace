@@ -3,6 +3,11 @@ import { v } from "convex/values";
 import { rateLimitTables } from "convex-helpers/server/rateLimit";
 import {
   actorValidator,
+  auditActionValidator,
+  auditActorValidator,
+  auditMetadataValidator,
+  auditOutcomeValidator,
+  auditTargetValidator,
   agentKeyScopeValidator,
   agentStatusValidator,
   changesetOpTypeValidator,
@@ -1067,6 +1072,19 @@ export default defineSchema({
     files: v.number(),
     updatedAt: v.number(),
   }).index("by_ws", ["workspaceId"]),
+
+  auditEvents: defineTable({
+    workspaceId: v.optional(v.string()),
+    at: v.number(),
+    action: auditActionValidator,
+    actor: auditActorValidator,
+    onBehalfOf: v.optional(auditActorValidator),
+    target: v.optional(auditTargetValidator),
+    outcome: auditOutcomeValidator,
+    metadata: v.optional(auditMetadataValidator),
+  })
+    .index("by_ws_at", ["workspaceId", "at"])
+    .index("by_at", ["at"]),
 
   operations: defineTable({
     workspaceId: v.string(),

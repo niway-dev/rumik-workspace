@@ -5,6 +5,7 @@ export default defineConfig({
   entry: {
     // What each role can do (the capability table), consumed as `@rumik/domain/access`.
     access: "src/access/index.ts",
+    audit: "src/audit/index.ts",
     constants: "src/constants/index.ts",
     // Deployment identity types and the same-origin logo rule, consumed as `@rumik/domain/deployment`.
     deployment: "src/deployment/index.ts",

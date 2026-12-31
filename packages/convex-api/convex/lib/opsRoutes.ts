@@ -166,7 +166,7 @@ export const OPS_ROUTES: readonly OpsRouteDef[] = [
   },
   {
     name: "allowlist.status",
-    run: (ctx, body) => {
+    run: async (ctx, body) => {
       onlyKeys(body, ["emails", "status", "limit"]);
       const status = stringField(body, "status");
       if (status !== undefined && status !== "approved" && status !== "revoked") {
@@ -176,7 +176,7 @@ export const OPS_ROUTES: readonly OpsRouteDef[] = [
       if (limit !== undefined && typeof limit !== "number") {
         throw fail("limit must be a number.", "limit");
       }
-      return ctx.runQuery(
+      const result = await ctx.runQuery(
         internal.signupAllowlist.getAllowlistStatus,
         compact({
           emails: emailList(body, "emails", MAX_STATUS_LIMIT, false),
@@ -184,6 +184,10 @@ export const OPS_ROUTES: readonly OpsRouteDef[] = [
           limit: limit as number | undefined,
         }),
       );
+      await ctx.runMutation(internal.signupAllowlist.recordAllowlistStatusRead, {
+        count: result.entries.length,
+      });
+      return result;
     },
   },
   {

@@ -3,6 +3,7 @@ import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import { internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { GITHUB_APP_ENV_KEYS } from "../lib/githubCrypto";
 import { deploymentEnv, isCloudInstance } from "../lib/githubEnv";
 import { ensureDefaultRules } from "../lib/githubDefaultRules";
@@ -496,6 +497,14 @@ async function commitInstallation(
   await ctx.scheduler.runAfter(0, internal.githubActions.syncInstallationRepos, {
     installationLogicalId: logicalId,
   });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "github.installation_connected",
+    ...auditActorOf(access),
+    target: { kind: "github_installation", id: logicalId },
+    outcome: "success",
+    metadata: { installationId },
+  });
   return { kind: "install", installationId, accountLogin };
 }
 
@@ -541,11 +550,21 @@ export async function disconnectInstallation(
     .query("repoLinks")
     .withIndex("by_ws_team", (q) => q.eq("workspaceId", access.workspaceId))
     .collect();
+  let archivedLinks = 0;
   for (const link of links) {
     if (link.installationLogicalId === current.id && link.archivedAt === undefined) {
       await ctx.db.patch(link._id, { archivedAt: now, updatedAt: now });
+      archivedLinks += 1;
     }
   }
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "github.installation_disconnected",
+    ...auditActorOf(access),
+    target: { kind: "github_installation", id: current.id },
+    outcome: "success",
+    metadata: { installationId: current.installationId, count: archivedLinks },
+  });
   return null;
 }
 

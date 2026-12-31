@@ -1,5 +1,11 @@
 import { v, type Infer } from "convex/values";
 import type { Actor } from "@rumik/domain/scope";
+import {
+  AUDIT_ACTIONS,
+  AUDIT_ACTOR_KINDS,
+  AUDIT_OUTCOMES,
+  AUDIT_TARGET_KINDS,
+} from "@rumik/domain/audit";
 
 // Mirrors `Actor` in `@rumik/domain/scope`; Convex cannot express the `team:${string}` template
 // type, so scope keys are plain strings. Today only `appendOperation` checks them with
@@ -12,6 +18,20 @@ export const actorValidator = v.union(
 );
 
 export const scopeKeyValidator = v.string();
+
+const literalUnion = <T extends string>(values: readonly T[]) =>
+  v.union(v.literal(values[0]!), ...values.slice(1).map((value) => v.literal(value)));
+
+export const auditActionValidator = literalUnion(AUDIT_ACTIONS);
+export const auditActorValidator = v.object({
+  kind: literalUnion(AUDIT_ACTOR_KINDS),
+  id: v.string(),
+});
+export const auditOutcomeValidator = literalUnion(AUDIT_OUTCOMES);
+export const auditTargetValidator = v.object({
+  kind: literalUnion(AUDIT_TARGET_KINDS),
+  id: v.string(),
+});
 
 export const roleValidator = v.union(v.literal("owner"), v.literal("admin"), v.literal("member"));
 export const memberStatusValidator = v.union(
@@ -67,6 +87,30 @@ export const docStatusValidator = v.union(
   v.literal("deprecated"),
 );
 export const docGrantRoleValidator = v.union(v.literal("view"), v.literal("edit"));
+export const auditMetadataValidator = v.object({
+  memberId: v.optional(v.string()),
+  teamId: v.optional(v.string()),
+  teamIds: v.optional(v.array(v.string())),
+  invitationId: v.optional(v.string()),
+  agentId: v.optional(v.string()),
+  keyId: v.optional(v.string()),
+  docId: v.optional(v.string()),
+  granteeTeamId: v.optional(v.string()),
+  repoLinkId: v.optional(v.string()),
+  repoExternalId: v.optional(v.string()),
+  ruleId: v.optional(v.string()),
+  installationId: v.optional(v.string()),
+  roleBefore: v.optional(roleValidator),
+  roleAfter: v.optional(roleValidator),
+  teamRoleBefore: v.optional(teamRoleValidator),
+  teamRoleAfter: v.optional(teamRoleValidator),
+  grantRoleBefore: v.optional(docGrantRoleValidator),
+  grantRoleAfter: v.optional(docGrantRoleValidator),
+  scopeKeys: v.optional(v.array(v.string())),
+  keyScopes: v.optional(v.array(v.string())),
+  personalScope: v.optional(v.boolean()),
+  count: v.optional(v.number()),
+});
 export const notificationKindValidator = v.union(
   v.literal("assigned"),
   v.literal("mentioned"),

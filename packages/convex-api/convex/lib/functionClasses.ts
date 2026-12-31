@@ -20,6 +20,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "workspaces:listMyWorkspaces": "governance",
   "workspaces:updateWorkspace": "governance",
   "workspaces:getTrialQuotaUsage": "governance",
+  "auditLog:listAuditEvents": "governance",
   // The workspace's usage tier, budget and attachment storage: plan state, never shown to an agent.
   "workspaceQuotas:getWorkspaceQuota": "governance",
   "workspaceQuotas:getWorkspaceStorageUsage": "governance",
@@ -279,6 +280,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/joinRequests:listTeamJoinRequests": "governance",
   "model/joinRequests:decideJoinRequest": "governance",
   "model/workspaces:updateWorkspace": "governance",
+  "model/auditLog:listAuditEvents": "governance",
   "model/statuses:createStatus": "governance",
   "model/statuses:updateStatus": "governance",
   "model/labels:createLabel": "governance",

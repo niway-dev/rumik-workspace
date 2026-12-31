@@ -1,3 +1,4 @@
+import type { GenericActionCtx } from "convex/server";
 // First statement: `convex/tsconfig.json` loads no Node types, so `process.env` needs this
 // module-scoped declaration.
 declare const process: { env: Record<string, string | undefined> };
@@ -20,6 +21,7 @@ import {
   readEmailConfig,
 } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
+import { securityLogPlugin } from "./lib/securityLogPlugin";
 import {
   SIGNUP_WAITLIST_MESSAGE,
   SIGNUP_WAITLIST_ONLY,
@@ -28,15 +30,10 @@ import {
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
-type MutationRunner = {
-  runMutation: (
-    fn: typeof internal.signupAllowlist.checkAndConsumeForSignup,
-    args: { email: string },
-  ) => Promise<{ allowed: boolean }>;
-};
+type MutationRunner = Pick<GenericActionCtx<DataModel>, "runMutation">;
 
 /** Better Auth's HTTP routes run in an action context; a query or mutation context cannot create users. */
-function canRunMutations(
+export function canRunMutations(
   ctx: GenericCtx<DataModel>,
 ): ctx is GenericCtx<DataModel> & MutationRunner {
   return typeof (ctx as Partial<MutationRunner>).runMutation === "function";
@@ -168,6 +165,11 @@ export const createAuth = (
           definePayload: jwtPayloadFromUser,
         },
       }),
+      securityLogPlugin((event) =>
+        canRunMutations(ctx)
+          ? ctx.runMutation(internal.auditLog.recordAccountEvent, event)
+          : Promise.resolve(),
+      ),
       // The desktop webview is a different origin from the Convex site: its session travels in the
       // `Better-Auth-Cookie` header instead of a cookie. `siteUrl` is the web app, as above.
       ...(siteUrl ? [crossDomain({ siteUrl })] : []),

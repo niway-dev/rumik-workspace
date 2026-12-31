@@ -2,6 +2,7 @@ import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { insertDefaultRules } from "../lib/githubDefaultRules";
 import { liveInstallations } from "../lib/githubInstallations";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
@@ -216,6 +217,14 @@ export async function createTeam(
     });
   }
   await bumpMember(ctx, access.member);
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "team.created",
+    ...auditActorOf(access),
+    target: { kind: "team", id: teamId },
+    outcome: "success",
+    metadata: { teamId, scopeKeys: ["ws"] },
+  });
   return { teamId };
 }
 
@@ -395,8 +404,21 @@ export async function addTeamMember(
   if (existing !== null && existing.archivedAt === undefined) {
     throw appError("ALREADY_MEMBER", "The member is already in this team");
   }
-  await writeTeamMember(ctx, access, team.id, target.id, existing, input.role ?? "member");
+  const role = input.role ?? "member";
+  await writeTeamMember(ctx, access, team.id, target.id, existing, role);
   await bumpMember(ctx, target);
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "team.member_added",
+    ...auditActorOf(access),
+    target: { kind: "team", id: team.id },
+    outcome: "success",
+    metadata: {
+      teamId: team.id,
+      memberId: target.id,
+      teamRoleAfter: role,
+    },
+  });
   return null;
 }
 
@@ -429,6 +451,14 @@ export async function removeTeamMember(
     patch: { archivedAt: now },
   });
   await bumpMember(ctx, target);
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "team.member_removed",
+    ...auditActorOf(access),
+    target: { kind: "team", id: team.id },
+    outcome: "success",
+    metadata: { teamId: team.id, memberId: target.id, teamRoleBefore: row.role },
+  });
   return null;
 }
 
@@ -461,5 +491,18 @@ export async function setTeamMemberRole(
     patch: { role: input.role },
   });
   await bumpMember(ctx, target);
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "team.member_role_changed",
+    ...auditActorOf(access),
+    target: { kind: "team", id: team.id },
+    outcome: "success",
+    metadata: {
+      teamId: team.id,
+      memberId: target.id,
+      teamRoleBefore: row.role,
+      teamRoleAfter: input.role,
+    },
+  });
   return null;
 }

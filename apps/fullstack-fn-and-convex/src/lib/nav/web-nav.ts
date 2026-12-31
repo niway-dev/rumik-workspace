@@ -45,6 +45,7 @@ export function panelTargetOfPath(
     [`${base}/settings/members`]: { kind: "members" },
     [`${base}/settings/integrations`]: { kind: "integrations" },
     [`${base}/settings/usage`]: { kind: "usage" },
+    [`${base}/settings/security-log`]: { kind: "security-log" },
   };
   // The Calendar has one row per sprint: `?sprint=` is the one whose detail is open.
   if (pathname === `${base}/calendar`) {

@@ -43,6 +43,14 @@ crons.daily(
   {},
 );
 
+// Security log events older than 400 days are deleted in resumable batches (`auditRetention.ts`).
+crons.daily(
+  "security log: delete events older than 400 days",
+  { hourUTC: 4, minuteUTC: 55 },
+  internal.auditRetention.pruneAuditEvents,
+  {},
+);
+
 // Items 30 days in the Trash are deleted for good (`trashRetention.ts`).
 crons.daily(
   "trash: purge what was deleted 30 days ago",

@@ -617,11 +617,11 @@ describe("what a purge leaves behind", () => {
     x.expire();
     await x.sweep();
 
-    expect(await x.tablesOf(doc.id)).toEqual(["changesetOps", "operations"]);
+    expect(await x.tablesOf(doc.id)).toEqual(["auditEvents", "changesetOps", "operations"]);
     expect(await x.all("docDraftVersionBodies")).toEqual([]);
     expect(await x.rowOf("issues", doc.follower)).not.toHaveProperty("specDocId");
     for (const grantId of grantIds) {
-      expect(await x.tablesOf(grantId)).toEqual(["operations"]);
+      expect(await x.tablesOf(grantId)).toEqual(["auditEvents", "operations"]);
       expect(await x.exitsOf(grantId)).toHaveLength(1);
     }
     const link = (await x.all("docLinks")).find((row) => row.rootId === doc.otherDoc)!;

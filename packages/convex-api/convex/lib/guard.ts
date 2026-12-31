@@ -330,6 +330,11 @@ export type RawLookups = {
    * both tables stays as it is). See `readAgentDirectory`.
    */
   agentDirectory(): Promise<AgentDirectoryEntry[]>;
+  /** The current display name of a workspace row named by an audit event, or `null` when it is gone. */
+  auditName(
+    kind: "member" | "agent" | "team" | "workspace" | "doc" | "repo_link",
+    id: string,
+  ): Promise<string | null>;
 };
 
 /** `ctx.sys` of a guarded mutation: the server-owned tables and the bookkeeping that must not go through `ctx.db`. */
@@ -529,6 +534,50 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
           };
     },
     agentDirectory: () => readAgentDirectory(db, access.workspaceId, Date.now()),
+    auditName: async (kind, id) => {
+      if (kind === "member") {
+        const row = await db
+          .query("members")
+          .withIndex("by_logical_id", (q) => q.eq("id", id))
+          .first();
+        return row === null || row.workspaceId !== access.workspaceId || row.status === "removed"
+          ? null
+          : row.displayName;
+      }
+      if (kind === "agent") {
+        const row = await db
+          .query("agents")
+          .withIndex("by_logical_id", (q) => q.eq("id", id))
+          .first();
+        return row === null || row.workspaceId !== access.workspaceId ? null : row.name;
+      }
+      if (kind === "team") {
+        const row = await db
+          .query("teams")
+          .withIndex("by_logical_id", (q) => q.eq("id", id))
+          .first();
+        return row === null || row.workspaceId !== access.workspaceId ? null : row.name;
+      }
+      if (kind === "workspace") {
+        const row = await db
+          .query("workspaces")
+          .withIndex("by_logical_id", (q) => q.eq("id", id))
+          .first();
+        return row === null || row.id !== access.workspaceId ? null : row.name;
+      }
+      if (kind === "doc") {
+        const row = await db
+          .query("docs")
+          .withIndex("by_logical_id", (q) => q.eq("id", id))
+          .first();
+        return row === null || row.workspaceId !== access.workspaceId ? null : row.title;
+      }
+      const row = await db
+        .query("repoLinks")
+        .withIndex("by_logical_id", (q) => q.eq("id", id))
+        .first();
+      return row === null || row.workspaceId !== access.workspaceId ? null : row.repoFullName;
+    },
     ownedWorkspaceCount: async () => {
       const rows = await db
         .query("members")

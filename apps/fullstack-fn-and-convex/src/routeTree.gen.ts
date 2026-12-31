@@ -45,6 +45,7 @@ import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/
 import { Route as AuthenticatedWSlugSettingsIntegrationsRouteImport } from './routes/_authenticated/w/$slug/settings/integrations'
 import { Route as AuthenticatedWSlugSettingsIssuesRouteImport } from './routes/_authenticated/w/$slug/settings/issues'
 import { Route as AuthenticatedWSlugSettingsMembersRouteImport } from './routes/_authenticated/w/$slug/settings/members'
+import { Route as AuthenticatedWSlugSettingsSecurityLogRouteImport } from './routes/_authenticated/w/$slug/settings/security-log'
 import { Route as AuthenticatedWSlugSettingsShortcutsRouteImport } from './routes/_authenticated/w/$slug/settings/shortcuts'
 import { Route as AuthenticatedWSlugSettingsTeamsRouteImport } from './routes/_authenticated/w/$slug/settings/teams'
 import { Route as AuthenticatedWSlugSettingsUsageRouteImport } from './routes/_authenticated/w/$slug/settings/usage'
@@ -252,6 +253,12 @@ const AuthenticatedWSlugSettingsMembersRoute =
     path: '/settings/members',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugSettingsSecurityLogRoute =
+  AuthenticatedWSlugSettingsSecurityLogRouteImport.update({
+    id: '/settings/security-log',
+    path: '/settings/security-log',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugSettingsShortcutsRoute =
   AuthenticatedWSlugSettingsShortcutsRouteImport.update({
     id: '/settings/shortcuts',
@@ -372,6 +379,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
   '/w/$slug/settings/issues': typeof AuthenticatedWSlugSettingsIssuesRoute
   '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
+  '/w/$slug/settings/security-log': typeof AuthenticatedWSlugSettingsSecurityLogRoute
   '/w/$slug/settings/shortcuts': typeof AuthenticatedWSlugSettingsShortcutsRoute
   '/w/$slug/settings/teams': typeof AuthenticatedWSlugSettingsTeamsRoute
   '/w/$slug/settings/usage': typeof AuthenticatedWSlugSettingsUsageRoute
@@ -422,6 +430,7 @@ export interface FileRoutesByTo {
   '/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
   '/w/$slug/settings/issues': typeof AuthenticatedWSlugSettingsIssuesRoute
   '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
+  '/w/$slug/settings/security-log': typeof AuthenticatedWSlugSettingsSecurityLogRoute
   '/w/$slug/settings/shortcuts': typeof AuthenticatedWSlugSettingsShortcutsRoute
   '/w/$slug/settings/teams': typeof AuthenticatedWSlugSettingsTeamsRoute
   '/w/$slug/settings/usage': typeof AuthenticatedWSlugSettingsUsageRoute
@@ -475,6 +484,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
   '/_authenticated/w/$slug/settings/issues': typeof AuthenticatedWSlugSettingsIssuesRoute
   '/_authenticated/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
+  '/_authenticated/w/$slug/settings/security-log': typeof AuthenticatedWSlugSettingsSecurityLogRoute
   '/_authenticated/w/$slug/settings/shortcuts': typeof AuthenticatedWSlugSettingsShortcutsRoute
   '/_authenticated/w/$slug/settings/teams': typeof AuthenticatedWSlugSettingsTeamsRoute
   '/_authenticated/w/$slug/settings/usage': typeof AuthenticatedWSlugSettingsUsageRoute
@@ -528,6 +538,7 @@ export interface FileRouteTypes {
     | '/w/$slug/settings/integrations'
     | '/w/$slug/settings/issues'
     | '/w/$slug/settings/members'
+    | '/w/$slug/settings/security-log'
     | '/w/$slug/settings/shortcuts'
     | '/w/$slug/settings/teams'
     | '/w/$slug/settings/usage'
@@ -578,6 +589,7 @@ export interface FileRouteTypes {
     | '/w/$slug/settings/integrations'
     | '/w/$slug/settings/issues'
     | '/w/$slug/settings/members'
+    | '/w/$slug/settings/security-log'
     | '/w/$slug/settings/shortcuts'
     | '/w/$slug/settings/teams'
     | '/w/$slug/settings/usage'
@@ -630,6 +642,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/settings/integrations'
     | '/_authenticated/w/$slug/settings/issues'
     | '/_authenticated/w/$slug/settings/members'
+    | '/_authenticated/w/$slug/settings/security-log'
     | '/_authenticated/w/$slug/settings/shortcuts'
     | '/_authenticated/w/$slug/settings/teams'
     | '/_authenticated/w/$slug/settings/usage'
@@ -918,6 +931,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugSettingsMembersRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/settings/security-log': {
+      id: '/_authenticated/w/$slug/settings/security-log'
+      path: '/settings/security-log'
+      fullPath: '/w/$slug/settings/security-log'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsSecurityLogRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/settings/shortcuts': {
       id: '/_authenticated/w/$slug/settings/shortcuts'
       path: '/settings/shortcuts'
@@ -1039,6 +1059,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugSettingsIntegrationsRoute: typeof AuthenticatedWSlugSettingsIntegrationsRoute
   AuthenticatedWSlugSettingsIssuesRoute: typeof AuthenticatedWSlugSettingsIssuesRoute
   AuthenticatedWSlugSettingsMembersRoute: typeof AuthenticatedWSlugSettingsMembersRoute
+  AuthenticatedWSlugSettingsSecurityLogRoute: typeof AuthenticatedWSlugSettingsSecurityLogRoute
   AuthenticatedWSlugSettingsShortcutsRoute: typeof AuthenticatedWSlugSettingsShortcutsRoute
   AuthenticatedWSlugSettingsTeamsRoute: typeof AuthenticatedWSlugSettingsTeamsRoute
   AuthenticatedWSlugSettingsUsageRoute: typeof AuthenticatedWSlugSettingsUsageRoute
@@ -1081,6 +1102,8 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
   AuthenticatedWSlugSettingsIssuesRoute: AuthenticatedWSlugSettingsIssuesRoute,
   AuthenticatedWSlugSettingsMembersRoute:
     AuthenticatedWSlugSettingsMembersRoute,
+  AuthenticatedWSlugSettingsSecurityLogRoute:
+    AuthenticatedWSlugSettingsSecurityLogRoute,
   AuthenticatedWSlugSettingsShortcutsRoute:
     AuthenticatedWSlugSettingsShortcutsRoute,
   AuthenticatedWSlugSettingsTeamsRoute: AuthenticatedWSlugSettingsTeamsRoute,

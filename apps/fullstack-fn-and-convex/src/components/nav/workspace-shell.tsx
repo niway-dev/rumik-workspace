@@ -445,6 +445,16 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/settings/usage" params={{ slug }} />
           ),
         };
+      case "security-log":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/settings/security-log"
+              params={{ slug }}
+            />
+          ),
+        };
       case "filter":
         return {
           render: (

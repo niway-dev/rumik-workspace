@@ -2,6 +2,7 @@ import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import type { AgentDirectoryEntry } from "../lib/agentDirectory";
 import type { Access } from "../lib/guard";
 import { requireTrialAgentKeysAllowed } from "../lib/trialQuotas";
@@ -88,10 +89,11 @@ export async function createAgent(
   }
   const agentId = newLogicalId();
   const now = Date.now();
+  const agentScope = scopeKey.user(access.member.id);
   await ctx.db.insert("agents", {
     id: agentId,
     workspaceId: access.workspaceId,
-    scopeKey: scopeKey.user(access.member.id),
+    scopeKey: agentScope,
     rev: 1,
     createdAt: now,
     updatedAt: now,
@@ -99,6 +101,14 @@ export async function createAgent(
     delegatingMemberId: access.member.id,
     name,
     status: "active",
+  });
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "agent.created",
+    ...auditActorOf(access),
+    target: { kind: "agent", id: agentId },
+    outcome: "success",
+    metadata: { agentId, scopeKeys: [agentScope] },
   });
   return { agentId };
 }
@@ -149,6 +159,7 @@ export async function archiveAgent(
   requireMemberActor(access);
   const agent = await loadOwnAgent(ctx, access, input.agentId);
   const now = Date.now();
+  let changed = false;
   if (agent.status !== "archived") {
     await ctx.db.patch(agent._id, {
       status: "archived",
@@ -156,9 +167,25 @@ export async function archiveAgent(
       rev: agent.rev + 1,
       updatedAt: now,
     });
+    changed = true;
   }
+  let revoked = 0;
   for (const key of await keysOf(ctx, access, agent.id)) {
-    if (key.revokedAt === undefined) await ctx.sys.db.patch(key._id, { revokedAt: now });
+    if (key.revokedAt === undefined) {
+      await ctx.sys.db.patch(key._id, { revokedAt: now });
+      revoked += 1;
+      changed = true;
+    }
+  }
+  if (changed) {
+    await writeAuditEvent(ctx.sys.db, {
+      workspaceId: access.workspaceId,
+      action: "agent.archived",
+      ...auditActorOf(access),
+      target: { kind: "agent", id: agent.id },
+      outcome: "success",
+      metadata: { agentId: agent.id, count: revoked },
+    });
   }
   return null;
 }
@@ -244,6 +271,21 @@ export async function mintAgentKey(
     createdAt: now,
     ...(expiresAt === undefined ? {} : { expiresAt }),
   });
+  const reachedTeamIds = teamIds === undefined ? [...access.teamIds] : [...teamIds];
+  await writeAuditEvent(ctx.sys.db, {
+    workspaceId: access.workspaceId,
+    action: "agent.key_minted",
+    ...auditActorOf(access),
+    target: { kind: "agent_key", id: keyId },
+    outcome: "success",
+    metadata: {
+      agentId: agent.id,
+      keyId,
+      keyScopes: [...scopes],
+      personalScope: input.personalScope ?? false,
+      scopeKeys: reachedTeamIds.sort().map((id) => `team:${id}`),
+    },
+  });
   return { keyId, key, keyPrefix, ...(expiresAt === undefined ? {} : { expiresAt }) };
 }
 
@@ -278,6 +320,16 @@ export async function revokeAgentKey(
   const agent = await loadOwnAgent(ctx, access, input.agentId);
   const key = (await keysOf(ctx, access, agent.id)).find((row) => row.id === input.keyId);
   if (key === undefined) throw appError("NOT_FOUND", "Key not found");
-  if (key.revokedAt === undefined) await ctx.sys.db.patch(key._id, { revokedAt: Date.now() });
+  if (key.revokedAt === undefined) {
+    await ctx.sys.db.patch(key._id, { revokedAt: Date.now() });
+    await writeAuditEvent(ctx.sys.db, {
+      workspaceId: access.workspaceId,
+      action: "agent.key_revoked",
+      ...auditActorOf(access),
+      target: { kind: "agent_key", id: key.id },
+      outcome: "success",
+      metadata: { agentId: agent.id, keyId: key.id, keyScopes: key.scopes },
+    });
+  }
   return null;
 }

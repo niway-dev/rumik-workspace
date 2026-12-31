@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
 import { appError } from "./lib/errors";
+import { writeAuditEvent } from "./lib/auditLog";
 import {
   applyQuotaOverride,
   quotaOverrideArgs,
@@ -47,6 +48,10 @@ export const overrideQuota = internalMutation({
     if (!touchesOverride && plan === undefined) {
       throw appError("VALIDATION", "Pass at least one override field or a plan");
     }
+    const beforeRow = await ctx.db
+      .query("workspaceQuotas")
+      .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
+      .first();
     if (touchesOverride) await applyQuotaOverride(ctx, { ...override, workspaceId });
     if (typeof override.note === "string" && override.note.trim() !== "") {
       // A note is stored with a cap override only; refuse it alone instead of answering 200 with it
@@ -71,6 +76,24 @@ export const overrideQuota = internalMutation({
       .query("workspaceQuotas")
       .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
       .first();
+    const quotaState = (value: typeof row) => ({
+      maxMembers: value?.maxMembers ?? null,
+      maxIssues: value?.maxIssues ?? null,
+      maxDocs: value?.maxDocs ?? null,
+      allowAgentKeys: value?.allowAgentKeys ?? null,
+      note: value?.note ?? null,
+      plan: value?.plan ?? null,
+    });
+    if (JSON.stringify(quotaState(beforeRow)) !== JSON.stringify(quotaState(row))) {
+      await writeAuditEvent(ctx.db, {
+        workspaceId,
+        action: "operator.quota_overridden",
+        actor: { kind: "operator", id: "unknown" },
+        target: { kind: "workspace", id: workspaceId },
+        outcome: "success",
+        metadata: { scopeKeys: ["ws"] },
+      });
+    }
     return {
       workspaceId,
       slug: workspace?.slug ?? "",
