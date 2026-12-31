@@ -5,7 +5,7 @@ Add --json for deterministic JSON (warnings on stderr). Exit codes: 0 ok, 1 erro
 SETUP    rumik auth login --key rmk_...   (Cloud; add --url <site> for other servers; or both RUMIK_URL and RUMIK_API_KEY; --profile wins)
 CHECK    rumik doctor | rumik whoami | rumik context --json     (teams, statuses, labels, projects; errors list valid names)
 
-WORKFLOW on an issue (agree -> set status -> take next)
+WORKFLOW on an issue
  1. rumik issues next --team CORE --status "Ready for Agent work" --start   claims next unleased issue, saves .rumik/sessions/<KEY>.json
  2. rumik issues get CORE-11 --comments     issue as Markdown
  3. rumik leases renew CORE-11              before 15 min lease ends
