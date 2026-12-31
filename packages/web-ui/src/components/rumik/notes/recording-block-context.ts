@@ -128,6 +128,9 @@ export type RecordingBlockLabels = {
   /** Transcript. */
   showMore(lines: number): string;
   collapse: string;
+  copyTranscript: string;
+  copied: string;
+  copyFailed: string;
   summarize: string;
   /** Saved audio. */
   play: string;
@@ -199,6 +202,9 @@ export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
   audioKept: "Audio on this device",
   showMore: (lines) => `Show ${lines} more ${lines === 1 ? "line" : "lines"}`,
   collapse: "Collapse transcript",
+  copyTranscript: "Copy transcript",
+  copied: "Copied",
+  copyFailed: "The transcript could not be copied.",
   summarize: "Summarize",
   play: "Play audio",
   pause: "Pause audio",

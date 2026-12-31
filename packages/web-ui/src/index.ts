@@ -415,6 +415,7 @@ export {
 } from "./components/rumik/notes/recording-glyphs";
 export type { RecordingIconName } from "./components/rumik/notes/recording-glyphs";
 export { assignAudioParts, formatClock } from "./components/rumik/notes/recording-model";
+export { PlayerRow, useRecordingPlayback } from "./components/rumik/notes/recording-player";
 export type { NoteContentSummary } from "./components/rumik/notes/recording-model";
 export type {
   RecordingPatch,

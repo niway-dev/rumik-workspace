@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useLocale, useTranslations } from "@rumik/i18n";
+import { useRecordingLabels } from "@rumik/i18n/ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -13,7 +14,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  useChannelMix,
+  PlayerRow,
+  useRecordingPlayback,
 } from "@rumik/web-ui";
 import { commands, type NoteAudioDto, type RetranscribedLine } from "@/bindings";
 import { useDictationSelector } from "./dictation/dictation-provider";
@@ -22,9 +24,7 @@ import {
   bucketPeaks,
   formatBytes,
   formatDuration,
-  hasAudioContext,
   noteAudioUrl,
-  type ChannelMix,
 } from "./note-audio-model";
 
 export type NoteAudioApi = {
@@ -48,17 +48,40 @@ const styles = stylex.create({
     borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "10px",
     margin: "8px 0",
-    padding: "10px 12px",
   },
-  part: { display: "flex", flexDirection: "column", gap: "4px" },
-  caption: { color: v5.ink2, fontSize: typeScale.ui },
-  wave: { color: v5.ink2, height: "28px", width: "100%" },
-  audio: { width: "100%" },
-  channels: { alignItems: "center", display: "flex", gap: "4px" },
+  // One line of text with its action at the end; the action drops below only when it does not fit.
+  line: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "4px 12px",
+    justifyContent: "space-between",
+    minHeight: "24px",
+    paddingBlock: "6px",
+    paddingInline: "14px 10px",
+  },
+  part: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+  },
+  caption: { color: v5.ink2, fontSize: typeScale.small },
+  wave: {
+    boxSizing: "border-box",
+    color: v5.ink2,
+    display: "block",
+    height: "20px",
+    paddingInline: "14px",
+    width: "100%",
+  },
+  channels: {
+    alignItems: "center",
+    display: "flex",
+    gap: "4px",
+    paddingBlock: "4px",
+    paddingInline: "14px",
+  },
   channelButton: {
     backgroundColor: v5.chip,
     borderColor: v5.line2,
@@ -73,9 +96,8 @@ const styles = stylex.create({
   },
   channelSelected: { backgroundColor: v5.dbadge, color: v5.dink },
   error: { color: v5.danger, fontSize: typeScale.ui, margin: 0 },
+  partError: { paddingBlock: "0 8px", paddingInline: "14px" },
   header: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
-  actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  partActions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
 });
 
 const reasonOf = (error: unknown): string =>
@@ -125,14 +147,23 @@ function AudioPart({
   const t = useTranslations("noteAudio");
   const locale = useLocale();
   const [peaks, setPeaks] = useState<number[]>([]);
-  const [broken, setBroken] = useState(false);
-  const [channel, setChannel] = useState<ChannelMix>("both");
   const [transcribing, setTranscribing] = useState(false);
   const [transcribeFailed, setTranscribeFailed] = useState(false);
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const stereo = part.channelMode === "stereo";
-  const canChannel = stereo && hasAudioContext();
-  const resume = useChannelMix(audioRef, canChannel, channel);
+  const labels = useRecordingLabels();
+  const playable = useMemo(
+    () => [
+      {
+        audioId: part.audioId,
+        url: noteAudioUrl(part.audioId),
+        durationMs: part.durationMs,
+        createdAt: part.createdAt,
+        stereo: part.channelMode === "stereo",
+        hasPeaks: part.hasPeaks,
+      },
+    ],
+    [part],
+  );
+  const player = useRecordingPlayback(playable);
 
   useEffect(() => {
     if (!part.hasPeaks) return;
@@ -160,41 +191,10 @@ function AudioPart({
   ].filter((entry): entry is string => entry !== null);
 
   return (
-    <li {...stylex.props(styles.part)}>
-      <span {...stylex.props(styles.caption)}>{details.join(" · ")}</span>
-      <Waveform peaks={peaks} />
-      {canChannel ? (
-        <div role="group" aria-label={t("channelLabel")} {...stylex.props(styles.channels)}>
-          {CHANNEL_MIXES.map((mix) => (
-            <button
-              key={mix}
-              type="button"
-              aria-pressed={channel === mix}
-              onClick={() => {
-                setChannel(mix);
-                resume();
-              }}
-              {...stylex.props(styles.channelButton, channel === mix && styles.channelSelected)}
-            >
-              {t(mix === "both" ? "channelBoth" : mix === "me" ? "channelMe" : "channelThem")}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <audio
-        ref={audioRef}
-        controls
-        crossOrigin="anonymous"
-        preload="metadata"
-        aria-label={t("audioLabel", { number })}
-        src={noteAudioUrl(part.audioId)}
-        onError={() => setBroken(true)}
-        onClick={resume}
-        onPlay={resume}
-        {...stylex.props(styles.audio)}
-      />
-      {onTranscribe === undefined ? null : (
-        <div {...stylex.props(styles.partActions)}>
+    <li aria-label={t("audioLabel", { number })} {...stylex.props(styles.part)}>
+      <div {...stylex.props(styles.line)}>
+        <span {...stylex.props(styles.caption)}>{details.join(" · ")}</span>
+        {onTranscribe === undefined ? null : (
           <Button
             type="button"
             size="xs"
@@ -210,18 +210,31 @@ function AudioPart({
           >
             {transcribing ? t("transcribing") : t("transcribe")}
           </Button>
-          {transcribeFailed ? (
-            <p role="alert" {...stylex.props(styles.error)}>
-              {t("transcribeFailed")}
-            </p>
-          ) : null}
-        </div>
-      )}
-      {broken ? (
-        <p role="status" {...stylex.props(styles.error)}>
-          {t("unavailable")}
+        )}
+      </div>
+      {transcribeFailed ? (
+        <p role="alert" {...stylex.props(styles.error, styles.partError)}>
+          {t("transcribeFailed")}
         </p>
       ) : null}
+      <Waveform peaks={peaks} />
+      {player.stereo ? (
+        <div role="group" aria-label={t("channelLabel")} {...stylex.props(styles.channels)}>
+          {CHANNEL_MIXES.map((mix) => (
+            <button
+              key={mix}
+              type="button"
+              aria-pressed={player.mix === mix}
+              onClick={() => player.setMix(mix)}
+              {...stylex.props(styles.channelButton, player.mix === mix && styles.channelSelected)}
+            >
+              {t(mix === "both" ? "channelBoth" : mix === "me" ? "channelMe" : "channelThem")}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <PlayerRow player={player} labels={labels} />
+      {player.element}
     </li>
   );
 }
@@ -322,19 +335,8 @@ export function NoteAudioParts({
 
   return (
     <section aria-label={t("region")} {...stylex.props(styles.region)}>
-      <p {...stylex.props(styles.header)}>{t("unlinked")}</p>
-      <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 12 }}>
-        {parts.map((part) => (
-          <AudioPart
-            key={part.audioId}
-            part={part}
-            profileKey={profileKey}
-            api={api}
-            {...(onTranscribePart === undefined ? {} : { onTranscribe: onTranscribePart })}
-          />
-        ))}
-      </ul>
-      <div {...stylex.props(styles.actions)}>
+      <div {...stylex.props(styles.line)}>
+        <p {...stylex.props(styles.header)}>{t("unlinked")}</p>
         <Button
           type="button"
           size="xs"
@@ -349,6 +351,17 @@ export function NoteAudioParts({
           {t("delete")}
         </Button>
       </div>
+      <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {parts.map((part) => (
+          <AudioPart
+            key={part.audioId}
+            part={part}
+            profileKey={profileKey}
+            api={api}
+            {...(onTranscribePart === undefined ? {} : { onTranscribe: onTranscribePart })}
+          />
+        ))}
+      </ul>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
@@ -369,7 +382,7 @@ export function NoteAudioParts({
         </AlertDialogContent>
       </AlertDialog>
       {failure === null || confirming ? null : (
-        <p role="alert" {...stylex.props(styles.error)}>
+        <p role="alert" {...stylex.props(styles.error, styles.partError)}>
           {failure}
         </p>
       )}

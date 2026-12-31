@@ -1,5 +1,10 @@
 // What a note's recordings are, read from the document: no React and no I/O.
-import { recordingAttrs, RECORDING_BLOCK_NAME } from "@rumik/markdown";
+import {
+  recordingAttrs,
+  RECORDING_BLOCK_NAME,
+  type RecordingKind,
+  type RecordingLine,
+} from "@rumik/markdown";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 /** A recording of the document and when each of its sessions started. */
@@ -60,4 +65,20 @@ export function formatClock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
+/**
+ * A whole transcript as text to paste elsewhere. A voice note is one person talking, so it is only
+ * the words; a meeting says who spoke and when.
+ */
+export function transcriptText(
+  kind: RecordingKind,
+  lines: readonly RecordingLine[],
+  nameOf: (speaker: string) => string,
+): string {
+  return lines
+    .map(({ speaker, text, offsetMs }) =>
+      kind === "voice" ? text : `[${formatClock(offsetMs)}] ${nameOf(speaker)}: ${text}`,
+    )
+    .join("\n");
 }
