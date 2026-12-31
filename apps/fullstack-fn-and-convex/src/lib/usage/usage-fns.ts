@@ -17,7 +17,7 @@ function usageConfig(): UsageConfig | null {
  * API's URL or token; the caller must be an owner or admin of `workspaceId`.
  */
 export const getWorkspaceUsage = createServerFn({ method: "GET" })
-  .inputValidator((input: { workspaceId: string }) => ({
+  .validator((input: { workspaceId: string }) => ({
     workspaceId: String(input?.workspaceId ?? ""),
   }))
   .handler(
