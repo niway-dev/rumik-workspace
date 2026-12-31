@@ -163,6 +163,7 @@ Two read pages that every active member opens, separate from Settings (where adm
 - **Every public write has a cross-team case:** `packages/convex-api/tests/crossTeamWrites.test.ts` lists each public mutation and action and each agent write route, runs it once as the legitimate caller and once per outsider (no session, another workspace's owner, another team's member, a suspended, removed or former member, a key without the team), and requires a refusal that leaves every table unchanged. A public write without a case fails the suite, and a case that lets an outsider through states why. _Rejected:_ relying on the guard coverage test alone (it proves that a function uses the guard, not that the guard stops this caller). _Reopen when:_ writes move behind a generated permission layer that proves this by construction.
 - **Deleting an account anonymises its member rows:** each becomes `removed`, named "Deleted
   user", with no email, so shared work keeps its author ids. An owner has to hand the workspace
-  over or delete it first. _Rejected:_ deleting the rows. _Reopen when:_ authorship no longer
+  over or delete it first, and a member whose account is being deleted cannot be made owner.
+  _Rejected:_ deleting the rows. _Reopen when:_ authorship no longer
   needs a member row. See [data export and
   deletion](data-export-and-deletion.md#account-export-and-deletion).

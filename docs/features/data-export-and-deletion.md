@@ -16,6 +16,7 @@ paths:
   - packages/convex-api/convex/accountDeletion.ts
   - packages/convex-api/convex/lib/personManifest.ts
   - packages/convex-api/convex/lib/personRedaction.ts
+  - packages/convex-api/convex/lib/accountState.ts
   - packages/convex-api/convex/lib/guard.ts
   - packages/convex-api/convex/auth.ts
 ---
@@ -148,15 +149,31 @@ each one gets a new owner or is deleted first. No workspace is deleted on a pers
 
 A deletion has no waiting period and cannot be cancelled:
 
-1. **At once, in one transaction.** Sessions, sign-in methods and the second step are deleted,
-   every membership is anonymised, the keys of the person's agents are revoked, and an
-   `accountDeletions` row is written under the Better Auth user id.
-2. **In batches.** A scheduled chain removes or scrubs the rest, first for the account and then
-   workspace by workspace. It repeats until a full pass finds nothing, then deletes the user row.
+1. **At once, in one small transaction.** An `accountDeletions` row is written under the Better Auth
+   user id, and the sign-in methods, the second step and the first 200 sessions are deleted.
+2. **Revoking, in batches.** The remaining sessions go 200 at a time. Then each workspace gets its
+   own transaction: the membership is anonymised and the keys of the person's agents are revoked.
+3. **Erasing, in batches.** The rest is removed or scrubbed, first for the account and then
+   workspace by workspace. This repeats until a full pass finds nothing, then the user row goes.
 
-While the row exists, no session can be created for that user and a token issued earlier answers
-`UNAUTHENTICATED`. Signing up again with the same email, after the deletion completes, makes a new
-person with no access to anything from before.
+From the first transaction on, the row refuses the person everywhere, whatever step the chain has
+reached: no session can be created, a token issued earlier answers `UNAUTHENTICATED`, their agent
+keys are refused, `getCurrentUser` answers nobody and no one can make them an owner. Signing up
+again with the same email, after the deletion completes, makes a new person with no access to
+anything from before.
+
+A daily job starts again any deletion whose chain stopped, and never a second chain beside a live
+one.
+
+### Which rows are the person's
+
+- A `members` row with their token identifier, or one with their email that belongs to no other
+  existing account. An empty email is refused.
+- A sign-in verification entry whose identifier or value, or a text field inside a JSON value, is
+  exactly their user id, their email or one of their session tokens. A longer address that contains
+  theirs is somebody else's.
+- The deployment must have `CONVEX_SITE_URL`, which token identifiers are built from; without it
+  both commands fail.
 
 ### What happens to each kind of data
 
@@ -191,6 +208,9 @@ workspace manifest. The order of its entries is the order of the deletion.
   counts none of its private docs and issues.
 - **Copies outside the database:** backups, deployment logs, the arguments of scheduled jobs that
   Convex still holds, desktop replicas and CLI checkouts.
+- **Very large accounts:** the deletion remembers the newest 8,000 session tokens, so a
+  verification entry that holds only an older one stays until it expires. A presence room is read
+  up to 500 users.
 
 Some screens call a removed member "Former member" instead of showing the stored "Deleted user".
 
@@ -199,6 +219,7 @@ Some screens call a removed member "Former member" instead of showing the stored
 ```sh
 npx convex run accountExport:exportAccount '{"email":"person@example.com"}'
 npx convex run accountExport:exportAccount '{"email":"person@example.com","confirmEmail":"person@example.com","operatorEmail":"operator@example.com"}'
+npx convex run accountExport:listAccountExports '{"userId":"<userId>"}'
 npx convex run accountExport:deleteAccountExport '{"userId":"<userId>","exportId":"<exportId>"}'
 
 npx convex run accountDeletion:deleteAccount '{"email":"person@example.com"}'
@@ -211,19 +232,27 @@ npx convex run accountDeletion:accountDeletionReport '{"userId":"<userId>","emai
   report takes the id, and the email to find rows that hold only the address. `status` is `none`,
   `running` or `completed`, and a completed deletion reports a `total` of 0.
 - Running `deleteAccount` again while it is running restarts a chain that stopped and never starts
-  a second one. There is no cron that restarts it.
+  a second one. The daily job does the same without an operator.
 - While a deletion runs, an export of any workspace of that person fails with `CONFLICT`. Run the
-  export again when the report says `completed`.
+  export again when the report says `completed`. An account export that stops this way names its
+  `exportId`, so what it had written can be deleted at once; `listAccountExports` lists the ids of
+  up to 100 stored exports.
 - The sign-in entries have no index by person, so the deletion reads all of them.
 
 ### What an account export holds
 
-NDJSON files that expire after seven days: the profile, and for each workspace the person's member
-row, team memberships, join requests, GitHub identities, agents and keys without hashes, private
-scope, the comments and doc revisions they wrote, the shared docs and issues they or their agents
-created (with their bodies, also the bodies they edited last), and the list of files they
-uploaded. It is written with the same line format as a workspace
-export. Delete it as soon as it has been delivered.
+NDJSON files that expire after seven days, written with the same line format as a workspace export:
+
+- the profile;
+- for each workspace, the person's member row, team memberships, join requests, GitHub identities,
+  and agents and keys without hashes;
+- their private scope in full;
+- the comments and doc revisions they or their agents wrote, and the list of files they uploaded;
+- the current body of a shared doc or issue only where they or their agents wrote it last;
+- for a shared doc or issue they created, a reference only (`id`, `number`, `createdBy`,
+  `createdAt`): its title and fields do not record who wrote them.
+
+Delete the files as soon as they have been delivered.
 
 ## Decisions
 
@@ -275,9 +304,13 @@ export. Delete it as soon as it has been delivered.
 - **Owning a workspace blocks the deletion:** a workspace holds other people's work, so someone
   decides what happens to it. _Rejected:_ deleting or reassigning it automatically. _Reopen when:_
   abandoned single-person workspaces make the manual step frequent.
-- **Sign-in ends in the first transaction, the rest follows in batches:** nothing new is written by
-  the person while their data goes. _Rejected:_ one transaction (over the limits) and batches with
-  the session still open. _Reopen when:_ the first transaction nears the limits.
+- **The deletion record refuses the person from the first transaction, and the rest follows in
+  batches:** one transaction stays small whatever the number of sessions and workspaces, and
+  nothing new is written by the person meanwhile. _Rejected:_ revoking every workspace in the first
+  transaction (grows with the account). _Reopen when:_ a check of the record costs too much on
+  every guarded call.
+- **A stopped deletion is started again by a daily job:** a half-deleted account must not wait for
+  somebody to notice. _Rejected:_ leaving it to the operator. _Reopen when:_ a day is too long.
 - **The deletion record stays, holding the user id:** it refuses tokens issued before the deletion,
   which stay signed until they expire. _Rejected:_ removing it on completion. _Reopen when:_ a
   token cannot outlive the rows it points to.
@@ -291,3 +324,11 @@ export. Delete it as soon as it has been delivered.
 - **Words that people typed stay:** finding a name inside free text would change what others
   wrote and still miss spellings. _Rejected:_ search and replace over bodies. _Reopen when:_
   mentions become structured references to a member.
+- **A sign-in entry or a member row is the person's only on an exact match:** deleting one person
+  must not reach another whose address contains theirs, or another account that carries the same
+  email. _Rejected:_ matching parts of a value. _Reopen when:_ a sign-in method stores the email
+  inside a longer string.
+- **An account export holds shared text only where the person wrote it last:** a body or a title
+  rewritten by others is not theirs, and creating a doc does not give access to it for good.
+  _Rejected:_ exporting whatever they created. _Reopen when:_ shared text records who wrote each
+  part.
