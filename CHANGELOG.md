@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.0](https://github.com/niway-dev/rumik-workspace/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* **auth:** two-step sign-in with an authenticator app ([#440](https://github.com/niway-dev/rumik-workspace/issues/440)) ([d4b5860](https://github.com/niway-dev/rumik-workspace/commit/d4b5860f6164e36139979014f69afd0a61298f62))
+* **cli:** issues start and issues next --start print the issue and its comments ([#429](https://github.com/niway-dev/rumik-workspace/issues/429)) ([ceea07d](https://github.com/niway-dev/rumik-workspace/commit/ceea07dda31ee393848b89d39595cfe2bee6f4f2))
+* **cli:** take the next queued issue with issues next ([#428](https://github.com/niway-dev/rumik-workspace/issues/428)) ([e8735fe](https://github.com/niway-dev/rumik-workspace/commit/e8735fefc817ef57dac33b13a816e4c3279889a9))
+* **data:** export and delete a workspace ([#441](https://github.com/niway-dev/rumik-workspace/issues/441)) ([2213c51](https://github.com/niway-dev/rumik-workspace/commit/2213c51b51961160fc8570195c26bbba7dd569ed))
+* **data:** export and delete an account ([#442](https://github.com/niway-dev/rumik-workspace/issues/442)) ([6d14662](https://github.com/niway-dev/rumik-workspace/commit/6d146627d23bb39497e548e9607ef73697ef34fa))
+* **desktop:** check for updates on request and every few hours ([#418](https://github.com/niway-dev/rumik-workspace/issues/418)) ([386c69e](https://github.com/niway-dev/rumik-workspace/commit/386c69effe9c68699bf2ab51e3ddd89fc31a396c))
+* **desktop:** ship Windows and Linux builds with auto-update ([#417](https://github.com/niway-dev/rumik-workspace/issues/417)) ([5b72625](https://github.com/niway-dev/rumik-workspace/commit/5b72625cb30c491b6b6840763831851f4627ed08))
+* **dev-tools:** developer badge, feature flags and onboarding replay for dev builds ([#423](https://github.com/niway-dev/rumik-workspace/issues/423)) ([276c325](https://github.com/niway-dev/rumik-workspace/commit/276c325f9bc8bd953f96f6d32bfc5a030531cb54))
+* **github:** rules that can express any review pipeline ([#425](https://github.com/niway-dev/rumik-workspace/issues/425)) ([52cfc4b](https://github.com/niway-dev/rumik-workspace/commit/52cfc4b8d4635adf8dff8b47c0a09961860a7d0e))
+* **ops:** attribute operator calls and support secret rotation ([#438](https://github.com/niway-dev/rumik-workspace/issues/438)) ([f89e552](https://github.com/niway-dev/rumik-workspace/commit/f89e55252c5cc5c4311c3b6310c182646c8c0bcd))
+* **security:** record access changes in a security log ([#437](https://github.com/niway-dev/rumik-workspace/issues/437)) ([a95725f](https://github.com/niway-dev/rumik-workspace/commit/a95725f14220e5fa09bfaece720e2a66a4f7bc28))
+* **web:** send security headers ([#435](https://github.com/niway-dev/rumik-workspace/issues/435)) ([54a7829](https://github.com/niway-dev/rumik-workspace/commit/54a7829f4633d6e734ad418a9ba9a3fc4fc644c4))
+* **workflow:** set up a team's statuses and GitHub rules from the CLI ([#426](https://github.com/niway-dev/rumik-workspace/issues/426)) ([41c998e](https://github.com/niway-dev/rumik-workspace/commit/41c998e2821ae289ebd6e4ba676d631c9c5f82d6))
+
+
+### Bug Fixes
+
+* **convex-api:** check every cross-team write and client-minted id ([#431](https://github.com/niway-dev/rumik-workspace/issues/431)) ([b07fc83](https://github.com/niway-dev/rumik-workspace/commit/b07fc83a8213061249ace729a6377495d46ad74b))
+* **github:** a bot's review comment no longer moves an issue to In Review ([#424](https://github.com/niway-dev/rumik-workspace/issues/424)) ([a2c0ff1](https://github.com/niway-dev/rumik-workspace/commit/a2c0ff1e0abbb395c451af011d8443b4c4d109f6))
+* **web:** update TanStack Start, Router and seroval ([#432](https://github.com/niway-dev/rumik-workspace/issues/432)) ([a4707e2](https://github.com/niway-dev/rumik-workspace/commit/a4707e2fea2af7a70a100d766715aaa54a4d1d03))
+
 ## [0.4.0](https://github.com/niway-dev/rumik-workspace/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
