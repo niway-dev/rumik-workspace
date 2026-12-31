@@ -399,6 +399,7 @@ async function makeThePersonOwnIt(
       .first();
     await db.patch(state!._id, { userId: tid });
     await db.insert("rateLimits", { name: "workspaceCreates", key: tid, value: 1, ts: now });
+    await db.insert("rateLimits", { name: "authTwoFactorAccount", key: userId, value: 1, ts: now });
     for (const name of ["bodySaves", "commentCreates"] as const) {
       await db.insert("rateLimits", { name, key: `${ws}:${world.agent}`, value: 1, ts: now });
     }

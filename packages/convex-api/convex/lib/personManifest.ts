@@ -554,7 +554,10 @@ export const PERSON_MANIFEST = {
   rateLimits: erased(
     few<"account", RateLimit>("account", {
       rows: (ctx, on) =>
-        bucketRows(ctx, async () => [{ name: "workspaceCreates", key: on.tokenIdentifier }]),
+        bucketRows(ctx, async () => [
+          { name: "workspaceCreates", key: on.tokenIdentifier },
+          { name: "authTwoFactorAccount", key: on.userId },
+        ]),
       erase: deleted,
     }),
     few<"member", RateLimit>("member", {
