@@ -85,7 +85,7 @@ export type GitHubPullRequest = {
   head: { ref: string; repo: { id: number } | null };
   base: { ref: string; repo: { id: number; full_name: string } };
   user: { id: number; login: string } | null;
-  requested_reviewers?: { type?: string }[];
+  requested_reviewers?: { id: number; type?: string }[];
   requested_teams?: unknown[];
 };
 

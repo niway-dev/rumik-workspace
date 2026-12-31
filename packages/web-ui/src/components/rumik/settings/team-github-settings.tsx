@@ -111,7 +111,7 @@ export const DEFAULT_TEAM_GITHUB_COPY: TeamGitHubSettingsCopy = {
     "No rules, so a pull request never moves an issue. The defaults arrive with the first pull request, unless this team archived its rules.",
   addDefaults: "Add default rules",
   footnote:
-    "A rule moves an issue only forward, and an issue that is completed or canceled never moves. Rules react when a pull request changes, so a status you set by hand stays put.",
+    "A rule moves an issue forward unless it is allowed to move the issue back, and an issue that is completed or canceled never moves. Rules react when a pull request changes, so a status you set by hand stays put.",
   setStatusTo: (status) => `Set status to ${status}`,
   baseBranch: (glob) => `base branch ${glob}`,
   unknownRepository: "A repository",
@@ -314,7 +314,7 @@ export function TeamGitHubSettings(props: TeamGitHubSettingsProps) {
               </>
             ) : (
               rules.map((rule) => {
-                const trigger = ruleCopy.triggers[rule.trigger];
+                const trigger = ruleCopy.triggers[rule.trigger] ?? rule.trigger;
                 return (
                   <SettingsRow key={rule.id} label={trigger} hint={describe(rule)}>
                     {canManage ? (

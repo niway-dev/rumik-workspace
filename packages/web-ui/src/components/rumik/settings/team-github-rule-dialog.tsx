@@ -21,7 +21,10 @@ export type GitRuleTrigger =
   | "any_open"
   | "any_in_review"
   | "all_closing_merged"
-  | "all_closed_unmerged";
+  | "all_closed_unmerged"
+  | "any_changes_requested"
+  | "open_without_changes_requested"
+  | "any_approved";
 
 export type GitRuleAction = { kind: "no_action" } | { kind: "set_status"; statusId: string };
 
@@ -30,6 +33,8 @@ export type GitRuleDraft = {
   trigger: GitRuleTrigger;
   repoLinkId: string | null;
   targetBranchGlob: string | null;
+  // Keep this: docs/features/github-integration.md
+  allowBackward?: boolean;
   action: GitRuleAction;
   enabled: boolean;
 };
@@ -55,6 +60,7 @@ export type GitRuleCopy = {
   unknownStatus: string;
   unknownRepository: string;
   repositoryUnlinked: string;
+  allowBackward: string;
   enabled: string;
 };
 
@@ -65,6 +71,9 @@ export const DEFAULT_GIT_RULE_COPY: GitRuleCopy = {
     any_in_review: "A pull request is in review",
     all_closing_merged: "Every closing pull request is merged",
     all_closed_unmerged: "All pull requests closed without merging",
+    any_changes_requested: "A pull request has changes requested",
+    open_without_changes_requested: "A pull request is open with no changes requested",
+    any_approved: "A pull request is approved",
   },
   newRule: "New rule",
   editRule: "Edit rule",
@@ -83,6 +92,7 @@ export const DEFAULT_GIT_RULE_COPY: GitRuleCopy = {
   unknownStatus: "A status",
   unknownRepository: "An unlinked repository",
   repositoryUnlinked: "This repository is no longer linked. Choose another one.",
+  allowBackward: "Can move the issue back",
   enabled: "Enabled",
 };
 
@@ -112,6 +122,7 @@ export function GitRuleDialog({
   const [statusId, setStatusId] = useState(
     rule?.action.kind === "set_status" ? rule.action.statusId : "",
   );
+  const [allowBackward, setAllowBackward] = useState(rule?.allowBackward ?? false);
   const [enabled, setEnabled] = useState(rule?.enabled ?? true);
 
   const globProblem = glob === "" ? null : validateBranchGlob(glob);
@@ -139,6 +150,7 @@ export function GitRuleDialog({
           trigger,
           repoLinkId: repoLinkId === "" ? null : repoLinkId,
           targetBranchGlob: glob === "" ? null : glob,
+          ...(allowBackward || rule?.allowBackward ? { allowBackward } : {}),
           action: kind === "no_action" ? { kind } : { kind, statusId },
           enabled,
         })
@@ -207,6 +219,14 @@ export function GitRuleDialog({
           />
         </Field>
       ) : null}
+      <label {...stylex.props(styles.enabled)}>
+        {copy.allowBackward}
+        <Switch
+          aria-label={copy.allowBackward}
+          checked={allowBackward}
+          onCheckedChange={(checked) => setAllowBackward(checked)}
+        />
+      </label>
       {rule === null ? (
         <label {...stylex.props(styles.enabled)}>
           {copy.enabled}

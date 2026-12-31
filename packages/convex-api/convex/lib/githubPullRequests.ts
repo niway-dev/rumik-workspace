@@ -222,6 +222,7 @@ async function evaluateIssue(
     trigger: row.trigger,
     repoLinkId: row.repoLinkId,
     targetBranchGlob: row.targetBranchGlob,
+    allowBackward: row.allowBackward,
     action: row.action,
   }));
   const statuses = (
@@ -239,7 +240,9 @@ async function evaluateIssue(
     links,
     repoLinks: repoLinks.map((row) => ({ id: row.id, repoExternalId: row.repoExternalId })),
     rules,
-    statusesById: new Map(statuses.map((row) => [row.id, { category: row.category }])),
+    statusesById: new Map(
+      statuses.map((row) => [row.id, { category: row.category, position: row.position }]),
+    ),
     currentStatusId: issue.statusId,
     // A row written under an older version of its rule counts as never evaluated.
     previousTargets: new Map(

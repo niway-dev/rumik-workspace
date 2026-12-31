@@ -1980,7 +1980,7 @@
       "addDefaults": "Añadir reglas predeterminadas",
       "defaultsAdded": "Reglas predeterminadas añadidas.",
       "hasRules": "El equipo ya tiene reglas.",
-      "footnote": "Una regla solo mueve una incidencia hacia delante, y una incidencia completada o cancelada nunca se mueve. Las reglas reaccionan cuando cambia un pull request, así que un estado puesto a mano se mantiene.",
+      "footnote": "Una regla mueve una incidencia hacia delante salvo que se le permita moverla hacia atrás, y una incidencia completada o cancelada nunca se mueve. Las reglas reaccionan cuando cambia un pull request, así que un estado puesto a mano se mantiene.",
       "setStatusTo": "Poner el estado en {status}",
       "baseBranch": "rama base {glob}",
       "unknownRepository": "Un repositorio",
@@ -1997,7 +1997,10 @@
         "any_open": "Hay un pull request abierto",
         "any_in_review": "Hay un pull request en revisión",
         "all_closing_merged": "Todos los pull requests de cierre están fusionados",
-        "all_closed_unmerged": "Todos los pull requests se cerraron sin fusionar"
+        "all_closed_unmerged": "Todos los pull requests se cerraron sin fusionar",
+        "any_changes_requested": "Un pull request tiene cambios solicitados",
+        "open_without_changes_requested": "Hay un pull request abierto sin cambios solicitados",
+        "any_approved": "Un pull request está aprobado"
       },
       "newRule": "Nueva regla",
       "editRule": "Editar regla",
@@ -2014,6 +2017,7 @@
       "status": "Estado",
       "selectStatus": "Elige un estado",
       "unknownStatus": "Un estado",
+      "allowBackward": "Puede mover la incidencia hacia atrás",
       "enabled": "Activada",
       "unknownRepository": "Un repositorio desvinculado",
       "repositoryUnlinked": "Este repositorio ya no está vinculado. Elige otro."

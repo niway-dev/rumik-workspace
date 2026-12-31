@@ -14,16 +14,19 @@ export type GitHubReviewInput = {
  * The review badge of a pull request, from its submitted reviews and who is still asked to review.
  * Reviews are replayed oldest first (ties by id) and each reviewer keeps their latest verdict:
  * `APPROVED` and `CHANGES_REQUESTED` replace it, `DISMISSED` clears it, `COMMENTED` changes no
- * verdict. Any open `changes_requested` wins over `approved`. With no verdict, a pending review
- * request or any comment-only review reads `requested`, so a `COMMENTED` review (which GitHub
- * removes from `requested_reviewers`) does not flip the badge back to `none`. The author's own
- * reviews (replying to inline comments creates one) are not reviews of their work and are ignored,
- * and so is a bot's comment-only review (see docs/features/github-integration.md).
+ * verdict. A reviewer who is pending again (`pendingReviewerIds`) has their earlier verdict
+ * cleared, because GitHub keeps the old review after a re-request. Any open `changes_requested`
+ * wins over `approved`. With no verdict, a pending review request or any comment-only review
+ * reads `requested`, so a `COMMENTED` review (which GitHub removes from `requested_reviewers`)
+ * does not flip the badge back to `none`. The author's own reviews (replying to inline comments
+ * creates one) are not reviews of their work and are ignored, and so is a bot's comment-only
+ * review (see docs/features/github-integration.md).
  */
 export function deriveReviewState(
   reviews: readonly GitHubReviewInput[],
   hasPendingRequests: boolean,
   authorId: string | null = null,
+  pendingReviewerIds: ReadonlySet<string> = new Set(),
 ): ReviewState {
   const ordered = reviews
     .filter(
@@ -55,6 +58,7 @@ export function deriveReviewState(
         break;
     }
   }
+  for (const reviewerId of pendingReviewerIds) latest.delete(reviewerId);
   const verdicts = [...latest.values()];
   if (verdicts.includes("changes_requested")) return "changes_requested";
   if (verdicts.includes("approved")) return "approved";

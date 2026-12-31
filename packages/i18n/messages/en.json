@@ -1980,7 +1980,7 @@
       "addDefaults": "Add default rules",
       "defaultsAdded": "Default rules added.",
       "hasRules": "The team already has rules.",
-      "footnote": "A rule moves an issue only forward, and an issue that is completed or canceled never moves. Rules react when a pull request changes, so a status you set by hand stays put.",
+      "footnote": "A rule moves an issue forward unless it is allowed to move the issue back, and an issue that is completed or canceled never moves. Rules react when a pull request changes, so a status you set by hand stays put.",
       "setStatusTo": "Set status to {status}",
       "baseBranch": "base branch {glob}",
       "unknownRepository": "A repository",
@@ -1997,7 +1997,10 @@
         "any_open": "A pull request is open",
         "any_in_review": "A pull request is in review",
         "all_closing_merged": "Every closing pull request is merged",
-        "all_closed_unmerged": "All pull requests closed without merging"
+        "all_closed_unmerged": "All pull requests closed without merging",
+        "any_changes_requested": "A pull request has changes requested",
+        "open_without_changes_requested": "A pull request is open with no changes requested",
+        "any_approved": "A pull request is approved"
       },
       "newRule": "New rule",
       "editRule": "Edit rule",
@@ -2014,6 +2017,7 @@
       "status": "Status",
       "selectStatus": "Select a status",
       "unknownStatus": "A status",
+      "allowBackward": "Can move the issue back",
       "enabled": "Enabled",
       "unknownRepository": "An unlinked repository",
       "repositoryUnlinked": "This repository is no longer linked. Choose another one."

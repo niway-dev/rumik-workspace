@@ -125,3 +125,41 @@ describe("reviews left by a bot", () => {
     );
   });
 });
+
+describe("a reviewer who is asked to review again", () => {
+  const pending = (...reviewerIds: string[]) => new Set(reviewerIds);
+
+  it("clears an earlier change request", () => {
+    const reviews = [review("1", "CHANGES_REQUESTED", "2026-01-01T00:00:00Z")];
+    expect(deriveReviewState(reviews, false, null, pending("1"))).toBe("none");
+    expect(deriveReviewState(reviews, true, null, pending("1"))).toBe("requested");
+  });
+
+  it("clears an earlier approval, leaving another reviewer's verdict", () => {
+    const reviews = [
+      review("1", "APPROVED", "2026-01-01T00:00:00Z"),
+      review("2", "APPROVED", "2026-01-02T00:00:00Z"),
+    ];
+    expect(deriveReviewState(reviews, false, null, pending("1"))).toBe("approved");
+    expect(deriveReviewState(reviews, true, null, pending("1", "2"))).toBe("requested");
+    expect(deriveReviewState(reviews, false, null, pending("1", "2"))).toBe("none");
+  });
+
+  it("does not clear a verdict for someone else", () => {
+    const reviews = [review("1", "CHANGES_REQUESTED", "2026-01-01T00:00:00Z")];
+    expect(deriveReviewState(reviews, false, null, pending("2"))).toBe("changes_requested");
+  });
+
+  it("clears a bot's verdict, while a pending bot alone still does not read requested", () => {
+    const reviews = [
+      {
+        id: 1,
+        reviewerId: "9",
+        state: "APPROVED",
+        submittedAt: "2026-01-01T00:00:00Z",
+        isBot: true,
+      },
+    ];
+    expect(deriveReviewState(reviews, false, null, pending("9"))).toBe("none");
+  });
+});
