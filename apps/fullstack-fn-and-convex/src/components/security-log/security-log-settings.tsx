@@ -69,6 +69,9 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   "account.two_factor_failed": "Two-step sign-in code refused",
   "account.recovery_codes_regenerated": "Recovery codes replaced",
   "account.recovery_code_used": "Recovery code used",
+  "account.exported": "Account exported",
+  "account.deletion_requested": "Account deletion requested",
+  "account.deleted": "Account deleted",
 };
 
 const TARGET_KIND_LABELS: Record<AuditTarget["kind"], string> = {

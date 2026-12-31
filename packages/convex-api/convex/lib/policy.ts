@@ -631,6 +631,8 @@ export const policy: Policy = {
   workspaceQuotas: { mode: "serverOnly" },
   workspaceStorage: { mode: "serverOnly" },
   workspaceExportFiles: { mode: "serverOnly" },
+  accountDeletions: { mode: "serverOnly" },
+  accountExportFiles: { mode: "serverOnly" },
   signupAllowlist: { mode: "serverOnly" },
   auditEvents: { mode: "serverOnly" },
 };

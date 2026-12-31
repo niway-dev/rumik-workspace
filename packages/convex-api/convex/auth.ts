@@ -67,6 +67,11 @@ export async function assertSignupAllowed(
   });
 }
 
+async function isBeingDeleted(ctx: GenericCtx<DataModel>, userId: string): Promise<boolean> {
+  if (!("runQuery" in ctx)) return true;
+  return await ctx.runQuery(internal.accountDeletion.isDeleting, { userId });
+}
+
 /**
  * `registerRoutes` calls `createAuth({})` while `http.ts` loads, before any deployment variable can
  * be set on a fresh deployment, and only reads `options` from it. That call (and `optionsOnly`) must
@@ -101,6 +106,15 @@ export const createAuth = (
     database: authComponent.adapter(ctx),
     disabledPaths: ["/two-factor/send-otp", "/two-factor/verify-otp"],
     databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            // Keep this refusal: docs/features/data-export-and-deletion.md
+            if (await isBeingDeleted(ctx, session.userId)) return false;
+            return { data: session };
+          },
+        },
+      },
       user: {
         create: {
           before: async (user) => {

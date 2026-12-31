@@ -32,15 +32,18 @@ const holdsFile = async (ctx: MutationCtx, storageId: Id<"_storage">) =>
   (await ctx.db
     .query("workspaceExportFiles")
     .withIndex("by_storage_id", (q) => q.eq("storageId", storageId))
+    .first()) !== null ||
+  (await ctx.db
+    .query("accountExportFiles")
+    .withIndex("by_storage_id", (q) => q.eq("storageId", storageId))
     .first()) !== null;
 
 /** See docs/features/data-export-and-deletion.md. */
 export const EXPORT_TTL_MS = 7 * 24 * 60 * 60_000;
 
-export async function deleteExportFile(
-  ctx: MutationCtx,
-  file: Doc<"workspaceExportFiles">,
-): Promise<void> {
+export type ExportFile = Doc<"workspaceExportFiles"> | Doc<"accountExportFiles">;
+
+export async function deleteExportFile(ctx: MutationCtx, file: ExportFile): Promise<void> {
   if ((await ctx.db.system.get(file.storageId)) !== null) await ctx.storage.delete(file.storageId);
   await ctx.db.delete(file._id);
 }
@@ -215,11 +218,15 @@ export async function collectAttachmentGarbage(
     .take(GC_BATCH);
   for (const row of orphaned) await deleteRow(row);
 
-  const expired = await ctx.db
-    .query("workspaceExportFiles")
-    .withIndex("by_created", (q) => q.lt("createdAt", now - EXPORT_TTL_MS))
-    .take(GC_BATCH);
-  for (const file of expired) await deleteExportFile(ctx, file);
+  let moreExpired = false;
+  for (const table of ["workspaceExportFiles", "accountExportFiles"] as const) {
+    const expired = await ctx.db
+      .query(table)
+      .withIndex("by_created", (q) => q.lt("createdAt", now - EXPORT_TTL_MS))
+      .take(GC_BATCH);
+    for (const file of expired) await deleteExportFile(ctx, file);
+    moreExpired ||= expired.length === GC_BATCH;
+  }
 
   const files = await ctx.db.system
     .query("_storage")
@@ -243,7 +250,7 @@ export async function collectAttachmentGarbage(
       seen < pending.length ||
       pending.length === GC_BATCH ||
       orphaned.length === GC_BATCH ||
-      expired.length === GC_BATCH ||
+      moreExpired ||
       files.length === GC_BATCH,
     after: last === undefined ? after : last._creationTime,
     pendingAfter: lastPending,

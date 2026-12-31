@@ -43,7 +43,7 @@ type Target = Infer<typeof targetValidator>;
  * Where a purge goes on. `drafts` and `ops` walk rows that stay, from a `_creationTime`; `ot` walks
  * epochs; `delete` needs no cursor, because what it has done is no longer there.
  */
-const positionValidator = v.object({
+export const positionValidator = v.object({
   phase: v.union(v.literal("drafts"), v.literal("ops"), v.literal("ot"), v.literal("delete")),
   after: v.number(),
   /** `drafts`: the draft op at `after` is finished, so it is skipped. */
@@ -53,8 +53,8 @@ const positionValidator = v.object({
   /** `delete`: the grant, lease or notification whose operations are partly emptied. */
   sibling: v.optional(v.object({ id: v.string(), after: v.number() })),
 });
-type Position = Infer<typeof positionValidator>;
-const START: Position = { phase: "drafts", after: 0 };
+export type Position = Infer<typeof positionValidator>;
+export const START: Position = { phase: "drafts", after: 0 };
 
 type RootKind = "issue" | "doc";
 type Root = { row: PurgeableRow; kind: RootKind };
@@ -94,7 +94,7 @@ export const purgeRoot = internalMutation({
 });
 
 /** Runs the phases from `position` on; returns where to go on, or `null` once the root is gone. */
-async function purgeBatch(
+export async function purgeBatch(
   ctx: MutationCtx,
   root: Root,
   position: Position,

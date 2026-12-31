@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as accountDeletion from "../accountDeletion.js";
+import type * as accountExport from "../accountExport.js";
 import type * as agentApi from "../agentApi.js";
 import type * as agentAuth from "../agentAuth.js";
 import type * as agents from "../agents.js";
@@ -77,6 +79,8 @@ import type * as lib_issueKey from "../lib/issueKey.js";
 import type * as lib_metering from "../lib/metering.js";
 import type * as lib_noteExcerpt from "../lib/noteExcerpt.js";
 import type * as lib_opsRoutes from "../lib/opsRoutes.js";
+import type * as lib_personManifest from "../lib/personManifest.js";
+import type * as lib_personRedaction from "../lib/personRedaction.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
 import type * as lib_quotaOverrides from "../lib/quotaOverrides.js";
@@ -173,6 +177,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  accountDeletion: typeof accountDeletion;
+  accountExport: typeof accountExport;
   agentApi: typeof agentApi;
   agentAuth: typeof agentAuth;
   agents: typeof agents;
@@ -242,6 +248,8 @@ declare const fullApi: ApiFromModules<{
   "lib/metering": typeof lib_metering;
   "lib/noteExcerpt": typeof lib_noteExcerpt;
   "lib/opsRoutes": typeof lib_opsRoutes;
+  "lib/personManifest": typeof lib_personManifest;
+  "lib/personRedaction": typeof lib_personRedaction;
   "lib/policy": typeof lib_policy;
   "lib/publicAllowlist": typeof lib_publicAllowlist;
   "lib/quotaOverrides": typeof lib_quotaOverrides;

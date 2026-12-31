@@ -1019,17 +1019,28 @@ const rawGuardedAction = customAction(action, {
     args: {},
   }),
 });
+// Keep this check: docs/features/data-export-and-deletion.md
+async function requireLiveIdentity(ctx: QueryCtx) {
+  const identity = await requireVerifiedIdentity(ctx);
+  const userId = identity.tokenIdentifier.slice(identity.tokenIdentifier.lastIndexOf("|") + 1);
+  const deletion = await ctx.db
+    .query("accountDeletions")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .first();
+  if (deletion !== null) throw appError("UNAUTHENTICATED", "This account was deleted");
+  return identity;
+}
 const rawIdentityQuery = customQuery(query, {
   args: {},
   input: async (ctx) => ({
-    ctx: { ...ctx, identity: await requireVerifiedIdentity(ctx) },
+    ctx: { ...ctx, identity: await requireLiveIdentity(ctx) },
     args: {},
   }),
 });
 const rawIdentityMutation = customMutation(mutation, {
   args: {},
   input: async (ctx) => ({
-    ctx: { ...ctx, identity: await requireVerifiedIdentity(ctx) },
+    ctx: { ...ctx, identity: await requireLiveIdentity(ctx) },
     args: {},
   }),
 });

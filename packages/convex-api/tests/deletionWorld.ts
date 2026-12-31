@@ -17,6 +17,7 @@ export const DEPLOYMENT_TABLES: TableNames[] = [
   "webhookRedeliveries",
   "externalEvents",
   "signupAllowlist",
+  "accountDeletions",
 ];
 
 const presence = new Presence(components.presence);
@@ -414,6 +415,16 @@ export async function fillWorkspace(
       rows: 1,
       createdAt: now,
     });
+    await db.insert("accountExportFiles", {
+      userId: "invented-user",
+      workspaceId: ws,
+      exportId: newLogicalId(),
+      storageId: await ctx.storage.store(new Blob([`${JSON.stringify({ old: slug })}\n`])),
+      table: "docs",
+      page: 0,
+      rows: 1,
+      createdAt: now,
+    });
     await db.insert("externalIdentities", {
       ...rows(newLogicalId(), "ws"),
       memberId: ids.member,
@@ -621,6 +632,13 @@ export async function seedDeploymentRows(t: TestConvex) {
       status: "processed",
       attempts: 1,
       receivedAt: now,
+    });
+    await ctx.db.insert("accountDeletions", {
+      userId: "invented-earlier-user",
+      requestedAt: now,
+      completedAt: now,
+      sessionTokens: [],
+      workspaces: [],
     });
     await ctx.db.insert("signupAllowlist", {
       emailNormalized: "owner@acme.example",
