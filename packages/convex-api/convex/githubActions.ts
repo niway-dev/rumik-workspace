@@ -111,6 +111,15 @@ export const syncInstallationRepos = internalAction({
   },
 });
 
+export const rereadInstallation = internalAction({
+  args: { installationId: v.string() },
+  handler: async (ctx, { installationId }) => {
+    const runtime = await loadGitHubRuntime(ctx);
+    if (runtime.status !== "ok") return;
+    await refreshInstallation(ctx, runtime, installationId, { syncRepos: true });
+  },
+});
+
 const MAX_DELIVERY_PAGES = 3;
 const MAX_REDELIVERIES_PER_RUN = 20;
 const REDELIVERY_LOOKBACK_MS = 5 * 60_000;

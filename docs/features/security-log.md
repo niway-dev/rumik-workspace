@@ -23,7 +23,8 @@ paths:
 Every access change in a workspace writes one append-only `auditEvents` row in the same
 transaction as the change: membership roles, suspensions and removals; invitations, teams and
 join requests; agents and their keys; document grants; GitHub installations, repositories and
-rules; workspace creation and settings; and the operator routes. Account events (sign-in success
+rules; workspace creation and settings; the export, deletion request, cancellation and purge of a
+workspace ([data export and deletion](data-export-and-deletion.md)); and the operator routes. Account events (sign-in success
 and failure, password reset requested and completed, email verified, and the two-step sign-in
 events below) are recorded without a workspace. Owners and admins read the workspace's log on Settings → Security log, newest first,
 with load more; plain members, agents and other workspaces' admins are refused.

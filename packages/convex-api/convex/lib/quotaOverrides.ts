@@ -3,6 +3,7 @@ import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { appError } from "./errors";
+import { isWorkspaceActive } from "./workspaceState";
 
 export const MAX_QUOTA_NOTE_LENGTH = 200;
 
@@ -47,17 +48,11 @@ export async function resolveTargetWorkspaceId(
         .withIndex("by_slug", (q) => q.eq("slug", slug))
         .first()
     : null;
-  if (id && slug) {
-    if (byId === null || bySlug === null || byId.id !== bySlug.id) {
-      throw appError(
-        "VALIDATION",
-        "workspaceId and workspaceSlug must refer to the same workspace",
-      );
-    }
-    return byId.id;
+  if (id && slug && (byId === null || bySlug === null || byId.id !== bySlug.id)) {
+    throw appError("VALIDATION", "workspaceId and workspaceSlug must refer to the same workspace");
   }
   const workspace = byId ?? bySlug;
-  if (workspace === null) throw appError("NOT_FOUND", "Workspace not found");
+  if (!isWorkspaceActive(workspace)) throw appError("NOT_FOUND", "Workspace not found");
   return workspace.id;
 }
 

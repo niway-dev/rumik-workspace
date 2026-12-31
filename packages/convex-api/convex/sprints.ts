@@ -8,6 +8,7 @@ import { carryToValidator } from "./lib/validators";
 import { emitMeterTag } from "./lib/metering";
 import * as model from "./model/sprints";
 import { closingActorMemberId, runRolloverStep } from "./model/sprintRollover";
+import { findActiveWorkspace } from "./lib/workspaceState";
 
 /** A sprint left `closing` this long is resumed by the cron: its scheduled batch must have failed. */
 const CLOSING_STALE_MS = 10 * 60 * 1000;
@@ -98,6 +99,7 @@ export const rolloverBatch = internalMutation({
       .first();
     if (sprint === null) return null;
     emitMeterTag({ ws: sprint.workspaceId, act: "system", op: "job" });
+    if ((await findActiveWorkspace(ctx.db, sprint.workspaceId)) === null) return null;
     const result = await runRolloverStep(ctx.db, {
       sprintId: args.sprintId,
       actor:
@@ -136,7 +138,8 @@ export const resumeStalledRollover = internalMutation({
       sprint === null ||
       sprint.closingAt === undefined ||
       sprint.closedAt !== undefined ||
-      sprint.archivedAt !== undefined
+      sprint.archivedAt !== undefined ||
+      (await findActiveWorkspace(ctx.db, sprint.workspaceId)) === null
     ) {
       return null;
     }
@@ -183,6 +186,8 @@ export const closeDueSprints = internalMutation({
     }
     let started = 0;
     for (const sprint of page.page) {
+      const workspace = await findActiveWorkspace(ctx.db, sprint.workspaceId);
+      if (workspace === null) continue;
       if (sprint.closingAt !== undefined) {
         if (now - sprint.closingAt < CLOSING_STALE_MS) continue;
       } else {
@@ -190,11 +195,7 @@ export const closeDueSprints = internalMutation({
           .query("teams")
           .withIndex("by_logical_id", (q) => q.eq("id", sprint.teamId))
           .first();
-        const workspace = await ctx.db
-          .query("workspaces")
-          .withIndex("by_logical_id", (q) => q.eq("id", sprint.workspaceId))
-          .first();
-        const zone = resolveTeamZone(team?.timezone, workspace?.timezone);
+        const zone = resolveTeamZone(team?.timezone, workspace.timezone);
         if (!isSprintDue(sprint, teamToday(now, zone))) continue;
       }
       const actorMemberId =

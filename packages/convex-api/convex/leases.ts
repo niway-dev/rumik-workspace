@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
 import { appendOperationWith } from "./lib/guard";
 import { emitMeterTag } from "./lib/metering";
+import { isPurging } from "./lib/workspaceState";
 
 /**
  * The scheduled expiry of one lease, scheduled by a claim or a renewal at the holder's `expiresAt`.
@@ -26,6 +27,7 @@ export const expire = internalMutation({
     ) {
       return null;
     }
+    if (await isPurging(ctx.db, row.workspaceId)) return null;
     const now = Date.now();
     const rev = row.rev + 1;
     await ctx.db.patch(row._id, {

@@ -69,6 +69,12 @@ export const purgeRoot = internalMutation({
   handler: async (ctx, { target, position }): Promise<"done" | "more" | "skipped"> => {
     const row: PurgeableRow | null = await ctx.db.get(target.id);
     if (row === null || row.deletedAt === undefined) return "skipped";
+    const workspace = await ctx.db
+      .query("workspaces")
+      .withIndex("by_logical_id", (q) => q.eq("id", row.workspaceId))
+      .first();
+    // The workspace purge owns these rows now: docs/features/data-export-and-deletion.md.
+    if (workspace?.deletion?.purgingAt !== undefined) return "skipped";
     const root: Root = { row, kind: target.table === "issues" ? "issue" : "doc" };
     if (row.purgingAt === undefined) {
       // Keep this check: a job left by an earlier delete would purge a re-deleted item before its new

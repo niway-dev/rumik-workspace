@@ -27,6 +27,7 @@ import {
 import { emitMeterTag } from "./metering";
 import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
+import { requireActiveWorkspace } from "./workspaceState";
 
 /** `ctx.access` in a guarded function (`ctx.auth` stays Convex's own). */
 export type Access = {
@@ -100,11 +101,7 @@ export async function computeAuth(
   identity: VerifiedIdentity,
   workspaceId: string,
 ): Promise<Access> {
-  const workspace = await db
-    .query("workspaces")
-    .withIndex("by_logical_id", (q) => q.eq("id", workspaceId))
-    .first();
-  if (workspace === null) throw appError("NOT_FOUND", "Workspace not found");
+  await requireActiveWorkspace(db, workspaceId);
 
   const live = await db
     .query("members")
@@ -191,6 +188,7 @@ export async function computeAgentAccess(
   if (agent === null || agent.status !== "active" || agent.workspaceId !== key.workspaceId) {
     throw appError("UNAUTHENTICATED", "Invalid agent key");
   }
+  await requireActiveWorkspace(db, key.workspaceId);
   const member = await db
     .query("members")
     .withIndex("by_logical_id", (q) => q.eq("id", agent.delegatingMemberId))

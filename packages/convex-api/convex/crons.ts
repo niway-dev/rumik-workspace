@@ -51,6 +51,14 @@ crons.daily(
   {},
 );
 
+// See docs/features/data-export-and-deletion.md
+crons.daily(
+  "workspaces: purge those past their waiting period",
+  { hourUTC: 5, minuteUTC: 25 },
+  internal.workspaceDeletion.startDuePurges,
+  {},
+);
+
 // Items 30 days in the Trash are deleted for good (`trashRetention.ts`).
 crons.daily(
   "trash: purge what was deleted 30 days ago",

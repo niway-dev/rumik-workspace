@@ -44,10 +44,20 @@ export default defineSchema({
     branchNameTemplate: v.optional(v.string()),
     /** Optional plain text, at most 500 characters, rendered as text and never as Markdown or HTML. */
     description: v.optional(v.string()),
+    /** Set from a deletion request on: see docs/features/data-export-and-deletion.md. */
+    deletion: v.optional(
+      v.object({
+        requestedAt: v.number(),
+        purgeAfter: v.number(),
+        purgingAt: v.optional(v.number()),
+        purgeJobId: v.optional(v.id("_scheduled_functions")),
+      }),
+    ),
   })
     .index("by_logical_id", ["id"])
     .index("by_slug", ["slug"])
-    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_purge_after", ["deletion.purgeAfter"]),
 
   issueCounters: defineTable({
     workspaceId: v.string(),
@@ -363,7 +373,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_root_epoch_rev", ["rootId", "epoch", "rev"])
-    .index("by_root_body_rev", ["rootId", "bodyRev"]),
+    .index("by_root_body_rev", ["rootId", "bodyRev"])
+    .index("by_workspace", ["workspaceId"]),
 
   docRevisionBodies: defineTable({
     id: v.string(),
@@ -376,7 +387,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_revision", ["revisionId"])
-    .index("by_root", ["rootId"]),
+    .index("by_root", ["rootId"])
+    .index("by_workspace", ["workspaceId"]),
 
   // Safety copies of a member's own draft of a doc, in their `user:` scope; never synced. A
   // `checkpoint` is an earlier text (its payload in `docDraftVersionBodies`); a `discarded` row marks
@@ -399,7 +411,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_changeset_kind", ["changesetId", "kind", "createdAt"])
-    .index("by_doc_scope", ["docId", "scopeKey", "savedAt"]),
+    .index("by_doc_scope", ["docId", "scopeKey", "savedAt"])
+    .index("by_workspace", ["workspaceId"]),
 
   docDraftVersionBodies: defineTable({
     workspaceId: v.string(),
@@ -407,7 +420,9 @@ export default defineSchema({
     versionId: v.string(),
     /** ProseMirror JSON text, as the draft held it. */
     contentJson: v.string(),
-  }).index("by_version", ["versionId"]),
+  })
+    .index("by_version", ["versionId"])
+    .index("by_workspace", ["workspaceId"]),
 
   // The wiki links of a doc's body, rebuilt on every body save. A ghost has no `targetId`.
   docLinks: defineTable({
@@ -697,7 +712,8 @@ export default defineSchema({
     updatedBy: actorValidator,
   })
     .index("by_logical_id", ["id"])
-    .index("by_root", ["rootId"]),
+    .index("by_root", ["rootId"])
+    .index("by_workspace", ["workspaceId"]),
 
   comments: defineTable({
     id: v.string(),
@@ -713,7 +729,8 @@ export default defineSchema({
     deletedAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
-    .index("by_root_created", ["rootId", "createdAt"]),
+    .index("by_root_created", ["rootId", "createdAt"])
+    .index("by_workspace", ["workspaceId"]),
 
   // An image of an issue's description (policy `asyncRule`, see `lib/policy.ts`). A row has no
   // scope of its own: a `pending` row is its uploader's alone, an `attached` or `orphaned` row reads
@@ -804,7 +821,8 @@ export default defineSchema({
     consumedAt: v.optional(v.number()),
   })
     .index("by_state_hash", ["stateHash"])
-    .index("by_expires", ["expiresAt"]),
+    .index("by_expires", ["expiresAt"])
+    .index("by_workspace", ["workspaceId"]),
 
   /** Server-only cache of installation access tokens, encrypted at rest (AAD `"installToken"`). */
   githubInstallationTokens: defineTable({
@@ -1072,6 +1090,20 @@ export default defineSchema({
     files: v.number(),
     updatedAt: v.number(),
   }).index("by_ws", ["workspaceId"]),
+
+  // See docs/features/data-export-and-deletion.md.
+  workspaceExportFiles: defineTable({
+    workspaceId: v.string(),
+    exportId: v.string(),
+    storageId: v.id("_storage"),
+    table: v.string(),
+    page: v.number(),
+    rows: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_ws_export", ["workspaceId", "exportId"])
+    .index("by_storage_id", ["storageId"])
+    .index("by_created", ["createdAt"]),
 
   auditEvents: defineTable({
     workspaceId: v.optional(v.string()),

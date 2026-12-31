@@ -28,7 +28,22 @@ const holdsFile = async (ctx: MutationCtx, storageId: Id<"_storage">) =>
   (await ctx.db
     .query("attachments")
     .withIndex("by_storage_id", (q) => q.eq("storageId", storageId))
+    .first()) !== null ||
+  (await ctx.db
+    .query("workspaceExportFiles")
+    .withIndex("by_storage_id", (q) => q.eq("storageId", storageId))
     .first()) !== null;
+
+/** See docs/features/data-export-and-deletion.md. */
+export const EXPORT_TTL_MS = 7 * 24 * 60 * 60_000;
+
+export async function deleteExportFile(
+  ctx: MutationCtx,
+  file: Doc<"workspaceExportFiles">,
+): Promise<void> {
+  if ((await ctx.db.system.get(file.storageId)) !== null) await ctx.storage.delete(file.storageId);
+  await ctx.db.delete(file._id);
+}
 
 /**
  * Deletes one attachment row and releases its bytes from the workspace's counter. A Convex row's
@@ -42,7 +57,14 @@ export async function deleteAttachmentRow(
   await ctx.db.delete(row._id);
   // The row is gone, so its bytes leave the workspace's counter (decision 9).
   await releaseStorage(ctx.db, row.workspaceId, row.size);
-  if (row.key !== undefined && storeOf(row) === "r2") return row.key;
+  const { key } = row;
+  if (key !== undefined && storeOf(row) === "r2") {
+    const holder = await ctx.db
+      .query("attachments")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .first();
+    return holder === null ? key : null;
+  }
   const storageId: Id<"_storage"> | undefined = row.storageId;
   if (storageId === undefined) return null;
   // The row is gone, so any row left for this file is another holder: keep the bytes then.
@@ -193,6 +215,12 @@ export async function collectAttachmentGarbage(
     .take(GC_BATCH);
   for (const row of orphaned) await deleteRow(row);
 
+  const expired = await ctx.db
+    .query("workspaceExportFiles")
+    .withIndex("by_created", (q) => q.lt("createdAt", now - EXPORT_TTL_MS))
+    .take(GC_BATCH);
+  for (const file of expired) await deleteExportFile(ctx, file);
+
   const files = await ctx.db.system
     .query("_storage")
     .withIndex("by_creation_time", (q) =>
@@ -215,6 +243,7 @@ export async function collectAttachmentGarbage(
       seen < pending.length ||
       pending.length === GC_BATCH ||
       orphaned.length === GC_BATCH ||
+      expired.length === GC_BATCH ||
       files.length === GC_BATCH,
     after: last === undefined ? after : last._creationTime,
     pendingAfter: lastPending,

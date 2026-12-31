@@ -939,6 +939,26 @@ describe("AC7: repository cache and links", () => {
     ).toEqual([]);
   });
 
+  it("re-reads the installation state when a workspace deletion is cancelled", async () => {
+    const h = await installed();
+    const [workspace] = await h.t.run((ctx) => ctx.db.query("workspaces").collect());
+    const args = { slug: workspace!.slug, confirmSlug: workspace!.slug };
+    await h.t.action(internal.workspaceDeletion.requestWorkspaceDeletion, args);
+    const [before] = await h.t.run((ctx) => ctx.db.query("githubInstallations").collect());
+    stubGitHub((url, init) =>
+      url.pathname === `/app/installations/${before!.installationId}` &&
+      (init?.method ?? "GET") === "GET"
+        ? { body: { suspended_at: "2027-01-01T00:00:00Z" } }
+        : undefined,
+    );
+
+    await h.t.action(internal.workspaceDeletion.cancelWorkspaceDeletion, args);
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const [after] = await h.t.run((ctx) => ctx.db.query("githubInstallations").collect());
+    expect(after!.status).toBe("suspended");
+  });
+
   it("refreshInstallationRepos re-reads GitHub in the background", async () => {
     const h = await installed();
     stubGitHub(

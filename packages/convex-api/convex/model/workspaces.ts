@@ -19,6 +19,7 @@ import {
   validateIssuePrefix,
   validateUppercaseKey,
 } from "./validation";
+import { isWorkspaceActive } from "../lib/workspaceState";
 
 export type CreateWorkspaceInput = {
   name: string;
@@ -152,7 +153,7 @@ export async function listMyWorkspaces(
       .query("workspaces")
       .withIndex("by_logical_id", (q) => q.eq("id", membership.workspaceId))
       .first();
-    if (workspace === null) continue;
+    if (!isWorkspaceActive(workspace)) continue;
     result.push({
       workspaceId: workspace.id,
       name: workspace.name,

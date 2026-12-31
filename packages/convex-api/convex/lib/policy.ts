@@ -630,6 +630,7 @@ export const policy: Policy = {
   rateLimits: { mode: "serverOnly" },
   workspaceQuotas: { mode: "serverOnly" },
   workspaceStorage: { mode: "serverOnly" },
+  workspaceExportFiles: { mode: "serverOnly" },
   signupAllowlist: { mode: "serverOnly" },
   auditEvents: { mode: "serverOnly" },
 };
