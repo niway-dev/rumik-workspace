@@ -161,7 +161,7 @@ describe("rumik import linear: a whole team", () => {
   });
 
   it("--include-closed also imports completed and canceled issues", async () => {
-    const { rumik } = setup();
+    const { rumik, server } = setup();
     const r = await rumik([
       "import",
       "linear",
@@ -179,11 +179,11 @@ describe("rumik import linear: a whole team", () => {
       "ENG-3",
       "ENG-4",
     ]);
-    // Rumik's fake team has no canceled status: the default one is used, and it says so.
     const duplicate = r.json.issues.find((i: { linear: string }) => i.linear === "ENG-4");
-    expect(duplicate.warnings).toContain(
-      'Linear state "Duplicate" has no Rumik status; the team\'s default status was used',
-    );
+    expect(duplicate.mapped.status).toBe("Canceled");
+    expect(duplicate.warnings).toEqual([]);
+    const created = server.callsTo("issues.create").map(body);
+    expect(created.find((call) => call.title === "Duplicate issue")?.statusId).toBe("st-canceled");
   });
 
   it("names the Linear teams when the key is unknown", async () => {

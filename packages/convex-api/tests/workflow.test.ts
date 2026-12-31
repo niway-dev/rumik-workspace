@@ -662,7 +662,7 @@ describe("workflow rules", () => {
     ]);
   });
 
-  it("refuses duplicate rules and rolls back a whole document when any rule is invalid", async () => {
+  it("refuses duplicate rules and validates the whole document before anything is written", async () => {
     const x = await setup();
     const key = await x.keyFor(x.s.olivia.memberId, ["read", "workflow:write"]);
     const before = await snapshot(x.t);
