@@ -1,12 +1,20 @@
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { createRouter as createTanStackRouter } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 
 import Loader from "./components/loader";
 import { ErrorFallback, NotFoundFallback } from "./components/route-fallbacks";
 import { env } from "./env/client";
+import { NONCE_REQUEST_HEADER } from "./lib/security/headers";
 import { createQueryClient } from "./lib/query-client";
 import { routeTree } from "./routeTree.gen";
+
+// Nonce contract: docs/features/production-deploy.md.
+const readNonce = createIsomorphicFn()
+  .client(() => undefined)
+  .server(() => getRequestHeader(NONCE_REQUEST_HEADER));
 
 export const getRouter = () => {
   const convexQueryClient = new ConvexQueryClient(env.VITE_CONVEX_URL, { expectAuth: true });
@@ -26,6 +34,7 @@ export const getRouter = () => {
     defaultPendingComponent: () => <Loader />,
     defaultNotFoundComponent: NotFoundFallback,
     defaultErrorComponent: ErrorFallback,
+    ssr: { nonce: readNonce() },
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
   // Browser only: the server builds a router for every request.
