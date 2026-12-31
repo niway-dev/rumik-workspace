@@ -38,6 +38,8 @@ export default defineConfig({
     "views/calendar": "src/views/calendar.ts",
     // Sprint dates, state, overlap and rollover target, consumed as `@rumik/domain/sprints`.
     sprints: "src/sprints/index.ts",
+    // Team workflow documents and the agentic preset, consumed as `@rumik/domain/workflow`.
+    workflow: "src/workflow/index.ts",
   },
 
   exports: {

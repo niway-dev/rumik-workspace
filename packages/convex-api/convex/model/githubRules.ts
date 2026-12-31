@@ -1,11 +1,10 @@
 import { RULE_TRIGGERS, validateBranchGlob } from "@rumik/domain/git";
-import { newLogicalId } from "@rumik/domain/scope";
 import type { GenericDatabaseWriter, Scheduler } from "convex/server";
-import { internal } from "../_generated/api";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { insertDefaultRules, teamHasRules } from "../lib/githubDefaultRules";
 import type { Access } from "../lib/guard";
+import { insertRuleRow, patchRuleAndForget } from "../lib/workflowStore";
 import { requireMemberActor, requireTeamManager } from "./access";
 import { loadIssue } from "./issues";
 import type { ReadCtx } from "./shared";
@@ -235,13 +234,8 @@ export async function createRule(
     input.position === undefined
       ? Math.max(0, ...existing.map((row) => row.position)) + 10
       : validatePosition(input.position);
-  const now = Date.now();
-  const id = newLogicalId();
-  await ctx.db.insert("automationRules", {
-    id,
-    workspaceId: access.workspaceId,
+  return await insertRuleRow(ctx, access, {
     teamId: team.id,
-    provider: "github",
     trigger: fields.trigger!,
     action: fields.action!,
     ...(fields.repoLinkId === undefined ? {} : { repoLinkId: fields.repoLinkId }),
@@ -249,29 +243,6 @@ export async function createRule(
     ...(fields.allowBackward === true ? { allowBackward: true } : {}),
     position,
     enabled: fields.enabled ?? true,
-    createdBy: access.actor,
-    createdAt: now,
-    updatedAt: now,
-  });
-  return { ruleId: id };
-}
-
-/**
- * Patches a rule and bumps its `stateVersion`, so what it last decided for any issue no longer
- * counts and an edited, re-enabled or archived rule is judged afresh. The old rows are deleted in
- * scheduled batches: a rule can hold one per issue, more than one mutation may write.
- */
-async function patchRuleAndForget(
-  ctx: RuleEditCtx,
-  access: Access,
-  rule: Rule,
-  fields: Partial<Rule>,
-): Promise<void> {
-  await ctx.db.patch(rule._id, { ...fields, stateVersion: (rule.stateVersion ?? 0) + 1 });
-  await ctx.scheduler.runAfter(0, internal.githubInternal.pruneStaleRuleState, {
-    workspaceId: access.workspaceId,
-    ruleId: rule.id,
-    cursor: null,
   });
 }
 

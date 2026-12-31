@@ -37,14 +37,16 @@ type FakeDoc = {
 const STATUSES = [
   { id: "st-backlog", name: "Backlog", category: "backlog" },
   { id: "st-todo", name: "Todo", category: "unstarted" },
+  { id: "st-spec", name: "Spec Review", category: "unstarted" },
   { id: "st-progress", name: "In Progress", category: "started" },
   { id: "st-review", name: "In Review", category: "review" },
   { id: "st-done", name: "Done", category: "completed" },
+  { id: "st-canceled", name: "Canceled", category: "canceled" },
 ];
 
 export class FakeServer {
   validKeys = new Set<string>([KEY]);
-  scopes: string[] = ["read", "drafts:write", "publish", "lease"];
+  scopes: string[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
   keyExpiresAt: number | undefined;
   now = Date.UTC(2026, 11, 17, 10, 0, 0);
   calls: Call[] = [];
@@ -52,6 +54,18 @@ export class FakeServer {
   issues = new Map<string, FakeIssue>();
   docs = new Map<string, FakeDoc>();
   changesets = new Set<string>();
+  teamStatuses = new Map<string, Array<Json>>([
+    ["CORE", STATUSES.map((status, position) => ({ ...status, position }))],
+    ["WEB", []],
+  ]);
+  /** The document `workflow.get` answers with. */
+  workflowDocument: Json = {
+    statuses: STATUSES.map(({ name, category }) => ({ name, category })),
+    rules: [],
+    unlinkedRepoRules: [],
+  };
+  /** The changes `workflow.apply` answers with, dry run or not. */
+  workflowChanges: Json[] = [];
   /** The operations `drafts.create` appended, by changeset id. */
   proposals = new Map<string, Array<Record<string, any>>>();
   /** A canned answer for the next call of a route. */
@@ -271,6 +285,11 @@ export class FakeServer {
   }
 
   private context(): Json {
+    const statuses = (this.teamStatuses.get("CORE") ?? []).map((status) => ({
+      id: status.id,
+      name: status.name,
+      category: status.category,
+    }));
     return {
       workspace: {
         labels: [{ id: "lb-customer", name: "Customer", scopeKey: "ws" }],
@@ -280,7 +299,7 @@ export class FakeServer {
         {
           teamKey: "CORE",
           teamId: "team-core",
-          statuses: STATUSES,
+          statuses,
           labels: [
             { id: "lb-bug", name: "Bug", scopeKey: "team:team-core" },
             { id: "lb-api", name: "API", scopeKey: "team:team-core" },
@@ -320,7 +339,8 @@ export class FakeServer {
       case "issues.list": {
         this.teamCheck(body.teamKey);
         const all = [...this.issues.values()].map((row) => row.issue);
-        const statusOf = (id: string) => STATUSES.find((s) => s.id === id)?.category;
+        const statuses = [...this.teamStatuses.values()].flat();
+        const statusOf = (id: string) => statuses.find((s) => s.id === id)?.category;
         const filtered = all
           .filter(
             (issue) =>
@@ -435,7 +455,9 @@ export class FakeServer {
         ) {
           throw this.error(409, "CONFLICT", "Another agent holds the lease.", { reason: "leased" });
         }
-        const started = STATUSES.find((s) => s.category === "started")!;
+        const started = (this.teamStatuses.get("CORE") ?? []).find(
+          (s) => s.category === "started",
+        )!;
         if (row.issue.statusId !== started.id) {
           row.issue.statusId = started.id;
           row.issue.rev += 1;
@@ -517,6 +539,14 @@ export class FakeServer {
           throw this.error(404, "NOT_FOUND", "No such changeset.");
         this.changesets.delete(body.changesetId);
         return { published: true, changesetId: body.changesetId };
+      }
+      case "workflow.get": {
+        this.teamCheck(body.teamKey);
+        return this.workflowDocument;
+      }
+      case "workflow.apply": {
+        this.teamCheck(body.teamKey);
+        return { changes: this.workflowChanges };
       }
       case "docs.list": {
         const all = [...this.docs.values()].map((row) => row.doc);

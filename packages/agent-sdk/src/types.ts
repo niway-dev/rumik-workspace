@@ -1,3 +1,8 @@
+import type {
+  WorkflowDocument,
+  WorkflowRuleDocument,
+  WorkflowStatusDocument,
+} from "@rumik/domain/workflow";
 import type { ProseMirrorDoc } from "./markdown";
 import type { KeyScope } from "./routes";
 
@@ -160,6 +165,25 @@ export type DocDetail = {
   content: ProseMirrorDoc | null;
   links: DocLink[];
 };
+
+export type { WorkflowDocument, WorkflowRuleDocument, WorkflowStatusDocument };
+
+export type WorkflowUnlinkedRule = WorkflowRuleDocument & { repoLinkId: string };
+
+export type WorkflowShowResult = {
+  statuses: WorkflowStatusDocument[];
+  rules: WorkflowRuleDocument[];
+  unlinkedRepoRules: WorkflowUnlinkedRule[];
+};
+
+export type WorkflowChange =
+  | { kind: "status.create"; name: string; category: StatusCategory; position: number }
+  | { kind: "status.rename"; from: string; to: string }
+  | { kind: "rule.create"; rule: WorkflowRuleDocument; position: number }
+  | { kind: "rule.reorder"; rule: WorkflowRuleDocument; from: number; to: number }
+  | { kind: "rule.archive"; rule: WorkflowRuleDocument; position: number };
+
+export type WorkflowApplyResult = { changes: WorkflowChange[] };
 
 export type DocCreateResult = {
   draft: boolean;

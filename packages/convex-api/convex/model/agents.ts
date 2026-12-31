@@ -16,7 +16,13 @@ const MAX_NAME_LENGTH = 60;
 const MAX_LABEL_LENGTH = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_EXPIRY_DAYS = 90;
-const KEY_SCOPES: readonly KeyScope[] = ["read", "drafts:write", "publish", "lease"];
+const KEY_SCOPES: readonly KeyScope[] = [
+  "read",
+  "drafts:write",
+  "publish",
+  "lease",
+  "workflow:write",
+];
 const EXPIRY_DAYS: readonly number[] = [30, 90, 365];
 
 type KeyScope = Doc<"agentKeys">["scopes"][number];

@@ -1,9 +1,10 @@
-import { newLogicalId, scopeKey, type ScopeKey } from "@rumik/domain/scope";
+import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import type { StatusCategory } from "./defaultStatuses";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canRead, canWriteStatus } from "../lib/policy";
+import { insertStatusRow, patchStatusRow } from "../lib/workflowStore";
 import { requireMemberActor } from "./access";
 import { loadTeam } from "./teams";
 import { validateName } from "./validation";
@@ -71,32 +72,14 @@ export async function createStatus(
   );
 
   const position = existing.length === 0 ? 0 : Math.max(...existing.map((r) => r.position)) + 1;
-  const now = Date.now();
   const id = newLogicalId();
-  const row = {
+  await insertStatusRow(ctx, access, {
     id,
-    workspaceId: access.workspaceId,
-    scopeKey: scopeKey.team(team.id),
-    rev: 1,
-    createdAt: now,
-    updatedAt: now,
-    createdBy: access.actor,
     teamId: team.id,
     name,
     category: input.category,
     position,
-  };
-  await ctx.db.insert("statuses", row);
-  await ctx.sys.appendOperation({
     operationId: input.operationId,
-    kind: "create",
-    scopeKey: row.scopeKey,
-    rootKind: "status",
-    rootId: id,
-    rootRev: 1,
-    entityKind: "status",
-    entityId: id,
-    patch: row,
   });
   return { statusId: id };
 }
@@ -138,18 +121,6 @@ export async function updateStatus(
   }
   if (Object.keys(patch).length === 0) return null;
 
-  const rev = status.rev + 1;
-  await ctx.db.patch(status._id, { ...patch, rev, updatedAt: Date.now() });
-  await ctx.sys.appendOperation({
-    operationId: input.operationId,
-    kind: "update",
-    scopeKey: status.scopeKey as ScopeKey,
-    rootKind: "status",
-    rootId: status.id,
-    rootRev: rev,
-    entityKind: "status",
-    entityId: status.id,
-    patch,
-  });
+  await patchStatusRow(ctx, status, patch, input.operationId);
   return null;
 }

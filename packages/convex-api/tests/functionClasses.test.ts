@@ -125,6 +125,7 @@ describe("function classes on the real tree", () => {
     const { keyHash } = await seedAgent(t, {
       workspaceId: s.workspaceId,
       memberId: s.carol.memberId,
+      scopes: ["workflow:write"],
     });
     const outcomes: Record<string, unknown> = {};
     for (const key of governanceModel) {

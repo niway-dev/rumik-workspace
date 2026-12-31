@@ -66,7 +66,7 @@ async function setup() {
 
 async function accessOf(t: TestConvex, keyHash: string, now = Date.now(), source?: "cli" | "mcp") {
   return await t.run(async (ctx) => {
-    const { readableScopes, writableScopes, teamIds, leadTeamIds, ...rest } =
+    const { readableScopes, writableScopes, teamIds, leadTeamIds, workflowTeamIds, ...rest } =
       await computeAgentAccess(ctx.db, keyHash, now, source);
     return {
       ...rest,
@@ -74,6 +74,7 @@ async function accessOf(t: TestConvex, keyHash: string, now = Date.now(), source
       writableScopes: sorted(writableScopes),
       teamIds: sorted(teamIds),
       leadTeamIds: sorted(leadTeamIds),
+      workflowTeamIds: sorted(workflowTeamIds),
     };
   });
 }
@@ -96,6 +97,7 @@ describe("computeAgentAccess", () => {
       isAdmin: false,
       isOwner: false,
       leadTeamIds: [],
+      workflowTeamIds: [],
       teamIds: [s.teamA],
       accessVersion: 1,
       agentKey: { scopes: ["read", "publish"], personalScope: true },
@@ -114,7 +116,12 @@ describe("computeAgentAccess", () => {
       memberId: s.olivia.memberId,
     });
     const access = await accessOf(t, keyHash);
-    expect(access).toMatchObject({ isAdmin: false, isOwner: false, leadTeamIds: [] });
+    expect(access).toMatchObject({
+      isAdmin: false,
+      isOwner: false,
+      leadTeamIds: [],
+      workflowTeamIds: [],
+    });
     expect(access.teamIds).toEqual([s.teamA, s.teamB].sort());
   });
 

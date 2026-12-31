@@ -42,6 +42,8 @@ export type Access = {
   /** Memberships only: an admin's `teamIds` hold just the teams they belong to. */
   teamIds: ReadonlySet<string>;
   leadTeamIds: ReadonlySet<string>;
+  /** Agent calls with `workflow:write` only: the key's effective teams where the delegator leads or is an admin. */
+  workflowTeamIds: ReadonlySet<string>;
   /** True for owners too. */
   isOwner: boolean;
   isAdmin: boolean;
@@ -152,6 +154,7 @@ export async function computeAuth(
     writableScopes,
     teamIds,
     leadTeamIds,
+    workflowTeamIds: new Set(),
     isOwner: member.role === "owner",
     isAdmin,
   };
@@ -208,6 +211,17 @@ export async function computeAgentAccess(
     ...[...teamIds].map((id) => scopeKey.team(id)),
   ]);
   const readableScopes = new Set<string>([scopeKey.ws(), ...writableScopes]);
+  const isAdminRole = member.role === "owner" || member.role === "admin";
+  const workflowTeamIds = new Set<string>();
+  if (key.scopes.includes("workflow:write")) {
+    if (isAdminRole) {
+      for (const teamId of teamIds) workflowTeamIds.add(teamId);
+    } else {
+      for (const row of memberships) {
+        if (row.role === "lead" && teamIds.has(row.teamId)) workflowTeamIds.add(row.teamId);
+      }
+    }
+  }
 
   return {
     workspaceId: key.workspaceId,
@@ -219,6 +233,7 @@ export async function computeAgentAccess(
     writableScopes,
     teamIds,
     leadTeamIds: new Set(),
+    workflowTeamIds,
     isOwner: false,
     isAdmin: false,
     agentKey: {

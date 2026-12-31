@@ -36,6 +36,8 @@ SKILL    rumik skill install [--target claude|codex|cursor|agents|all]   teaches
 NEW WORK rumik issues create --team CORE --title T --body-file d.md --comments-file c.json
          rumik docs create --team CORE --title T --file spec.md --spec-for CORE-12   (spec.md holds [[CORE-12]]: both link each other)
 
+WORKFLOW rumik workflow show --team CORE --json; rumik workflow apply --team CORE --preset agentic [--dry-run]
+
 PERMISSIONS  drafts:write makes private drafts, publish writes live. Never edit the desktop .md mirror or use convex run shortcuts.
 
-Every write has an operationId, so a retry is safe. A key without the publish scope writes private drafts.`;
+Retries are safe (apply converges); a key without publish writes private drafts.`;

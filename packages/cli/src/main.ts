@@ -7,6 +7,7 @@ import { importCommands } from "./commands/import";
 import { issueCommands } from "./commands/issues";
 import { orientationCommands } from "./commands/orientation";
 import { skillCommands } from "./commands/skill";
+import { workflowCommands } from "./commands/workflow";
 import { workCommands } from "./commands/work";
 import { makeCtx, type Command } from "./ctx";
 import { hintFor, normalizeError, usageError } from "./errors";
@@ -25,6 +26,7 @@ export const COMMANDS: Command[] = [
   ...docCommands,
   ...checkoutCommands,
   ...importCommands,
+  ...workflowCommands,
   ...skillCommands,
 ];
 

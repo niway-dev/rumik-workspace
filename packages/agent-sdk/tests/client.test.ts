@@ -350,6 +350,34 @@ describe("Markdown on reads", () => {
   });
 });
 
+describe("workflow", () => {
+  it("gets and applies a document, and clears the cached context after a real apply only", async () => {
+    let clock = 0;
+    const s = setup(
+      {
+        "workflow.get": () => ok({ statuses: [], rules: [], unlinkedRepoRules: [] }),
+        "workflow.apply": () => ok({ changes: [] }),
+      },
+      { now: () => clock },
+    );
+    const shown = await s.client.workflow.get({ teamKey: "core" });
+    expect(shown).toEqual({ statuses: [], rules: [], unlinkedRepoRules: [] });
+    expect(s.routesCalled()).toEqual(["agent.whoami", "workflow.get"]);
+    expect(s.calls[1]!.body).toEqual({ teamKey: "CORE" });
+
+    const document = { statuses: [{ name: "Triage", category: "backlog" as const }] };
+    await s.client.workflow.apply({ teamKey: "core", document, dryRun: true });
+    expect(s.calls.at(-1)!.body).toEqual({ teamKey: "CORE", document, dryRun: true });
+    await s.client.workflow.apply({ teamKey: "core", document });
+    expect(s.calls.at(-1)!.body).toEqual({ teamKey: "CORE", document });
+    expect(s.routesCalled().filter((route) => route === "agent.whoami")).toHaveLength(1);
+
+    clock += 1_000;
+    await s.client.resolveTeamKey("core");
+    expect(s.routesCalled().filter((route) => route === "agent.whoami")).toHaveLength(2);
+  });
+});
+
 describe("docs writes", () => {
   it("creates with a body on its own operationId and converts baseMarkdown for a merge", async () => {
     const s = setup({

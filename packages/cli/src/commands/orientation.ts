@@ -88,11 +88,14 @@ type Check = { name: string; status: CheckStatus; detail: string };
 
 /** What each scope unlocks, for the doctor's report. */
 const SCOPE_UNLOCKS: Record<string, string> = {
-  read: "issues list/get/history/diff, comments list, docs list/get, context",
+  read: "issues list/get/history/diff, comments list, docs list/get, workflow show, context",
   "drafts:write": "private drafts (issues create without publish, docs create)",
   publish: "issues update, comments add, docs update/publish, drafts publish",
   lease: "issues start, leases renew/release",
+  "workflow:write": "workflow apply (statuses and GitHub rules)",
 };
+
+const OPTIONAL_SCOPES = new Set(["workflow:write"]);
 
 const doctor: Command = {
   path: ["doctor"],
@@ -176,13 +179,15 @@ const doctor: Command = {
         skip("context", "needs a connection");
       } else {
         scopes = who.scopes;
-        const missing = Object.keys(SCOPE_UNLOCKS).filter((s) => !scopes.includes(s));
+        const missing = Object.keys(SCOPE_UNLOCKS).filter(
+          (s) => !scopes.includes(s) && !OPTIONAL_SCOPES.has(s),
+        );
         checks.push({
           name: "scopes",
           status: missing.length === 0 ? "ok" : "warn",
           detail:
             missing.length === 0
-              ? `all four: ${scopes.join(", ")}`
+              ? `has ${scopes.join(", ") || "none"}`
               : `has ${scopes.join(", ") || "none"}; missing ${missing.map((s) => `${s} (${SCOPE_UNLOCKS[s]})`).join("; ")}`,
         });
         if (who.keyExpiresAt !== undefined) {
