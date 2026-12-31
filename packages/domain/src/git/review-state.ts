@@ -7,7 +7,6 @@ export type GitHubReviewInput = {
   state: string;
   /** ISO timestamp; a `PENDING` review has none and is ignored. */
   submittedAt: string | null;
-  /** Left by a GitHub App or another bot account. */
   isBot?: boolean;
 };
 
@@ -19,7 +18,7 @@ export type GitHubReviewInput = {
  * request or any comment-only review reads `requested`, so a `COMMENTED` review (which GitHub
  * removes from `requested_reviewers`) does not flip the badge back to `none`. The author's own
  * reviews (replying to inline comments creates one) are not reviews of their work and are ignored,
- * and so is a bot's comment-only review: automatic reviewers leave one on nearly every pull request.
+ * and so is a bot's comment-only review (see docs/features/github-integration.md).
  */
 export function deriveReviewState(
   reviews: readonly GitHubReviewInput[],
