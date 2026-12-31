@@ -12,6 +12,11 @@ const accountActionValidator = v.union(
   v.literal("account.password_reset_requested"),
   v.literal("account.password_reset_completed"),
   v.literal("account.email_verified"),
+  v.literal("account.two_factor_enabled"),
+  v.literal("account.two_factor_disabled"),
+  v.literal("account.two_factor_failed"),
+  v.literal("account.recovery_codes_regenerated"),
+  v.literal("account.recovery_code_used"),
 );
 
 export const listAuditEvents = guardedQuery({

@@ -22,6 +22,25 @@ export const PENDING: Session = { data: null, isPending: true };
 
 type SignInResult = { data: unknown; error: { code?: string; message?: string } | null };
 
+type Refusal = { code?: string } | null;
+type Enrolment = { totpURI: string; backupCodes: string[] } | null;
+
+export function fakeTwoStepClient() {
+  return {
+    verifyTotp: vi.fn(async (_input: { code: string }) => ({ error: null as Refusal })),
+    verifyBackupCode: vi.fn(async (_input: { code: string }) => ({ error: null as Refusal })),
+    enable: vi.fn(async (_input: { password: string }) => ({
+      data: null as Enrolment,
+      error: null as Refusal,
+    })),
+    disable: vi.fn(async (_input: { password: string }) => ({ error: null as Refusal })),
+    generateBackupCodes: vi.fn(async (_input: { password: string }) => ({
+      data: null as { backupCodes: string[] } | null,
+      error: null as Refusal,
+    })),
+  };
+}
+
 /** A Better Auth client whose session is a tiny external store, so a sign-in re-renders the gate. */
 export function createFakeAuth(initial: Session, { signOutClearsSession = true } = {}) {
   let session = initial;
@@ -40,9 +59,18 @@ export function createFakeAuth(initial: Session, { signOutClearsSession = true }
       return { data: {}, error: null };
     }),
   };
+  const twoFactor = {
+    ...fakeTwoStepClient(),
+    verifyTotp: vi.fn(async (_input: { code: string }) => {
+      setSession(SIGNED_IN);
+      return { error: null };
+    }),
+  };
   const client: GateAuthClient = {
     useSession: () => useSyncExternalStore(subscribe, () => session),
     signIn,
+    twoFactor,
+    listAccounts: vi.fn(async () => ({ data: [{ providerId: "credential" }], error: null })),
     signOut: vi.fn(async () => {
       if (signOutClearsSession) setSession(SIGNED_OUT);
       return {};

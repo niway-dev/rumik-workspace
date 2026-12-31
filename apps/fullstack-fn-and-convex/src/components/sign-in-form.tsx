@@ -3,7 +3,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
-import { Button, WorkspaceSignInCard } from "@rumik/web-ui";
+import { Button, TwoStepCodeCard, WorkspaceSignInCard, asksForSecondStep } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -70,6 +70,7 @@ export default function SignInForm({
     oauthError === undefined ? null : oauthErrorNotice(oauthError),
   );
   const [busy, setBusy] = useState(false);
+  const [secondStep, setSecondStep] = useState(false);
   const { remaining, counting, resending, resend } = useResendVerification({
     email: unverifiedEmail,
     redirect,
@@ -83,6 +84,17 @@ export default function SignInForm({
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
 
+  const finishSignIn = async (data: unknown) => {
+    // A sign-out in this browser retired the member's local replica; a fresh sign-in
+    // lifts that marker so the next workspace mount opens it again.
+    const userId = (data as { user?: { id?: unknown } } | null | undefined)?.user?.id;
+    if (typeof userId === "string") await liftRetiredMarker(env.VITE_CONVEX_URL, userId);
+    // The header reads the name from this cached query, which holds `null` from before sign-in.
+    await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
+    await router.invalidate();
+    toast.success("Sign in successful");
+  };
+
   const signIn = async ({ email, password }: { email: string; password: string }) => {
     setBusy(true);
     setUnverifiedEmail(null);
@@ -92,16 +104,8 @@ export default function SignInForm({
         { email, password },
         {
           onSuccess: async (context) => {
-            // A sign-out in this browser retired the member's local replica; a fresh sign-in
-            // lifts that marker so the next workspace mount opens it again.
-            const userId = context.data?.user?.id;
-            if (typeof userId === "string") {
-              await liftRetiredMarker(env.VITE_CONVEX_URL, userId);
-            }
-            // The header reads the name from this cached query, which holds `null` from before sign-in.
-            await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
-            await router.invalidate();
-            toast.success("Sign in successful");
+            if (asksForSecondStep(context.data)) setSecondStep(true);
+            else await finishSignIn(context.data);
           },
           onError: (error) => {
             if (isUnverifiedEmailError(error.error)) setUnverifiedEmail(email);
@@ -172,6 +176,18 @@ export default function SignInForm({
         )}
       </>
     );
+
+  if (secondStep) {
+    return (
+      <PublicThemeFrame>
+        <TwoStepCodeCard
+          client={authClient}
+          onVerified={finishSignIn}
+          onBack={() => setSecondStep(false)}
+        />
+      </PublicThemeFrame>
+    );
+  }
 
   return (
     <PublicThemeFrame>

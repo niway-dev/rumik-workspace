@@ -9,7 +9,8 @@ export type AuthLimitName =
   | "authSignUp"
   | "authVerificationEmail"
   | "authPasswordReset"
-  | "authSignInEmail";
+  | "authSignInEmail"
+  | "authTwoFactor";
 
 export type AuthRateLimitedRoute = {
   path: string;
@@ -20,17 +21,20 @@ const BASE = "/api/auth";
 
 /**
  * The unauthenticated Better Auth routes that cost something when scripted: account creation, the
- * two that send an email, and the password check. Each gets an exact `POST` route that takes a
- * token for the caller's address, then hands the request on to Better Auth's own handler; a path
- * match beats the `/api/auth/` prefix route, so nothing else about the routing changes. Reading a
- * session and the social sign-in redirect stay on the prefix route and are never limited here.
- * `tests/agentRoutes.test.ts` accepts exactly this table.
+ * two that send an email, the password check and the three that check a second-step code. Each
+ * gets an exact `POST` route that takes a token for the caller's address, then hands the request on
+ * to Better Auth's own handler; a path match beats the `/api/auth/` prefix route, so nothing else
+ * about the routing changes. Reading a session and the social sign-in redirect stay on the prefix
+ * route and are never limited here. `tests/agentRoutes.test.ts` accepts exactly this table.
  */
 export const AUTH_RATE_LIMITED_ROUTES: readonly AuthRateLimitedRoute[] = [
   { path: `${BASE}/sign-up/email`, limit: "authSignUp" },
   { path: `${BASE}/send-verification-email`, limit: "authVerificationEmail" },
   { path: `${BASE}/request-password-reset`, limit: "authPasswordReset" },
   { path: `${BASE}/sign-in/email`, limit: "authSignInEmail" },
+  { path: `${BASE}/two-factor/verify-totp`, limit: "authTwoFactor" },
+  { path: `${BASE}/two-factor/verify-backup-code`, limit: "authTwoFactor" },
+  { path: `${BASE}/two-factor/verify-otp`, limit: "authTwoFactor" },
 ];
 
 /**

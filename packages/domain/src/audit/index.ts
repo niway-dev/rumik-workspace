@@ -36,6 +36,11 @@ export const AUDIT_ACTIONS = [
   "account.password_reset_requested",
   "account.password_reset_completed",
   "account.email_verified",
+  "account.two_factor_enabled",
+  "account.two_factor_disabled",
+  "account.two_factor_failed",
+  "account.recovery_codes_regenerated",
+  "account.recovery_code_used",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

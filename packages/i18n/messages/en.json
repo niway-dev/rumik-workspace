@@ -1293,6 +1293,10 @@
         "label": "GitHub",
         "hint": "Connect it so pull requests you open are credited to you."
       },
+      "two-step-sign-in": {
+        "label": "Two-step sign-in",
+        "hint": "Ask for a code from your authenticator app when you sign in with your password."
+      },
       "developer-flags": {
         "label": "Feature flags",
         "hint": "Each flag is off or on for this device only."
@@ -3508,6 +3512,39 @@
         "youAreMember": "You're a member",
         "roleCapabilities": "What each role can do"
       }
+    },
+    "twoStep": {
+      "description": "Asks for a code from your authenticator app when you sign in with your password.",
+      "googleLinked": "Signing in with Google is protected by your Google account.",
+      "googleOnly": "You sign in with Google, so there is no password here. Google protects that sign-in: turn on 2-Step Verification in your Google account.",
+      "on": "On",
+      "off": "Off",
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "newCodes": "New recovery codes",
+      "checkFailed": "Could not check this account.",
+      "password": "Password",
+      "passwordToTurnOn": "Enter your password to start.",
+      "passwordToTurnOff": "Enter your password to turn two-step sign-in off.",
+      "passwordForCodes": "Enter your password. The old recovery codes stop working.",
+      "continue": "Continue",
+      "scan": "Scan this QR code with your authenticator app, or type the key into it.",
+      "qrLabel": "QR code for your authenticator app",
+      "key": "Key",
+      "code": "Code from the app",
+      "confirm": "Confirm",
+      "codesTitle": "Recovery codes",
+      "codesNote": "Save these somewhere safe. Each one signs you in once without the app, and they are not shown again.",
+      "copyCodes": "Copy codes",
+      "copied": "Copied",
+      "copyFailed": "Could not copy. Select the codes instead.",
+      "saved": "I saved them",
+      "wrongPassword": "Wrong password.",
+      "wrongCode": "That code is not right. Check your authenticator app and try again.",
+      "tooMany": "Too many attempts. Wait a few minutes and try again.",
+      "locked": "Too many wrong codes. This account is locked for 15 minutes.",
+      "offline": "Can't reach the server. Check your connection and try again.",
+      "failed": "Something went wrong. Try again."
     }
   },
   "shellNav": {

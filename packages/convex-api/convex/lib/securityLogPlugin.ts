@@ -15,13 +15,33 @@ type RecordAccountEvent = (event: AccountAuditEvent) => Promise<unknown>;
 
 type FoundUser = { user: { id: string } };
 type ResetVerification = { value: string; expiresAt: Date | string | number };
+type TwoFactorEvent = { action: AccountAuditAction; outcome: AuditOutcome; userId: string };
+
+const VERIFY_CODE_PATHS = [
+  "/two-factor/verify-totp",
+  "/two-factor/verify-backup-code",
+  "/two-factor/verify-otp",
+];
+const BACKUP_CODE_PATH = "/two-factor/verify-backup-code";
+const DISABLE_PATH = "/two-factor/disable";
+const REGENERATE_PATH = "/two-factor/generate-backup-codes";
+
+const FAILED_CODE_OUTCOMES: Record<string, AuditOutcome> = {
+  INVALID_CODE: "failure",
+  INVALID_BACKUP_CODE: "failure",
+  ACCOUNT_TEMPORARILY_LOCKED: "denied",
+};
 
 type AuthHookCtx = {
   path?: string;
   body?: Record<string, unknown>;
   query?: Record<string, unknown>;
   headers?: Headers;
+  getSignedCookie?(name: string, secret: string): Promise<string | null | false | undefined>;
   context: {
+    secret?: string;
+    createAuthCookie?(name: string): { name: string };
+    session?: { user?: { id?: string } } | null;
     returned?: unknown;
     responseHeaders?: Headers;
     newSession?: { user?: { id?: string } } | null;
@@ -138,6 +158,48 @@ async function userIdForEmail(
   return found?.user.id ?? fallback;
 }
 
+async function pendingSignInUserId(ctx: AuthHookCtx): Promise<string | null> {
+  const name = ctx.context.createAuthCookie?.("two_factor").name;
+  const secret = ctx.context.secret;
+  if (name === undefined || secret === undefined) return null;
+  const identifier = await ctx.getSignedCookie?.(name, secret);
+  if (typeof identifier !== "string" || identifier === "") return null;
+  const pending = await ctx.context.internalAdapter?.findVerificationValue(identifier);
+  return pending?.value ?? null;
+}
+
+async function twoFactorEvents(ctx: AuthHookCtx, path: string): Promise<TwoFactorEvent[]> {
+  const returned = ctx.context.returned;
+  const signedInId = ctx.context.session?.user?.id ?? null;
+  const newSessionId = userSessionId(ctx);
+
+  if (VERIFY_CODE_PATHS.includes(path)) {
+    if (isAPIError(returned)) {
+      const outcome = FAILED_CODE_OUTCOMES[String(returned.body?.code)];
+      if (outcome === undefined) return [];
+      const userId = signedInId ?? (await pendingSignInUserId(ctx)) ?? "unknown";
+      return [{ action: "account.two_factor_failed", outcome, userId }];
+    }
+    const userId = newSessionId ?? signedInId;
+    if (userId === null) return [];
+    const events: TwoFactorEvent[] = [];
+    if (path === BACKUP_CODE_PATH) {
+      events.push({ action: "account.recovery_code_used", outcome: "success", userId });
+    }
+    if (newSessionId !== null) {
+      const action = signedInId === null ? "account.signed_in" : "account.two_factor_enabled";
+      events.push({ action, outcome: "success", userId });
+    }
+    return events;
+  }
+
+  const userId = newSessionId ?? signedInId;
+  if (userId === null || isAPIError(returned)) return [];
+  const action =
+    path === DISABLE_PATH ? "account.two_factor_disabled" : "account.recovery_codes_regenerated";
+  return [{ action, outcome: "success", userId }];
+}
+
 // See docs/features/security-log.md.
 export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin {
   const pendingResets = new Map<string, string>();
@@ -176,11 +238,26 @@ export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin 
             context.path === "/callback/:id" ||
             context.path === "/request-password-reset" ||
             context.path === "/reset-password" ||
-            context.path === "/verify-email",
+            context.path === "/verify-email" ||
+            context.path === DISABLE_PATH ||
+            context.path === REGENERATE_PATH ||
+            VERIFY_CODE_PATHS.includes(context.path ?? ""),
           handler: createAuthMiddleware(async (ctx) => {
             try {
               const hook = ctx as unknown as AuthHookCtx;
               const path = hook.path ?? "";
+
+              if (path.startsWith("/two-factor/")) {
+                for (const { action, outcome, userId } of await twoFactorEvents(hook, path)) {
+                  await record({
+                    action,
+                    actor: { kind: "user", id: userId },
+                    target: { kind: "account", id: userId },
+                    outcome,
+                  });
+                }
+                return;
+              }
 
               if (path === "/sign-in/email") {
                 const sessionId = userSessionId(hook);

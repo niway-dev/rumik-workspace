@@ -1293,6 +1293,10 @@
         "label": "GitHub",
         "hint": "Conéctala para que los pull requests que abras se te atribuyan."
       },
+      "two-step-sign-in": {
+        "label": "Inicio de sesión en dos pasos",
+        "hint": "Pide un código de tu app de autenticación al iniciar sesión con tu contraseña."
+      },
       "developer-flags": {
         "label": "Banderas de funciones",
         "hint": "Cada bandera está activada o desactivada solo en este dispositivo."
@@ -3508,6 +3512,39 @@
         "retryKeychain": "Reintentar llavero",
         "keychainSave": "No se pudo guardar tu sesión en el llavero del sistema ({reason}). Seguirá activa en esta ventana, pero no después de reiniciar."
       }
+    },
+    "twoStep": {
+      "description": "Pide un código de tu app de autenticación cuando inicias sesión con tu contraseña.",
+      "googleLinked": "El inicio de sesión con Google lo protege tu cuenta de Google.",
+      "googleOnly": "Inicias sesión con Google, así que aquí no hay contraseña. Google protege ese inicio de sesión: activa la verificación en 2 pasos en tu cuenta de Google.",
+      "on": "Activado",
+      "off": "Desactivado",
+      "turnOn": "Activar",
+      "turnOff": "Desactivar",
+      "newCodes": "Nuevos códigos de recuperación",
+      "checkFailed": "No se pudo revisar esta cuenta.",
+      "password": "Contraseña",
+      "passwordToTurnOn": "Escribe tu contraseña para empezar.",
+      "passwordToTurnOff": "Escribe tu contraseña para desactivar el inicio de sesión en dos pasos.",
+      "passwordForCodes": "Escribe tu contraseña. Los códigos de recuperación anteriores dejan de funcionar.",
+      "continue": "Continuar",
+      "scan": "Escanea este código QR con tu app de autenticación, o escribe la clave en ella.",
+      "qrLabel": "Código QR para tu app de autenticación",
+      "key": "Clave",
+      "code": "Código de la app",
+      "confirm": "Confirmar",
+      "codesTitle": "Códigos de recuperación",
+      "codesNote": "Guárdalos en un lugar seguro. Cada uno te permite entrar una vez sin la app, y no se vuelven a mostrar.",
+      "copyCodes": "Copiar códigos",
+      "copied": "Copiados",
+      "copyFailed": "No se pudo copiar. Selecciona los códigos.",
+      "saved": "Ya los guardé",
+      "wrongPassword": "Contraseña incorrecta.",
+      "wrongCode": "Ese código no es correcto. Revisa tu app de autenticación e inténtalo de nuevo.",
+      "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
+      "locked": "Demasiados códigos incorrectos. La cuenta queda bloqueada durante 15 minutos.",
+      "offline": "No se puede contactar al servidor. Revisa tu conexión e inténtalo de nuevo.",
+      "failed": "Algo salió mal. Inténtalo de nuevo."
     }
   },
   "shellNav": {

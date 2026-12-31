@@ -15,6 +15,7 @@ export const consume = internalMutation({
       v.literal("authVerificationEmail"),
       v.literal("authPasswordReset"),
       v.literal("authSignInEmail"),
+      v.literal("authTwoFactor"),
       v.literal("opsCalls"),
       v.literal("opsAuthFailures"),
     ),

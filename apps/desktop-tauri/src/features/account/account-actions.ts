@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { TwoStepSettingsClient } from "@rumik/web-ui";
 
 /**
  * What the gate lets the workspace area do about the account: close the profile (drop the cached
@@ -28,6 +29,12 @@ export type AccountIdentity = { email: string; name: string };
 export const AccountIdentityContext = createContext<AccountIdentity | null>(null);
 
 export const useAccountIdentity = () => useContext(AccountIdentityContext);
+
+export type TwoStepAccount = { client: TwoStepSettingsClient; enabled: boolean };
+
+export const TwoStepAccountContext = createContext<TwoStepAccount | null>(null);
+
+export const useTwoStepAccount = () => useContext(TwoStepAccountContext);
 
 /** How long a sign-out request may take before the local session is cleared without waiting for it. */
 export const SIGN_OUT_REQUEST_TIMEOUT_MS = 5_000;

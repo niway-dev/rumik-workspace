@@ -11,6 +11,11 @@ export function sessionEmail(data: unknown): string | null {
 }
 
 /** The display name of a Better Auth session, or the empty string when the session has none. */
+export function sessionTwoFactor(data: unknown): boolean {
+  const user = (data as { user?: { twoFactorEnabled?: unknown } } | null | undefined)?.user;
+  return user?.twoFactorEnabled === true;
+}
+
 export function sessionName(data: unknown): string {
   if (typeof data !== "object" || data === null || !("user" in data)) return "";
   const user = (data as { user?: unknown }).user;

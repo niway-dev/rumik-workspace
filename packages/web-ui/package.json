@@ -55,6 +55,7 @@
     "remark-gfm": "^4.0.1",
     "shadcn": "^3.6.2",
     "sonner": "catalog:",
+    "uqr": "0.1.3",
     "vite-tsconfig-paths": "^5.1.4"
   },
   "devDependencies": {

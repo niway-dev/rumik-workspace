@@ -7,6 +7,7 @@ import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
@@ -165,6 +166,8 @@ export const createAuth = (
           definePayload: jwtPayloadFromUser,
         },
       }),
+      // Plugin order is load-bearing: see docs/features/auth.md, "How it works".
+      twoFactor({ issuer: "Rumik" }),
       securityLogPlugin((event) =>
         canRunMutations(ctx)
           ? ctx.runMutation(internal.auditLog.recordAccountEvent, event)

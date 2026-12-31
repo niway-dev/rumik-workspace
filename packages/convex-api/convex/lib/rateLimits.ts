@@ -12,6 +12,7 @@ export const AUTH_RATE_LIMIT_NAMES = [
   "authVerificationEmail",
   "authPasswordReset",
   "authSignInEmail",
+  "authTwoFactor",
 ] as const;
 
 /** Every IP-keyed bucket, the only names the daily prune deletes. */
@@ -39,10 +40,11 @@ export const AUTH_IP_BUCKET_NAMES = [
  * `attachmentUploads`: one token bucket per member (pass the member id as `key`), a burst of 30
  * upload URLs that refills 120 an hour, so a member pasting a batch of screenshots is not stopped
  * and a script cannot fill file storage.
- * `authSignUp`, `authVerificationEmail`, `authPasswordReset` and `authSignInEmail`: one bucket per
- * client address (pass the SHA-256 of the address as `key`) for the unauthenticated Better Auth
- * routes on `*.convex.site/api/auth/*` (`lib/authRateLimit.ts`). Sign-up 5 per 10 minutes, the two
- * email-sending routes 3 per 10 minutes, email sign-in 10 per 5 minutes.
+ * `authSignUp`, `authVerificationEmail`, `authPasswordReset`, `authSignInEmail` and
+ * `authTwoFactor`: one bucket per client address (pass the SHA-256 of the address as `key`) for the
+ * unauthenticated Better Auth routes on `*.convex.site/api/auth/*` (`lib/authRateLimit.ts`).
+ * Sign-up 5 per 10 minutes, the two email-sending routes 3 per 10 minutes, email sign-in 10 per 5
+ * minutes, and the three second-step code routes share 10 per 5 minutes.
  * `authCallbackFailures`: one bucket per client address (hashed) for failed OAuth callback audit
  * writes, 5 per 10 minutes.
  * `opsCalls` and `opsAuthFailures`: the operator API call bucket (120 per minute, one key) and
@@ -62,6 +64,7 @@ export const RATE_LIMIT_CONFIGS = {
   authVerificationEmail: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
   authPasswordReset: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
   authSignInEmail: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
+  authTwoFactor: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authCallbackFailures: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 5 },
   opsCalls: { kind: "token bucket", rate: 120, period: MINUTE, capacity: 120 },
   opsAuthFailures: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },

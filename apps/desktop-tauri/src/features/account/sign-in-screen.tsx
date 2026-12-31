@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from "react";
 import type { DeploymentMode } from "@rumik/domain/deployment";
 import {
+  asksForSecondStep,
+  TwoStepCodeCard,
   WorkspaceSignInCard,
   type SignInCredentials,
+  type TwoStepCodeClient,
   type WorkspaceSignInIdentity,
 } from "@rumik/web-ui";
 import { signInErrorMessage } from "@/lib/oauth-errors";
@@ -20,6 +23,7 @@ export type SignInClient = {
     }>;
   };
   signUp?: InlineSignUpClient["signUp"];
+  twoFactor: TwoStepCodeClient;
 };
 
 type Mode = "signin" | "signup";
@@ -33,6 +37,7 @@ export function SignInScreen({
   authClient,
   webUrl,
   onSignedIn,
+  onSecondStep,
   onBeforeSignIn,
   onGoogleSignIn,
   identity,
@@ -48,6 +53,7 @@ export function SignInScreen({
   authClient: SignInClient;
   webUrl: string;
   onSignedIn: () => void;
+  onSecondStep?: (waiting: boolean) => void;
   onBeforeSignIn?: () => void;
   /**
    * Starts the system-browser Google sign-in. The session arrives later through the
@@ -70,6 +76,7 @@ export function SignInScreen({
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<Mode>("signin");
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [secondStep, setSecondStep] = useState(false);
   const servers = useServers();
   const activeId = servers?.activeServerId ?? null;
   const googleFailure =
@@ -106,12 +113,18 @@ export function SignInScreen({
       onBeforeSignIn?.();
       const result = await authClient.signIn.email({ email, password });
       if (result.error) setError(signInErrorMessage(result.error));
+      else if (asksForSecondStep(result.data)) toSecondStep(true);
       else onSignedIn();
     } catch (cause) {
       setError(signInErrorMessage({ message: cause instanceof Error ? cause.message : undefined }));
     } finally {
       setBusy(false);
     }
+  };
+
+  const toSecondStep = (waiting: boolean): void => {
+    setSecondStep(waiting);
+    onSecondStep?.(waiting);
   };
 
   const createAccount = (): void => {
@@ -137,6 +150,17 @@ export function SignInScreen({
         authClient={authClient}
         onBeforeSignIn={onBeforeSignIn}
         onBack={() => setMode("signin")}
+      />
+    );
+  }
+
+  if (secondStep) {
+    return (
+      <TwoStepCodeCard
+        client={authClient}
+        notice={notice}
+        onVerified={() => onSignedIn()}
+        onBack={() => toSecondStep(false)}
       />
     );
   }

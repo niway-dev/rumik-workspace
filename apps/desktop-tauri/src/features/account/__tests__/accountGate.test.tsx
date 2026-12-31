@@ -623,6 +623,28 @@ describe("account gate routes each state", () => {
   });
 });
 
+describe("account gate with two-step sign-in", () => {
+  it("keeps the code step while the session is checked again, then opens the workspace", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+    const { auth } = setup({ session: SIGNED_OUT });
+    auth.signIn.email.mockResolvedValueOnce({ data: { twoFactorRedirect: true }, error: null });
+
+    await user.type(screen.getByLabelText("Email"), "a@x.io");
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("heading", { name: "Two-step sign-in" });
+
+    act(() => auth.setSession(PENDING));
+    expect(screen.getByRole("heading", { name: "Two-step sign-in" })).toBeInTheDocument();
+    act(() => auth.setSession(SIGNED_OUT));
+    await user.type(screen.getByLabelText("Code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+  });
+});
+
 describe("account gate after the session expired", () => {
   it("reopens the same profile once the member signs in again", async () => {
     const user = userEvent.setup();

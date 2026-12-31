@@ -456,6 +456,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
     aliases: "git login oauth pull request cuenta",
     scope: "account",
   },
+  {
+    id: "two-step-sign-in",
+    page: "accounts",
+    label: "Two-step sign-in",
+    hint: "Ask for a code from your authenticator app when you sign in with your password.",
+    aliases: "2fa mfa totp authenticator two factor security password recovery codes seguridad",
+    scope: "account",
+  },
 
   {
     id: "developer-flags",

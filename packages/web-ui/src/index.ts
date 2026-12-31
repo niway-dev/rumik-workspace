@@ -1113,6 +1113,19 @@ export type {
   WorkspaceSignInCardProps,
   WorkspaceSignInIdentity,
 } from "./components/rumik/workspace-auth/workspace-sign-in-card";
+export {
+  asksForSecondStep,
+  TwoStepCodeCard,
+} from "./components/rumik/workspace-auth/two-step-code-card";
+export type {
+  TwoStepCodeCardProps,
+  TwoStepCodeClient,
+} from "./components/rumik/workspace-auth/two-step-code-card";
+export { TwoStepSettings } from "./components/rumik/workspace-auth/two-step-settings";
+export type {
+  TwoStepSettingsClient,
+  TwoStepSettingsProps,
+} from "./components/rumik/workspace-auth/two-step-settings";
 export { WorkspaceInviteCard } from "./components/rumik/workspace-auth/workspace-invite-card";
 export type {
   InviteAccountInput,
