@@ -130,6 +130,7 @@ export const catalog = agentQuery({
 export const issuesList = agentQuery({
   args: {
     teamKey: v.string(),
+    statusId: v.optional(v.string()),
     statusCategory: v.optional(statusCategoryValidator),
     text: v.optional(v.string()),
     // Layer 5's v1 filter schema lands with 5a.1; until then the argument is refused by name.
@@ -196,6 +197,7 @@ export const issuesStart = agentMutation({
     ttlMinutes: v.optional(v.number()),
     runUrl: v.optional(v.string()),
     typeOverride: v.optional(v.string()),
+    ifStatusId: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<StartedIssue> => {
     requireRouteScope(ctx.access, "issues.start");

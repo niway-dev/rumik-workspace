@@ -255,6 +255,25 @@ describe("name resolution", () => {
   });
 });
 
+describe("issues list status and start guard options", () => {
+  it("passes statusId to issues.list and ifStatusId to issues.start", async () => {
+    const s = setup({
+      "issues.list": () => ok({ issues: [], nextCursor: null }),
+      "issues.start": () => ok({ issue: {}, branchName: "b", lease: {} }),
+    });
+    await s.client.issues.list({ teamKey: "CORE", statusId: "s1" });
+    await s.client.issues.start("RMK-1", { ifStatusId: "s1" });
+    expect(s.calls.find((c) => c.route === "issues.list")!.body).toMatchObject({
+      teamKey: "CORE",
+      statusId: "s1",
+    });
+    expect(s.calls.find((c) => c.route === "issues.start")!.body).toMatchObject({
+      key: "RMK-1",
+      ifStatusId: "s1",
+    });
+  });
+});
+
 describe("issues.create and issues.update resolve names to ids", () => {
   it("sends statusId, labelIds, projectId and descriptionJson", async () => {
     const s = setup({
