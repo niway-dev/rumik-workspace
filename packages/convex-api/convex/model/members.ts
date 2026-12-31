@@ -1,6 +1,7 @@
 import { scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
+import { hasDeletionRecord } from "../lib/accountState";
 import { appError } from "../lib/errors";
 import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import type { Access, AppendOperationInput } from "../lib/guard";
@@ -98,6 +99,10 @@ export async function updateMemberRole(
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireOwner(access);
   if (target.role === input.role) return null;
+  // Keep this refusal: docs/features/data-export-and-deletion.md
+  if (input.role === "owner" && (await hasDeletionRecord(ctx.sys.db, target.userId))) {
+    throw appError("CONFLICT", "This account is being deleted and cannot own a workspace");
+  }
   if (input.role !== "owner") {
     await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "demote");
   }

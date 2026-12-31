@@ -15,6 +15,7 @@ import { v } from "convex/values";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "../_generated/server";
 import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
+import { hasDeletionRecord } from "./accountState";
 import { readAgentDirectory, effectiveTeamIds, type AgentDirectoryEntry } from "./agentDirectory";
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
@@ -195,6 +196,10 @@ export async function computeAgentAccess(
     .first();
   if (member === null || member.workspaceId !== key.workspaceId) {
     throw appError("MEMBER_REVOKED", "The delegating member is gone");
+  }
+  // Keep this check: docs/features/data-export-and-deletion.md
+  if (await hasDeletionRecord(db, member.userId)) {
+    throw appError("UNAUTHENTICATED", "This account was deleted");
   }
   const memberships = await loadMemberships(db, key.workspaceId, requireActiveMember(member));
 
@@ -973,11 +978,20 @@ async function revokeInvitationsOfMember(
 
 // Wrappers (convex-helpers 0.1.139, `server/customFunctions.d.ts`: a `Customization` is `{ args,
 // input(ctx, args, extra) => { ctx, args } }`). Each marks its function `__rumikGuard` (checked by 07b).
+// Keep this check: docs/features/data-export-and-deletion.md
+async function requireLiveIdentity(ctx: QueryCtx) {
+  const identity = await requireVerifiedIdentity(ctx);
+  if (await hasDeletionRecord(ctx.db, identity.tokenIdentifier)) {
+    throw appError("UNAUTHENTICATED", "This account was deleted");
+  }
+  return identity;
+}
+
 const forWs = { args: { workspaceId: v.string() } }; // added to every guarded function's client args
 const rawGuardedQuery = customQuery(query, {
   ...forWs,
   input: async (ctx, { workspaceId }) => {
-    const guarded = await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId);
+    const guarded = await buildGuardedCtx(ctx, await requireLiveIdentity(ctx), workspaceId);
     emitMeterTag({ ws: guarded.access.workspaceId, act: "member", op: "read" });
     return { ctx: guarded, args: {} };
   },
@@ -985,7 +999,7 @@ const rawGuardedQuery = customQuery(query, {
 const rawGuardedMutation = customMutation(mutation, {
   ...forWs,
   input: async (ctx, { workspaceId }) => {
-    const guarded = await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId);
+    const guarded = await buildGuardedCtx(ctx, await requireLiveIdentity(ctx), workspaceId);
     emitMeterTag({ ws: guarded.access.workspaceId, act: "member", op: "write" });
     return { ctx: guarded, args: {} };
   },
@@ -994,14 +1008,14 @@ const rawGuardedMutation = customMutation(mutation, {
 const rawGuardedInternalQuery = customQuery(internalQuery, {
   ...forWs,
   input: async (ctx, { workspaceId }) => ({
-    ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
+    ctx: await buildGuardedCtx(ctx, await requireLiveIdentity(ctx), workspaceId),
     args: {},
   }),
 });
 const rawGuardedInternalMutation = customMutation(internalMutation, {
   ...forWs,
   input: async (ctx, { workspaceId }) => ({
-    ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
+    ctx: await buildGuardedCtx(ctx, await requireLiveIdentity(ctx), workspaceId),
     args: {},
   }),
 });
@@ -1022,14 +1036,14 @@ const rawGuardedAction = customAction(action, {
 const rawIdentityQuery = customQuery(query, {
   args: {},
   input: async (ctx) => ({
-    ctx: { ...ctx, identity: await requireVerifiedIdentity(ctx) },
+    ctx: { ...ctx, identity: await requireLiveIdentity(ctx) },
     args: {},
   }),
 });
 const rawIdentityMutation = customMutation(mutation, {
   args: {},
   input: async (ctx) => ({
-    ctx: { ...ctx, identity: await requireVerifiedIdentity(ctx) },
+    ctx: { ...ctx, identity: await requireLiveIdentity(ctx) },
     args: {},
   }),
 });

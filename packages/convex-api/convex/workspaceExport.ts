@@ -13,6 +13,7 @@ import { deleteExportFile } from "./lib/attachmentGc";
 import { operatorAuditActor, writeAuditEvent } from "./lib/auditLog";
 import { BATCH_ROWS } from "./lib/batchBudget";
 import { appError } from "./lib/errors";
+import { erasureOverlaps } from "./lib/personRedaction";
 import { MANIFEST_TABLES, ruleOf, type ExportMode } from "./lib/workspaceManifest";
 import { assertConfirmation } from "./workspaceDeletion";
 
@@ -70,7 +71,7 @@ async function isExported(
   return mode === "all";
 }
 
-function toLine(table: TableNames, row: ExportRow): string {
+export function toLine(table: TableNames, row: ExportRow): string {
   const omitted = new Set(["_id", "_creationTime", ...(OMITTED_FIELDS[table] ?? [])]);
   return JSON.stringify(
     Object.fromEntries(Object.entries(row).filter(([key]) => !omitted.has(key))),
@@ -104,10 +105,15 @@ export const recordFile = internalMutation({
     table: v.string(),
     page: v.number(),
     rows: v.number(),
+    startedAt: v.number(),
   },
-  handler: async (ctx, file): Promise<null> => {
+  handler: async (ctx, { startedAt, ...file }): Promise<boolean> => {
+    if (await erasureOverlaps(ctx.db, file.workspaceId, startedAt)) {
+      await ctx.storage.delete(file.storageId);
+      return false;
+    }
     await ctx.db.insert("workspaceExportFiles", { ...file, createdAt: Date.now() });
-    return null;
+    return true;
   },
 });
 
@@ -157,6 +163,7 @@ export const exportWorkspace = internalAction({
     }
     const dryRun = confirmSlug === undefined;
     const exportId = newLogicalId();
+    const startedAt = Date.now();
     const counts: Record<string, number> = {};
     const excluded: string[] = [];
     const files: ExportedFile[] = [];
@@ -181,11 +188,18 @@ export const exportWorkspace = internalAction({
             new Blob([`${result.lines.join("\n")}\n`], { type: "application/x-ndjson" }),
           );
           const file = { table, page, rows, storageId };
-          await ctx.runMutation(internal.workspaceExport.recordFile, {
+          const recorded: boolean = await ctx.runMutation(internal.workspaceExport.recordFile, {
             workspaceId,
             exportId,
+            startedAt,
             ...file,
           });
+          if (!recorded) {
+            throw appError(
+              "CONFLICT",
+              "An account is being deleted, so run the export again later",
+            );
+          }
           files.push(file);
           page += 1;
         }

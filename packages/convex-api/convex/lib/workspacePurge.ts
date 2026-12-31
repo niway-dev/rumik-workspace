@@ -2,7 +2,7 @@ import { Presence } from "@convex-dev/presence";
 import { components, internal } from "../_generated/api";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { deleteAttachmentRow, deleteExportFile } from "./attachmentGc";
+import { deleteAttachmentRow, deleteExportFile, type ExportFile } from "./attachmentGc";
 import { BATCH_ROWS, type Budget } from "./batchBudget";
 import { presenceRoomId } from "./docOt";
 import type { RATE_LIMIT_CONFIGS } from "./rateLimits";
@@ -85,7 +85,7 @@ function rootChildren(ctx: MutationCtx, workspaceId: string, rootId: string) {
   ];
 }
 
-async function cancelJob(
+export async function cancelJob(
   ctx: MutationCtx,
   jobId: Id<"_scheduled_functions"> | undefined,
 ): Promise<void> {
@@ -220,13 +220,11 @@ async function drainAttachments(
 async function drainExportFiles(
   ctx: MutationCtx,
   workspaceId: string,
+  table: "workspaceExportFiles" | "accountExportFiles",
   budget: Budget,
 ): Promise<Drained> {
   while (!budget.spent()) {
-    const file = await ctx.db
-      .query("workspaceExportFiles")
-      .withIndex("by_ws_export", (q) => q.eq("workspaceId", workspaceId))
-      .first();
+    const file = (await firstRow(ctx, workspaceId, table)) as ExportFile | null;
     if (file === null) return { done: true };
     budget.read(file);
     await deleteExportFile(ctx, file);
@@ -277,7 +275,9 @@ export async function drainTable(
   if (table === "issues") return await drainIssues(ctx, workspaceId, budget);
   if (table === "changesets") return await drainChangesets(ctx, workspaceId, budget);
   if (table === "attachments") return await drainAttachments(ctx, workspaceId, budget);
-  if (table === "workspaceExportFiles") return await drainExportFiles(ctx, workspaceId, budget);
+  if (table === "workspaceExportFiles" || table === "accountExportFiles") {
+    return await drainExportFiles(ctx, workspaceId, table, budget);
+  }
   const beforeDelete = BEFORE_DELETE[table] as
     | ((ctx: MutationCtx, row: Row) => Promise<void>)
     | undefined;

@@ -3,7 +3,11 @@ import { createAuthMiddleware, isAPIError } from "better-auth/api";
 import type { AuditAction, AuditActor, AuditOutcome, AuditTarget } from "@rumik/domain/audit";
 import { addressKey, clientAddress } from "./authRateLimit";
 
-export type AccountAuditAction = Extract<AuditAction, `account.${string}`>;
+type OperatorAccountAction = "account.exported" | "account.deletion_requested" | "account.deleted";
+export type AccountAuditAction = Exclude<
+  Extract<AuditAction, `account.${string}`>,
+  OperatorAccountAction
+>;
 export type AccountAuditEvent = {
   action: AccountAuditAction;
   actor: AuditActor;

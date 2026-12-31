@@ -160,6 +160,9 @@ export const WORKSPACE_MANIFEST = {
   workspaceExportFiles: indexed("none", (db, ws) =>
     db.query("workspaceExportFiles").withIndex("by_ws_export", (q) => q.eq("workspaceId", ws)),
   ),
+  accountExportFiles: indexed("none", (db, ws) =>
+    db.query("accountExportFiles").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
+  ),
   agentKeys: indexed("all", (db, ws) =>
     db.query("agentKeys").withIndex("by_ws_agent", (q) => q.eq("workspaceId", ws)),
   ),
@@ -224,6 +227,7 @@ export const WORKSPACE_MANIFEST = {
   webhookRedeliveries: deploymentWide,
   externalEvents: deploymentWide,
   signupAllowlist: deploymentWide,
+  accountDeletions: deploymentWide,
 } satisfies Record<TableNames, TableRule>;
 
 export const MANIFEST_TABLES = Object.keys(WORKSPACE_MANIFEST) as TableNames[];

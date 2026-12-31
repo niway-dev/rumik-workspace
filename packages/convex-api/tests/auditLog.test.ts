@@ -1155,6 +1155,7 @@ describe("security log: action coverage", () => {
     const workspaceActions = new Set((await allEvents(t)).map((event) => event.action));
 
     vi.stubEnv("BETTER_AUTH_SECRET", "s".repeat(32));
+    vi.stubEnv("CONVEX_SITE_URL", "https://invented-deployment.convex.site");
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const authTest = newTest();
     register(authTest);
@@ -1217,6 +1218,12 @@ describe("security log: action coverage", () => {
     await visitor.post("/two-factor/verify-backup-code", { code: backupCodes[0] });
     await owner.post("/two-factor/generate-backup-codes", { password: newPassword });
     await owner.post("/two-factor/disable", { password: newPassword });
+    const account = { email, confirmEmail: email };
+    await authTest.action(internal.accountExport.exportAccount, account);
+    vi.useFakeTimers();
+    await authTest.action(internal.accountDeletion.deleteAccount, account);
+    await authTest.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
     const actions = new Set([
       ...workspaceActions,
       ...(await allEvents(authTest)).map((event) => event.action),

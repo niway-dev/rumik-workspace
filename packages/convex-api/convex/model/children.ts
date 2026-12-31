@@ -5,7 +5,7 @@ import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { formatIssueKey } from "../lib/issueKey";
 import { canWrite, requireWrite } from "../lib/policy";
-import { rateLimit } from "../lib/rateLimits";
+import { actorBucketKey, rateLimit } from "../lib/rateLimits";
 import { claimAttachments, orphanUnreferenced } from "./attachments";
 import { nextInlineTags, recordDocRevision, rebuildDocLinks } from "./docBodies";
 import { emitNotification } from "./notifications";
@@ -314,7 +314,7 @@ export async function requireBodySaveQuota(ctx: WriteCtx, access: Access): Promi
   // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
   const limit = await rateLimit(ctx.sys, {
     name: "bodySaves",
-    key: `${access.workspaceId}:${access.actor.id}`,
+    key: actorBucketKey(access.workspaceId, access.actor.id),
     throws: false,
   });
   if (!limit.ok) {
@@ -677,7 +677,7 @@ export async function addComment(
     // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
     const limit = await rateLimit(ctx.sys, {
       name: "commentCreates",
-      key: `${access.workspaceId}:${access.actor.id}`,
+      key: actorBucketKey(access.workspaceId, access.actor.id),
       throws: false,
     });
     if (!limit.ok) {

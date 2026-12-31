@@ -45,6 +45,9 @@ export const AUDIT_ACTIONS = [
   "account.two_factor_failed",
   "account.recovery_codes_regenerated",
   "account.recovery_code_used",
+  "account.exported",
+  "account.deletion_requested",
+  "account.deleted",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

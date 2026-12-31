@@ -412,7 +412,8 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_changeset_kind", ["changesetId", "kind", "createdAt"])
     .index("by_doc_scope", ["docId", "scopeKey", "savedAt"])
-    .index("by_workspace", ["workspaceId"]),
+    .index("by_workspace", ["workspaceId"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   docDraftVersionBodies: defineTable({
     workspaceId: v.string(),
@@ -422,7 +423,8 @@ export default defineSchema({
     contentJson: v.string(),
   })
     .index("by_version", ["versionId"])
-    .index("by_workspace", ["workspaceId"]),
+    .index("by_workspace", ["workspaceId"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   // The wiki links of a doc's body, rebuilt on every body save. A ghost has no `targetId`.
   docLinks: defineTable({
@@ -476,7 +478,8 @@ export default defineSchema({
     status: agentStatusValidator,
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_member", ["workspaceId", "delegatingMemberId"]),
+    .index("by_ws_member", ["workspaceId", "delegatingMemberId"])
+    .index("by_ws_name", ["workspaceId", "name"]),
 
   // serverOnly and never synced: the plaintext key is shown once at mint and never stored.
   agentKeys: defineTable({
@@ -692,7 +695,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_note", ["workspaceId", "noteId"])
-    .index("by_logical_id", ["id"]),
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   // Children of an issue root: no `scopeKey` of their own, they inherit the root's (policy `child`).
   bodies: defineTable({
@@ -1102,6 +1106,34 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_ws_export", ["workspaceId", "exportId"])
+    .index("by_storage_id", ["storageId"])
+    .index("by_created", ["createdAt"]),
+
+  // See docs/features/data-export-and-deletion.md.
+  accountDeletions: defineTable({
+    userId: v.string(),
+    requestedAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    completedAt: v.optional(v.number()),
+    jobId: v.optional(v.id("_scheduled_functions")),
+    sessionTokens: v.array(v.string()),
+    workspaces: v.array(v.object({ workspaceId: v.string(), memberId: v.optional(v.string()) })),
+  })
+    .index("by_user", ["userId"])
+    .index("by_completed", ["completedAt"]),
+
+  accountExportFiles: defineTable({
+    userId: v.string(),
+    exportId: v.string(),
+    workspaceId: v.optional(v.string()),
+    storageId: v.id("_storage"),
+    table: v.string(),
+    page: v.number(),
+    rows: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_user_export", ["userId", "exportId"])
+    .index("by_workspace", ["workspaceId"])
     .index("by_storage_id", ["storageId"])
     .index("by_created", ["createdAt"]),
 
