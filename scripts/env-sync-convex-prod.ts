@@ -9,8 +9,9 @@
  * The GitHub integration variables are optional (docs/features/env-config.md): the six App
  * credentials are written only as a complete set, and a partial set fails before anything is written.
  * Unset variables are never deleted from the deployment, except the manifest setup flag, which is
- * written as `false`. A failure part-way leaves a partial credential set that fails closed; running
- * the sync again repairs it. The reasons are in the same doc.
+ * written as `false`, and `OPS_API_SECRET_PREVIOUS`, which is removed so a rotated-out secret is
+ * not accepted forever. A failure part-way leaves a partial credential set that fails closed;
+ * running the sync again repairs it. The reasons are in the same doc.
  *
  * Write order matters because `readEmailConfig` throws on a selected provider with a missing
  * credential: a provider's credentials and `MAIL_FROM` are written before `EMAIL_PROVIDER`, and
@@ -68,6 +69,7 @@ type PlanResult =
       /** Insertion order is the order `syncProd` writes. */
       desired: Map<string, string>;
       requireOnDeployment: string[];
+      remove: string[];
       notices: string[];
     }
   | { error: string };
@@ -118,6 +120,7 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
 
   const desired = new Map<string, string>();
   const requireOnDeployment: string[] = [];
+  const remove: string[] = [];
   const notices: string[] = [];
 
   const siteUrl = trimmed(env, "SITE_URL", "VITE_WEB_URL");
@@ -215,7 +218,7 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("EMAIL_PROVIDER", rawProvider);
   }
 
-  const signup = planSignupGate(env, desired, notices);
+  const signup = planSignupGate(env, desired, remove, notices);
   if (signup !== null) return { error: signup };
 
   const identity = planInstanceIdentity(env, desired, notices);
@@ -266,7 +269,7 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("TRIAL_SANDBOX_MODE", "false");
   }
 
-  return { desired, requireOnDeployment, notices };
+  return { desired, requireOnDeployment, remove, notices };
 }
 
 /**
@@ -276,11 +279,15 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
  * (a missing GitHub variable never reopens a gate already closed on the deployment).
  * `OPS_API_SECRET` must be at least 32 characters when set, and it is only ever passed to Convex
  * through stdin: it appears in no message, notice or log line. Unset, the deployment keeps its
- * value, and the operator API stays off where there is none (docs/features/env-config.md).
+ * value, and the operator API stays off where there is none. `OPS_API_SECRET_PREVIOUS` has the same
+ * floor and is removed from the deployment when unset, so an old secret stops being accepted.
+ * `OPS_REQUIRE_OPERATOR` is strict like `SIGNUP_INVITE_ONLY` and keeps the deployment value when
+ * unset (docs/features/env-config.md).
  */
 function planSignupGate(
   env: Record<string, string | undefined>,
   desired: Map<string, string>,
+  remove: string[],
   notices: string[],
 ): string | null {
   const opsSecret = trimmed(env, "OPS_API_SECRET");
@@ -293,6 +300,16 @@ function planSignupGate(
     notices.push(
       "OPS_API_SECRET is not set in GitHub Environment production: keeping the existing Convex deployment value. The operator API answers 404 while the deployment has none.",
     );
+  }
+
+  const opsPrevious = trimmed(env, "OPS_API_SECRET_PREVIOUS");
+  if (opsPrevious !== undefined) {
+    if (opsPrevious.length < MIN_OPS_API_SECRET_LENGTH) {
+      return `OPS_API_SECRET_PREVIOUS must be at least ${MIN_OPS_API_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`;
+    }
+    desired.set("OPS_API_SECRET_PREVIOUS", opsPrevious);
+  } else {
+    remove.push("OPS_API_SECRET_PREVIOUS");
   }
 
   const inviteOnly = parseStrictBool(env, "SIGNUP_INVITE_ONLY");
@@ -310,6 +327,16 @@ function planSignupGate(
         "SIGNUP_INVITE_ONLY is true but OPS_API_SECRET is not set here: sign-up closes, and nobody can approve an email through the operator API unless the deployment already has the secret.",
       );
     }
+  }
+
+  const requireOperator = parseStrictBool(env, "OPS_REQUIRE_OPERATOR");
+  if (!requireOperator.ok) return requireOperator.error;
+  if (requireOperator.value === undefined) {
+    notices.push(
+      "OPS_REQUIRE_OPERATOR is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set it to true (operator email required) or false explicitly.",
+    );
+  } else {
+    desired.set("OPS_REQUIRE_OPERATOR", requireOperator.value);
   }
   return null;
 }
@@ -503,6 +530,19 @@ export function syncProd(options: ProdSyncOptions): number {
       return fail(`convex env set ${name} failed (exit ${set.exitCode}).`);
     }
     log(`  ${name.padEnd(32)} set`);
+  }
+
+  for (const name of plan.remove) {
+    const current = convex(["env", "get", name]);
+    if (current.exitCode !== 0) {
+      log(`  ${name.padEnd(32)} unchanged`);
+      continue;
+    }
+    const removed = convex(["env", "remove", name]);
+    if (removed.exitCode !== 0) {
+      return fail(`convex env remove ${name} failed (exit ${removed.exitCode}).`);
+    }
+    log(`  ${name.padEnd(32)} removed`);
   }
 
   return 0;

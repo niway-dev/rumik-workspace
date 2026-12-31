@@ -30,6 +30,9 @@ name: Deploy web app and Convex to production
 #   GH_APP_ENCRYPTION_KEY  optional — encrypts GitHub tokens (defaults to BETTER_AUTH_SECRET)
 #   OPS_API_SECRET         optional — at least 32 characters; turns on the operator API `/ops/v1/*`
 #                          (unset keeps the Convex value, and the API answers 404 while it is unset)
+#   OPS_API_SECRET_PREVIOUS
+#                          optional — previous secret, at least 32 characters, accepted during rotation;
+#                          unset removes it from the Convex deployment so an old secret stops working
 # GitHub Environment `production` variables (also accepted as secrets):
 #   EMAIL_PROVIDER                   optional — `cloudflare` | `resend` | `none`
 #   MAIL_FROM                        required when EMAIL_PROVIDER is `cloudflare` or `resend`
@@ -37,6 +40,7 @@ name: Deploy web app and Convex to production
 #   GH_APP_MANIFEST_SETUP_ENABLED    optional — `true` lets an instance operator create the App
 #   INSTANCE_OPERATOR_EMAILS         optional — comma-separated emails of the instance operators
 #   SIGNUP_INVITE_ONLY               optional — `true` closes sign-up to the allowlist and invited emails; unset keeps the deployment value
+#   OPS_REQUIRE_OPERATOR             optional — `true` requires the operator email header on `/ops/v1/*`; unset keeps the deployment value
 #   RUMIK_INSTANCE_NAME              optional — deployment display name, 1-80 characters, no control characters; unset keeps the deployment value
 #   RUMIK_INSTANCE_MODE              optional — `cloud` | `self-hosted`; unset keeps the deployment value
 #   RUMIK_INSTANCE_LOGO_URL          optional — relative path or same-origin URL on VITE_CONVEX_SITE_URL; unset keeps the deployment value
@@ -133,11 +137,13 @@ jobs:
           TRIAL_MAX_DOCS_PER_WORKSPACE: ${{ vars.TRIAL_MAX_DOCS_PER_WORKSPACE || secrets.TRIAL_MAX_DOCS_PER_WORKSPACE }}
           TRIAL_ALLOW_AGENT_KEYS: ${{ vars.TRIAL_ALLOW_AGENT_KEYS || secrets.TRIAL_ALLOW_AGENT_KEYS }}
           SIGNUP_INVITE_ONLY: ${{ vars.SIGNUP_INVITE_ONLY || secrets.SIGNUP_INVITE_ONLY }}
+          OPS_REQUIRE_OPERATOR: ${{ vars.OPS_REQUIRE_OPERATOR || secrets.OPS_REQUIRE_OPERATOR }}
           RUMIK_INSTANCE_NAME: ${{ vars.RUMIK_INSTANCE_NAME || secrets.RUMIK_INSTANCE_NAME }}
           RUMIK_INSTANCE_MODE: ${{ vars.RUMIK_INSTANCE_MODE || secrets.RUMIK_INSTANCE_MODE }}
           RUMIK_INSTANCE_LOGO_URL: ${{ vars.RUMIK_INSTANCE_LOGO_URL || secrets.RUMIK_INSTANCE_LOGO_URL }}
           VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
           OPS_API_SECRET: ${{ secrets.OPS_API_SECRET }}
+          OPS_API_SECRET_PREVIOUS: ${{ secrets.OPS_API_SECRET_PREVIOUS }}
         run: bun run env:sync-convex:prod
 
       - name: Deploy Convex functions

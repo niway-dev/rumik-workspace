@@ -164,6 +164,7 @@ describe("buildProdEnvPlan", () => {
       TRIAL_SANDBOX_MODE: "false",
       SIGNUP_INVITE_ONLY: "false",
       OPS_API_SECRET: OPS_SECRET,
+      OPS_REQUIRE_OPERATOR: "false",
       RUMIK_INSTANCE_NAME: "Rumik Cloud",
       RUMIK_INSTANCE_MODE: "cloud",
       RUMIK_INSTANCE_LOGO_URL: "/logo.png",
@@ -431,6 +432,54 @@ describe("buildProdEnvPlan: the invite-only sign-up gate", () => {
     expect("desired" in ok && ok.desired.has("OPS_API_SECRET")).toBe(true);
   });
 
+  it("validates OPS_API_SECRET_PREVIOUS at the same floor and schedules its removal when unset", () => {
+    const previous = "ops-previous-value-that-is-long-enough-123";
+    for (const short of ["x", "y".repeat(31)]) {
+      const res = buildProdEnvPlan({
+        ...BASE_ENV,
+        OPS_API_SECRET: OPS_SECRET,
+        OPS_API_SECRET_PREVIOUS: short,
+      });
+      expect("error" in res && res.error).toContain("OPS_API_SECRET_PREVIOUS");
+      if ("error" in res) expect(res.error).not.toContain(short);
+    }
+    const ok = buildProdEnvPlan({
+      ...BASE_ENV,
+      OPS_API_SECRET: OPS_SECRET,
+      OPS_API_SECRET_PREVIOUS: `  ${previous}  `,
+    });
+    if (!("desired" in ok)) throw new Error(ok.error);
+    expect(ok.desired.get("OPS_API_SECRET_PREVIOUS")).toBe(previous);
+    expect(ok.remove).not.toContain("OPS_API_SECRET_PREVIOUS");
+
+    for (const value of [undefined, "", "   "]) {
+      const res = buildProdEnvPlan({
+        ...BASE_ENV,
+        OPS_API_SECRET: OPS_SECRET,
+        OPS_API_SECRET_PREVIOUS: value,
+      });
+      if (!("desired" in res)) throw new Error(res.error);
+      expect(res.remove).toEqual(["OPS_API_SECRET_PREVIOUS"]);
+      expect(res.desired.get("OPS_API_SECRET")).toBe(OPS_SECRET);
+    }
+  });
+
+  it("syncs OPS_REQUIRE_OPERATOR strictly and keeps the deployment value when unset", () => {
+    for (const bad of ["yes", "TRUE", "1"]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, OPS_REQUIRE_OPERATOR: bad });
+      expect("error" in res && res.error).toContain("OPS_REQUIRE_OPERATOR");
+      if ("error" in res) expect(res.error).not.toContain(bad);
+    }
+    const unset = buildProdEnvPlan(BASE_ENV);
+    if (!("desired" in unset)) throw new Error(unset.error);
+    expect(unset.desired.has("OPS_REQUIRE_OPERATOR")).toBe(false);
+    expect(unset.notices.join("\n")).toContain("OPS_REQUIRE_OPERATOR is not set");
+    for (const value of ["true", "false"]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, OPS_REQUIRE_OPERATOR: ` ${value} ` });
+      expect("desired" in res && res.desired.get("OPS_REQUIRE_OPERATOR")).toBe(value);
+    }
+  });
+
   it("passes the secret to Convex through stdin only and never logs it", () => {
     const calls: { args: string[]; stdin?: string }[] = [];
     const convex: Runner = (args, options): RunResult => {
@@ -665,6 +714,7 @@ describe("syncProd", () => {
 
   function fakeConvex(remote: Map<string, string>) {
     const sets: string[] = [];
+    const removals: string[] = [];
     const convex: Runner = (args, options): RunResult => {
       if (args[1] === "list") {
         return { exitCode: 0, stdout: [...remote.keys()].join("\n") + "\n", stderr: "" };
@@ -680,10 +730,68 @@ describe("syncProd", () => {
         remote.set(args[2]!, options?.stdin ?? "");
         return { exitCode: 0, stdout: "", stderr: "" };
       }
+      if (args[1] === "remove") {
+        removals.push(args[2]!);
+        remote.delete(args[2]!);
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
       return { exitCode: 1, stdout: "", stderr: "unexpected" };
     };
-    return { convex, sets };
+    return { convex, sets, removals };
   }
+
+  it("removes OPS_API_SECRET_PREVIOUS when unset and keeps the current secret", () => {
+    const previous = "ops-previous-value-that-is-long-enough-123";
+    const remote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["GITHUB_APP_MANIFEST_SETUP_ENABLED", "false"],
+      ["ATTACHMENT_STORE", "convex"],
+      ["OPS_API_SECRET", OPS_SECRET],
+      ["OPS_API_SECRET_PREVIOUS", previous],
+    ]);
+    const { convex, removals } = fakeConvex(remote);
+    const logs: string[] = [];
+    const code = syncProd({
+      convex,
+      processEnv: { ...BASE_ENV, OPS_API_SECRET: OPS_SECRET },
+      log: (line) => logs.push(line),
+    });
+    expect(code).toBe(0);
+    expect(remote.has("OPS_API_SECRET_PREVIOUS")).toBe(false);
+    expect(remote.get("OPS_API_SECRET")).toBe(OPS_SECRET);
+    expect(removals).toEqual(["OPS_API_SECRET_PREVIOUS"]);
+    expect(logs.join("\n")).toContain("OPS_API_SECRET_PREVIOUS");
+    expect(logs.join("\n")).not.toContain(previous);
+  });
+
+  it("sets OPS_API_SECRET_PREVIOUS through stdin when provided", () => {
+    const previous = "ops-previous-value-that-is-long-enough-123";
+    const remote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["GITHUB_APP_MANIFEST_SETUP_ENABLED", "false"],
+      ["ATTACHMENT_STORE", "convex"],
+      ["OPS_API_SECRET", OPS_SECRET],
+    ]);
+    const { convex, removals } = fakeConvex(remote);
+    const logs: string[] = [];
+    const code = syncProd({
+      convex,
+      processEnv: {
+        ...BASE_ENV,
+        OPS_API_SECRET: OPS_SECRET,
+        OPS_API_SECRET_PREVIOUS: previous,
+      },
+      log: (line) => logs.push(line),
+    });
+    expect(code).toBe(0);
+    expect(remote.get("OPS_API_SECRET_PREVIOUS")).toBe(previous);
+    expect(removals).toEqual([]);
+    expect(logs.join("\n")).not.toContain(previous);
+  });
 
   it("writes provider credentials before EMAIL_PROVIDER, so a mid-sync failure keeps old email working", () => {
     const { convex, sets } = fakeConvex(new Map());
