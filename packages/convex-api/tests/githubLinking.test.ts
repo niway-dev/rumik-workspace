@@ -647,6 +647,81 @@ describe("AC10: issue references in the branch, title and body", () => {
     expect(await activeLinks(h)).toHaveLength(MAX_ACTIVE_LINKS_PER_ISSUE);
   });
 
+  // See docs/features/issues.md: issue ids are client-minted and `by_root` carries no workspace.
+  it("ignores another workspace's links that name the same issue id", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(1, { title: `Closes ${a.key}` }));
+    await process(h, 1);
+    const [own] = await linksOf(h);
+    const { _id, _creationTime, ...copy } = own!;
+    const otherWorkspaceId = newLogicalId();
+    await h.t.run(async (ctx) => {
+      for (let n = 1; n <= MAX_ACTIVE_LINKS_PER_ISSUE; n++) {
+        await ctx.db.insert("pullRequestLinks", {
+          ...copy,
+          id: newLogicalId(),
+          workspaceId: otherWorkspaceId,
+          number: 100 + n,
+          isFork: false,
+          trusted: false,
+        });
+      }
+    });
+    const foreign = async () =>
+      (await linksOf(h)).filter((link) => link.workspaceId === otherWorkspaceId);
+    const planted = await foreign();
+
+    putPr(makePr(2, { title: `${a.key} follow up` }));
+    await process(h, 2);
+    expect((await activeLinks(h)).filter((l) => l.workspaceId === h.s.workspaceId)).toHaveLength(2);
+
+    for (const number of [1, 2]) {
+      const at = new Date(Date.now() + 1000).toISOString();
+      const title = number === 1 ? `Closes ${a.key}` : `${a.key} follow up`;
+      putPr(makePr(number, { title, state: "closed", merged: true, merged_at: at }));
+      await process(h, number, "pull_request", "closed");
+    }
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+    expect(await foreign()).toEqual(planted);
+  });
+
+  it("runs the rules on this workspace's issue when another workspace holds the same id", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const otherWorkspaceId = newLogicalId();
+    const theirs = await h.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("issues")
+        .withIndex("by_logical_id", (q) => q.eq("id", a.issueId))
+        .unique();
+      const { _id, _creationTime, ...copy } = row!;
+      await ctx.db.delete(_id);
+      const planted = await ctx.db.insert("issues", { ...copy, workspaceId: otherWorkspaceId });
+      await ctx.db.insert("issues", copy);
+      return planted;
+    });
+    const before = await h.t.run((ctx) => ctx.db.get(theirs));
+
+    putPr(makePr(1, { title: `Closes ${a.key}` }));
+    await process(h, 1);
+    putPr(makePr(2, { title: `Closes ${a.key}` }));
+    await process(h, 2);
+    const at = new Date(Date.now() + 1000).toISOString();
+    putPr(makePr(1, { title: `Closes ${a.key}`, state: "closed", merged: true, merged_at: at }));
+    await process(h, 1, "pull_request", "closed");
+    putPr(makePr(2, { title: "Something else", updated_at: at }));
+    await process(h, 2, "pull_request", "edited");
+
+    const own = await h.t.run(async (ctx) =>
+      (await ctx.db.query("issues").collect()).find(
+        (row) => row.id === a.issueId && row.workspaceId === h.s.workspaceId,
+      ),
+    );
+    expect(own?.statusId).toBe(h.byName("Done"));
+    expect(await h.t.run((ctx) => ctx.db.get(theirs))).toEqual(before);
+  });
+
   it("a trusted pull request takes the slot of an untrusted one on a full issue", async () => {
     const h = await seed();
     const a = await createIssue(h, "A");
