@@ -98,7 +98,7 @@ NDJSON files, one or more per table, kept in the deployment's file storage for s
   workspace's security log and the list of attached files with their storage id or R2 key. The
   files themselves are not copied; download them by that id from the deployment's Files page or
   by key from the R2 bucket.
-  Agents are included although each one syncs only to the member it acts for: shared content
+  Agents are included although they are private to the member they act for: shared content
   names them as authors.
 - **Left out:** everything private to one person (`user:` scopes, notes, preferences,
   notifications), unpublished drafts and changesets, sync bookkeeping, account ids, key and token
