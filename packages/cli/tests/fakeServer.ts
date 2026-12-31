@@ -341,7 +341,7 @@ export class FakeServer {
           teams: [
             { id: "team-core", key: "CORE", name: "Core" },
             { id: "team-web", key: "WEB", name: "Web" },
-          ],
+          ].filter((team) => this.coveredTeams.includes(team.key)),
           ...(this.keyExpiresAt === undefined ? {} : { keyExpiresAt: this.keyExpiresAt }),
         };
         if (body.includeContext === true) {

@@ -12,7 +12,6 @@ import {
 } from "../tracking";
 import { rebaseSnapshot } from "./issues";
 
-/** What a person changed that this finish would write over or miss. */
 function unseenChanges(diff: IssueDiff, wantedStatusId: string | undefined): string[] {
   const fields = diff.fields
     .filter(
@@ -20,11 +19,13 @@ function unseenChanges(diff: IssueDiff, wantedStatusId: string | undefined): str
         field !== "statusId" || (wantedStatusId !== undefined && after !== wantedStatusId),
     )
     .map(({ field }) => FIELD_TITLES[field]);
-  const comments = [...diff.comments.added, ...diff.comments.edited].filter((row) => !row.own);
+  const comments =
+    [...diff.comments.added, ...diff.comments.edited].filter((row) => !row.own).length +
+    diff.comments.deleted.length;
   return [
     ...fields,
     ...(diff.description.changed ? ["description"] : []),
-    ...(comments.length === 0 ? [] : [`${comments.length} comment(s)`]),
+    ...(comments === 0 ? [] : [`${comments} comment(s)`]),
   ];
 }
 
@@ -39,10 +40,10 @@ function assertNothingUnseen(ctx: Ctx, key: string, unseen: string[], current: C
   });
 }
 
-/** The token to release with, or `null` when the lease already ended. Another agent's lease is a conflict. */
+// See docs/features/cli.md (Decisions, issues finish).
 function heldToken(snapshot: Snapshot, current: CurrentIssue): string | null {
   const holder = current.read.lease?.holder ?? null;
-  if (holder === null || snapshot.leaseToken === undefined) return null;
+  if (holder === null) return null;
   if (
     holder.agentId !== undefined &&
     snapshot.agentId !== null &&
@@ -52,10 +53,20 @@ function heldToken(snapshot: Snapshot, current: CurrentIssue): string | null {
       code: "CONFLICT",
       status: 0,
       reason: "leased",
-      message: `${snapshot.key} is now held by ${holder.agentName ?? "another agent"}: your lease ended and they took it. Nothing was written.`,
+      message: `${snapshot.key} is now held by ${holder.agentName ?? "another agent"}. Nothing was written.`,
     });
   }
-  return snapshot.leaseToken;
+  return snapshot.leaseToken ?? null;
+}
+
+async function release(ctx: Ctx, key: string, leaseToken: string): Promise<boolean> {
+  try {
+    await ctx.client().leases.release(key, { leaseToken });
+    return true;
+  } catch (error) {
+    if (error instanceof RumikApiError && error.reason === "not_held") return false;
+    throw error;
+  }
 }
 
 const finish: Command = {
@@ -111,6 +122,7 @@ const finish: Command = {
     const done: string[] = [];
     let commentId: string | undefined;
     let rev = issue.rev;
+    let released = false;
     let rebase: (() => Promise<void>) | undefined;
     try {
       if (moves || description !== undefined) {
@@ -138,7 +150,7 @@ const finish: Command = {
         commentId = (await client.comments.create(key, { body: comment })).commentId;
         done.push("commented");
       }
-      if (leaseToken !== null) await client.leases.release(key, { leaseToken });
+      if (leaseToken !== null) released = await release(ctx, key, leaseToken);
     } catch (error) {
       if (done.length > 0) {
         await rebase?.();
@@ -148,7 +160,7 @@ const finish: Command = {
       }
       throw error;
     }
-    if (leaseToken !== null) done.push("released");
+    if (released) done.push("released");
     const snapshotDeleted = deleteSnapshot(ctx.rt, key);
     ctx.print(
       {
@@ -156,10 +168,10 @@ const finish: Command = {
         rev,
         ...(status === undefined ? {} : { status: status.name }),
         ...(commentId === undefined ? {} : { commentId }),
-        released: leaseToken !== null,
+        released,
         snapshotDeleted,
       },
-      `Finished ${key}${status === undefined ? "" : ` (${status.name})`}: ${done.length === 0 ? "nothing to write" : done.join(", ")}.${leaseToken === null ? " The lease had already ended." : ""}`,
+      `Finished ${key}${status === undefined ? "" : ` (${status.name})`}: ${done.length === 0 ? "nothing to write" : done.join(", ")}.${released ? "" : " There was no lease of this session to release."}`,
     );
   },
 };

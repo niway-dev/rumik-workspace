@@ -8,14 +8,12 @@ import { missingFlag } from "./suggest";
 
 export const LINK_FILE = "rumik.json";
 
-/** `rumik.json`: which workspace and team a repository belongs to. It never holds a URL or a key. */
+// Never add a URL or a key: docs/features/cli.md (Decisions, rumik.json).
 export type RepoLink = {
   workspace: string;
   workspaceId: string;
   team: string;
-  /** The default project of `issues create`. */
   project?: string;
-  /** The default `--status` of `issues next`. */
   queue?: string;
 };
 
@@ -31,12 +29,11 @@ function gitRoot(cwd: string): string | null {
   }
 }
 
-/** Where `rumik link` writes: the git root, else the working directory. */
 export function linkTarget(rt: Runtime): string {
   return join(gitRoot(rt.cwd) ?? rt.cwd, LINK_FILE);
 }
 
-/** The nearest `rumik.json` from the working directory up to the git root, never above it. */
+// Never look above the git root: docs/features/cli.md (Decisions, rumik.json).
 export function findLink(rt: Runtime): FoundLink | null {
   const root = gitRoot(rt.cwd) ?? rt.cwd;
   let dir = rt.cwd;
@@ -90,10 +87,9 @@ function broken(path: string, why: string): RumikApiError {
   );
 }
 
-/** Who the key is, from the cached context; a key without the `read` scope asks `whoami`. */
-export async function identityOf(ctx: Ctx): Promise<WhoAmI> {
+export async function identityOf(ctx: Ctx, options: { refresh?: boolean } = {}): Promise<WhoAmI> {
   try {
-    return await ctx.client().context();
+    return await ctx.client().context(options);
   } catch (error) {
     if (error instanceof RumikApiError && error.code === "FORBIDDEN") {
       return await ctx.client().whoami();
@@ -102,7 +98,6 @@ export async function identityOf(ctx: Ctx): Promise<WhoAmI> {
   }
 }
 
-/** Refuses a key of another workspace: the link names a team that only means something in its own. */
 export function assertSameWorkspace(found: FoundLink, who: WhoAmI): void {
   if (who.workspace.id === found.link.workspaceId) return;
   throw new RumikApiError({
@@ -115,7 +110,7 @@ export function assertSameWorkspace(found: FoundLink, who: WhoAmI): void {
 
 export type TeamChoice = { team: string; link: RepoLink | null };
 
-/** `--team`, else the team of `rumik.json`. See the link decisions in docs/features/cli.md. */
+// See docs/features/cli.md (Decisions, rumik.json).
 export async function resolveTeam(ctx: Ctx, example: string): Promise<TeamChoice> {
   const flag = ctx.opts.str("team");
   if (flag !== undefined && flag.trim() !== "") return { team: flag, link: null };

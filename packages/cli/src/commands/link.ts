@@ -6,6 +6,7 @@ import {
   LINK_FILE,
   assertSameWorkspace,
   findLink,
+  identityOf,
   linkTarget,
   type FoundLink,
   type RepoLink,
@@ -67,15 +68,22 @@ const link: Command = {
     }
 
     const client = ctx.client();
-    const who = await client.context({ refresh: true });
+    const who = await identityOf(ctx, { refresh: true });
     if (current !== null && teamFlag === undefined) assertSameWorkspace(current, who);
-    const teams = who.context.teams;
+    const { teams } = who;
     const wanted =
-      teamFlag ?? current?.link.team ?? (teams.length === 1 ? teams[0]?.teamKey : undefined);
+      teamFlag ?? current?.link.team ?? (teams.length === 1 ? teams[0]?.key : undefined);
     if (wanted === undefined || wanted.trim() === "") {
       throw await missingFlag(ctx, "team", EXAMPLE);
     }
-    const team = await client.resolveTeamKey(wanted);
+    const team = teams.find((row) => row.key.toUpperCase() === wanted.trim().toUpperCase())?.key;
+    if (team === undefined) {
+      const options = teams.map((row) => row.key);
+      throw usageError(
+        `This key does not cover team "${wanted}". Valid teams: ${options.join(", ") || "none"}.`,
+        { field: "team", options },
+      );
+    }
     const kept =
       current !== null &&
       current.link.workspaceId === who.workspace.id &&

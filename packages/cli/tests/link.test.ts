@@ -45,6 +45,16 @@ describe("rumik link", () => {
     expect(readLink(one).team).toBe("WEB");
   });
 
+  it("links with a key that cannot read, as long as the key covers the team", async () => {
+    const server = new FakeServer();
+    server.scopes = ["drafts:write"];
+    server.coveredTeams = ["CORE"];
+    const env = repo({ server });
+    expect((await env.rumik(["link", "--team", "WEB"])).code).toBe(2);
+    expect((await env.rumik(["link", "--team", "CORE"])).code).toBe(0);
+    expect(readLink(env)).toEqual(LINKED);
+  });
+
   it("shows the current link without writing when it takes no flag", async () => {
     const env = repo();
     writeLink(env, { ...LINKED, queue: "Todo" });

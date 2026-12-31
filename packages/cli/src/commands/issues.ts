@@ -428,7 +428,7 @@ const create: Command = {
   },
 };
 
-/** Moves the snapshot past this CLI's own write; a failure is a note, because the write is done. */
+// Never throw here, the write is done: docs/features/cli.md (How it works).
 export async function rebaseSnapshot(
   ctx: Ctx,
   snapshot: Snapshot,

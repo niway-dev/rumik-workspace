@@ -35,7 +35,8 @@ the valid values, so read the error and retry with one of them.
 
 The loop with a person: agree the plan in chat, move the issue to the queue status with
 `rumik issues update CORE-11 --status "Ready for Agent work"`, then take the next one. In a
-repository with a `rumik.json`, the whole loop is two commands:
+repository whose `rumik.json` has a `queue`, the whole loop is two commands (without a queue, add
+`--status`):
 
 ```bash
 rumik issues next --start                # claims the next unleased issue, saves its snapshot, prints it

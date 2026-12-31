@@ -104,6 +104,45 @@ describe("issues finish", () => {
     expect(writes(taken)).toEqual([]);
   });
 
+  it("refuses when another agent holds an issue that was only tracked", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "get", "CORE-11", "--track"]);
+    env.server.holdLease("CORE-11");
+    const r = await finish(env, "--comment", "Done.", "--json");
+    expect(r.code).toBe(4);
+    expect(r.json.error.reason).toBe("leased");
+    expect(writes(env)).toEqual([]);
+  });
+
+  it("treats a lease that ends between the check and the release as ended", async () => {
+    const env = await started();
+    env.server.failOnce.set(
+      "leases.release",
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "CONFLICT",
+            message: "No agent holds this lease",
+            data: { reason: "not_held" },
+          },
+        }),
+        { status: 409 },
+      ),
+    );
+    const r = await finish(env, "--comment", "Done.", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ released: false, snapshotDeleted: true });
+  });
+
+  it("writes nothing when a person deleted a comment since the start", async () => {
+    const env = makeEnv();
+    env.server.humanComment("CORE-11", "Use OAuth.");
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.issues.get("CORE-11")!.comments[0]!.deletedAt = env.server.now;
+    expect((await finish(env, "--comment", "Done.")).code).toBe(4);
+    expect(writes(env)).toEqual([]);
+  });
+
   it("says what was already written when a later step fails, and keeps the snapshot", async () => {
     const env = await started();
     env.server.failOnce.set("leases.release", new Response("{}", { status: 500 }));
