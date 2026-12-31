@@ -121,6 +121,7 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
   // the length are written in one step, so a half-written transcript never shows.
   const retranscribe = audio?.retranscribe;
   const canRegenerate = editable && retranscribe !== undefined && parts.length > 0;
+  const copyPaths = audio?.copyPaths;
   const [regenerating, setRegenerating] = useState(false);
   const [regenerateFailed, setRegenerateFailed] = useState(false);
   const regenerate = () => {
@@ -189,6 +190,9 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
             },
           }
         : {})}
+      {...(copyPaths === undefined || parts.length === 0
+        ? {}
+        : { copyPath: { onRun: () => copyPaths(parts.map((part) => part.audioId)) } })}
     />
   );
   const controls =

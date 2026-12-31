@@ -30,6 +30,13 @@ const styles = stylex.create({
     gap: "8px",
   },
   mono: { fontFamily: v5.fontMono, wordBreak: "break-all" },
+  // A whole note goes in here: it scrolls inside the field, and in a short window the field is what
+  // gives up height (27.5rem is the rest of the dialog at its fullest), so the buttons stay visible.
+  text: { maxHeight: "clamp(6rem, calc(100dvh - 27.5rem), 40dvh)" },
+  wide: {
+    maxWidth: { "@media (min-width: 640px)": "36rem", default: "calc(100% - 2rem)" },
+  },
+  apps: { display: "flex", flexWrap: "wrap", gap: "6px" },
 });
 
 export type AgentHandoffLabels = {
@@ -39,9 +46,10 @@ export type AgentHandoffLabels = {
   copy: string;
   copied: string;
   close: string;
-  keyLabel: string;
-  keyHint: string;
-  keyInvalid: string;
+  /** Only for a dialog with a `keyField`. */
+  keyLabel?: string;
+  keyHint?: string;
+  keyInvalid?: string;
   audioOption: string;
 };
 
@@ -52,18 +60,28 @@ export type AgentHandoffDialogProps = {
   /** The editable command or prompt shown in the preview. */
   text: string;
   onTextChange(text: string): void;
-  /** Called once with the shown text when Copy is pressed; the only way the text leaves the dialog. */
+  /** Called once with the shown text when Copy is pressed. */
   onCopy(text: string): Promise<void>;
   /** A ticket key the member types when it is not known yet (`keyEditable`). */
   keyField?: { value: string; onChange(value: string): void; valid: boolean };
   /** The local audio path, behind a checkbox that starts off. Left out when there is no recording. */
   audioOption?: { path: string; checked: boolean; onCheckedChange(checked: boolean): void };
+  /** Apps that open with the shown text in their composer. Without it the dialog is copy-only. */
+  openIn?: {
+    label: string;
+    apps: readonly { id: string; name: string }[];
+    onOpen(id: string): void;
+    /** What to know before pressing, such as an app the text is too long for. */
+    hint: string | null;
+    /** What happened after pressing. */
+    status: { text: string; failed: boolean } | null;
+  };
 };
 
 /**
- * The preview of a copy-only handoff to an agent. It shows exactly the text that will be copied,
- * lets the member edit it, and offers one Copy button. It starts no process and writes nothing:
- * running the command is the member's own act, in their own terminal.
+ * The preview of a text for an agent. It shows exactly the text that will leave, lets the member
+ * edit it, and offers Copy and, when the host gives `openIn`, apps to open with it. It starts no
+ * process and writes nothing: running or sending the text is the member's own act, in their tool.
  */
 export function AgentHandoffDialog({
   open,
@@ -74,12 +92,13 @@ export function AgentHandoffDialog({
   onCopy,
   keyField,
   audioOption,
+  openIn,
 }: AgentHandoffDialogProps) {
   const [copied, setCopied] = useState(false);
   const blocked = keyField !== undefined && !keyField.valid;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent {...(openIn === undefined ? {} : { style: styles.wide })}>
         <DialogHeader>
           <DialogTitle>{labels.title}</DialogTitle>
           <DialogDescription>{labels.description}</DialogDescription>
@@ -132,6 +151,7 @@ export function AgentHandoffDialog({
             <Textarea
               id="handoff-text"
               rows={7}
+              style={styles.text}
               value={text}
               onChange={(event) => {
                 setCopied(false);
@@ -139,6 +159,36 @@ export function AgentHandoffDialog({
               }}
             />
           </div>
+          {openIn === undefined ? null : (
+            <div role="group" aria-label={openIn.label} {...stylex.props(styles.field)}>
+              <span aria-hidden="true" {...stylex.props(styles.label)}>
+                {openIn.label}
+              </span>
+              <div {...stylex.props(styles.apps)}>
+                {openIn.apps.map((app) => (
+                  <Button
+                    key={app.id}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={blocked || text.trim() === ""}
+                    onClick={() => openIn.onOpen(app.id)}
+                  >
+                    {app.name}
+                  </Button>
+                ))}
+              </div>
+              {openIn.hint === null ? null : <p {...stylex.props(styles.hint)}>{openIn.hint}</p>}
+              {openIn.status === null ? null : (
+                <p
+                  role={openIn.status.failed ? "alert" : "status"}
+                  {...stylex.props(openIn.status.failed ? styles.error : styles.hint)}
+                >
+                  {openIn.status.text}
+                </p>
+              )}
+            </div>
+          )}
         </div>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>{labels.close}</DialogClose>

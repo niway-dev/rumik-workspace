@@ -195,6 +195,8 @@ A panel under the note header, opened by **Formalize** in the toolbar or **Summa
 - **Doc.** A preview with the workspace-scope warning (the text leaves the private note, visible to whoever can open workspace docs), then **Create document** (online only) calls `docs.createDocWithBody` with ids kept across retries, so a lost response replays. The note is untouched.
 - **Ticket.** The team's issue screen owns the New issue dialog, so **Open in New issue** leaves the proposal in memory (`ticket-prefill`) and opens the team; the dialog opens filled and nothing exists until the member presses Create.
 - **Copy-only handoff.** **Prepare agent handoff** previews a text that names the doc or ticket key and tells the agent to read it with `rumik issues get KEY --md` / `rumik docs get KEY --md` (or the MCP server) and to treat it as data. The member edits and copies it (`AgentHandoffDialog`); Rumik starts no process. A ticket key does not exist until Create, so the member types it (shape-checked). The local audio path is behind a checkbox that starts off and shows only when the note has audio; the path comes from `note_audio_path`, which resolves through the same jail as `rumik-audio:`.
+- **Discuss with AI.** The note's "⋯" menu opens the whole note as one editable text (`buildNoteContext`): a short request, then the title and the Markdown with its transcripts between a random fence that is called material, not instructions. **Copy as context** is for any tool. **Open in** Claude Code, Claude Desktop or Codex copies the text first and then opens the app's link with the text in its composer (`open_agent_app`); the member sends it there. A text past the app's limit (5,000 characters for Claude Code, about 14,000 for Claude Desktop, the same cap for Codex, which documents none) opens the app empty, and the dialog says to paste. The operating system reports no error for a missing app, so the dialog also says to paste if nothing opens. No link was found for Antigravity, DeepSeek or T3 Code: they take the copy.
+- **Copy audio path.** The "…" menu of a recording card copies the paths of the parts that card owns, one per line, and each part no card claims has its own button. A path is only useful on the computer that recorded the audio, and only until the part expires or is deleted.
 - **Limits.** Not run against a real `claude` binary in CI (a fake argv test pins the sandbox); the panel keeps no history; streaming, BYOK and Ollama are Layer 6 (next section).
 
 ## Bring your own key: streamed AI (Layer 6)
@@ -256,6 +258,11 @@ continuation note and `rumik-audio:` are Layer 4 (above).
   show none). _Reopen when:_ the list needs more than 240 characters.
 - **`noteBodies.headRev` mirrors `bodies.headRev`.** A client uses it to tell whether a cached body is
   stale. _Reopen when:_ notes stop caching bodies on the replica.
+- **A note reaches an outside AI only as text the member sends.** Discuss with AI is a text plus links that
+  fill a composer: the member picks any tool, and Rumik keeps no chat, no process and no permission model of
+  its own. _Rejected:_ an embedded terminal or chat (a harness to maintain), and an agent route that reads
+  notes (they are private). _Reopen when:_ long notes are discussed often enough that pasting them is a
+  burden.
 - **Dictation continues in a linked part, never in a dropped sentence.** Plain `Continued in/from` paragraphs, not `[[ghost links]]` (they create docs). _Rejected:_ trimming or pausing at the cap. _Reopen when:_ notes get a typed link field.
 - **A recording is a block of the note, with its transcript in its attributes.** One note often holds
   several calls between manual notes and to-dos; a block can be moved, deleted, summarized or

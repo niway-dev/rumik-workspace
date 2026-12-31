@@ -94,6 +94,16 @@ export function noteFence(token: string): { open: string; close: string } {
   };
 }
 
+/** `token`, or another random one when the text happens to quote it and could close its own fence. */
+export function safeFenceToken(text: string, token: string = fenceToken()): string {
+  let chosen = token;
+  for (let attempt = 0; text.includes(chosen) && attempt < 8; attempt += 1) chosen = fenceToken();
+  if (text.includes(chosen)) {
+    throw new NoteAiRejectedError("The note could not be fenced safely. Try again.");
+  }
+  return chosen;
+}
+
 export type NoteAiInput = {
   task: NoteAiTask;
   /** The note (or the selected blocks) as Markdown. Untrusted: typed, dictated or pasted text. */
@@ -112,14 +122,7 @@ export function buildNoteAiPrompt(
   input: NoteAiInput,
   token: string = fenceToken(),
 ): { prompt: string; token: string } {
-  let chosen = token;
-  // A note that quotes the token cannot be told apart from its fence: draw another one.
-  for (let attempt = 0; input.text.includes(chosen) && attempt < 8; attempt += 1) {
-    chosen = fenceToken();
-  }
-  if (input.text.includes(chosen)) {
-    throw new NoteAiRejectedError("The note could not be fenced safely. Try again.");
-  }
+  const chosen = safeFenceToken(input.text, token);
   const { open, close } = noteFence(chosen);
   const task = TASKS[input.task];
   const question =

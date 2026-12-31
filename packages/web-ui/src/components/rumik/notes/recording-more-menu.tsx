@@ -4,7 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import { CHANNEL_MIXES, type ChannelMix } from "./audio-mix";
 import type { RecordingAudio, RecordingBlockLabels } from "./recording-block-context";
@@ -105,6 +105,8 @@ export type MoreMenuProps = {
   /** Asks the host to summarize this recording; absent when it cannot. */
   summarize?: { onRun(): void };
   regenerate?: { busy: boolean; running: boolean; onRun(): void };
+  /** Copies where this recording's audio is stored; absent when it has none. */
+  copyPath?: { onRun(): Promise<void> };
   /** The note's saved audio, for deleting it. */
   audio?: RecordingAudio | null;
   /** A session writes into this note: its audio cannot be deleted now. */
@@ -112,24 +114,36 @@ export type MoreMenuProps = {
 };
 
 /** Whether the menu has anything to offer, so the card can leave the button out. */
-export const hasMoreMenu = ({ channels, summarize, regenerate, audio }: MoreMenuProps): boolean =>
+export const hasMoreMenu = ({
+  channels,
+  summarize,
+  regenerate,
+  copyPath,
+  audio,
+}: MoreMenuProps): boolean =>
   channels !== undefined ||
   summarize !== undefined ||
   regenerate !== undefined ||
+  copyPath !== undefined ||
   (audio != null && audio.parts.length > 0);
 
 export function MoreMenu(props: MoreMenuProps) {
-  const { labels, channels, summarize, regenerate, audio, recordingNow } = props;
+  const { labels, channels, summarize, regenerate, copyPath, audio, recordingNow } = props;
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [pathCopy, setPathCopy] = useState<"copied" | "failed" | null>(null);
+  const openings = useRef(0);
   if (!hasMoreMenu(props)) return null;
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setConfirming(false);
+        if (next) return;
+        openings.current += 1;
+        setConfirming(false);
+        setPathCopy(null);
       }}
     >
       <PopoverTrigger
@@ -175,6 +189,29 @@ export function MoreMenu(props: MoreMenuProps) {
             {regenerate.running ? labels.regenerating : labels.regenerate}
           </Option>
         )}
+        {copyPath === undefined ? null : (
+          <Option
+            onClick={() => {
+              const opening = openings.current;
+              const finish = (result: "copied" | "failed") => {
+                if (openings.current === opening) setPathCopy(result);
+              };
+              void copyPath.onRun().then(
+                () => finish("copied"),
+                () => finish("failed"),
+              );
+            }}
+          >
+            <span aria-live="polite">
+              {pathCopy === "copied" ? labels.audioPathCopied : labels.copyAudioPath}
+            </span>
+          </Option>
+        )}
+        {pathCopy === "failed" ? (
+          <p role="alert" {...stylex.props(styles.error)}>
+            {labels.audioPathFailed}
+          </p>
+        ) : null}
         {audio == null || audio.parts.length === 0 ? null : confirming ? (
           <>
             <p {...stylex.props(styles.note)}>{labels.deleteConfirm}</p>

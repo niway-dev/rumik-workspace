@@ -497,6 +497,8 @@
     },
     "private": "Private · Only you",
     "moreActions": "Note actions",
+    "discuss": "Discuss with AI…",
+    "discussFailed": "This note could not be prepared for an AI app.",
     "archive": "Archive note",
     "archived": "This note was archived.",
     "loadingBody": "Loading note",
@@ -563,7 +565,10 @@
       "regenerate": "Regenerate transcript",
       "regenerating": "Regenerating transcript…",
       "regenerateFailed": "The transcript could not be regenerated.",
-      "seekAudio": "Seek in the audio"
+      "seekAudio": "Seek in the audio",
+      "copyAudioPath": "Copy audio path",
+      "audioPathCopied": "Audio path copied",
+      "audioPathFailed": "The audio path could not be copied."
     },
     "toolbar": {
       "toolbar": "Note tools",
@@ -928,11 +933,29 @@
     "transcribe": "Transcribe to block",
     "transcribing": "Transcribing…",
     "transcribeFailed": "This audio could not be transcribed into a recording block.",
+    "copyPath": "Copy audio path",
+    "pathCopied": "Audio path copied",
+    "pathFailed": "The audio path could not be copied.",
     "audioLabel": "Audio of part {number}",
     "channelLabel": "Playback channels",
     "channelBoth": "Both",
     "channelMe": "Me",
     "channelThem": "Them"
+  },
+  "noteDiscuss": {
+    "title": "Discuss with AI",
+    "description": "This is the whole note, with its transcripts. Edit it if you like, then copy it into any AI, or open an app with it already written. Nothing is sent until you send it there.",
+    "textLabel": "Text for the AI",
+    "copy": "Copy as context",
+    "copied": "Copied",
+    "close": "Close",
+    "audio": "Also mention the audio file. Only an app on this computer that can open files can use it:",
+    "openIn": "Open in",
+    "tooLong": "Too long to prefill in {apps}: {count, plural, one {it opens} other {they open}} empty and you paste the text.",
+    "opened": "{app} is opening with the text written. Review it and send it there. If nothing opens, paste it: it is already copied.",
+    "openedOnly": "{app} is opening with the text written. Review it and send it there.",
+    "openedEmpty": "{app} is opening empty, because the text is too long for its link. Paste it there: it is already copied.",
+    "openFailed": "{app} could not be opened. Copy the text and paste it there."
   },
   "noteAi": {
     "toggleOpen": "AI tools",

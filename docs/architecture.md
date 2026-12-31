@@ -123,8 +123,10 @@ Rules that hold on this branch today.
 Partially built or not built yet. Each names the layer of the design that completes it, and that
 layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
 
-- **An agent handoff is copy-only:** Rumik prepares text (a key, a `rumik` command, an optional local file
-  path) for the member to paste into their own agent and never spawns a tool-enabled CLI. The only process
+- **An agent handoff never runs an agent:** Rumik prepares text (a key, a `rumik` command, a note, an
+  optional local file path) that the member pastes into their own agent, or that opens in the composer of a
+  known app through its link (`open_agent_app`, fixed schemes built in Rust), where the member reviews and
+  sends it. Rumik never sends that text and never spawns a tool-enabled CLI. The only process
   the app starts for AI is the sandboxed `ade_run_task` (no tools, no shell, no network of its own, time and
   size limits). Layer 6 adds one call that is not a process: the Rust core's HTTPS request per
   bring-your-own-key answer, with a key that stays in the OS keychain and never reaches the webview; the

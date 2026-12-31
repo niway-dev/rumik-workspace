@@ -5,6 +5,7 @@
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
 use crate::ade;
+use crate::agent_links;
 use crate::ai::commands as ai;
 use crate::ai::service as ai_service;
 use crate::auth_session;
@@ -130,6 +131,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,
             deep_link::open_external_url,
+            agent_links::open_agent_app,
             oauth_loopback::oauth_loopback_start,
         ])
         .events(collect_events![

@@ -497,6 +497,8 @@
     },
     "private": "Privada · Solo tú",
     "moreActions": "Acciones de la nota",
+    "discuss": "Discutir con IA…",
+    "discussFailed": "No se pudo preparar esta nota para una app de IA.",
     "archive": "Archivar nota",
     "archived": "Esta nota fue archivada.",
     "loadingBody": "Cargando nota",
@@ -563,7 +565,10 @@
       "regenerate": "Regenerar transcripción",
       "regenerating": "Regenerando la transcripción…",
       "regenerateFailed": "No se pudo regenerar la transcripción.",
-      "seekAudio": "Moverse por el audio"
+      "seekAudio": "Moverse por el audio",
+      "copyAudioPath": "Copiar ruta del audio",
+      "audioPathCopied": "Ruta del audio copiada",
+      "audioPathFailed": "No se pudo copiar la ruta del audio."
     },
     "toolbar": {
       "toolbar": "Herramientas de la nota",
@@ -928,11 +933,29 @@
     "transcribe": "Transcribir a un bloque",
     "transcribing": "Transcribiendo…",
     "transcribeFailed": "No se pudo transcribir este audio en un bloque de grabación.",
+    "copyPath": "Copiar ruta del audio",
+    "pathCopied": "Ruta del audio copiada",
+    "pathFailed": "No se pudo copiar la ruta del audio.",
     "audioLabel": "Audio de la parte {number}",
     "channelLabel": "Canales de reproducción",
     "channelBoth": "Ambos",
     "channelMe": "Yo",
     "channelThem": "Ellos"
+  },
+  "noteDiscuss": {
+    "title": "Discutir con IA",
+    "description": "Esta es la nota completa, con sus transcripciones. Edítala si quieres y cópiala a cualquier IA, o abre una app con el texto ya escrito. Nada se envía hasta que lo envíes allí.",
+    "textLabel": "Texto para la IA",
+    "copy": "Copiar como contexto",
+    "copied": "Copiado",
+    "close": "Cerrar",
+    "audio": "Mencionar también el archivo de audio. Solo le sirve a una app de este equipo que pueda abrir archivos:",
+    "openIn": "Abrir en",
+    "tooLong": "Es demasiado largo para escribirlo en {apps}: {count, plural, one {se abre vacío} other {se abren vacíos}} y pegas el texto.",
+    "opened": "{app} se está abriendo con el texto escrito. Revísalo y envíalo allí. Si no se abre nada, pégalo: ya está copiado.",
+    "openedOnly": "{app} se está abriendo con el texto escrito. Revísalo y envíalo allí.",
+    "openedEmpty": "{app} se está abriendo vacío, porque el texto es demasiado largo para su enlace. Pégalo allí: ya está copiado.",
+    "openFailed": "No se pudo abrir {app}. Copia el texto y pégalo allí."
   },
   "noteAi": {
     "toggleOpen": "Herramientas de IA",

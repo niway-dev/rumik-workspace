@@ -253,6 +253,11 @@ export const commands = {
 	 */
 	openExternalUrl: (url: string) => __TAURI_INVOKE<null>("open_external_url", { url }),
 	/**
+	 *  Open `target` on a new conversation with `prompt` in its composer, or empty without one. An app
+	 *  that is not installed may open nothing and report no error.
+	 */
+	openAgentApp: (target: AgentApp, prompt: string | null) => __TAURI_INVOKE<null>("open_agent_app", { target, prompt }),
+	/**
 	 *  Opens a one-shot listener on `127.0.0.1` for the browser's return from sign-in and returns its
 	 *  port. `state` is the nonce of the sign-in it serves: only a callback carrying it is relayed,
 	 *  after which the listener closes; it also closes after 10 minutes, or when a newer sign-in starts
@@ -311,6 +316,8 @@ export type AdeTask =
 "noteFormalize" | 
 /**  Answer a question about a note: 60 s. */
 "askAi";
+
+export type AgentApp = "claudeCode" | "claudeDesktop" | "codex";
 
 /**  One event on the `ai-stream-chunk` channel. */
 export type AiStreamChunk = {
