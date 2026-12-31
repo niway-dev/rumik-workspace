@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "@rumik/i18n";
 import { AGENT_APPS, buildNoteContext, noteAudioSection, type AgentApp } from "@rumik/domain/docs";
 import { AgentHandoffDialog } from "@rumik/web-ui";
 import { commands, type NoteAudioDto } from "@/bindings";
 
 /**
- * "Discuss with AI": the whole note as a text the member edits, then copies into any AI or opens
- * in an app with the text written in its composer. Rumik sends nothing and starts no agent. Opening
- * an app also copies the text, because an app that is missing opens nothing and reports no error,
- * and one the text is too long for opens empty.
+ * The whole note as a text the member edits, then copies or opens in an AI app. Opening also
+ * copies, because a missing app reports no error; see `docs/features/notes.md`.
  */
 export function DiscussNoteDialog({
   title,
@@ -31,6 +29,12 @@ export function DiscussNoteDialog({
   const [paths, setPaths] = useState<readonly string[]>([]);
   const [withAudio, setWithAudio] = useState(false);
   const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null);
+  // Raised by every edit and press, so an app that answers late says nothing about a newer text.
+  const attempt = useRef(0);
+  const clearStatus = () => {
+    attempt.current += 1;
+    setStatus(null);
+  };
 
   useEffect(() => {
     let live = true;
@@ -57,19 +61,22 @@ export function DiscussNoteDialog({
     const app = AGENT_APPS.find((entry) => entry.id === id);
     if (app === undefined) return;
     const fits = text.length <= app.promptLimit;
-    setStatus(null);
+    clearStatus();
+    const current = attempt.current;
+    const finish = (next: { text: string; failed: boolean }) => {
+      if (attempt.current === current) setStatus(next);
+    };
     const copied = await navigator.clipboard.writeText(text).then(
       () => true,
       () => false,
     );
     try {
-      // An empty app with nothing to paste into it helps nobody.
       if (!fits && !copied) throw new Error("The text could not be copied.");
       await openApp(app.id, fits ? text : null);
       const outcome = !fits ? "openedEmpty" : copied ? "opened" : "openedOnly";
-      setStatus({ text: t(outcome, { app: app.name }), failed: false });
+      finish({ text: t(outcome, { app: app.name }), failed: false });
     } catch {
-      setStatus({ text: t("openFailed", { app: app.name }), failed: true });
+      finish({ text: t("openFailed", { app: app.name }), failed: true });
     }
   };
 
@@ -91,7 +98,7 @@ export function DiscussNoteDialog({
       text={text}
       onTextChange={(next) => {
         setText(next);
-        setStatus(null);
+        clearStatus();
       }}
       onCopy={(shown) => navigator.clipboard.writeText(shown)}
       {...(paths.length === 0
@@ -102,7 +109,7 @@ export function DiscussNoteDialog({
               checked: withAudio,
               onCheckedChange: (checked: boolean) => {
                 setWithAudio(checked);
-                setStatus(null);
+                clearStatus();
                 setText((shown) =>
                   checked ? shown + audioText : shown.replace(audioText, () => ""),
                 );
@@ -116,7 +123,10 @@ export function DiscussNoteDialog({
         hint:
           tooLong.length === 0
             ? null
-            : t("tooLong", { apps: new Intl.ListFormat(locale).format(tooLong) }),
+            : t("tooLong", {
+                apps: new Intl.ListFormat(locale).format(tooLong),
+                count: tooLong.length,
+              }),
         status,
       }}
     />

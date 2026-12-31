@@ -951,7 +951,7 @@
     "close": "Close",
     "audio": "Also mention the audio file. Only an app on this computer that can open files can use it:",
     "openIn": "Open in",
-    "tooLong": "Too long to prefill in {apps}: it opens empty and you paste the text.",
+    "tooLong": "Too long to prefill in {apps}: {count, plural, one {it opens} other {they open}} empty and you paste the text.",
     "opened": "{app} is opening with the text written. Review it and send it there. If nothing opens, paste it: it is already copied.",
     "openedOnly": "{app} is opening with the text written. Review it and send it there.",
     "openedEmpty": "{app} is opening empty, because the text is too long for its link. Paste it there: it is already copied.",

@@ -207,6 +207,9 @@ describe("NoteAudio", () => {
     expect(await screen.findByRole("button", { name: "Audio path copied" })).toBeInTheDocument();
     expect(audio.api.path).toHaveBeenCalledExactlyOnceWith("abc.db", "a1");
     expect(writeText).toHaveBeenCalledExactlyOnceWith("/audio/a1.opus");
+    expect(
+      await screen.findByRole("button", { name: "Copy audio path" }, { timeout: 4000 }),
+    ).toBeInTheDocument();
     audio.api.path.mockResolvedValue(null);
     await userEvent.click(copy);
     expect(await screen.findByRole("alert")).toHaveTextContent(

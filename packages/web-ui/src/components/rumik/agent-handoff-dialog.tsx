@@ -171,7 +171,7 @@ export function AgentHandoffDialog({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={text.trim() === ""}
+                    disabled={blocked || text.trim() === ""}
                     onClick={() => openIn.onOpen(app.id)}
                   >
                     {app.name}

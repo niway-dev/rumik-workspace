@@ -951,7 +951,7 @@
     "close": "Cerrar",
     "audio": "Mencionar también el archivo de audio. Solo le sirve a una app de este equipo que pueda abrir archivos:",
     "openIn": "Abrir en",
-    "tooLong": "Es demasiado largo para escribirlo en {apps}: se abre vacío y pegas el texto.",
+    "tooLong": "Es demasiado largo para escribirlo en {apps}: {count, plural, one {se abre vacío} other {se abren vacíos}} y pegas el texto.",
     "opened": "{app} se está abriendo con el texto escrito. Revísalo y envíalo allí. Si no se abre nada, pégalo: ya está copiado.",
     "openedOnly": "{app} se está abriendo con el texto escrito. Revísalo y envíalo allí.",
     "openedEmpty": "{app} se está abriendo vacío, porque el texto es demasiado largo para su enlace. Pégalo allí: ya está copiado.",

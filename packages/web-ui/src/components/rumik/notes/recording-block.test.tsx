@@ -472,6 +472,22 @@ describe("recording card with saved audio", () => {
     expect(await screen.findByRole("button", { name: "Audio path copied" })).toBeInTheDocument();
   });
 
+  it("shows no result of a copy that ends after the menu closed", async () => {
+    let finish = () => {};
+    const copyPaths = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    setup([finished], { recordingBlock: { audio: audioOf({ copyPaths }) } });
+    await editable();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy audio path" }));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Copy audio path" })).toBeNull(),
+    );
+    await act(async () => finish());
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("button", { name: "Copy audio path" })).toBeInTheDocument();
+  });
+
   it("says so when the audio path cannot be copied", async () => {
     const copyPaths = vi.fn(async () => {
       throw new Error("gone");

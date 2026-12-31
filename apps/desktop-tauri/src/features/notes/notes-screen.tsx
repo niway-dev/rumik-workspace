@@ -613,7 +613,6 @@ function NoteView({
     [retranscribe],
   );
   const [aiOpen, setAiOpen] = useState(false);
-  // The note as Markdown when "Discuss with AI" was pressed; `null` while its dialog is closed.
   const [discussing, setDiscussing] = useState<string | null>(null);
   const [summaryRequest, setSummaryRequest] = useState<{ recordingId: string; nonce: number }>();
   const mergePendingRef = useRef(false);

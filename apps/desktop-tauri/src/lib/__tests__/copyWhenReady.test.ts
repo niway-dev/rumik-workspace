@@ -35,6 +35,32 @@ describe("copyWhenReady", () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith("/a.opus");
   });
 
+  it("falls back to plain text when the clipboard refuses the item", async () => {
+    vi.stubGlobal("ClipboardItem", class {});
+    const writeText = vi.fn(async () => {});
+    clipboard({ write: vi.fn().mockRejectedValue(new Error("refused")), writeText });
+    await copyWhenReady(Promise.resolve("/a.opus"));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("/a.opus");
+  });
+
+  it("leaves no unhandled rejection when the item is refused and the text cannot be read", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor() {
+          throw new Error("unsupported");
+        }
+      },
+    );
+    clipboard({ writeText: vi.fn(async () => {}) });
+    await expect(copyWhenReady(Promise.reject(new Error("gone")))).rejects.toThrow("gone");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
   it("rejects when the text cannot be read", async () => {
     vi.stubGlobal("ClipboardItem", undefined);
     const writeText = vi.fn(async () => {});

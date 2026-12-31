@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { NoteAudioDto } from "@/bindings";
@@ -94,6 +94,24 @@ describe("DiscussNoteDialog", () => {
     const { user } = setup({ opens: false });
     await user.click(screen.getByRole("button", { name: "Codex" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Codex could not be opened");
+  });
+
+  it("says nothing about an app that answers after the text changed", async () => {
+    const { user, openApp } = setup();
+    let answer = () => {};
+    openApp.mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)));
+    await user.click(screen.getByRole("button", { name: "Codex" }));
+    await waitFor(() => expect(openApp).toHaveBeenCalledTimes(1));
+    await user.type(field(), "!");
+    await act(async () => answer());
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("names every app the text is too long for", () => {
+    setup({ markdown: "x".repeat(15_000) });
+    expect(
+      screen.getByText(/in Claude Code, Claude Desktop, and Codex: they open empty/),
+    ).toBeInTheDocument();
   });
 
   it("names the audio files only when ticked, and keeps the member's edits", async () => {

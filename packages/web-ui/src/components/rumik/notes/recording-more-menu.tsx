@@ -4,7 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import { CHANNEL_MIXES, type ChannelMix } from "./audio-mix";
 import type { RecordingAudio, RecordingBlockLabels } from "./recording-block-context";
@@ -133,6 +133,7 @@ export function MoreMenu(props: MoreMenuProps) {
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
   const [pathCopy, setPathCopy] = useState<"copied" | "failed" | null>(null);
+  const openings = useRef(0);
   if (!hasMoreMenu(props)) return null;
   return (
     <Popover
@@ -140,6 +141,7 @@ export function MoreMenu(props: MoreMenuProps) {
       onOpenChange={(next) => {
         setOpen(next);
         if (next) return;
+        openings.current += 1;
         setConfirming(false);
         setPathCopy(null);
       }}
@@ -190,9 +192,13 @@ export function MoreMenu(props: MoreMenuProps) {
         {copyPath === undefined ? null : (
           <Option
             onClick={() => {
+              const opening = openings.current;
+              const finish = (result: "copied" | "failed") => {
+                if (openings.current === opening) setPathCopy(result);
+              };
               void copyPath.onRun().then(
-                () => setPathCopy("copied"),
-                () => setPathCopy("failed"),
+                () => finish("copied"),
+                () => finish("failed"),
               );
             }}
           >

@@ -28,6 +28,8 @@ import {
   noteAudioUrl,
 } from "./note-audio-model";
 
+const COPIED_MS = 2000;
+
 export type NoteAudioApi = {
   list(profileKey: string, noteId: string): Promise<NoteAudioDto[]>;
   peaks(profileKey: string, audioId: string): Promise<number[]>;
@@ -171,6 +173,12 @@ function AudioPart({
     [part],
   );
   const player = useRecordingPlayback(playable);
+
+  useEffect(() => {
+    if (pathCopy !== "copied") return;
+    const timer = setTimeout(() => setPathCopy(null), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [pathCopy]);
 
   useEffect(() => {
     if (!part.hasPeaks) return;

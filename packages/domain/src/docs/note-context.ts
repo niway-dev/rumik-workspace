@@ -1,4 +1,3 @@
-// "Discuss with AI": the whole note as one text the member takes to an AI app of their choice.
 import { noteFence, safeFenceToken } from "./note-ai";
 
 export type AgentApp = "claudeCode" | "claudeDesktop" | "codex";
