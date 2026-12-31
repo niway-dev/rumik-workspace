@@ -224,6 +224,23 @@ describe("minting a key", () => {
     });
   });
 
+  it("offers workflow:write off by default with a warning hint", async () => {
+    const { onMint } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
+    const scope = screen.getByRole("checkbox", { name: /^workflow:write/ });
+    expect(scope).not.toBeChecked();
+    expect(screen.getByText("edits statuses and GitHub rules in your teams")).toBeInTheDocument();
+    await userEvent.click(scope);
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
+    );
+    expect(onMint).toHaveBeenCalledWith("a1", {
+      scopes: ["read", "drafts:write", "lease", "workflow:write"],
+      personalScope: false,
+      expiresInDays: 90,
+    });
+  });
+
   it("sends chosen teams, a label, publish and no expiry", async () => {
     const { onMint } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Mint key" }));

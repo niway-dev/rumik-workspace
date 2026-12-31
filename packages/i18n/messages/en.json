@@ -1708,7 +1708,8 @@
         "read": "list and read issues",
         "draftsWrite": "write into your private drafts",
         "lease": "claim an issue and start it",
-        "publish": "writes live without review"
+        "publish": "writes live without review",
+        "workflowWrite": "edits statuses and GitHub rules in your teams"
       },
       "teams": "Teams",
       "allTeams": "All my teams",
