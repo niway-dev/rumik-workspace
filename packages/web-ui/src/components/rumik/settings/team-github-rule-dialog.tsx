@@ -33,7 +33,7 @@ export type GitRuleDraft = {
   trigger: GitRuleTrigger;
   repoLinkId: string | null;
   targetBranchGlob: string | null;
-  /** Left out unless on, or being turned off: an older server refuses unknown arguments. */
+  // Keep this: docs/features/github-integration.md
   allowBackward?: boolean;
   action: GitRuleAction;
   enabled: boolean;
