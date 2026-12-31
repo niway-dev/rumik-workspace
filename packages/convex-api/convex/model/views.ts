@@ -222,11 +222,9 @@ export async function createView(
   if (replay !== null) return { viewId: input.viewId };
   requireLogicalId(input.operationId, "operationId");
   requireLogicalId(input.viewId, "viewId");
-  const taken = await ctx.db
-    .query("views")
-    .withIndex("by_logical_id", (q) => q.eq("id", input.viewId))
-    .first();
-  if (taken !== null) throw appError("CONFLICT", "viewId is already used", { field: "viewId" });
+  if (await ctx.sys.viewIdUsed(input.viewId)) {
+    throw appError("CONFLICT", "viewId is already used", { field: "viewId" });
+  }
 
   const name = validateName(input.name, "name");
   const filters = parseFiltersOrThrow(input.filters);

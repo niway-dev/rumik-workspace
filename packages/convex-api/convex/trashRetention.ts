@@ -173,6 +173,7 @@ async function scrubDrafts(
     const changeset = await ctx.db
       .query("changesets")
       .withIndex("by_logical_id", (q) => q.eq("id", draftOp.changesetId))
+      .filter((q) => q.eq(q.field("scopeKey"), draftOp.scopeKey))
       .first();
     if (changeset !== null) budget.read(changeset);
     if (draftOp.targetKind === kind && changeset !== null && changeset.status !== "open") {
@@ -209,7 +210,8 @@ async function scrubClosedDraft(
         .eq("workspaceId", changeset.workspaceId)
         .eq("rootId", changeset.id)
         .gte("_creationTime", from),
-    )) {
+    )
+    .filter((q) => q.eq(q.field("scopeKey"), changeset.scopeKey))) {
     budget.read(entry);
     if (entry.rootKind === "changeset") {
       if (entry.entityId === draftOp.id && holdsDraftText(entry.patch)) {

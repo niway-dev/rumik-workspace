@@ -571,13 +571,16 @@ export async function createChangeset(
     throw appError("VALIDATION", "source must be app, cli, mcp or file", { field: "source" });
   }
 
-  // Only the caller's own row is visible here, so a row of another member is not detected.
   const existing = await ctx.db
     .query("changesets")
     .withIndex("by_logical_id", (q) => q.eq("id", input.changesetId))
     .first();
   if (existing !== null && existing.workspaceId === access.workspaceId) {
     return { changesetId: input.changesetId };
+  }
+  // Keep this raw lookup, or a taken id looks free: docs/features/issues.md
+  if (existing !== null || (await ctx.sys.docIdUsed("changeset", input.changesetId))) {
+    throw appError("CONFLICT", "changesetId is already used", { field: "changesetId" });
   }
 
   const now = Date.now();

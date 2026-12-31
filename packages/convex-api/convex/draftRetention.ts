@@ -85,9 +85,11 @@ async function walkDetail(
     await remove?.(removal);
   };
 
+  // Keep the scope filter on every read by changeset id here: docs/features/docs-bank.md
   for await (const row of db
     .query("changesetOps")
-    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changeset.id).gt("seq", at.seq))) {
+    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changeset.id).gt("seq", at.seq))
+    .filter((q) => q.eq(q.field("scopeKey"), changeset.scopeKey))) {
     budget.read(row);
     await take({ table: "changesetOps", row });
     at.seq = row.seq;
@@ -98,6 +100,7 @@ async function walkDetail(
   const versions = await db
     .query("docDraftVersions")
     .withIndex("by_changeset_kind", (q) => q.eq("changesetId", changeset.id))
+    .filter((q) => q.eq(q.field("scopeKey"), changeset.scopeKey))
     .collect();
   for (const version of versions) budget.read(version);
   for (const row of versions.sort((a, b) => a._creationTime - b._creationTime)) {
@@ -125,7 +128,8 @@ async function walkDetail(
         .eq("rootKind", "changeset")
         .eq("kind", "update")
         .gt("rootRev", at.rev),
-    )) {
+    )
+    .filter((q) => q.eq(q.field("scopeKey"), changeset.scopeKey))) {
     budget.read(row);
     if (row.entityKind === "changesetOp" && holdsDraftText(row.patch)) {
       await take({ table: "operations", row, patch: withoutDraftText(row.patch) });
