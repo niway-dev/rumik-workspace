@@ -53,13 +53,14 @@ export function memberDirectoryOf(
 ): MemberDirectoryRow[] {
   const directory: MemberDirectoryRow[] = [];
   for (const row of rows) {
-    const { displayName, status, role } = row.data;
+    const { displayName, username, status, role } = row.data;
     if (typeof displayName !== "string" || typeof status !== "string") continue;
     if (!MEMBER_STATUSES.has(status)) continue;
     const teams = teamsByMember?.get(row.id);
     directory.push({
       memberId: row.id,
       displayName,
+      ...(typeof username === "string" ? { username } : {}),
       status: status as MemberDirectoryRow["status"],
       ...(typeof role === "string" ? { role } : {}),
       ...(teams !== undefined && teams.length > 0 ? { teams: [...teams] } : {}),

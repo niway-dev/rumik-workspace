@@ -52,6 +52,7 @@ const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
     githubInstallation: "This GitHub installation is already connected to another workspace.",
     githubAccount: "This GitHub account is already linked to another member.",
     githubRepo: "This repository is already linked to the team.",
+    username: "That username is already taken in this workspace.",
   },
 };
 

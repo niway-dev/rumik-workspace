@@ -123,6 +123,12 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   optionActive: { backgroundColor: v5.hov },
+  username: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.small,
+    marginInlineStart: "4px",
+  },
 });
 
 export type CommentComposerLabels = {
@@ -430,6 +436,12 @@ export function CommentComposer({
               {...stylex.props(styles.option, index === current && styles.optionActive)}
             >
               {item.label}
+              {item.username === undefined ? null : (
+                <>
+                  {" "}
+                  <span {...stylex.props(styles.username)}>@{item.username}</span>
+                </>
+              )}
             </li>
           ))}
         </ul>

@@ -1,8 +1,14 @@
 import type { LocalRow } from "@rumik/domain/repositories";
-import { isLive, issueKeyOf, toProjectRow, type IssueLeaseView } from "@rumik/sync-react";
+import {
+  isLive,
+  issueKeyOf,
+  toMemberRow,
+  toProjectRow,
+  type IssueLeaseView,
+} from "@rumik/sync-react";
 import type { LeaseChipProps } from "@rumik/web-ui";
 
-import type { IssueLike, LabelRow, MemberRow, StatusRow } from "@/lib/issue-board";
+import type { IssueLike, LabelRow, StatusRow } from "@/lib/issue-board";
 
 const CATEGORIES: StatusRow["category"][] = [
   "backlog",
@@ -27,12 +33,7 @@ export function toLabelRow(row: LocalRow): LabelRow {
   return { id: row.id, name: str(row.data.name), color: str(row.data.color) };
 }
 
-/** A `members` replica row has no `email` or `userId` (the feed strips them). */
-export function toMemberRow(row: LocalRow): MemberRow {
-  return { memberId: row.id, displayName: str(row.data.displayName), status: str(row.data.status) };
-}
-
-export { isLive, toProjectRow };
+export { isLive, toMemberRow, toProjectRow };
 
 /**
  * The slice of an issue row the screens read. `key` is `null` while the workspace row is missing

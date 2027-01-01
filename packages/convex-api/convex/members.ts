@@ -27,3 +27,8 @@ export const removeMember = guardedMutation({
   args: { memberId: v.string() },
   handler: (ctx, args) => model.removeMember(ctx, ctx.access, args),
 });
+
+export const setMyUsername = guardedMutation({
+  args: { username: v.string() },
+  handler: (ctx, args) => model.setMyUsername(ctx, ctx.access, args),
+});

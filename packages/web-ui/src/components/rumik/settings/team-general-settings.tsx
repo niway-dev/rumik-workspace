@@ -5,12 +5,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { useState } from "react";
 
 import { Button } from "../../ui/button";
 import { TimeZoneField, type TimeZoneFieldCopy } from "../onboarding/time-zone-field";
 import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
-import { TextSetting, useDraft, type FieldSaveResult } from "./text-setting";
+import type { FieldSaveResult } from "./text-setting";
+import { TextSettingRow } from "./text-setting-row";
 
 const styles = stylex.create({
   note: { color: v5.ink2, fontSize: typeScale.ui, margin: 0 },
@@ -62,59 +62,6 @@ export type TeamGeneralSettingsProps = {
   copy?: Partial<TeamGeneralSettingsCopy>;
 };
 
-function TextRow({
-  settingId,
-  stored,
-  onSave,
-  copy,
-  upperCase,
-  ...field
-}: {
-  settingId: string;
-  stored: string;
-  onSave(value: string): Promise<FieldSaveResult>;
-  copy: TeamGeneralSettingsCopy;
-  upperCase?: boolean;
-  mono?: boolean;
-  multiline?: boolean;
-  maxLength?: number;
-  width?: string;
-}) {
-  const setting = useSettingText();
-  const draft = useDraft(stored);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    const value = draft.value;
-    setSaving(true);
-    setError(null);
-    const refused = await onSave(value);
-    setSaving(false);
-    if (refused === null) draft.saved(value);
-    else if (refused !== false) setError(refused);
-  };
-  const id = `${settingId}-field`;
-  return (
-    <SettingsRow settingId={settingId} htmlFor={id} {...setting(settingId)}>
-      <TextSetting
-        {...field}
-        id={id}
-        draft={
-          upperCase === true
-            ? { ...draft, change: (value) => draft.change(value.toUpperCase()) }
-            : draft
-        }
-        error={error}
-        saving={saving}
-        saveLabel={copy.save}
-        savingLabel={copy.saving}
-        onSave={() => void save()}
-        onEdit={() => setError(null)}
-      />
-    </SettingsRow>
-  );
-}
-
 export function TeamGeneralSettings(props: TeamGeneralSettingsProps) {
   const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_GENERAL_COPY, ...props.copy };
@@ -125,23 +72,23 @@ export function TeamGeneralSettings(props: TeamGeneralSettingsProps) {
     <SettingsGroup title={copy.group} scope="team">
       {canManage ? (
         <>
-          <TextRow
+          <TextSettingRow
             settingId="team-name"
             stored={props.teamName}
             onSave={props.onSaveName}
             copy={copy}
           />
-          <TextRow
+          <TextSettingRow
             settingId="team-key"
             stored={props.teamKey}
             onSave={props.onSaveKey}
             copy={copy}
-            upperCase
+            transform={(value) => value.toUpperCase()}
             mono
             maxLength={KEY_MAX}
             width="120px"
           />
-          <TextRow
+          <TextSettingRow
             settingId="team-description"
             stored={props.description}
             onSave={props.onSaveDescription}

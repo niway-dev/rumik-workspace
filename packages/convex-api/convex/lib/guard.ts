@@ -417,6 +417,7 @@ export type Sys = RawLookups & {
     externalUserId: string;
     login: string;
   }): Promise<{ id: string; created: boolean }>;
+  setOwnUsername(username: string): Promise<number>;
   /** Archives the caller's own GitHub identity (never another member's); `true` when one was linked. */
   archiveOwnExternalIdentity(): Promise<boolean>;
   /** Every workspace's `githubInstallations` row for a GitHub installation id (raw db). */
@@ -723,6 +724,12 @@ function wrapCtx(
         upsertExternalIdentity: (input) => {
           requireMemberSys(access);
           return upsertExternalIdentity(db, sysDb, access, input);
+        },
+        setOwnUsername: async (username) => {
+          requireMemberSys(access);
+          const rev = access.member.rev + 1;
+          await db.patch(access.member._id, { username, rev, updatedAt: Date.now() });
+          return rev;
         },
         archiveOwnExternalIdentity: () => {
           requireMemberSys(access);

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
+import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountsPage } from "@/components/settings/accounts-page";
 
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   verifyTotp: vi.fn(),
   disable: vi.fn(),
   generateBackupCodes: vi.fn(),
+  setMyUsername: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/auth-client", () => {
@@ -32,6 +34,10 @@ vi.mock("@/lib/auth/auth-client", () => {
     },
   };
 });
+vi.mock("convex/react", () => ({ useMutation: () => mocks.setMyUsername }));
+vi.mock("@rumik/sync-react", () => ({
+  useMyUsername: () => ({ ready: true, username: "ada", suggested: "ada.lovelace" }),
+}));
 vi.mock("@/components/github/github-account-card", () => ({ GitHubAccountCard: () => null }));
 vi.mock("@tanstack/react-router", () => ({
   useLocation: ({ select }: { select: (location: unknown) => unknown }) =>
@@ -66,6 +72,22 @@ async function givePassword(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Password"), "correct horse");
   await user.click(screen.getByRole("button", { name: "Continue" }));
 }
+
+describe("web Accounts page: username", () => {
+  it("saves it for this workspace, and says under the field when it is taken", async () => {
+    const user = userEvent.setup();
+    mocks.setMyUsername.mockRejectedValueOnce(
+      new ConvexError({ code: "CONFLICT", field: "username", message: "taken" }),
+    );
+    renderPage();
+    const field = screen.getByRole("textbox", { name: "Username" });
+    await user.type(field, ".l{Enter}");
+    expect(mocks.setMyUsername).toHaveBeenCalledWith({ workspaceId: "w1", username: "ada.l" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That username is already taken in this workspace.",
+    );
+  });
+});
 
 describe("web Accounts page: two-step sign-in", () => {
   it("offers nothing until the session has loaded", async () => {

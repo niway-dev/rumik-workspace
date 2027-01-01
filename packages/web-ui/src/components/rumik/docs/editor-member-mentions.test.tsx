@@ -92,6 +92,16 @@ describe("what the picker offers", () => {
     expect(searchMemberMentions(entries, "nandu")).toHaveLength(1);
     expect(searchMemberMentions(entries, "", 2)).toHaveLength(2);
   });
+
+  it("matches by username and shows it", () => {
+    const entries = buildMemberMentionEntries([
+      row("m1", "Maria Ana", { username: "mari" }),
+      row("m2", "José Núñez", { username: "pepe", role: "member" }),
+    ]);
+    expect(searchMemberMentions(entries, "pep")).toMatchObject([
+      { memberId: "m2", detail: "@pepe · member" },
+    ]);
+  });
 });
 
 let editorRef: Editor | null = null;

@@ -1,12 +1,12 @@
-/** One thing a trigger can insert: a person, a document or a tag. */
-export type CommentSuggestion = { id: string; label: string };
+import { MEMBER_SCHEME } from "@rumik/domain/people";
+
+import { normalizeTitle } from "./docs/editor-document-links";
+
+export type CommentSuggestion = { id: string; label: string; username?: string };
 
 export type SuggestKind = "person" | "document" | "tag";
 
 export type SuggestTrigger = { kind: SuggestKind; start: number; query: string };
-
-/** The marker a mention carries in the stored Markdown; the safe renderer turns it into a chip. */
-export const MEMBER_SCHEME = "rumik-member:";
 
 const MAX_SUGGESTIONS = 6;
 
@@ -34,15 +34,35 @@ export function findTrigger(value: string, caret: number): SuggestTrigger | null
   return null;
 }
 
-/** Labels containing the query, prefix matches first, at most six. */
+export function mentionablePeople(
+  members: readonly {
+    memberId: string;
+    displayName: string;
+    username?: string | null;
+    status?: string;
+  }[],
+): CommentSuggestion[] {
+  return members
+    .filter((member) => member.status === undefined || member.status === "active")
+    .map(({ memberId, displayName, username }) => ({
+      id: memberId,
+      label: displayName,
+      ...(username ? { username } : {}),
+    }));
+}
+
 export function filterSuggestions(
   items: readonly CommentSuggestion[],
   query: string,
 ): CommentSuggestion[] {
-  const needle = query.toLowerCase();
-  const hits = items.filter((item) => item.label.toLowerCase().includes(needle));
-  const prefix = hits.filter((item) => item.label.toLowerCase().startsWith(needle));
-  const rest = hits.filter((item) => !item.label.toLowerCase().startsWith(needle));
+  const needle = normalizeTitle(query);
+  const prefix: CommentSuggestion[] = [];
+  const rest: CommentSuggestion[] = [];
+  for (const item of items) {
+    const names = [normalizeTitle(item.label), item.username ?? ""];
+    if (names.some((name) => name.startsWith(needle))) prefix.push(item);
+    else if (names.some((name) => name.includes(needle))) rest.push(item);
+  }
   return [...prefix, ...rest].slice(0, MAX_SUGGESTIONS);
 }
 

@@ -104,6 +104,7 @@ export {
   mergeOps,
   openChangesetOf,
   openTokenOf,
+  toMemberRow,
   toProjectRow,
   publishFailureCopy,
 } from "./draft-overlay";
@@ -148,6 +149,7 @@ export type { HomePanelCounts } from "./home-panel";
 export { dayGroupHeading, readMyDaySnapshot, useMyDay } from "./my-day";
 export type { MyDay, MyDayItem, MyDayView } from "./my-day";
 export { readGitHubAccountSnapshot, useGitHubAccount } from "./github-account";
+export { useMyUsername, type MyUsername } from "./my-username";
 export type { GitHubAccount, GitHubAccountSnapshot } from "./github-account";
 export { deviceTimeZone, readPrefsSnapshot, useMemberPrefs, zoneNoticeOf } from "./member-prefs";
 export { useGettingStarted } from "./getting-started";

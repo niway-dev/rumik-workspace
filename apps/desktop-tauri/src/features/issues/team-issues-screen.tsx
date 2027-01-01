@@ -687,17 +687,6 @@ export function TeamIssuesScreen({
 
   // The peeked issue's own team scope, with the workspace's: the catalogs it can pick from.
   const peekScopeKey = peekRow?.scopeKey ?? null;
-  // Inactive members stay in the list so comments and an existing assignee still show their name;
-  // the pickers and @mentions filter on `status`.
-  const peekMembers = useMemo(
-    () =>
-      toMemberRows(members ?? []).map(({ memberId, displayName, status }) => ({
-        memberId,
-        displayName,
-        status,
-      })),
-    [members],
-  );
   const peekLabels = useMemo(
     () =>
       (labels ?? [])
@@ -1028,7 +1017,7 @@ export function TeamIssuesScreen({
     items: bulkItems,
     writes: canSelectHere ? writes : null,
     statuses: orderedStatuses,
-    members: peekMembers.map(({ memberId, displayName, status }) => ({
+    members: memberRows.map(({ memberId, displayName, status }) => ({
       id: memberId,
       name: displayName,
       ...(status === undefined ? {} : { status }),
@@ -1112,7 +1101,7 @@ export function TeamIssuesScreen({
           onChange: (next) => save({ priority: Number(next) }),
         },
         assignee: {
-          options: peekAssigneeOptions(peekMembers, view?.assigneeMemberId ?? null, uiIssues.peek),
+          options: peekAssigneeOptions(memberRows, view?.assigneeMemberId ?? null, uiIssues.peek),
           value: view?.assigneeMemberId ?? "",
           onChange: (next) => save({ assigneeMemberId: next === "" ? null : next }),
         },
@@ -1646,7 +1635,7 @@ export function TeamIssuesScreen({
                     item={peekItem}
                     lease={leaseChipOf(leases.get(peekItem.id))}
                     statuses={peekStatuses}
-                    members={peekMembers}
+                    members={memberRows}
                     labels={peekLabelsShown}
                     projects={peekProjectsShown}
                     sprints={peekSprints}

@@ -61,7 +61,12 @@ const byTrigger = (providers: readonly SuggestionProvider[], trigger: string) =>
 describe("memberDirectoryOf", () => {
   it("keeps what the replica carries and invents nothing, not even an email", () => {
     const rows = memberDirectoryOf([
-      member("m_ana", { displayName: "Ana", role: "admin", email: "ana@example.com" }),
+      member("m_ana", {
+        displayName: "Ana",
+        username: "ana",
+        role: "admin",
+        email: "ana@example.com",
+      }),
       member("m_nameless", { displayName: undefined }),
       member("m_odd", { status: "pending" }),
       member("m_gone", { status: "removed" }),
@@ -70,6 +75,7 @@ describe("memberDirectoryOf", () => {
     expect(rows[0]).toEqual({
       memberId: "m_ana",
       displayName: "Ana",
+      username: "ana",
       status: "active",
       role: "admin",
     });

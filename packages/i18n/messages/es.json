@@ -1314,6 +1314,10 @@
         "label": "La semana empieza el",
         "hint": "Lo usan Esta semana y el calendario."
       },
+      "username": {
+        "label": "Nombre de usuario",
+        "hint": "Las personas de este espacio de trabajo te mencionan con @ y este nombre."
+      },
       "github-account": {
         "label": "GitHub",
         "hint": "Conéctala para que los pull requests que abras se te atribuyan."
@@ -1830,6 +1834,8 @@
       "conflict": "Alguien lo cambió antes. Revísalo e inténtalo de nuevo.",
       "keyTaken": "Otro equipo ya usa esa clave.",
       "repoLinked": "Ese repositorio ya está vinculado al equipo.",
+      "usernameTaken": "Ese nombre de usuario ya está en uso en este espacio de trabajo.",
+      "username": "Usa hasta 32 letras de la a a la z, números, puntos, guiones o guiones bajos, y empieza y termina con una letra o un número.",
       "name": "No se puede usar ese nombre: está vacío, es demasiado largo o ya existe.",
       "key": "Una clave tiene de 2 a 5 letras mayúsculas, y algunas están reservadas.",
       "description": "La descripción es demasiado larga.",
@@ -3865,7 +3871,8 @@
         "githubApp": "Este despliegue ya tiene una GitHub App configurada.",
         "githubInstallation": "Esta instalación de GitHub ya está conectada a otro espacio de trabajo.",
         "githubAccount": "Esta cuenta de GitHub ya está vinculada a otro miembro.",
-        "githubRepo": "Este repositorio ya está vinculado al equipo."
+        "githubRepo": "Este repositorio ya está vinculado al equipo.",
+        "username": "Ese nombre de usuario ya está en uso en este espacio de trabajo."
       }
     },
     "reasons": {

@@ -1,3 +1,4 @@
+import { commentMentions, type CommentMentions } from "@rumik/domain/people";
 import { newLogicalId, type Actor, type OperationSource, type ScopeKey } from "@rumik/domain/scope";
 import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
@@ -6,6 +7,7 @@ import type { Access } from "../lib/guard";
 import { formatIssueKey } from "../lib/issueKey";
 import { canWrite, requireWrite } from "../lib/policy";
 import { actorBucketKey, rateLimit } from "../lib/rateLimits";
+import { memberByUsername } from "../lib/usernames";
 import { claimAttachments, orphanUnreferenced } from "./attachments";
 import { nextInlineTags, recordDocRevision, rebuildDocLinks } from "./docBodies";
 import { emitNotification } from "./notifications";
@@ -605,13 +607,31 @@ function commentPreview(body: string): string {
   return oneLine.length <= 160 ? oneLine : `${oneLine.slice(0, 157)}...`;
 }
 
+const MAX_MENTIONED = 20;
+
+// See docs/features/inbox.md
+async function mentionedMemberIds(
+  ctx: ReadCtx,
+  access: Access,
+  mentions: CommentMentions,
+): Promise<Set<string>> {
+  const ids = new Set(mentions.memberIds.slice(0, MAX_MENTIONED));
+  for (const username of mentions.usernames.slice(0, MAX_MENTIONED - ids.size)) {
+    const member = await memberByUsername(ctx.db, access.workspaceId, username);
+    if (member !== null) ids.add(member.id);
+  }
+  return ids;
+}
+
 async function emitCommentNotifications(
   ctx: WriteCtx,
   access: Access,
   issue: Doc<"issues">,
   body: string,
 ): Promise<void> {
-  const recipients = new Set<string>();
+  const mentions = commentMentions(body);
+  const mentionedIds = await mentionedMemberIds(ctx, access, mentions);
+  const recipients = new Set(mentionedIds);
   if (issue.assigneeMemberId !== undefined) recipients.add(issue.assigneeMemberId);
   if (issue.createdBy.kind === "member") recipients.add(issue.createdBy.id);
   recipients.delete(access.member.id);
@@ -630,7 +650,8 @@ async function emitCommentNotifications(
       .withIndex("by_logical_id", (q) => q.eq("id", recipientId))
       .first();
     if (member === null || member.status !== "active") continue;
-    const mentioned = mentionsDisplayName(body, member.displayName);
+    const mentioned =
+      mentionedIds.has(recipientId) || mentionsDisplayName(mentions.text, member.displayName);
     await emitNotification(ctx, asMemberAccess(access), {
       recipientMemberId: recipientId,
       ...notificationActor(access),

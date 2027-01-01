@@ -1,3 +1,4 @@
+import { suggestUsername } from "@rumik/domain/people";
 import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel } from "../_generated/dataModel";
@@ -104,6 +105,7 @@ export async function createWorkspace(
     status: "active" as const,
     accessVersion: 1,
     displayName,
+    username: suggestUsername(displayName),
   };
   await ctx.db.insert("members", member);
   await appendOperationWith(ctx.db, workspaceId, actor, {

@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { toast } from "sonner";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { newLogicalId } from "@rumik/domain/scope";
-import { CommentsView } from "@rumik/web-ui";
+import { CommentsView, mentionablePeople } from "@rumik/web-ui";
 
 import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
@@ -53,13 +53,7 @@ export function CommentList({
   const editComment = useMutation(api.comments.editComment);
   const deleteComment = useMutation(api.comments.deleteComment);
   // Stable while the member rows do not change, so `React.memo(CommentMarkdown)` holds.
-  const people = useMemo(
-    () =>
-      members
-        .filter((member) => member.status === "active")
-        .map((member) => ({ id: member.memberId, label: member.displayName })),
-    [members],
-  );
+  const people = useMemo(() => mentionablePeople(members), [members]);
   const online = useCanReachServer();
 
   const now = Date.now();

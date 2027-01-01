@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
 import { visibleSettings, findSettingsPage } from "@rumik/web-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openExternalUrl } from "@/lib/open-external-url";
@@ -12,9 +13,18 @@ import { WebActions } from "./web-actions";
 
 const state = vi.hoisted(() => ({
   github: { ready: true, login: "ada" as string | null },
+  username: { ready: true, username: "ada" as string | null, suggested: "ada.lovelace" },
+  mutation: vi.fn(),
 }));
 
-vi.mock("@rumik/sync-react", () => ({ useGitHubAccount: () => state.github }));
+vi.mock("@rumik/sync-react", () => ({
+  useGitHubAccount: () => state.github,
+  useMyUsername: () => state.username,
+  useSyncStatus: () => ({ state: "idle" }),
+}));
+vi.mock("@/features/sync/desktop-sync-provider", () => ({
+  useConvexClient: () => ({ mutation: state.mutation }),
+}));
 vi.mock("@/lib/open-external-url", () => ({ openExternalUrl: vi.fn() }));
 
 const page = findSettingsPage(
@@ -26,12 +36,32 @@ describe("Connected accounts page", () => {
   beforeEach(() => {
     installFakeApi();
     state.github = { ready: true, login: "ada" };
+    state.mutation.mockReset().mockResolvedValue(null);
+  });
+
+  it("saves a new username, and says under the field when it is taken", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AccountsSettings page={page} workspaceId="ws-1" />);
+    const field = screen.getByRole("textbox", { name: "Username" });
+    expect(field).toHaveValue("ada");
+
+    await user.clear(field);
+    await user.type(field, "@Ada.L{Enter}");
+    expect(state.mutation.mock.calls[0]?.[1]).toEqual({ workspaceId: "ws-1", username: "ada.l" });
+
+    state.mutation.mockRejectedValue(
+      new ConvexError({ code: "CONFLICT", field: "username", message: "taken" }),
+    );
+    await user.type(field, "x{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That username is already taken in this workspace.",
+    );
   });
 
   it("shows the synced login and opens the web page that manages it", async () => {
     const user = userEvent.setup();
     const url = "https://web.example/w/acme/preferences";
-    renderWithProviders(<AccountsSettings page={page} url={url} />);
+    renderWithProviders(<AccountsSettings page={page} workspaceId="ws-1" url={url} />);
 
     expect(screen.getByText("Connected as @ada")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open GitHub on the web" }));
@@ -40,14 +70,14 @@ describe("Connected accounts page", () => {
 
   it("says when no account is connected, and waits for the replica before saying so", () => {
     state.github = { ready: true, login: null };
-    const { unmount } = renderWithProviders(<AccountsSettings page={page} />);
+    const { unmount } = renderWithProviders(<AccountsSettings page={page} workspaceId="ws-1" />);
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     // No web app: the way there is shown, and cannot be taken.
     expect(screen.getByRole("button", { name: "Open GitHub on the web" })).toBeDisabled();
     unmount();
 
     state.github = { ready: false, login: null };
-    renderWithProviders(<AccountsSettings page={page} />);
+    renderWithProviders(<AccountsSettings page={page} workspaceId="ws-1" />);
     expect(screen.queryByText("Not connected")).not.toBeInTheDocument();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
@@ -83,7 +113,7 @@ describe("Connected accounts page", () => {
   const renderTwoStep = (enabled: boolean, twoFactor: ReturnType<typeof fakeTwoStepClient>) =>
     renderWithProviders(
       <TwoStepAccountContext.Provider value={account(["credential"], enabled, twoFactor)}>
-        <AccountsSettings page={page} />
+        <AccountsSettings page={page} workspaceId="ws-1" />
       </TwoStepAccountContext.Provider>,
     );
 
@@ -110,7 +140,7 @@ describe("Connected accounts page", () => {
   ])("offers two-step sign-in to a password account (on: %s)", async (enabled, action) => {
     renderWithProviders(
       <TwoStepAccountContext.Provider value={account(["credential"], enabled)}>
-        <AccountsSettings page={page} />
+        <AccountsSettings page={page} workspaceId="ws-1" />
       </TwoStepAccountContext.Provider>,
     );
     expect(await screen.findByRole("button", { name: action })).toBeInTheDocument();
@@ -120,7 +150,7 @@ describe("Connected accounts page", () => {
   it("offers no two-step action until the session has loaded", async () => {
     renderWithProviders(
       <TwoStepAccountContext.Provider value={account(["credential"], null)}>
-        <AccountsSettings page={page} />
+        <AccountsSettings page={page} workspaceId="ws-1" />
       </TwoStepAccountContext.Provider>,
     );
     expect(await screen.findByText("Loading…")).toBeInTheDocument();
@@ -130,7 +160,7 @@ describe("Connected accounts page", () => {
   it("says why two-step sign-in is not offered to a Google-only account", async () => {
     renderWithProviders(
       <TwoStepAccountContext.Provider value={account(["google"], false)}>
-        <AccountsSettings page={page} />
+        <AccountsSettings page={page} workspaceId="ws-1" />
       </TwoStepAccountContext.Provider>,
     );
     expect(await screen.findByText(/Google protects that sign-in/)).toBeInTheDocument();

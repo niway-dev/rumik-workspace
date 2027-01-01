@@ -9,6 +9,7 @@ export type TeamRole = "lead" | "member";
 export type RosterMember = {
   id: string;
   displayName: string;
+  username: string | null;
   role: MemberRole;
   /** A removed member never reaches the roster; a suspended one is kept so a page can say so. */
   status: "active" | "suspended";
@@ -39,6 +40,7 @@ function memberOf(row: LocalRow): RosterMember | null {
   return {
     id: row.id,
     displayName: str(row.data.displayName, "Member"),
+    username: typeof row.data.username === "string" ? row.data.username : null,
     role: memberRoleOf(row.data.role),
     status,
   };

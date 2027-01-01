@@ -1,3 +1,4 @@
+import { isUsername, normalizeUsername, USERNAME_MAX } from "@rumik/domain/people";
 import { scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
@@ -6,6 +7,7 @@ import { appError } from "../lib/errors";
 import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import type { Access, AppendOperationInput } from "../lib/guard";
 import { requireTrialMemberQuota } from "../lib/trialQuotas";
+import { memberByUsername } from "../lib/usernames";
 import { assertKeepsAnOwner, requireAdmin, requireMemberActor, requireOwner } from "./access";
 
 type Role = Doc<"members">["role"];
@@ -19,6 +21,7 @@ type WriteCtx = {
     bumpAccessVersion: (memberId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
     revokeInvitationsOfMember: (memberId: string, options?: { role?: "admin" }) => Promise<number>;
+    setOwnUsername: (username: string) => Promise<number>;
   };
 };
 
@@ -41,6 +44,7 @@ export async function listMembers(ctx: ReadCtx, access: Access) {
     .map((row) => ({
       memberId: row.id,
       displayName: row.displayName,
+      username: row.username ?? null,
       email: access.isAdmin ? row.email : null,
       role: row.role,
       status: row.status,
@@ -222,6 +226,39 @@ export async function removeMember(
     target: { kind: "member", id: target.id },
     outcome: "success",
     metadata: { memberId: target.id, roleBefore: target.role, count: archivedTeams },
+  });
+  return null;
+}
+
+export async function setMyUsername(
+  ctx: WriteCtx,
+  access: Access,
+  input: { username: string },
+): Promise<null> {
+  requireMemberActor(access);
+  const username = normalizeUsername(input.username);
+  if (!isUsername(username)) {
+    throw appError(
+      "VALIDATION",
+      `Use 1 to ${USERNAME_MAX} letters a-z, numbers, dots, dashes or underscores, starting and ending with a letter or number.`,
+      { field: "username" },
+    );
+  }
+  const { member } = access;
+  if (member.username === username) return null;
+  if ((await memberByUsername(ctx.db, access.workspaceId, username)) !== null) {
+    throw appError("CONFLICT", "Username is already taken", { field: "username" });
+  }
+  const rev = await ctx.sys.setOwnUsername(username);
+  await ctx.sys.appendOperation({
+    kind: "update",
+    scopeKey: scopeKey.ws(),
+    rootKind: "member",
+    rootId: member.id,
+    rootRev: rev,
+    entityKind: "member",
+    entityId: member.id,
+    patch: { username },
   });
   return null;
 }

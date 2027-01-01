@@ -42,6 +42,15 @@ describe("filterSuggestions", () => {
   it("keeps the labels that contain the query, case-insensitively, prefix matches first", () => {
     expect(filterSuggestions(items, "AN").map((i) => i.id)).toEqual(["1", "3", "2"]);
   });
+  it("finds a person by username and by a name typed without its accents", () => {
+    const people = [
+      { id: "1", label: "José Núñez", username: "pepe" },
+      { id: "2", label: "Ana Ruiz", username: "ana.ruiz" },
+    ];
+    expect(filterSuggestions(people, "pep").map((i) => i.id)).toEqual(["1"]);
+    expect(filterSuggestions(people, "nunez").map((i) => i.id)).toEqual(["1"]);
+    expect(filterSuggestions(people, "ana.r").map((i) => i.id)).toEqual(["2"]);
+  });
   it("returns at most six", () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: `Tag ${i}` }));
     expect(filterSuggestions(many, "tag")).toHaveLength(6);

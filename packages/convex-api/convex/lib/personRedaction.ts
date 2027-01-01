@@ -59,6 +59,7 @@ export function redactedNotification(row: Fields, who: Redaction): Fields | null
 function redactedMember(patch: Fields, memberId: string): Fields {
   const next = { ...patch };
   if ("displayName" in next) next.displayName = DELETED_PERSON_NAME;
+  if ("username" in next) next.username = null;
   if ("email" in next) next.email = "";
   if ("userId" in next) next.userId = deletedUserId(memberId);
   return next;
