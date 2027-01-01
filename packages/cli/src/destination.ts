@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   RumikApiError,
   RumikClient,
@@ -7,7 +7,7 @@ import {
   type WhoAmI,
   type WorkspaceCandidate,
 } from "@rumik/agent-sdk";
-import { cachePath, fileContextStore } from "./cache";
+import { fileContextStore } from "./cache";
 import { readManifest } from "./checkout/manifest";
 import {
   cacheDir,
@@ -351,7 +351,8 @@ export async function findTeamElsewhere(
 }
 
 function identityCachePath(rt: Runtime, creds: Pick<Credentials, "url" | "apiKey">): string {
-  return cachePath(rt, creds, "identity");
+  const { path } = fileContextStore(rt, creds);
+  return join(dirname(path), basename(path).replace(/^context-/, "identity-"));
 }
 
 function readIdentityCache(
