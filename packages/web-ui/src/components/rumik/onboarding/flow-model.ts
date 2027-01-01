@@ -249,9 +249,6 @@ export function onboardingShortcuts(
   return lessonShortcuts(app, os).map(({ id, label, keys }) => ({ id, label, keys }));
 }
 
-/** The web lesson, for callers that are web-only, such as Home's Getting started practice dialog. */
-export const ONBOARDING_SHORTCUTS: readonly OnboardingShortcut[] = onboardingShortcuts("web");
-
 function matchesChord(spec: ShortcutSpec, previousKey: string | null, key: string): boolean {
   if (previousKey === null) return false;
   const first = previousKey.toLowerCase();

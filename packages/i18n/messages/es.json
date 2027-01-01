@@ -3386,6 +3386,72 @@
         "syncing": "Sincronizando tu espacio de trabajo"
       }
     },
+    "gettingStarted": {
+      "title": "Primeros pasos",
+      "left": "{count, plural, one {Falta {count}.} other {Faltan {count}.}}",
+      "leftWithSkipped": "{count, plural, one {Falta {count}. Los punteados son los que omitiste en la configuración.} other {Faltan {count}. Los punteados son los que omitiste en la configuración.}}",
+      "allDone": "Todo listo. Oculta esta tarjeta cuando quieras.",
+      "skippedBadge": "Omitido en la configuración",
+      "hide": "Ocultar Primeros pasos",
+      "mark": "{done} de {total} listos",
+      "hidden": "Primeros pasos está oculto. Sigue en la barra lateral hasta completar todos los puntos.",
+      "showAgain": "Mostrar de nuevo",
+      "showOnHome": "Mostrar en Inicio",
+      "then": " y luego ",
+      "items": {
+        "workspace": {
+          "label": "Crea tu espacio de trabajo",
+          "where": "Ajustes del espacio de trabajo",
+          "cta": "Abrir"
+        },
+        "teams": {
+          "label": "Configura tus equipos",
+          "where": "Equipos",
+          "cta": "Abrir"
+        },
+        "invite": {
+          "label": "Invita a tu gente",
+          "where": "Ajustes → Miembros",
+          "cta": "Abrir"
+        },
+        "keys": {
+          "label": "Aprende cuatro atajos",
+          "note": "{first}, {second}, {third} y {fourth}",
+          "cta": "Practicar"
+        },
+        "issue": {
+          "label": "Crea tu primera incidencia",
+          "note": "Pulsa {key} para crear una incidencia. Será la primera de tu equipo.",
+          "cta": "Crear"
+        },
+        "agent": {
+          "label": "Conecta un agente",
+          "note": "Genera una clave con permisos limitados y pega una línea en Claude Code.",
+          "where": "Ajustes → Agentes",
+          "cta": "Configurar"
+        },
+        "github": {
+          "label": "Conecta GitHub",
+          "note": "Vincula pull requests por la clave de la incidencia y mueve incidencias según tus reglas.",
+          "where": "Ajustes → Integraciones",
+          "cta": "Conectar"
+        }
+      },
+      "practice": {
+        "description": "Pulsa cada uno en el panel o haz clic en él. Funcionan en todo Rumik.",
+        "done": "Listo",
+        "later": "Más tarde",
+        "pad": "Panel de práctica",
+        "progress": "Haz clic aquí y pulsa las teclas. {learned} de {total} aprendidos.",
+        "shortcuts": {
+          "create": "Crea una incidencia nueva",
+          "command": "Abre el menú de comandos",
+          "search": "Busca todo, en local",
+          "issues": "Ve a Incidencias",
+          "home": "Ve a Inicio"
+        }
+      }
+    },
     "directory": {
       "scopes": {
         "ws": {
