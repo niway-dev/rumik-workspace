@@ -21,7 +21,7 @@
       "bump-minor-pre-major": true,
       "draft": true,
       "force-tag-creation": true,
-      "prerelease": true,
+      "prerelease": false,
       "make-latest": false,
       "changelog-path": "CHANGELOG.md",
       "extra-files": [

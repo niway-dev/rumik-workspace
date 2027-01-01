@@ -6,9 +6,12 @@ name: Publish Desktop Update Feed
 # The installers go with it under names without a version (Rumik_aarch64.dmg),
 # so a download link on a website never changes between releases.
 #
-# Why a fixed release and not `releases/latest`: release-please marks every web
-# release as the repository's latest, and those carry no latest.json, so the
-# updater would 404 after each web release. Why on `published`: the tagged
+# It then marks that release as the repository's latest (the web and CLI releases set
+# `make-latest: false`, so nothing else takes the label) and, when a release was just
+# published, deletes the desktop releases older than the newest three.
+#
+# Why a fixed release and not `releases/latest`: installed apps only know the URL they
+# shipped with, and the label can be moved by hand in GitHub. Why on `published`: the tagged
 # release is a draft until a human writes its notes, and a feed served earlier
 # would point at assets that cannot be downloaded yet.
 #
@@ -83,8 +86,7 @@ jobs:
           ls -l installers
 
       - name: Publish to the feed release
-        # A prerelease that is never marked latest, so it cannot take `releases/latest`
-        # from the web product.
+        # A prerelease that is never marked latest: the label belongs to the versioned release.
         run: |
           if ! gh release view "$FEED" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$FEED" -R "$GITHUB_REPOSITORY" \
@@ -103,3 +105,12 @@ jobs:
             fi
           done < served.txt
           echo "Feed now serves $TAG"
+
+      - name: Mark it as the repository's latest release
+        # Whatever was ticked when publishing. GitHub refuses the label on a prerelease.
+        run: gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --prerelease=false --latest
+
+      - name: Keep the newest three desktop releases
+        # Not on a dispatch: a rollback must not delete anything.
+        if: github.event_name == 'release'
+        run: apps/desktop-tauri/scripts/prune-releases.sh "$TAG"
