@@ -1,7 +1,7 @@
 ---
 title: The Rumik MCP server
 description: The rumik-mcp stdio server over @rumik/agent-sdk, its ten task-shaped tools, Markdown in and out, the revision a write needs, document proposals, and the Settings → Agents setup block
-lastVerified: 2026-12-17
+lastVerified: 2026-12-31
 paths:
   - packages/mcp/src
   - packages/mcp/tests
@@ -10,6 +10,8 @@ paths:
 ---
 
 ## What it does
+
+**Status: frozen since 2026-12-31.** `rumik-mcp` 0.1.1 stays on npm and keeps working, but the package is out of the Bun workspace: nothing installs, builds, type-checks, tests or releases it, and changes made after 0.1.1 are not published. The source stays in `packages/mcp`, still linted and formatted. See the first bullet of [Decisions](#decisions) for the reason and how to unfreeze it.
 
 `rumik-mcp` (MIT, binary `rumik-mcp`) is a Model Context Protocol server for agents that have no shell, or whose host prefers tools to a command line. It adds no backend: every tool is a call of the typed `@rumik/agent-sdk` client, sent with `Rumik-Client: mcp` (see [agents](agents.md)), so the key's scopes, teams and rate limit apply as for any agent. It speaks over `stdio` and reads `RUMIK_URL` (the Rumik site) and `RUMIK_API_KEY` (a key from Settings → Agents) from its environment; it writes nothing to disk.
 
@@ -44,10 +46,11 @@ Everything an agent sends or reads is Markdown and readable keys (`CORE-11`, `DO
 
 - **Tool names are `rumik_` plus a snake-case task**, ten of them, each with a description long enough to say when to call it. A test fails when the list changes without the docs.
 - **No tool returns ProseMirror JSON or an internal id.**
-- **Enforced by:** `packages/mcp/tests/tools.test.ts` (the list and its annotations, the header, the Markdown output of reads, create and update with names resolved, the revision rules, the proposal path through `drafts.create`, errors as results) and `tests/env.test.ts`, both over an in-memory MCP transport and a fake `/agent/v1`; `packages/web-ui/src/components/rumik/settings/agents/agents-view.test.tsx` (the setup blocks and that a stored key never appears); `scripts/check-mit-boundary.ts`.
+- **Enforced by** (not run while frozen): `packages/mcp/tests/tools.test.ts` (the list and its annotations, the header, the Markdown output of reads, create and update with names resolved, the revision rules, the proposal path through `drafts.create`, errors as results) and `tests/env.test.ts`, both over an in-memory MCP transport and a fake `/agent/v1`; `packages/web-ui/src/components/rumik/settings/agents/agents-view.test.tsx` (the setup blocks and that a stored key never appears); `scripts/check-mit-boundary.ts`.
 
 ## Decisions
 
+- **Frozen, not deleted:** an agent with a shell is better served by the [CLI](cli.md), and a local `stdio` server does not reach the hosts without one (claude.ai, ChatGPT), which need a hosted HTTP server with OAuth. Until then its releases and checks are not worth their upkeep. The freeze is `"!packages/mcp"` in the root `workspaces` plus its removal from `publish-npm.yml`, `release-please-cli-config.json`, `.release-please-cli-manifest.json` and `scripts/check-npm-pack.ts`; reverting that commit unfreezes it, and the package must then be built and tested against the current `@rumik/agent-sdk`, because nothing checks it meanwhile. _Rejected:_ deleting the package (the tools and their tests are the base of a hosted server), and only skipping its release (it would still be built and tested on every `verify`). _Reopen when:_ users without a shell ask for Rumik, or 0.1.1 needs a security fix.
 - **Ten task-shaped tools, not one tool per route:** an agent picks a tool by what it wants to do, and a host that lists every tool in the prompt pays for each one. The SDK already does the conversion and the name resolution, so a tool is a few lines. _Rejected:_ a tool per `/agent/v1` route (around thirty, most of them plumbing) and a single `rumik` tool with an `action` argument (the model loses the schema per action). _Reopen when:_ a task needs a tool of its own, or a host cannot show ten tools.
 - **No file checkout in MCP:** a host has no working directory to hold `.md` files, so a document is read with `rumik_doc_get` and written with `rumik_doc_write`. _Rejected:_ exposing `docs checkout` as tools. _Reopen when:_ MCP hosts offer a workspace folder.
 - **A body or description write needs the revision it was read at:** an agent that "just writes" overwrites a person. The tool refuses locally, naming the read tool, instead of passing `baseRev` through as optional. _Rejected:_ defaulting to the current revision (silently the last writer wins). _Reopen when:_ never.
@@ -59,7 +62,7 @@ Everything an agent sends or reads is Markdown and readable keys (`CORE-11`, `DO
 
 ## Gotchas
 
-- **Packaging and release:** `bun run build` in `packages/mcp` bundles internal `@rumik/*` packages and pure-JS runtime deps into a self-contained `dist/bin.mjs` (Node 20+ and Bun) for `npx -y rumik-mcp` (see [ci-and-release](ci-and-release.md)); inside the workspace it also runs via `bun run rumik-mcp`.
+- **Packaging and release (when not frozen):** `bun run build` in `packages/mcp` bundles internal `@rumik/*` packages and pure-JS runtime deps into a self-contained `dist/bin.mjs` (Node 20+ and Bun) for `npx -y rumik-mcp` (see [ci-and-release](ci-and-release.md)); inside the workspace it also runs via `bun run rumik-mcp`.
 - **`claude mcp add` needs the `--` before the command**, or its own flags swallow `-y`.
 - **A changed tool list needs the docs and the Settings text to change with it:** the Settings blurb says "ten tools".
 - **A retried proposal lands in the same changeset:** its changeset id and operation id derive from the document, the base revision, the body and the metadata. After a member rejects it, the same call replays into the discarded changeset and still answers "proposed"; change the text to propose again.
