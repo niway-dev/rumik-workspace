@@ -310,22 +310,6 @@
         "vitest": "catalog:",
       },
     },
-    "packages/mcp": {
-      "name": "rumik-mcp",
-      "version": "0.1.1",
-      "bin": {
-        "rumik-mcp": "./dist/bin.mjs",
-      },
-      "devDependencies": {
-        "@modelcontextprotocol/sdk": "1.32.3",
-        "@rumik/agent-sdk": "workspace:*",
-        "@types/bun": "catalog:",
-        "tsdown": "catalog:",
-        "typescript": "catalog:",
-        "vitest": "catalog:",
-        "zod": "catalog:",
-      },
-    },
     "packages/sync-react": {
       "name": "@rumik/sync-react",
       "version": "1.0.0",
@@ -2301,8 +2285,6 @@
     "rrweb-cssom": ["rrweb-cssom@0.8.0", "", {}, "sha512-guoltQEx+9aMf2gDZ0s62EcV8lsXR+0w8915TC3ITdn2YueuNjdAYh/levpU9nFaoChh9RUS5ZdQMrKfVEN9tw=="],
 
     "rumik-cli": ["rumik-cli@workspace:packages/cli"],
-
-    "rumik-mcp": ["rumik-mcp@workspace:packages/mcp"],
 
     "run-applescript": ["run-applescript@7.1.0", "", {}, "sha512-DPe5pVFaAsinSaV6QjQ6gdiedWDcRCbUuiQfQa2wmWV7+xC9bGulGI8+TdRmoFkAPaBXk8CrAbnlY2ISniJ47Q=="],
 

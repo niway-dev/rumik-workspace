@@ -19,11 +19,6 @@
       "component": "rumik-cli",
       "release-type": "node",
       "changelog-path": "CHANGELOG.md"
-    },
-    "packages/mcp": {
-      "component": "rumik-mcp",
-      "release-type": "node",
-      "changelog-path": "CHANGELOG.md"
     }
   }
 }

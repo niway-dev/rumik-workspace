@@ -6,7 +6,7 @@ import { type PullRequest, untaggedReleases } from "./check-release-tagged";
 const ROOT = join(import.meta.dir, "..");
 const PREFIX = "release-please--branches--main";
 const CLI = `${PREFIX}--components--rumik-cli`;
-const MCP = `${PREFIX}--components--rumik-mcp`;
+const DESKTOP = `${PREFIX}--components--desktop-tauri`;
 
 function pullRequest(ref: string, merged_at: string | null): PullRequest {
   return {
@@ -21,7 +21,7 @@ function pullRequest(ref: string, merged_at: string | null): PullRequest {
 describe("untaggedReleases", () => {
   test("reports a merged release pull request that is still pending", () => {
     const pr = pullRequest(CLI, "2026-12-27T20:08:25Z");
-    expect(untaggedReleases([pr], [CLI, MCP])).toEqual([pr]);
+    expect(untaggedReleases([pr], [CLI, DESKTOP])).toEqual([pr]);
   });
 
   test("ignores a pull request closed without merging", () => {
@@ -36,8 +36,8 @@ describe("untaggedReleases", () => {
 describe("release workflows", () => {
   test.each([
     ["release.yml", [PREFIX]],
-    ["publish-npm.yml", [CLI, MCP]],
-    ["release-desktop-tauri.yml", [`${PREFIX}--components--desktop-tauri`]],
+    ["publish-npm.yml", [CLI]],
+    ["release-desktop-tauri.yml", [DESKTOP]],
   ])("%s checks its own release branches", (file, branches) => {
     const workflow = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
     const command = workflow.match(
