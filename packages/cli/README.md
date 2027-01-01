@@ -6,7 +6,7 @@ Built first for coding agents with a shell (Claude Code, Codex, Cursor, and scri
 
 - **Markdown in and out:** never hand-author ProseMirror JSON; `rumik` validates and converts locally with line-level diagnostics.
 - **Zero prompts, zero ANSI, deterministic `--json`:** safe in headless shells and CI.
-- **Working Session Snapshot:** `issues start` claims a server lease and tracks `.rumik/sessions/<KEY>.json`, so `issues diff` and `issues history` show what teammates changed while you worked.
+- **Working Session Snapshot:** `issues start` claims a server lease and tracks `.rumik/sessions/<workspace id>/<KEY>.json`, so `issues diff` and `issues history` show what teammates changed while you worked.
 - **Git-style local docs:** `docs checkout` / `status` / `push` lets agents read and edit real `.md` files with three-way merge protection and optional draft proposals (`--on-conflict draft`, `--draft`).
 - **Bundled agent skill:** `rumik skill install` teaches your coding agent the full CLI workflow in one command.
 
@@ -39,12 +39,24 @@ export RUMIK_API_KEY=rmk_...
 rumik doctor
 ```
 
-Credential sources are all or nothing (each provides both URL and key; first match wins):
+Every command goes to one workspace. The CLI chooses the destination first, then a key for it.
+
+Destination (first match wins):
+
+1. `--workspace <slug or id>` names a workspace explicitly.
+2. The workspace in the repository's `rumik.json`.
+3. The workspace recorded in a docs checkout, for `docs push` and `docs checkout` into it.
+4. Otherwise none: nothing names a workspace.
+
+Key (first match wins):
 
 1. `--profile <name>` uses that stored profile and ignores the environment.
-2. Both `RUMIK_URL` and `RUMIK_API_KEY` set use the environment (winning over `RUMIK_PROFILE` and the stored default).
-3. A single leftover `RUMIK_URL` or `RUMIK_API_KEY` is now an error (exit `3`) rather than falling through to a profile — set the missing variable, unset the leftover one, or pass `--profile <name>`.
-4. With neither variable set, `RUMIK_PROFILE` selects a stored profile, otherwise the stored default profile is used.
+2. Both `RUMIK_URL` and `RUMIK_API_KEY` set use the environment (`RUMIK_URL=cloud` means Rumik Cloud). A single leftover `RUMIK_URL` or `RUMIK_API_KEY` is an error (exit `3`): set the missing variable or unset the other.
+3. With a destination, the stored profile of that workspace; `RUMIK_PROFILE` only breaks a tie between several profiles of it.
+4. Without a destination, `RUMIK_PROFILE`, then the stored profile when every stored profile is one workspace on one server (the default one if there are several).
+5. Otherwise the command stops with `destination_required` and lists the candidate workspaces (with `--team`, only those that have the team). `--workspace`, `--profile`, an environment key or `RUMIK_PROFILE` names the one to use.
+
+A `--profile` or environment key of another workspace is refused before any request, and so is a docs checkout pushed to another workspace. The CLI never skips an environment key to use a stored profile; unset `RUMIK_URL` and `RUMIK_API_KEY` to use one.
 
 With `--key`, login uses Rumik Cloud by default. If `RUMIK_URL` or the destination profile names another server, confirm the destination with `--url`. For another server, run `rumik auth login --url https://your-rumik-site.convex.site --key rmk_...`. Without either flag, login requires both environment variables.
 
@@ -66,13 +78,42 @@ and `rumik issues next --start` takes the next issue of the queue. A key of anot
 refused before anything is sent. `docs publish`, `workflow apply` and `import linear` still ask for
 `--team`.
 
+### Several servers on one machine
+
+Log in once per server, one stored profile each:
+
+```bash
+rumik auth login --url https://your-rumik-site.convex.site --key rmk_... --profile personal
+rumik auth login --url https://company-rumik.convex.site --key rmk_... --profile company
+```
+
+In a repository, link it to its workspace once:
+
+```bash
+rumik link --workspace server-a --team CORE
+```
+
+That writes `rumik.json` with the workspace, so every command in the repository reaches it with no flag, and a `--profile` or environment key of another workspace is refused before anything is sent. To send one command to another workspace without changing the link, pass `--workspace server-b`. Outside a linked repository, when the machine has keys for several workspaces, name the one you mean with `--workspace <slug>` or `RUMIK_PROFILE`; otherwise the CLI stops with `destination_required` and lists the candidates. `rumik auth status` lists the workspaces stored on this machine.
+
+### In a container
+
+Neither the web app nor the desktop app is needed on that machine, but a person must first mint the key in the web app (**Settings → Agents → Mint key**). For Rumik Cloud, set both variables — a key alone is an error:
+
+```bash
+export RUMIK_URL=cloud
+export RUMIK_API_KEY=rmk_...
+rumik doctor
+```
+
+For a self-hosted server, set `RUMIK_URL` to your own site URL instead of `cloud`, for example `https://your-rumik-site.convex.site`.
+
 ## Common workflows
 
 ### Issues and sessions
 
 ```bash
 rumik issues list --team CORE --status-category unstarted
-rumik issues start CORE-11              # claims lease, saves .rumik/sessions/CORE-11.json, prints issue & comments
+rumik issues start CORE-11              # claims lease, saves its session, prints issue & comments
 rumik issues get CORE-11 --comments     # the same content without claiming it
 rumik issues diff CORE-11               # shows teammate edits since you started
 rumik issues history CORE-11            # chronological activity log

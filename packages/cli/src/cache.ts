@@ -8,7 +8,8 @@ import type { Runtime } from "./runtime";
 
 /**
  * The SDK's short-lived name cache, kept in a file so the next `rumik` process reuses it. One file
- * per URL and key (named by a hash of both, never the key itself), so two profiles never share names.
+ * per URL and key (an HMAC of the URL keyed by the key, never the key itself), so two profiles never
+ * share names.
  */
 export function fileContextStore(
   rt: Runtime,
