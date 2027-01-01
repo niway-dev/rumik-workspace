@@ -533,8 +533,8 @@ describe("invitations", () => {
       displayName: "Zed",
       firstTeam: { name: "Z", key: "ZZ" },
     });
-    const foreignTeam = await t.run(
-      async (ctx) => (await ctx.db.query("teams").collect()).find((team) => team.key === "ZZ")!,
+    const foreignTeam = await t.run(async (ctx) =>
+      (await ctx.db.query("teams").collect()).find((team) => team.key === "ZZ")!,
     );
     await expect(
       olivia.mutation(api.invitations.createInvitation, {

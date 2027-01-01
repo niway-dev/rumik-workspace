@@ -379,33 +379,32 @@ const installRoutes = (
   membership: { state: string; role: string } | null = { state: "active", role: "admin" },
   /** The id of the installation's account and of the authorizing user (`GET /user`). */
   ids: { account?: unknown; user?: unknown } = { account: 7001, user: 7001 },
-) =>
-  [
-    when("POST", "/login/oauth/access_token", { access_token: "ghu_user_token_secret" }),
-    when("GET", "/user/installations", { installations: [{ id: installationId }] }),
-    when("GET", `/app/installations/${installationId}`, {
-      id: installationId,
-      account: { login, type: accountType, id: ids.account },
-    }),
-    ...(accountType === "User" ? [when("GET", "/user", { id: ids.user, login })] : []),
-    ...(accountType === "Organization"
-      ? [
-          membership === null
-            ? when("GET", `/user/memberships/orgs/${login}`, { message: "Forbidden" }, 403)
-            : when("GET", `/user/memberships/orgs/${login}`, membership),
-        ]
-      : []),
-    when("POST", `/app/installations/${installationId}/access_tokens`, {
-      token: "ghs_inst",
-      expires_at: new Date(Date.now() + 3600_000).toISOString(),
-    }),
-    when("GET", "/installation/repositories", {
-      repositories: [
-        { id: 42, full_name: "acme/api", default_branch: "main", private: true },
-        { id: 43, full_name: "acme/web", default_branch: "develop", private: false },
-      ],
-    }),
-  ];
+) => [
+  when("POST", "/login/oauth/access_token", { access_token: "ghu_user_token_secret" }),
+  when("GET", "/user/installations", { installations: [{ id: installationId }] }),
+  when("GET", `/app/installations/${installationId}`, {
+    id: installationId,
+    account: { login, type: accountType, id: ids.account },
+  }),
+  ...(accountType === "User" ? [when("GET", "/user", { id: ids.user, login })] : []),
+  ...(accountType === "Organization"
+    ? [
+        membership === null
+          ? when("GET", `/user/memberships/orgs/${login}`, { message: "Forbidden" }, 403)
+          : when("GET", `/user/memberships/orgs/${login}`, membership),
+      ]
+    : []),
+  when("POST", `/app/installations/${installationId}/access_tokens`, {
+    token: "ghs_inst",
+    expires_at: new Date(Date.now() + 3600_000).toISOString(),
+  }),
+  when("GET", "/installation/repositories", {
+    repositories: [
+      { id: 42, full_name: "acme/api", default_branch: "main", private: true },
+      { id: 43, full_name: "acme/web", default_branch: "develop", private: false },
+    ],
+  }),
+];
 
 const rawCallback = (
   t: TestConvex,

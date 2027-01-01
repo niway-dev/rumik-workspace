@@ -360,7 +360,7 @@ export function applyConversion(
 
   const end = start + blocks.reduce((size, block) => size + block.nodeSize, 0);
   const lines: Line[] = [];
-  for (let pos = start; pos < end; ) {
+  for (let pos = start; pos < end;) {
     const block = tr.doc.nodeAt(pos)!;
     lines.push(...linesOf(block, pos));
     pos += block.nodeSize;

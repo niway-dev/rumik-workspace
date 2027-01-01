@@ -16,7 +16,8 @@ describe("editorSink", () => {
       updateRecordingBlock: () => true,
       appendParagraph: (text) => (paragraphs.push(text), true),
       appendParagraphParts: (parts) => (
-        paragraphs.push(parts.map((part) => part.text).join("")), true
+        paragraphs.push(parts.map((part) => part.text).join("")),
+        true
       ),
       getContent: () => ({
         type: "doc",

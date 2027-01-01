@@ -187,9 +187,8 @@ describe("agents:listWorkspaceAgents", () => {
       displayName: "Stranger",
       firstTeam: { name: "Other", key: "OTH" },
     });
-    const otherMember = await t.run(
-      async (ctx) =>
-        (await ctx.db.query("members").collect()).find((m) => m.workspaceId === other.workspaceId)!,
+    const otherMember = await t.run(async (ctx) =>
+      (await ctx.db.query("members").collect()).find((m) => m.workspaceId === other.workspaceId)!,
     );
     const foreign = await seedAgent(t, {
       workspaceId: other.workspaceId,

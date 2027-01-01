@@ -500,7 +500,7 @@ function legacyMergeAndResolve(
     });
     return map;
   };
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     const entries = [...membersOf().entries()];
     for (let a = 0; a < entries.length; a += 1) {

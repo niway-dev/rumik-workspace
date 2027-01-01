@@ -439,22 +439,22 @@ describe("placement near the viewport edges", () => {
   ) {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: viewport.width });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: viewport.height });
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-      function (this: HTMLElement) {
-        const isPopup = this.hasAttribute("data-editor-suggestion-popup");
-        return {
-          x: 0,
-          y: 0,
-          left: 0,
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: isPopup ? POPUP.width : 0,
-          height: isPopup ? POPUP.height : 0,
-          toJSON() {},
-        } as DOMRect;
-      },
-    );
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const isPopup = this.hasAttribute("data-editor-suggestion-popup");
+      return {
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        width: isPopup ? POPUP.width : 0,
+        height: isPopup ? POPUP.height : 0,
+        toJSON() {},
+      } as DOMRect;
+    });
     const { type, editor, key } = setup();
     vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ ...caret, right: caret.left });
     return { type, editor, key };

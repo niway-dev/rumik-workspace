@@ -218,11 +218,10 @@ describe("docs:setDocEditMode", () => {
     const off = await x.setMode(x.bob, docId, "live");
     expect(off.rev).toBe(on.rev + 1);
     expect(await x.view(x.alice, docId)).not.toHaveProperty("editMode");
-    const last = await x.t.run(
-      async (ctx) =>
-        (await ctx.db.query("operations").collect())
-          .filter((o) => o.rootId === docId && o.entityKind === "doc")
-          .at(-1)!,
+    const last = await x.t.run(async (ctx) =>
+      (await ctx.db.query("operations").collect())
+        .filter((o) => o.rootId === docId && o.entityKind === "doc")
+        .at(-1)!,
     );
     expect(last.patch).toMatchObject({ editMode: null });
     expect(await x.body(x.alice, docId)).toMatchObject({ rev: 1, content: doc("one") });

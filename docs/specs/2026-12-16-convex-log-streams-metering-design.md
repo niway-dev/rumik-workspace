@@ -390,7 +390,7 @@ Evaluating against the four synthetic 1,000-active-user scenarios in
      other `console` messages (zero PII persisted in D1!).
    - Join with `function_execution` events in the same batch (~98%+ match rate expected).
    - For cross-batch stragglers, upsert into `pending_correlations (deployment, request_id,
-kind, payload_json, expires_at)` (120 s TTL). When the partner event arrives, join and delete.
+     kind, payload_json, expires_at)` (120 s TTL). When the partner event arrives, join and delete.
    - A 5-minute Cloudflare Cron flushes expired unmatched `function_execution` rows into
      `ws = "__unattributed__"`.
 4. **Aggregate into `usage_buckets_hourly` (one batched D1 transaction per POST):**

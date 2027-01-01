@@ -56,8 +56,8 @@ describe("buildDocumentLinkEntries", () => {
   });
 
   it("marks same-title docs of different teams and tells them apart by scope and folder", () => {
-    const [a, b] = ["DOC-2", "DOC-3"].map(
-      (key) => buildDocumentLinkEntries(input()).find((entry) => entry.key === key)!,
+    const [a, b] = ["DOC-2", "DOC-3"].map((key) =>
+      buildDocumentLinkEntries(input()).find((entry) => entry.key === key)!,
     );
     expect(a).toMatchObject({
       duplicateTitle: true,

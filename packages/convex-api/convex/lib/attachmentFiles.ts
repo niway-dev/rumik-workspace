@@ -189,7 +189,7 @@ function detectWebm(bytes: Uint8Array): "video/webm" | null {
   const start = 4 + size.length;
   const end = start + size.value;
   if (end > Math.min(bytes.length, SNIFF_BYTES)) return null;
-  for (let at = start; at < end; ) {
+  for (let at = start; at < end;) {
     const id = ebmlVint(bytes, at, true);
     if (id === null) return null;
     const length = ebmlVint(bytes, at + id.length, false, 8);

@@ -67,12 +67,10 @@ const optionalText = fc.option(text, { nil: null });
 
 type MarkJson = { type: string; attrs?: Record<string, unknown> };
 
-const link = fc.tuple(word, optionalText).map(
-  ([slug, title]): MarkJson => ({
-    type: "link",
-    attrs: { href: `https://example.com/${slug}`, title },
-  }),
-);
+const link = fc.tuple(word, optionalText).map(([slug, title]): MarkJson => ({
+  type: "link",
+  attrs: { href: `https://example.com/${slug}`, title },
+}));
 
 /** A set of marks in arbitrary order. `code` excludes every other mark in the schema. */
 const FREE_MARKS: Record<string, fc.Arbitrary<MarkJson>> = {
@@ -292,13 +290,11 @@ function listItems(depth: number, type: "listItem" | "taskItem"): fc.Arbitrary<J
       ),
       type === "taskItem" ? fc.boolean() : fc.constant(false),
     )
-    .map(
-      ([content, checked]): JSONContent => ({
-        type,
-        ...(type === "taskItem" ? { attrs: { checked } } : {}),
-        content,
-      }),
-    );
+    .map(([content, checked]): JSONContent => ({
+      type,
+      ...(type === "taskItem" ? { attrs: { checked } } : {}),
+      content,
+    }));
   return fc.array(item, { minLength: 1, maxLength: 3 });
 }
 

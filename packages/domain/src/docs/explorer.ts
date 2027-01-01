@@ -117,14 +117,12 @@ function buildScopeTree(folders: DocFolderRow[], docs: DocRow[], sort: DocsSort)
           : folder.parentFolderId === parent,
       )
       .sort((a, b) => compareSortKeys(a.sortKey, b.sortKey) || a.name.localeCompare(b.name))
-      .map(
-        (folder): TreeNode => ({
-          kind: "folder",
-          id: folder.id,
-          label: folder.name,
-          children: childrenOf(folder.id),
-        }),
-      );
+      .map((folder): TreeNode => ({
+        kind: "folder",
+        id: folder.id,
+        label: folder.name,
+        children: childrenOf(folder.id),
+      }));
     const leaves = docs
       .filter((entry) =>
         parent === undefined
@@ -136,16 +134,14 @@ function buildScopeTree(folders: DocFolderRow[], docs: DocRow[], sort: DocsSort)
           (sort === "updated" ? (b.updatedAt ?? 0) - (a.updatedAt ?? 0) : 0) ||
           byLabel({ label: a.title }, { label: b.title }),
       )
-      .map(
-        (entry): TreeNode => ({
-          kind: "doc",
-          id: entry.id,
-          label: entry.title,
-          key: docKey(entry.number),
-          status: entry.status,
-          ...(entry.icon === undefined ? {} : { icon: entry.icon }),
-        }),
-      );
+      .map((entry): TreeNode => ({
+        kind: "doc",
+        id: entry.id,
+        label: entry.title,
+        key: docKey(entry.number),
+        status: entry.status,
+        ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+      }));
     return [...subfolders, ...leaves];
   };
   return childrenOf(undefined);
@@ -385,14 +381,12 @@ export function specDocCandidates(input: {
   }
   const shared = grants
     .filter((grant) => grant.granteeTeamId === teamId && grant.archivedAt === undefined)
-    .map(
-      (grant): SpecDocCandidate => ({
-        id: grant.docId,
-        key: docKey(grant.docNumber),
-        title: grant.docTitle,
-        source: "shared",
-      }),
-    );
+    .map((grant): SpecDocCandidate => ({
+      id: grant.docId,
+      key: docKey(grant.docNumber),
+      title: grant.docTitle,
+      source: "shared",
+    }));
   return [...own, ...shared];
 }
 

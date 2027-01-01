@@ -105,42 +105,36 @@ export function arrangeExplorerSections(
   const shared = of("shared");
   const [firstShared] = shared;
   return [
-    ...of("drafts").map(
-      (section): ExplorerGroup => ({
-        id: "private",
-        kind: "drafts",
-        caption: words.privateCaption,
-        name: words.private,
-        scopeKey: section.scopeKey,
-        tip: words.onlyYou,
-        ...(section.folders === undefined ? {} : { folders: section.folders }),
-        nodes: section.nodes,
-      }),
-    ),
-    ...of("team").map(
-      (section): ExplorerGroup => ({
-        id: section.scopeKey,
-        kind: "team",
-        caption: teamName(section),
-        name: teamName(section),
-        scopeKey: section.scopeKey,
-        tip: words.teamTip({ name: teamName(section) }),
-        ...(section.folders === undefined ? {} : { folders: section.folders }),
-        nodes: section.nodes,
-      }),
-    ),
-    ...of("workspace").map(
-      (section): ExplorerGroup => ({
-        id: "workspace",
-        kind: "workspace",
-        caption: words.workspace,
-        name: words.workspace,
-        scopeKey: section.scopeKey,
-        tip: words.workspaceTip,
-        ...(section.folders === undefined ? {} : { folders: section.folders }),
-        nodes: section.nodes,
-      }),
-    ),
+    ...of("drafts").map((section): ExplorerGroup => ({
+      id: "private",
+      kind: "drafts",
+      caption: words.privateCaption,
+      name: words.private,
+      scopeKey: section.scopeKey,
+      tip: words.onlyYou,
+      ...(section.folders === undefined ? {} : { folders: section.folders }),
+      nodes: section.nodes,
+    })),
+    ...of("team").map((section): ExplorerGroup => ({
+      id: section.scopeKey,
+      kind: "team",
+      caption: teamName(section),
+      name: teamName(section),
+      scopeKey: section.scopeKey,
+      tip: words.teamTip({ name: teamName(section) }),
+      ...(section.folders === undefined ? {} : { folders: section.folders }),
+      nodes: section.nodes,
+    })),
+    ...of("workspace").map((section): ExplorerGroup => ({
+      id: "workspace",
+      kind: "workspace",
+      caption: words.workspace,
+      name: words.workspace,
+      scopeKey: section.scopeKey,
+      tip: words.workspaceTip,
+      ...(section.folders === undefined ? {} : { folders: section.folders }),
+      nodes: section.nodes,
+    })),
     ...(firstShared === undefined
       ? []
       : [

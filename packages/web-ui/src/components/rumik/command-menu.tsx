@@ -176,14 +176,12 @@ function CommandMenuContent({
   }
   const actions = commands
     .filter((command) => needle === "" || matchesWords(command.label, needle))
-    .map(
-      (command): PaletteRow => ({
-        ...command,
-        key: `actions:${command.id}`,
-        highlight: needle,
-        passive: pending,
-      }),
-    );
+    .map((command): PaletteRow => ({
+      ...command,
+      key: `actions:${command.id}`,
+      highlight: needle,
+      passive: pending,
+    }));
   const noMatch = needle !== "" && !pending && found.length === 0 && actions.length === 0;
 
   const create: PaletteRow | undefined =

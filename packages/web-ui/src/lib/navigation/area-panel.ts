@@ -290,51 +290,49 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
       sections.push({
         id: "teams",
         label: copy.teams,
-        items: teams.map(
-          (team): PanelGroup => ({
-            kind: "group",
-            id: `team:${team.id}`,
-            teamId: team.id,
-            teamKey: team.key,
-            label: team.name,
-            open: here === team.id,
-            children: [
-              link(
-                `team:${team.id}:issues`,
-                copy.issues,
-                "issues",
-                { kind: "team-issues", teamId: team.id },
-                current,
-                {
-                  level: 1,
-                  ...(input.openIssues?.has(team.id) === true
-                    ? { count: input.openIssues.get(team.id) }
-                    : {}),
-                },
-              ),
-              ...(input.sprints === false
-                ? []
-                : [
-                    link(
-                      `team:${team.id}:sprints`,
-                      copy.sprints,
-                      "sprints",
-                      { kind: "team-sprints", teamId: team.id },
-                      current,
-                      { level: 1 },
-                    ),
-                  ]),
-              link(
-                `team:${team.id}:views`,
-                copy.views,
-                "views",
-                { kind: "team-views", teamId: team.id },
-                current,
-                { level: 1 },
-              ),
-            ],
-          }),
-        ),
+        items: teams.map((team): PanelGroup => ({
+          kind: "group",
+          id: `team:${team.id}`,
+          teamId: team.id,
+          teamKey: team.key,
+          label: team.name,
+          open: here === team.id,
+          children: [
+            link(
+              `team:${team.id}:issues`,
+              copy.issues,
+              "issues",
+              { kind: "team-issues", teamId: team.id },
+              current,
+              {
+                level: 1,
+                ...(input.openIssues?.has(team.id) === true
+                  ? { count: input.openIssues.get(team.id) }
+                  : {}),
+              },
+            ),
+            ...(input.sprints === false
+              ? []
+              : [
+                  link(
+                    `team:${team.id}:sprints`,
+                    copy.sprints,
+                    "sprints",
+                    { kind: "team-sprints", teamId: team.id },
+                    current,
+                    { level: 1 },
+                  ),
+                ]),
+            link(
+              `team:${team.id}:views`,
+              copy.views,
+              "views",
+              { kind: "team-views", teamId: team.id },
+              current,
+              { level: 1 },
+            ),
+          ],
+        })),
       });
       break;
     }
@@ -360,28 +358,26 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
                   current,
                 ),
               )
-            : teams.map(
-                (team): PanelGroup => ({
-                  kind: "group",
-                  id: `team:${team.id}`,
-                  teamId: team.id,
-                  teamKey: team.key,
-                  label: team.name,
-                  // The Calendar is the overview of every team: all of them start open.
-                  open: true,
-                  children: (lanes.find((lane) => lane.teamId === team.id)?.sprints ?? []).map(
-                    (sprint) =>
-                      link(
-                        `team:${team.id}:sprint:${sprint.id}`,
-                        sprint.label,
-                        "sprints",
-                        { kind: "calendar-sprint", sprintId: sprint.id },
-                        current,
-                        { level: 1 },
-                      ),
-                  ),
-                }),
-              ),
+            : teams.map((team): PanelGroup => ({
+                kind: "group",
+                id: `team:${team.id}`,
+                teamId: team.id,
+                teamKey: team.key,
+                label: team.name,
+                // The Calendar is the overview of every team: all of them start open.
+                open: true,
+                children: (lanes.find((lane) => lane.teamId === team.id)?.sprints ?? []).map(
+                  (sprint) =>
+                    link(
+                      `team:${team.id}:sprint:${sprint.id}`,
+                      sprint.label,
+                      "sprints",
+                      { kind: "calendar-sprint", sprintId: sprint.id },
+                      current,
+                      { level: 1 },
+                    ),
+                ),
+              })),
       });
       break;
     }

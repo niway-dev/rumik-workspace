@@ -100,7 +100,7 @@ function normalizeDashValues(argv: string[], merged: OptionSpecs): string[] {
     return longNames.has(equals === -1 ? token.slice(2) : token.slice(2, equals));
   };
   const out: string[] = [];
-  for (let i = 0; i < argv.length; ) {
+  for (let i = 0; i < argv.length;) {
     const token = argv[i]!;
     if (token === "--") {
       out.push(...argv.slice(i));

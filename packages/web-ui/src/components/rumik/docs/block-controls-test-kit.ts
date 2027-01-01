@@ -53,17 +53,17 @@ export const blockTexts = (editor: Editor): string[] =>
  * and everything else keep a zero box at the origin. Returns the restore function.
  */
 export function layoutBlocks(editor: Editor): () => void {
-  const spy = vi
-    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-    .mockImplementation(function (this: HTMLElement) {
-      const parent = this.parentElement;
-      if (parent === editor.view.dom) {
-        const index = Array.from(parent.children).indexOf(this);
-        const top = index * BLOCK_PITCH;
-        return new DOMRect(0, top, 200, BLOCK_HEIGHT);
-      }
-      return new DOMRect(0, 0, 0, 0);
-    });
+  const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const parent = this.parentElement;
+    if (parent === editor.view.dom) {
+      const index = Array.from(parent.children).indexOf(this);
+      const top = index * BLOCK_PITCH;
+      return new DOMRect(0, top, 200, BLOCK_HEIGHT);
+    }
+    return new DOMRect(0, 0, 0, 0);
+  });
   return () => spy.mockRestore();
 }
 

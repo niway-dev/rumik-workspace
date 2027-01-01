@@ -74,13 +74,11 @@ export function buildDocScopeOptions(input: {
 }): DocScopeOption[] {
   return [
     { scopeKey: "ws", label: input.workspaceLabel ?? DOCS_COPY.scope.workspace, kind: "workspace" },
-    ...input.teams.map(
-      (team): DocScopeOption => ({
-        scopeKey: `team:${team.id}`,
-        label: team.name,
-        kind: "team",
-        teamKey: team.key,
-      }),
-    ),
+    ...input.teams.map((team): DocScopeOption => ({
+      scopeKey: `team:${team.id}`,
+      label: team.name,
+      kind: "team",
+      teamKey: team.key,
+    })),
   ];
 }
