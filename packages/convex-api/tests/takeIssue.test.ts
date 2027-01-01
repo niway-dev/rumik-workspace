@@ -149,16 +149,57 @@ describe("issues.takeIssue", () => {
     const before = await x.issueRow(made.issueId);
     const opCount = (await x.ops(made.issueId)).length;
     expect(await x.take(x.alice, made.issueId, { operationId })).toEqual({ taken: true });
-    expect(await x.take(x.bob, made.issueId, { operationId })).toEqual({ taken: true });
+    expect(await x.take(x.bob, made.issueId, { operationId })).toEqual({
+      taken: false,
+      assigneeMemberId: x.s.alice.memberId,
+    });
     const after = await x.issueRow(made.issueId);
     expect(after.rev).toBe(before.rev);
     expect(after.takenAt).toBe(before.takenAt);
     expect((await x.ops(made.issueId)).length).toBe(opCount);
-    // The same id on another issue is a conflict.
     const other = await x.create(x.olivia, x.s.teamA);
     await expect(x.take(x.alice, other.issueId, { operationId })).rejects.toMatchObject(
       code("CONFLICT"),
     );
+  });
+
+  it("does not replay an ordinary update's operationId as a Take", async () => {
+    const x = await setup();
+    const made = await x.create(x.olivia, x.s.teamA);
+    const operationId = newLogicalId();
+    await x.alice.mutation(api.issues.updateIssue, {
+      ...x.w,
+      operationId,
+      issueId: made.issueId,
+      patch: { title: "Renamed" },
+    });
+    const before = await x.issueRow(made.issueId);
+    const opCount = (await x.ops(made.issueId)).length;
+    await expect(x.take(x.alice, made.issueId, { operationId })).rejects.toMatchObject(
+      code("CONFLICT"),
+    );
+    const after = await x.issueRow(made.issueId);
+    expect(after.assigneeMemberId).toBeUndefined();
+    expect(after.rev).toBe(before.rev);
+    expect((await x.ops(made.issueId)).length).toBe(opCount);
+  });
+
+  it("hides updatedBy and takenAt from activity while keeping them in the stored patch", async () => {
+    const x = await setup();
+    const made = await x.create(x.olivia, x.s.teamA);
+    await x.take(x.alice, made.issueId);
+    const [stored] = await x.ops(made.issueId, "update");
+    expect(stored?.patch).toMatchObject({
+      assigneeMemberId: x.s.alice.memberId,
+      takenAt: expect.any(Number),
+      updatedBy: { kind: "member", id: x.s.alice.memberId },
+    });
+    const activity = await x.olivia.query(api.issues.listIssueActivity, {
+      ...x.w,
+      issueId: made.issueId,
+    });
+    const update = activity.find((entry) => entry.kind === "update");
+    expect(update?.patch).toEqual({ assigneeMemberId: x.s.alice.memberId });
   });
 
   it("gives updateIssue's errors for archived, trashed, missing and forbidden issues", async () => {
@@ -258,7 +299,6 @@ describe("issues.takeIssue", () => {
     expect(retaken.takenAt).toBeTypeOf("number");
     expect(retaken.takenAt).not.toBe(taken.takenAt);
 
-    // Bulk reassignment goes through the same path and clears takenAt too.
     await x.olivia.mutation(api.issues.updateIssues, {
       ...x.w,
       operationId: newLogicalId(),
@@ -266,6 +306,18 @@ describe("issues.takeIssue", () => {
       patch: { assigneeMemberId: x.s.bob.memberId },
     });
     expect(await x.issueRow(made.issueId)).not.toHaveProperty("takenAt");
+  });
+
+  it("records no takenAt clear when the issue had no stored takenAt", async () => {
+    const x = await setup();
+    const made = await x.create(x.olivia, x.s.teamA);
+    await x.update(x.bob, made.issueId, { assigneeMemberId: x.s.alice.memberId });
+    expect(await x.issueRow(made.issueId)).not.toHaveProperty("takenAt");
+    const op = (await x.ops(made.issueId, "update")).at(-1)!;
+    expect(op.patch).toEqual({
+      assigneeMemberId: x.s.alice.memberId,
+      updatedBy: { kind: "member", id: x.s.bob.memberId },
+    });
   });
 
   it("a move that keeps the assignee keeps takenAt; a move that drops them clears it", async () => {

@@ -419,6 +419,7 @@ export function TeamIssuesScreen({
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
   const online = !useIsSyncOffline();
+  const isOnline = useCallback(() => online, [online]);
   const draft = useDesktopDraft(workspace?.id ?? null);
   const uploadImage = useImageUpload(workspace?.id ?? null, teamId);
   const imageUploads = useMemo(
@@ -810,6 +811,7 @@ export function TeamIssuesScreen({
     defaultStatusId: teamDefaultStatusId,
     statusRows: statusRows ?? [],
     memberId: "",
+    isOnline,
     newId: newLogicalId,
   });
 

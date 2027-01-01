@@ -615,10 +615,9 @@ export async function applyIssueUpdate(
   if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
   if (Object.keys(set).length === 0) return { rev: issue.rev };
 
-  // Any assignee change outside Take drops the old Take moment; this mutation writes who changed it.
   if ("assigneeMemberId" in set) {
     set.takenAt = undefined;
-    opPatch.takenAt = null;
+    if (issue.takenAt !== undefined) opPatch.takenAt = null;
   }
   const now = Date.now();
   if (options?.take === true) {
@@ -820,12 +819,16 @@ export async function archiveIssue(
 
 export type TakeIssueResult = { taken: true } | { taken: false; assigneeMemberId: string };
 
-/**
- * Takes an unassigned issue for the calling member, online and in one mutation: the assignee is
- * written through `applyIssueUpdate` (same validation, operation and notification rules), the
- * optional sprint is set, and `takenAt` is the server's time when the change arrives. A retry
- * with the same `operationId` returns the first answer; another member's issue writes nothing.
- */
+function isOwnTakeOperation(operation: Doc<"operations">, access: Access): boolean {
+  if (operation.actor.kind !== "member" || operation.actor.id !== access.member.id) return false;
+  const patch = operation.patch as Record<string, unknown> | null;
+  return (
+    patch !== null &&
+    patch.assigneeMemberId === access.member.id &&
+    typeof patch.takenAt === "number"
+  );
+}
+
 export async function takeIssue(
   ctx: WriteCtx,
   access: Access,
@@ -840,7 +843,7 @@ export async function takeIssue(
     rootKind: "issue",
     rootId: input.issueId,
   });
-  if (replay !== null) return { taken: true };
+  if (replay !== null && isOwnTakeOperation(replay, access)) return { taken: true };
   requireLogicalId(input.operationId, "operationId");
   if (issue.deletedAt !== undefined) {
     throw appError("CONFLICT", "The issue is in the Trash", { reason: "deleted" });
@@ -849,6 +852,11 @@ export async function takeIssue(
   if (issue.assigneeMemberId === access.member.id) return { taken: true };
   if (issue.assigneeMemberId !== undefined) {
     return { taken: false, assigneeMemberId: issue.assigneeMemberId };
+  }
+  if (replay !== null) {
+    throw appError("CONFLICT", "operationId was used by another operation", {
+      operationId: input.operationId,
+    });
   }
   const patch: IssuePatch = { assigneeMemberId: access.member.id };
   if (input.sprintId !== undefined) patch.sprintId = input.sprintId;
@@ -995,9 +1003,17 @@ export async function listIssueActivity(
               name: await nameOf(op.onBehalfOf),
             },
           }),
-      patch: moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch,
+      patch: withoutBookkeeping(moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch),
       createdAt: op.createdAt,
     });
   }
   return result;
+}
+
+function withoutBookkeeping(patch: unknown): unknown {
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) return patch;
+  const visible = { ...(patch as Record<string, unknown>) };
+  delete visible.updatedBy;
+  delete visible.takenAt;
+  return visible;
 }

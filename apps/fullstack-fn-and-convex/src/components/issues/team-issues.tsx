@@ -2,7 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation } from "convex/react";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import { compareSortKeys } from "@rumik/domain/sync";
@@ -280,6 +280,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
   const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const moveIssue = useMutation(api.issues.moveIssue);
   const takeIssue = useMutation(api.issues.takeIssue);
+  const online = useCanReachServer();
+  const isOnline = useCallback(() => online, [online]);
   const draft = useOpenDraft(workspaceId);
 
   const loading =
@@ -367,6 +369,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
     statusRows: statusRows ?? [],
     memberId,
     requireMemberId: true,
+    isOnline,
     newId: newLogicalId,
   });
 

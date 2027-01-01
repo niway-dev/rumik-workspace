@@ -48,7 +48,6 @@ export type IssueWriteTarget = {
 
 export type TakeIssueServerResult = { taken: true } | { taken: false; assigneeMemberId: string };
 
-/** What a Take call answers: it took it, someone else has it, offline, or the call failed. */
 export type TakeIssueResult =
   | { kind: "taken" }
   | { kind: "lost"; assigneeMemberId: string }
@@ -62,7 +61,6 @@ export type IssueWriteServer = {
     issueId: string;
     toTeamId: string;
   }): Promise<unknown>;
-  /** Online only, never the outbox: the server decides the race and the Take moment. */
   takeIssue(args: {
     workspaceId: string;
     operationId: string;
@@ -85,7 +83,6 @@ export type CreateIssueWritesInput = {
   statusRows: readonly LocalRow[];
   memberId?: string;
   requireMemberId?: boolean;
-  /** A live mutation waits for the connection, so Take asks first and reports `offline`. */
   isOnline?: () => boolean;
   newId?: () => string;
   now?: () => number;

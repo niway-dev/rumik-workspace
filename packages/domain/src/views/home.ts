@@ -1,12 +1,8 @@
-// The pure rules of the workspace Home: what counts as Today, Unassigned, Updated and Inbox, the
-// order of each list and which running sprint is the primary one. The caller passes the clock,
-// zone, member and team facts through `HomeRuleContext`, so web and desktop agree on every row.
 import { civilDateInZone } from "./days";
 import type { StatusCategory } from "./filters";
 
 export type HomeRuleActor = { kind: string; id: string };
 
-/** What the Home rules need to know about an issue; a stored row satisfies it. */
 export type HomeRuleIssue = {
   id: string;
   teamId: string;
@@ -61,10 +57,8 @@ function isOpenIssue(issue: HomeRuleIssue, ctx: HomeRuleContext): boolean {
   return category !== "completed" && category !== "canceled";
 }
 
-// Urgent (1) first, no priority (0) last.
 const priorityRank = (priority: number): number => (priority === 0 ? 5 : priority);
 
-// Civil dates first, undated last, then priority (none last), then id.
 export function compareTodayOrder(a: HomeRuleIssue, b: HomeRuleIssue): number {
   const dueA = a.dueDate ?? null;
   const dueB = b.dueDate ?? null;
@@ -80,7 +74,6 @@ export function compareTodayOrder(a: HomeRuleIssue, b: HomeRuleIssue): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** Today: open, assigned to me, and in my team's running sprint, due today or earlier, or taken today. */
 export function isTodayIssue(issue: HomeRuleIssue, ctx: HomeRuleContext): boolean {
   if (!isOpenIssue(issue, ctx)) return false;
   if (issue.assigneeMemberId !== ctx.memberId) return false;
@@ -91,7 +84,6 @@ export function isTodayIssue(issue: HomeRuleIssue, ctx: HomeRuleContext): boolea
   );
 }
 
-/** The Today rows in their order: due date (undated last), priority (none last), id. */
 export function selectToday<T extends HomeRuleIssue>(
   issues: readonly T[],
   ctx: HomeRuleContext,
@@ -99,7 +91,6 @@ export function selectToday<T extends HomeRuleIssue>(
   return issues.filter((issue) => isTodayIssue(issue, ctx)).sort(compareTodayOrder);
 }
 
-/** Unassigned: an issue of my teams with no assignee and the `unstarted` category. */
 export function isUnassignedIssue(issue: HomeRuleIssue, ctx: HomeRuleContext): boolean {
   return (
     issue.archivedAt == null &&
@@ -119,10 +110,6 @@ export function compareUnassignedOrder(a: HomeRuleIssue, b: HomeRuleIssue): numb
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/**
- * Updated: a live issue of my teams whose `updatedBy` is not me. An agent acting for me counts as
- * not me, and a row without `updatedBy` is kept. Newest first.
- */
 export function isUpdatedIssue(issue: HomeRuleIssue, ctx: HomeRuleContext): boolean {
   if (issue.archivedAt != null) return false;
   if (!includes(ctx.teamIds, issue.teamId)) return false;
@@ -137,7 +124,6 @@ export function compareUpdatedOrder(a: HomeRuleIssue, b: HomeRuleIssue): number 
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** Keeps the first `limit` rows under `compare` while reading every candidate once. */
 function topRows<T>(rows: readonly T[], compare: (a: T, b: T) => number, limit: number): T[] {
   if (limit <= 0) return [];
   const kept: T[] = [];
@@ -151,7 +137,6 @@ function topRows<T>(rows: readonly T[], compare: (a: T, b: T) => number, limit: 
   return kept;
 }
 
-/** The first `limit` Unassigned rows and the real total, without sorting the whole input. */
 export function selectUnassigned<T extends HomeRuleIssue>(
   issues: readonly T[],
   ctx: HomeRuleContext,
@@ -161,7 +146,6 @@ export function selectUnassigned<T extends HomeRuleIssue>(
   return { items: topRows(matching, compareUnassignedOrder, limit), total: matching.length };
 }
 
-/** The first `limit` Updated rows and the real total, without sorting the whole input. */
 export function selectUpdated<T extends HomeRuleIssue>(
   issues: readonly T[],
   ctx: HomeRuleContext,
@@ -178,7 +162,6 @@ export type InboxOrderable = {
   archivedAt?: number | null;
 };
 
-/** Inbox: unread first, then newest; the id breaks a tie. */
 export function compareInboxOrder(a: InboxOrderable, b: InboxOrderable): number {
   const unreadA = a.readAt == null ? 0 : 1;
   const unreadB = b.readAt == null ? 0 : 1;
@@ -193,10 +176,6 @@ export function orderInbox<T extends InboxOrderable>(items: readonly T[]): T[] {
 
 export type PrimarySprintCandidate = { id: string; teamId: string; endsOn: string };
 
-/**
- * The primary running sprint: the team with the most of my Today issues, then the soonest
- * `endsOn`, then the sprint id. `null` when no sprint is running.
- */
 export function pickPrimarySprint<T extends PrimarySprintCandidate>(
   running: readonly T[],
   todayIssues: readonly { teamId: string }[],

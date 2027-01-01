@@ -279,7 +279,6 @@ async function evaluateIssue(
     patch.canceledAt = canceledAt ?? null;
   }
   await db.patch(issue._id, { ...set, rev, updatedAt: now });
-  // `updatedBy` rides both the row and the operation patch, as every member-visible change does.
   // The delegator is recorded only when that person can read the issue's team: a pull request in
   // any connected repository can name an issue of a team its author does not belong to.
   const onBehalfOf =

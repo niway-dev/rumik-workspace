@@ -542,7 +542,6 @@ describe("useHome Today, Assigned, Created, Unassigned and Updated", () => {
       issues: [
         ...unassigned,
         ...updated,
-        // Excluded from Unassigned: started, assigned, archived or backlog.
         {
           id: "started",
           number: 300,
@@ -557,7 +556,6 @@ describe("useHome Today, Assigned, Created, Unassigned and Updated", () => {
           updatedBy: { kind: "member", id: "M" },
         },
         { id: "archived", number: 302, assigneeMemberId: undefined, archivedAt: 5 },
-        // Excluded from Updated: changed by me; kept without an actor; agent actor kept.
         {
           id: "by-me",
           number: 303,
@@ -581,13 +579,11 @@ describe("useHome Today, Assigned, Created, Unassigned and Updated", () => {
     await until(() => expect(result.current.state).toBe("ready"));
     const home = ready(result);
     expect(home.unassigned).toHaveLength(12);
-    // 15 unassigned + the two updated rows without a member actor; the excluded ones and team T2 do not count.
     expect(home.unassignedCount).toBe(15);
     expect(home.unassigned[0]?.id).toBe("u14");
     expect(home.unassigned[0]?.createdAt).toBe(1014);
     expect(home.unassigned.map((issue) => issue.id)).not.toContain("other-team");
     expect(home.updated).toHaveLength(12);
-    // 15 by Nora + no-actor + by-agent.
     expect(home.updatedCount).toBe(17);
     expect(home.updated[0]).toMatchObject({ id: "no-actor", updatedByName: null });
     expect(home.updated.find((issue) => issue.id === "by-agent")).toMatchObject({

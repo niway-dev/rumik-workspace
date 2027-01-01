@@ -91,6 +91,7 @@ describe("issues.activity", () => {
       actor: { kind: "member", name: "Olivia" },
       patch: { title: "Third title" },
     });
+    expect(json.activity[0].patch).toEqual({ title: "Third title" });
     // The same entries a member's own query returns.
     const member = await x.olivia.query(api.issues.listIssueActivity, {
       ...x.w,

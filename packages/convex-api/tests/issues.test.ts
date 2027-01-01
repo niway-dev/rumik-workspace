@@ -583,10 +583,7 @@ describe("issues", () => {
     });
     expect(activity.map((a) => a.kind)).toEqual(["update", "update", "create"]);
     expect(activity[0]!.actor).toEqual({ kind: "member", id: s.bob.memberId, name: "Bob" });
-    expect(activity[0]!.patch).toEqual({
-      title: "first!",
-      updatedBy: { kind: "member", id: s.bob.memberId },
-    });
+    expect(activity[0]!.patch).toEqual({ title: "first!" });
     await olivia.mutation(api.members.removeMember, { ...w, memberId: s.bob.memberId });
     const later = await olivia.query(api.issues.listIssueActivity, {
       ...w,

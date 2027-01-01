@@ -120,16 +120,13 @@ describe("Home Today rule", () => {
 
   it("reads taken today in the member's time zone, not UTC", () => {
     const zone = "America/Los_Angeles";
-    // 06:30 UTC on Dec 17 is 22:30 on Dec 16 in Los Angeles.
     const today = ctx({ zone, today: "2026-12-16", runningSprintIds: new Set() });
     expect(isTodayIssue(issue("late", { takenAt: Date.UTC(2026, 11, 17, 6, 30) }), today)).toBe(
       true,
     );
-    // 09:00 UTC on Dec 17 is 01:00 on Dec 17 in Los Angeles: it is the next day there.
     expect(
       isTodayIssue(issue("after-midnight", { takenAt: Date.UTC(2026, 11, 17, 9, 0) }), today),
     ).toBe(false);
-    // 02:00 UTC on Dec 16 is still Dec 15 in Los Angeles, so it is not today in the member's zone.
     expect(
       isTodayIssue(issue("before-midnight", { takenAt: Date.UTC(2026, 11, 16, 2, 0) }), today),
     ).toBe(false);
@@ -293,7 +290,6 @@ describe("pickPrimarySprint", () => {
         { teamId: "t3" },
       ])?.id,
     ).toBe("sp-b");
-    // Both t2 and t3 have 0 Today issues: soonest end, then id.
     expect(pickPrimarySprint([...running].reverse(), [])?.id).toBe("sp-b");
   });
 

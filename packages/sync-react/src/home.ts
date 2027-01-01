@@ -168,7 +168,6 @@ const HOME_TABLES = [
 /** How many private drafts the Home block lists. */
 export const HOME_DRAFTS = 5;
 
-/** Keeps the first `limit` rows under `compare` while reading every candidate once. */
 function keepTop<T>(kept: T[], row: T, compare: (a: T, b: T) => number, limit: number): void {
   if (kept.length === limit && compare(row, kept[limit - 1]!) >= 0) return;
   let at = kept.length;
@@ -244,7 +243,6 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
   const projects: Record<string, string> = {};
   for (const row of wsProjects) projects[row.id] = str(row.data.name);
 
-  // Every team's tables at once, in the same order as `liveTeams` for stable lists.
   const perTeam = await Promise.all(
     liveTeams.map(async (team) => {
       const scopeKey = `team:${team.id}`;
