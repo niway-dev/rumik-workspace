@@ -2,7 +2,7 @@
 export const GUIDE = `rumik - CLI for Rumik. Add --json for deterministic JSON (warnings on stderr).
 Exit codes: 0 ok, 1 error, 2 bad input, 3 auth/permission, 4 conflict.
 
-SETUP    rumik auth login --key rmk_...   (Cloud; --url <site> for other servers; or both RUMIK_URL and RUMIK_API_KEY; --profile wins)
+SETUP    rumik auth login --key rmk_...   (Cloud; --url <site> for other servers; or RUMIK_URL and RUMIK_API_KEY; RUMIK_URL=cloud means Cloud)
 CHECK    rumik doctor | rumik whoami | rumik context --json     (teams, statuses, labels, projects; errors list valid names)
 REPO     rumik link --team CORE [--project P] [--queue S]   writes rumik.json; with it, omit --team
 WORKSPACE --workspace <slug> names another workspace; linked, pass neither it nor --profile; unlinked with several, ask or use it

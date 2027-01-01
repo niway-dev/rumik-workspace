@@ -33,7 +33,7 @@ then `rumik skill install --force`.
 3. Never try workspaces one after another until a command works.
 4. Report the workspace printed by each write.
 
-On `destination_required`, repeat with `--workspace <slug>` from the error's candidates, or ask.
+On `destination_required`, name a candidate with `--workspace` only if the person named it, else ask.
 On `team_elsewhere`, name a candidate with `--workspace` only if the person named it, else ask.
 On `link_workspace`, use the repository's own key; leave the link with `--workspace` only if the person named that workspace, never `--profile`.
 
