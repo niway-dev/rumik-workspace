@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -125,6 +127,25 @@ describe("check", () => {
     expect(check(inputs)).toEqual([
       '.github/workflows/release.yml: set up Bun with "bun-version-file: package.json", not a fixed bun-version',
     ]);
+  });
+});
+
+describe("readInputs", () => {
+  test("skips a package that a negated workspace pattern excludes", () => {
+    const root = mkdtempSync(join(tmpdir(), "singletons-"));
+    try {
+      const write = (path: string, value: unknown) =>
+        writeFileSync(join(root, path), JSON.stringify(value));
+      write("package.json", { workspaces: { packages: ["packages/*", "!packages/frozen"] } });
+      write("bun.lock", { workspaces: {}, packages: {} });
+      for (const name of ["live", "frozen"]) {
+        mkdirSync(join(root, "packages", name), { recursive: true });
+        write(`packages/${name}/package.json`, { name });
+      }
+      expect(readInputs(root).workspaces.map((w) => w.dir)).toEqual([".", "packages/live"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

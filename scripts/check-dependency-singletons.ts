@@ -218,11 +218,16 @@ export function readInputs(rootDir: string): Inputs {
   const read = (path: string) => readFileSync(join(rootDir, path), "utf8");
   const root = JSON.parse(read("package.json")) as PackageJson;
   const workspaces: Workspace[] = [{ dir: ".", pkg: root }];
-  for (const pattern of root.workspaces?.packages ?? []) {
+  const patterns = root.workspaces?.packages ?? [];
+  // A "!packages/x" pattern takes that folder out of the workspace, so Bun never installs it.
+  const excluded = new Set(patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1)));
+  for (const pattern of patterns) {
+    if (pattern.startsWith("!")) continue;
     const base = pattern.replace(/\/\*$/, "");
     if (!existsSync(join(rootDir, base))) continue;
     for (const entry of readdirSync(join(rootDir, base), { withFileTypes: true })) {
       const dir = `${base}/${entry.name}`;
+      if (excluded.has(dir)) continue;
       if (!entry.isDirectory() || !existsSync(join(rootDir, dir, "package.json"))) continue;
       workspaces.push({ dir, pkg: JSON.parse(read(`${dir}/package.json`)) as PackageJson });
     }
