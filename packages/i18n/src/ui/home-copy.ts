@@ -4,6 +4,7 @@ import type { HomeScreenCopy, InboxKind } from "@rumik/web-ui";
 
 type HomeWords = HomeScreenCopy & {
   unknownActor: string;
+  loading: (title: string) => string;
   notificationKinds: Record<InboxKind, string>;
 };
 
@@ -21,6 +22,7 @@ export function useHomeCopy(): HomeWords {
         agent_lease: tInbox("kinds.agent_lease"),
       },
       unknownActor: tInbox("unknownActor"),
+      loading: (title) => t("loading", { title }),
       draftKey: t("draftKey"),
       untitledDoc: t("untitledDoc"),
       untitledNote: t("untitledNote"),

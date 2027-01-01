@@ -154,7 +154,7 @@ describe("the desktop Home", () => {
     expect(within(peek).getByDisplayValue("Fix login redirect")).toBeInTheDocument();
     expect(activeLocation(shell)).toEqual({ kind: "home", filter: "assigned" });
 
-    await user.click(await await railButton("home"));
+    await user.click(await railButton("home"));
     await waitFor(() =>
       expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
     );

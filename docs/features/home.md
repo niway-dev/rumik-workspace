@@ -34,7 +34,7 @@ Everything is read from the local replica (`useHome`); there is no Home query or
 - **Updated in your teams:** issues of my teams last changed by someone else or by an agent, newest first.
 - **Sprint strip:** one running sprint, the one with the most of my Today issues, then the earliest end date.
 
-**Take** calls `issues:takeIssue` online. The row moves to Today at once with a 5 second Undo, and **taken** counts from the server's time. If someone else got there first, the row goes back and says who has it. Undo writes nothing when the issue is no longer mine.
+**Take** calls `issues:takeIssue` online. The row moves to Today at once with a 5 second Undo, and **taken** counts from the server's time. If someone else got there first, the row goes back and says who has it. Undo writes nothing when the issue is no longer mine. An Undo pressed while the call is still in flight is sent once the server answers.
 
 A row opens the peek over Home; New issue opens the form over Home. With several teams the New menu picks the team first. Clicking Home in the rail while on Home returns to Today and closes the peek. An Inbox item is marked read and opened; one from a team that is not loaded opens the Inbox screen.
 
@@ -68,6 +68,7 @@ On the web the Workspace overview page, linked from the panel elsewhere, is reac
 
 ## Gotchas
 
+- **A hidden Getting started list has no way back.** Hiding it removes the header button, and nothing on either app shows it again.
 - **The screen skeletons until `useHome()` leaves `syncing`** (`ws`, `user:` and every `team:` scope have a cursor), never on "zero rows".
 - **Unassigned and Updated keep 12 rows**; their counts are the real totals.
 - **Out of scope:** pinning docs, doc comments or mentions in Inbox, and an Account menu redesign.

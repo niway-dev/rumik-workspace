@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { HomeScreen } from "@/components/home/home-screen";
-import { useHomeShell } from "@/components/home/home-shell-context";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/")({
@@ -15,11 +14,10 @@ function WorkspaceHome() {
   const { slug } = Route.useParams();
   const { filter } = Route.useSearch();
   const workspace = useWorkspaceBySlug(slug);
-  const { resetToken } = useHomeShell();
   if (workspace.status !== "ready") return null;
   return (
     <HomeScreen
-      key={`${filter ?? "today"}:${resetToken}`}
+      key={workspace.workspaceId}
       slug={slug}
       workspaceId={workspace.workspaceId}
       isAdmin={workspace.role === "owner" || workspace.role === "admin"}

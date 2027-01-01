@@ -80,7 +80,13 @@ type TakeEntry = {
   previousSprintId: string | null;
   holderName?: string;
   attempt: number;
+  /** Where the row sat in Unassigned, so a lost Take is put back there. */
+  index: number;
+  undoing?: boolean;
+  /** The replica has shown an assignee (or the issue gone): from then on it is the truth. */
+  synced?: boolean;
 };
+type TakeCall = { done: boolean; undo: boolean };
 
 /** "Wed 6": a civil date as a weekday and day, never shifted by a local time zone. */
 function civilDayLabel(civil: string): string {
@@ -157,9 +163,46 @@ export function HomeScreen({
   const [peek, setPeek] = useState<PeekRequest | null>(null);
   const [newIssue, setNewIssue] = useState<{ teamId: string } | null>(null);
   const [takes, setTakes] = useState<Record<string, TakeEntry>>({});
-  const takesRef = useRef(takes);
-  takesRef.current = takes;
   const attemptRef = useRef(0);
+  const callsRef = useRef(new Map<number, TakeCall>());
+  const issueRows = useReplicaRows("issues");
+
+  // Whether the replica has moved past the state the Take started from.
+  const replicaMoved = (issueId: string): boolean => {
+    if (issueRows === undefined) return false;
+    const row = issueRows.find((entry) => entry.id === issueId);
+    if (row === undefined) return true;
+    const { assigneeMemberId, archivedAt, deletedAt } = row.data;
+    if (archivedAt !== undefined || deletedAt !== undefined) return true;
+    return typeof assigneeMemberId === "string" && assigneeMemberId !== "";
+  };
+  const superseded = (entry: TakeEntry): boolean =>
+    entry.synced === true || replicaMoved(entry.issue.id);
+
+  useEffect(() => {
+    if (issueRows === undefined) return;
+    setTakes((prev) => {
+      let next = prev;
+      for (const [id, entry] of Object.entries(prev)) {
+        const moved = replicaMoved(id);
+        if (moved && entry.synced !== true) {
+          next = { ...next, [id]: { ...entry, synced: true } };
+        } else if (!moved && entry.synced === true && entry.phase === "lost") {
+          const { [id]: _released, ...rest } = next;
+          next = rest;
+        }
+      }
+      return next;
+    });
+  }, [issueRows, takes]);
+
+  const seenReset = useRef(shell.resetToken);
+  useEffect(() => {
+    if (shell.resetToken === seenReset.current) return;
+    seenReset.current = shell.resetToken;
+    setPeek(null);
+    setNewIssue(null);
+  }, [shell.resetToken]);
 
   const warmTeamIds = useMemo(
     () =>
@@ -183,7 +226,7 @@ export function HomeScreen({
     }
     if (target.kind === "choose") shell.openNewMenu();
   };
-  useCommandHandler("new-issue", requestNewIssue);
+  useCommandHandler("new-issue", requestNewIssue, true, { runPending: false });
 
   // A team chosen in the New menu while Home is on screen opens the form over Home.
   const seenRequest = useRef(shell.newIssueRequest?.seq ?? 0);
@@ -244,69 +287,97 @@ export function HomeScreen({
 
   // The optimistic take: Today at once, Unassigned pending while the call is in flight, and the
   // lost state with who holds the issue when someone was faster.
-  const takeIssue = (item: HomeScreenIssue) => {
-    if (!online || ready === null) return;
-    const base = ready.unassigned.find((issue) => issue.id === item.id);
-    if (base === undefined) return;
-    const attempt = attemptRef.current + 1;
-    attemptRef.current = attempt;
-    const runningSprintId =
-      ready.sprintCards.find((card) => card.teamId === base.teamId)?.id ?? null;
-    setTakes((prev) => ({
-      ...prev,
-      [base.id]: { phase: "pending", issue: base, previousSprintId: base.sprintId, attempt },
-    }));
-    const toastId = toastWithUndo({
-      message: `Took ${base.key ?? base.title}`,
-      duration: TAKE_UNDO_MS,
-      onUndo: () => void undoTake(base.id, attempt),
-    });
-    const settle = (next: Partial<TakeEntry> | null) =>
-      setTakes((prev) => {
-        const current = prev[base.id];
-        if (current === undefined || current.attempt !== attempt) return prev;
-        if (next !== null) return { ...prev, [base.id]: { ...current, ...next } };
-        const { [base.id]: _removed, ...rest } = prev;
-        return rest;
-      });
-    void (async () => {
-      const result = await writes.takeIssue({ id: base.id, teamId: base.teamId }, runningSprintId);
-      if (result.kind === "taken") {
-        settle({ phase: "taken" });
-        return;
-      }
-      toast.dismiss(toastId);
-      if (result.kind === "lost") {
-        settle({ phase: "lost", holderName: memberNameOf(result.assigneeMemberId) });
-        return;
-      }
-      settle(null);
-      toastFailed(result.kind === "offline" ? needsConnection : errorMessage(result.error));
-    })();
-  };
-
-  const undoTake = async (issueId: string, attempt: number) => {
-    const entry = takesRef.current[issueId];
-    if (entry === undefined || entry.attempt !== attempt) return;
-    const row = await store.getRow("issues", issueId);
-    if (row === null || row.data.archivedAt !== undefined || row.data.deletedAt !== undefined)
-      return;
-    const assignee = row.data.assigneeMemberId;
-    // Undo sends nothing if someone else has it by now.
-    if (typeof assignee === "string" && assignee !== "" && assignee !== memberId) return;
+  const dropTake = (issueId: string, attempt: number) =>
     setTakes((prev) => {
       if (prev[issueId]?.attempt !== attempt) return prev;
       const { [issueId]: _removed, ...rest } = prev;
       return rest;
     });
+  const patchTake = (issueId: string, attempt: number, patch: Partial<TakeEntry>) =>
+    setTakes((prev) => {
+      const current = prev[issueId];
+      if (current === undefined || current.attempt !== attempt) return prev;
+      return { ...prev, [issueId]: { ...current, ...patch } };
+    });
+
+  const releaseTake = async (entry: TakeEntry) => {
+    const issueId = entry.issue.id;
+    const row = await store.getRow("issues", issueId);
+    const assignee = row?.data.assigneeMemberId;
+    // Undo sends nothing if the issue is gone or someone else has it by now.
+    if (
+      row === null ||
+      row.data.archivedAt !== undefined ||
+      row.data.deletedAt !== undefined ||
+      (typeof assignee === "string" && assignee !== "" && assignee !== memberId)
+    ) {
+      dropTake(issueId, entry.attempt);
+      return;
+    }
+    dropTake(issueId, entry.attempt);
     const result = await writes.update(
       { id: issueId, teamId: entry.issue.teamId },
       { assigneeMemberId: null, sprintId: entry.previousSprintId },
     );
     if (!result.ok) {
-      setTakes((prev) => ({ ...prev, [issueId]: entry }));
+      setTakes((prev) => ({ ...prev, [issueId]: { ...entry, phase: "taken", undoing: false } }));
       toastFailed(result.reason === "failed" ? errorMessage(result.error) : needsConnection);
     }
+  };
+
+  const takeIssue = (item: HomeScreenIssue) => {
+    if (!online || ready === null) return;
+    const index = ready.unassigned.findIndex((issue) => issue.id === item.id);
+    const base = ready.unassigned[index];
+    if (base === undefined) return;
+    const attempt = attemptRef.current + 1;
+    attemptRef.current = attempt;
+    const call: TakeCall = { done: false, undo: false };
+    callsRef.current.set(attempt, call);
+    const entry: TakeEntry = {
+      phase: "pending",
+      issue: base,
+      previousSprintId: base.sprintId,
+      attempt,
+      index,
+    };
+    const runningSprintId =
+      ready.sprintCards.find((card) => card.teamId === base.teamId)?.id ?? null;
+    setTakes((prev) => ({ ...prev, [base.id]: entry }));
+    // The call and its Undo outlive this render, and this screen: they read refs, not state.
+    const undo = () => {
+      if (call.done) {
+        void releaseTake(entry);
+        return;
+      }
+      call.undo = true;
+      patchTake(base.id, attempt, { undoing: true });
+    };
+    const toastId = toastWithUndo({
+      message: `Took ${base.key ?? base.title}`,
+      duration: TAKE_UNDO_MS,
+      onUndo: undo,
+    });
+    void (async () => {
+      const result = await writes.takeIssue({ id: base.id, teamId: base.teamId }, runningSprintId);
+      if (result.kind === "taken") {
+        call.done = true;
+        if (call.undo) await releaseTake(entry);
+        else patchTake(base.id, attempt, { phase: "taken" });
+        return;
+      }
+      toast.dismiss(toastId);
+      if (result.kind === "lost") {
+        patchTake(base.id, attempt, {
+          phase: "lost",
+          undoing: false,
+          holderName: memberNameOf(result.assigneeMemberId),
+        });
+        return;
+      }
+      dropTake(base.id, attempt);
+      toastFailed(result.kind === "offline" ? needsConnection : errorMessage(result.error));
+    })();
   };
 
   const inboxItems: HomeScreenInboxItem[] = useMemo(
@@ -494,46 +565,67 @@ export function HomeScreen({
   };
 
   // Lists with the optimistic Take entries applied.
-  const ownFresh = (issue: HomeIssue): boolean =>
-    takes[issue.id]?.phase === "pending" ||
-    takes[issue.id]?.phase === "taken" ||
-    peek?.issueId === issue.id;
-  const optimistic = Object.values(takes).filter(
-    (entry) => entry.phase === "pending" || entry.phase === "taken",
+  const ownTakes = Object.values(takes).filter(
+    (entry) => entry.phase !== "lost" && entry.undoing !== true,
   );
-  const withTaken = (list: HomeIssue[]) => {
-    const rows = list.map((issue) => screenIssue(issue, { fresh: ownFresh(issue) || undefined }));
-    for (const entry of optimistic) {
-      if (!list.some((issue) => issue.id === entry.issue.id)) {
-        rows.unshift(screenIssue(entry.issue, { fresh: true }));
-      }
+  const ownFresh = (issue: HomeIssue): boolean =>
+    ownTakes.some((entry) => entry.issue.id === issue.id) || peek?.issueId === issue.id;
+  const listed = (issue: HomeIssue) => screenIssue(issue, { fresh: ownFresh(issue) || undefined });
+  const today: HomeScreenIssue[] = (ready?.todayIssues ?? []).map(listed);
+  const assigned: HomeScreenIssue[] = (ready?.assignedIssues ?? []).map(listed);
+  for (const entry of ownTakes) {
+    const mine = ready?.assignedIssues.find((issue) => issue.id === entry.issue.id);
+    // Ahead of the replica the snapshot stands in; after it, only what the replica says is mine.
+    const shown = mine ?? (superseded(entry) ? undefined : entry.issue);
+    if (shown === undefined) continue;
+    if (!today.some((issue) => issue.id === shown.id)) {
+      today.unshift(screenIssue(shown, { fresh: true }));
     }
-    return rows;
-  };
+    if (!assigned.some((issue) => issue.id === shown.id)) {
+      assigned.unshift(screenIssue(shown, { fresh: true }));
+    }
+  }
   const peeked = (issue: HomeIssue) =>
     screenIssue(issue, { fresh: peek?.issueId === issue.id || undefined });
   const unassignedItems: HomeScreenIssue[] = [];
+  let takenFromBase = 0;
   for (const issue of ready?.unassigned ?? []) {
     const entry = takes[issue.id];
-    if (entry?.phase === "taken") continue;
+    const live = entry !== undefined && !superseded(entry) ? entry : undefined;
+    if (live?.phase === "taken" && live.undoing !== true) {
+      takenFromBase += 1;
+      continue;
+    }
     const take =
-      entry?.phase === "pending"
-        ? ({ state: "pending" } as const)
-        : entry?.phase === "lost"
-          ? ({
-              state: "lost",
-              holderName: entry.holderName ?? DEFAULT_INBOX_COPY.unknownActor,
-            } as const)
+      entry?.phase === "lost"
+        ? ({
+            state: "lost",
+            holderName: entry.holderName ?? DEFAULT_INBOX_COPY.unknownActor,
+          } as const)
+        : live !== undefined
+          ? ({ state: "pending" } as const)
           : online
             ? ({ state: "ready" } as const)
             : ({ state: "offline", reason: needsConnection } as const);
     unassignedItems.push({ ...peeked(issue), take });
   }
-  const takenFromBase = Object.values(takes).filter(
-    (entry) =>
-      entry.phase === "taken" &&
-      (ready?.unassigned ?? []).some((issue) => issue.id === entry.issue.id),
-  ).length;
+  // The winner's assignment takes a lost row out of the replica's list; it stays to say who.
+  let lostKept = 0;
+  for (const entry of Object.values(takes)) {
+    if (entry.phase !== "lost") continue;
+    if (unassignedItems.some((issue) => issue.id === entry.issue.id)) continue;
+    lostKept += 1;
+    unassignedItems.splice(
+      entry.index,
+      0,
+      screenIssue(entry.issue, {
+        take: {
+          state: "lost",
+          holderName: entry.holderName ?? DEFAULT_INBOX_COPY.unknownActor,
+        },
+      }),
+    );
+  }
 
   const emptyIssues =
     ready !== null &&
@@ -551,7 +643,9 @@ export function HomeScreen({
           ...item,
           icon: <span aria-hidden>{icon}</span>,
           ...(item.id === "issue" && createKeys !== null ? { keyHint: createKeys.join("") } : {}),
-        }))
+        })).filter(
+          (item) => (item.id !== "issue" && item.id !== "sprint") || shell.teams.length > 0,
+        )
       : undefined;
   const onStartHere = (item: HomeScreenStartItem) => {
     if (item.id === "issue") requestNewIssue();
@@ -624,14 +718,17 @@ export function HomeScreen({
         startHere={startHere}
         onStartHere={onStartHere}
         lists={{
-          today: withTaken(ready?.todayIssues ?? []),
-          assigned: withTaken(ready?.assignedIssues ?? []),
+          today,
+          assigned,
           created: (ready?.createdIssues ?? []).map(peeked),
         }}
         initialTab={(filter ?? "today") as HomeScreenTab}
+        resetKey={`${filter ?? "today"}:${shell.resetToken}`}
+        loading={ready === null}
+        loadingLabel="Loading your issues"
         unassigned={{
           items: unassignedItems,
-          total: Math.max(0, (ready?.unassignedCount ?? 0) - takenFromBase),
+          total: Math.max(0, (ready?.unassignedCount ?? 0) - takenFromBase) + lostKept,
         }}
         updated={{ items: (ready?.updated ?? []).map(peeked), total: ready?.updatedCount ?? 0 }}
         sprint={sprint}

@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import type { ReactNode } from "react";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -108,6 +108,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
 });
 afterEach(() => {
+  toast.dismiss();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -139,8 +140,8 @@ describe("Home", () => {
     const store = new MemoryLocalStore();
     await seed(store, { ready: ["ws"] });
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    await screen.findAllByRole("heading");
-    expect(screen.queryByRole("group", { name: "Start here" })).toBeNull();
+    expect(await screen.findByRole("status", { name: "Loading your issues" })).toBeInTheDocument();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
   });
 
   it("greets the member and opens Today by default", async () => {
@@ -250,6 +251,22 @@ describe("Take on the web Home", () => {
       ),
     );
     expect(await take()).toBeVisible();
+  });
+
+  it("sends the Undo of a Take still in flight once the server answers", async () => {
+    let answer: (value: unknown) => void = () => {};
+    convexClient.mutation.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const view = await home(rows);
+    fireEvent.click(await take());
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(writes(view).some((write) => write.fn === "issues:updateIssue")).toBe(false);
+    await waitFor(() => expect(convexClient.mutation).toHaveBeenCalled());
+    answer({ taken: true });
+    await waitFor(() =>
+      expect(writes(view)).toContainEqual(expect.objectContaining({ fn: "issues:updateIssue" })),
+    );
   });
 
   it("shows who has the issue when the Take is lost", async () => {

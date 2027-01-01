@@ -327,6 +327,7 @@
     "trash": "Papelera"
   },
   "home": {
+    "loading": "{title} (cargando)",
     "docs": "Docs",
     "inbox": "Bandeja de entrada",
     "unknownActor": "Alguien",

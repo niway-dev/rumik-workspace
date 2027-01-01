@@ -327,6 +327,7 @@
     "trash": "Trash"
   },
   "home": {
+    "loading": "{title} (loading)",
     "docs": "Docs",
     "inbox": "Inbox",
     "unknownActor": "Someone",
