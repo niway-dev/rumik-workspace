@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DayView, toDayViewGroups, type DayViewGroup } from "./day-view";
 import { IssueDateFields } from "./issue-date-fields";
 import { SyncFooter, formatLastSynced } from "./sync-footer";
@@ -101,6 +101,15 @@ describe("DayView", () => {
 });
 
 describe("IssueDateFields", () => {
+  // An empty date opens the calendar on the current month, and these tests pick December 2026 days.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 16, 12, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const setup = (start: string | null, due: string | null, disabled = false) => {
     const onChange = vi.fn();
     render(
