@@ -17,6 +17,16 @@ export function authError(message: string, extra: ErrorExtra = {}): RumikApiErro
   return new RumikApiError({ code: "UNAUTHENTICATED", message, status: 0, ...extra });
 }
 
+/** A docs checkout that may not be sent to another workspace: exit code 3, before any write. */
+export function checkoutWorkspaceError(message: string): RumikApiError {
+  return new RumikApiError({
+    code: "FORBIDDEN",
+    status: 0,
+    reason: "checkout_workspace",
+    message,
+  });
+}
+
 /** Turns anything thrown into the `RumikApiError` the exit code table is written for. */
 export function normalizeError(error: unknown): RumikApiError {
   if (error instanceof RumikApiError) return error;
@@ -43,6 +53,8 @@ export function hintFor(error: RumikApiError): string | undefined {
       return "This repository belongs to another workspace. Use its own key, and leave the link only if the person named that other workspace.";
     case "key_workspace":
       return "Use the key of that workspace, or name the workspace this key belongs to. Never send a key to another server.";
+    case "checkout_workspace":
+      return "Use the key of the workspace this checkout belongs to, or run `rumik docs checkout` into a new folder; never push a docs checkout to another workspace.";
     case "no_profile_for_link":
       return "A person must mint a key for that workspace in Settings > Agents, then run `rumik auth login --url <url> --key <key>`.";
   }

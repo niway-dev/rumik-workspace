@@ -80,6 +80,7 @@ async function resolveFor(
   command: Command,
   rt: Runtime,
   opts: Opts,
+  positionals: readonly string[] = [],
 ): Promise<DestinationResolution | undefined> {
   if (opts.has("workspace") && (opts.str("workspace") ?? "").trim() === "") {
     throw usageError("--workspace must not be empty.", { field: "workspace" });
@@ -89,9 +90,11 @@ async function resolveFor(
   }
   const mode = command.destination ?? "required";
   if (mode === "local") return undefined;
+  const checkoutDir = command.checkoutFolder === true ? positionals[0] : undefined;
   const resolution = await resolveDestination(rt, opts, {
     mode,
     ...(command.destinationOffline === true ? { offline: true } : {}),
+    ...(checkoutDir === undefined ? {} : { checkoutDir }),
   });
   if (mode === "required") {
     const failure = resolution.error ?? resolution.mismatch;
@@ -265,7 +268,7 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
       `Unexpected argument "${parsed.positionals[names.length]}". Usage: rumik ${command.usage}.`,
     );
   }
-  const resolution = await resolveFor(command, rt, parsed.opts);
+  const resolution = await resolveFor(command, rt, parsed.opts, parsed.positionals);
   const ctx = makeCtx(rt, parsed.opts, parsed.positionals, resolution);
   let code: number | void;
   try {

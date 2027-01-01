@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   RumikApiError,
   RumikClient,
@@ -9,6 +9,7 @@ import {
   type WorkspaceCandidate,
 } from "@rumik/agent-sdk";
 import { fileContextStore } from "./cache";
+import { readManifest } from "./checkout/manifest";
 import {
   cacheDir,
   nonEmpty,
@@ -19,7 +20,7 @@ import {
   type Credentials,
   type Profile,
 } from "./config";
-import { authError, normalizeError } from "./errors";
+import { authError, checkoutWorkspaceError, normalizeError } from "./errors";
 import { findLink, type FoundLink } from "./link";
 import { writePrivateFile } from "./private";
 import type { Runtime } from "./runtime";
@@ -27,7 +28,8 @@ import type { Runtime } from "./runtime";
 export type WorkspaceRef = { id: string; slug: string };
 export type DestinationSource =
   | { source: "flag"; input: string }
-  | { source: "link"; path: string; id: string; slug: string };
+  | { source: "link"; path: string; id: string; slug: string }
+  | { source: "checkout"; path: string; id: string };
 
 /** What the resolver decided before a command runs; the report mode also carries a mismatch. */
 export type DestinationResolution = {
@@ -41,6 +43,8 @@ export type ResolveOptions = {
   mode: "required" | "report";
   /** `auth status`: decide from the config alone and send no request. */
   offline?: boolean;
+  /** The docs checkout folder of this run, when the command named one; its manifest may name a workspace. */
+  checkoutDir?: string;
 };
 
 const NO_CREDENTIALS =
@@ -131,6 +135,11 @@ function mismatchWorkspaceError(dest: DestinationSource, workspace: WorkspaceRef
       message: `${dest.path} links this repository to workspace "${dest.slug}", but the key belongs to workspace "${workspace.slug}".`,
     });
   }
+  if (dest.source === "checkout") {
+    return checkoutWorkspaceError(
+      `The checkout "${dest.path}" belongs to workspace "${dest.id}", but the key belongs to workspace "${workspace.slug}".`,
+    );
+  }
   return new RumikApiError({
     code: "FORBIDDEN",
     status: 0,
@@ -140,13 +149,19 @@ function mismatchWorkspaceError(dest: DestinationSource, workspace: WorkspaceRef
 }
 
 function matchesDest(dest: DestinationSource, workspace: WorkspaceRef): boolean {
-  if (dest.source === "link") return workspace.id === dest.id;
+  if (dest.source === "link" || dest.source === "checkout") return workspace.id === dest.id;
   return workspace.id === dest.input || workspace.slug === dest.input;
 }
 
 function destinationWorkspace(dest: DestinationSource, workspace: WorkspaceRef): WorkspaceRef {
   if (dest.source === "link") return { id: dest.id, slug: workspace.slug };
   return { id: workspace.id, slug: workspace.slug };
+}
+
+function destinationName(dest: DestinationSource): string {
+  if (dest.source === "link") return `workspace "${dest.slug}"`;
+  if (dest.source === "checkout") return `workspace "${dest.id}"`;
+  return `"${dest.input}"`;
 }
 
 function resultError(error: RumikApiError): DestinationResolution {
@@ -403,6 +418,22 @@ function noProfileError(
   );
 }
 
+function noProfileForCheckoutError(
+  dest: Extract<DestinationSource, { source: "checkout" }>,
+  unanswered: readonly { name: string }[],
+  entries: readonly Entry[],
+): RumikApiError {
+  return withCandidates(
+    new RumikApiError({
+      code: "FORBIDDEN",
+      status: 0,
+      reason: "no_profile_for_link",
+      message: `The checkout "${dest.path}" belongs to workspace "${dest.id}", and no stored profile belongs to that workspace. Run \`rumik auth login --url <url> --key <key>\` with a key of workspace "${dest.id}"; a person must mint the key in Settings > Agents.${unansweredNote(unanswered)}`,
+    }),
+    candidatesOf(entries),
+  );
+}
+
 function unknownWorkspaceError(
   dest: Extract<DestinationSource, { source: "flag" }>,
   unanswered: readonly { name: string }[],
@@ -457,7 +488,9 @@ async function resolveStoredForDestination(
     const error =
       dest.source === "link"
         ? noProfileError(dest, unanswered, entries)
-        : unknownWorkspaceError(dest, unanswered, entries);
+        : dest.source === "checkout"
+          ? noProfileForCheckoutError(dest, unanswered, entries)
+          : unknownWorkspaceError(dest, unanswered, entries);
     return failureOrFallback(config, error, mode);
   }
 
@@ -468,7 +501,7 @@ async function resolveStoredForDestination(
     return failureOrFallback(
       config,
       ambiguousError(
-        `Several profiles on different servers match workspace ${dest.source === "link" ? `"${dest.slug}"` : `"${dest.input}"`} (${labels.join(", ")}); pass --profile <name> to choose one.`,
+        `Several profiles on different servers match ${destinationName(dest)} (${labels.join(", ")}); pass --profile <name> to choose one.`,
         matches,
         entries,
       ),
@@ -573,6 +606,21 @@ async function resolveStoredNoDestination(
   return failureOrFallback(config, error, mode);
 }
 
+function findCheckoutWorkspace(
+  rt: Runtime,
+  dir: string,
+): Extract<DestinationSource, { source: "checkout" }> | null {
+  const root = resolve(rt.cwd, dir);
+  try {
+    if (!statSync(root).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const manifest = readManifest(root);
+  const id = nonEmpty(manifest?.workspaceId);
+  return id === undefined ? null : { source: "checkout", path: dir, id };
+}
+
 /** Decides the destination and the key for one command, in the order of docs/specs/2026-12-31 CLI destination. */
 export async function resolveDestination(
   rt: Runtime,
@@ -593,8 +641,27 @@ export async function resolveDestination(
   const mode = options.mode;
   const offline = options.offline === true;
 
+  const checkout =
+    options.checkoutDir === undefined ? null : findCheckoutWorkspace(rt, options.checkoutDir);
+  const flagNamesCheckout = (input: string): boolean => {
+    if (checkout === null) return true;
+    if (input === checkout.id) return true;
+    const read = readConfigOrError(rt);
+    if ("error" in read) return false;
+    return entriesOf(read.config).some(
+      (entry) => entry.profile.workspaceId === checkout.id && entry.profile.workspace === input,
+    );
+  };
+
   let dest: DestinationSource | null = null;
   if (wantedWorkspace !== undefined) {
+    if (!flagNamesCheckout(wantedWorkspace)) {
+      return resultError(
+        checkoutWorkspaceError(
+          `The checkout "${checkout!.path}" belongs to workspace "${checkout!.id}", not "--workspace ${wantedWorkspace}". Run the command on the checkout's workspace, or check out this workspace into a new folder.`,
+        ),
+      );
+    }
     dest = { source: "flag", input: wantedWorkspace };
   } else {
     let link: FoundLink | null = null;
@@ -604,12 +671,21 @@ export async function resolveDestination(
       if (mode === "required") return resultError(normalizeError(error));
     }
     if (link !== null) {
+      if (checkout !== null && checkout.id !== link.link.workspaceId) {
+        return resultError(
+          checkoutWorkspaceError(
+            `The checkout "${checkout.path}" belongs to workspace "${checkout.id}", but ${link.path} links this repository to workspace "${link.link.workspace}". Pass --workspace <slug> of the checkout's workspace to use it here.`,
+          ),
+        );
+      }
       dest = {
         source: "link",
         path: link.path,
         id: link.link.workspaceId,
         slug: link.link.workspace,
       };
+    } else if (checkout !== null) {
+      dest = checkout;
     }
   }
 
@@ -636,8 +712,13 @@ export async function resolveDestination(
           const error = new RumikApiError({
             code: "FORBIDDEN",
             status: 0,
-            reason: dest.source === "link" ? "link_workspace" : "key_workspace",
-            message: `Could not check profile "${explicitProfile}" against ${dest.source === "link" ? `workspace "${dest.slug}"` : `"${dest.input}"`}: ${normalizeError(hit.error).message}`,
+            reason:
+              dest.source === "link"
+                ? "link_workspace"
+                : dest.source === "checkout"
+                  ? "checkout_workspace"
+                  : "key_workspace",
+            message: `Could not check profile "${explicitProfile}" against ${destinationName(dest)}: ${normalizeError(hit.error).message}`,
           });
           return mode === "required" ? resultError(error) : resultMismatch(error, creds, null);
         }

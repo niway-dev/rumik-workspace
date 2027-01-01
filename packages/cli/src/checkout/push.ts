@@ -2,7 +2,7 @@ import { RumikApiError, type DocDetail, type ProseMirrorDoc } from "@rumik/agent
 import { canonicalBlock, mergeDocuments } from "@rumik/domain/docs";
 import type { DocFrontmatterFields, DocStatus } from "@rumik/markdown";
 import { normalizeError, usageError } from "../errors";
-import type { Deps } from "./checkout";
+import { ensureCheckoutWorkspace, type Deps } from "./checkout";
 import {
   clearConflictReport,
   reportDirOf,
@@ -498,8 +498,11 @@ export async function pushCheckout(
   items: readonly ScanItem[],
   options: PushOptions,
 ): Promise<PushOutcome> {
-  const state = new PushState(deps, root, manifest, options);
-  const team = options.team ?? manifest.teamKey;
+  const withWorkspace = await ensureCheckoutWorkspace(deps, root, manifest, {
+    save: !options.dryRun,
+  });
+  const state = new PushState(deps, root, withWorkspace, options);
+  const team = options.team ?? withWorkspace.teamKey;
   const fresh = items.filter((item) => item.status === "new");
   if (fresh.length > 0 && team === undefined) {
     throw usageError(
@@ -507,6 +510,9 @@ export async function pushCheckout(
       { field: "team" },
     );
   }
+  // Resolved once before the loop, so an unknown team stops before any modified file is sent.
+  const resolvedTeam =
+    fresh.length > 0 && team !== undefined ? await deps.client.resolveTeamKey(team) : team;
   let stopped: PushResult["error"];
   for (const item of items) {
     if (item.status === "clean" || item.status === "deleted") continue;
@@ -529,7 +535,7 @@ export async function pushCheckout(
     }
     const result =
       item.status === "new"
-        ? await pushNew(state, item, team!, options.dryRun)
+        ? await pushNew(state, item, resolvedTeam!, options.dryRun)
         : await pushModified(state, item, options.dryRun);
     state.results.push(result);
     if (result.error !== undefined && FATAL.has(result.error.code)) stopped = result.error;

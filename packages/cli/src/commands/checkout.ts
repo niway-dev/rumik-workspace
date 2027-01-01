@@ -31,6 +31,7 @@ const checkout: Command = {
     doc: { type: "string", placeholder: "DOC-KEY", description: "Only this document." },
   },
   positionals: ["dir"],
+  checkoutFolder: true,
   async run(ctx) {
     const team = ctx.opts.str("team");
     const doc = ctx.opts.str("doc");
@@ -38,10 +39,14 @@ const checkout: Command = {
       throw usageError("Use --team or --doc, not both.", { field: "doc" });
     }
     const root = prepareRoot(ctx.rt.cwd, dirArg(ctx), true);
-    const outcome = await checkoutDocs({ client: ctx.client(), note: ctx.note }, root, {
-      ...(team === undefined ? {} : { team }),
-      ...(doc === undefined ? {} : { doc }),
-    });
+    const outcome = await checkoutDocs(
+      { client: ctx.client(), note: ctx.note, workspace: () => ctx.workspace() },
+      root,
+      {
+        ...(team === undefined ? {} : { team }),
+        ...(doc === undefined ? {} : { doc }),
+      },
+    );
     const counts: Record<string, number> = {};
     for (const result of outcome.results) counts[result.action] = (counts[result.action] ?? 0) + 1;
     const summary = Object.entries(counts)
@@ -204,6 +209,7 @@ const push: Command = {
     "dry-run": { type: "boolean", description: "Show what would be sent; change nothing." },
   },
   positionals: ["dir"],
+  checkoutFolder: true,
   async run(ctx) {
     const { root, manifest } = loadCheckout(ctx);
     const items = scanCheckout(root, manifest);
@@ -217,7 +223,7 @@ const push: Command = {
       });
     }
     const outcome = await pushCheckout(
-      { client: ctx.client(), note: ctx.note },
+      { client: ctx.client(), note: ctx.note, workspace: () => ctx.workspace() },
       root,
       manifest,
       items,

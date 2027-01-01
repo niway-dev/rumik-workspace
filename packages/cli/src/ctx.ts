@@ -45,6 +45,8 @@ export type Command = {
   destination?: "report" | "local";
   /** `auth status`: report mode without any request. */
   destinationOffline?: boolean;
+  /** The first positional is a docs checkout folder whose manifest may name the workspace. */
+  checkoutFolder?: boolean;
   /** A non-zero return is the exit code (the command already printed why). */
   run(ctx: Ctx): Promise<number | void>;
 };

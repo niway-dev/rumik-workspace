@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FakeServer, makeEnv, type Env } from "./harness";
+import { FakeServer, KEY, makeEnv, type Env } from "./harness";
 
 const LOGIN = "DOC-3-Login design.md";
 const SEARCH = "DOC-4-Search design.md";
@@ -966,5 +966,317 @@ describe("docs push", () => {
     const guide = await env.rumik(["guide"]);
     expect(guide.out).toContain("docs checkout");
     expect(guide.out).toContain("docs push");
+  });
+});
+
+describe("docs checkout workspace", () => {
+  const URL_A = "https://server-a.example";
+  const URL_B = "https://server-b.example";
+  const KEY_A = KEY;
+  const KEY_B = `rmk_${"b".repeat(43)}`;
+
+  const configFile = (home: string) => join(home, ".config", "rumik", "config.json");
+
+  function writeProfiles(
+    env: Env,
+    profiles: Record<string, unknown>,
+    defaultProfile?: string,
+  ): void {
+    mkdirSync(join(env.home, ".config", "rumik"), { recursive: true, mode: 0o700 });
+    writeFileSync(
+      configFile(env.home),
+      `${JSON.stringify(
+        { ...(defaultProfile === undefined ? {} : { default: defaultProfile }), profiles },
+        null,
+        2,
+      )}\n`,
+      { mode: 0o600 },
+    );
+  }
+
+  function writeLink(env: Env): void {
+    mkdirSync(join(env.cwd, ".git"), { recursive: true });
+    writeFileSync(
+      join(env.cwd, "rumik.json"),
+      `${JSON.stringify({ workspace: "server-a", workspaceId: "ws-a", team: "CORE" })}\n`,
+    );
+  }
+
+  const PROFILES = {
+    a: { url: URL_A, apiKey: KEY_A, workspaceId: "ws-a", workspace: "server-a" },
+    b: { url: URL_B, apiKey: KEY_B, workspaceId: "ws-b", workspace: "server-b" },
+  };
+
+  function twoServers(options: { link?: boolean; defaultProfile?: string | null } = {}) {
+    const serverA = new FakeServer({
+      baseUrl: URL_A,
+      workspace: { id: "ws-a", name: "Server A", slug: "server-a", issuePrefix: "SA" },
+      teams: ["CORE"],
+    });
+    const serverB = new FakeServer({
+      baseUrl: URL_B,
+      workspace: { id: "ws-b", name: "Server B", slug: "server-b", issuePrefix: "SB" },
+      teams: ["CORE", "TEAM1"],
+    });
+    serverA.validKeys = new Set([KEY_A]);
+    serverB.validKeys = new Set([KEY_B]);
+    const env = makeEnv({ env: {}, servers: [serverA, serverB] });
+    const defaultProfile = options.defaultProfile === undefined ? "a" : options.defaultProfile;
+    writeProfiles(env, PROFILES, defaultProfile ?? undefined);
+    if (options.link === true) writeLink(env);
+    return { env, serverA, serverB, dir: join(env.cwd, "docs") };
+  }
+
+  const reset = (...servers: FakeServer[]): void => {
+    for (const server of servers) server.calls.length = 0;
+  };
+
+  function stripWorkspaceId(dir: string): void {
+    const value = manifest(dir);
+    delete value.workspaceId;
+    write(dir, ".rumik-checkout.json", `${JSON.stringify(value, null, 2)}\n`);
+  }
+
+  function snapshot(root: string, prefix = ""): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+      const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) Object.assign(files, snapshot(root, rel));
+      else files[rel] = readFileSync(join(root, rel), "utf8");
+    }
+    return files;
+  }
+
+  it("acceptance 7: a checkout of B pushes and refreshes on B whatever the default profile is", async () => {
+    const { env, serverA, serverB, dir } = twoServers();
+    serverB.addDoc({ title: "Search design", markdown: "# Search\n\nIndex.\n\nRank later." });
+    const created = await env.rumik([
+      "docs",
+      "checkout",
+      "docs",
+      "--workspace",
+      "server-b",
+      "--json",
+    ]);
+    expect(created.code).toBe(0);
+    expect(manifest(dir).workspaceId).toBe("ws-b");
+    reset(serverA, serverB);
+
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    const pushed = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(pushed.code).toBe(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(1);
+    expect(serverA.calls).toHaveLength(0);
+    reset(serverA, serverB);
+
+    serverB.editDoc("DOC-4", "# Search\n\nIndex first.\n\nRank later.");
+    const refreshed = await env.rumik(["docs", "checkout", "docs", "--json"]);
+    expect(refreshed.code).toBe(0);
+    expect(serverB.callsTo("docs.list")).toHaveLength(1);
+    expect(serverA.calls).toHaveLength(0);
+    expect(read(dir, SEARCH)).toContain("Index first.");
+  });
+
+  it("acceptance 7: in a repository linked to A, a checkout of B stops unless --workspace server-b is given", async () => {
+    const { env, serverA, serverB, dir } = twoServers({ link: true });
+    serverB.addDoc({ title: "Search design", markdown: "# Search\n\nIndex.\n\nRank later." });
+    const created = await env.rumik([
+      "docs",
+      "checkout",
+      "docs",
+      "--workspace",
+      "server-b",
+      "--json",
+    ]);
+    expect(created.code).toBe(0);
+    expect(manifest(dir).workspaceId).toBe("ws-b");
+    reset(serverA, serverB);
+
+    const push = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(push.code).toBe(3);
+    expect(push.json.error.reason).toBe("checkout_workspace");
+    expect(push.json.error.hint).toEqual(expect.any(String));
+    expect(serverA.calls).toHaveLength(0);
+    expect(serverB.calls).toHaveLength(0);
+
+    const refresh = await env.rumik(["docs", "checkout", "docs", "--json"]);
+    expect(refresh.code).toBe(3);
+    expect(refresh.json.error.reason).toBe("checkout_workspace");
+    expect(serverA.calls).toHaveLength(0);
+    expect(serverB.calls).toHaveLength(0);
+
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    const allowedPush = await env.rumik([
+      "docs",
+      "push",
+      "docs",
+      "--workspace",
+      "server-b",
+      "--json",
+    ]);
+    expect(allowedPush.code).toBe(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(1);
+    expect(serverA.calls).toHaveLength(0);
+    reset(serverA, serverB);
+
+    serverB.editDoc("DOC-4", "# Search\n\nIndex first.\n\nRank later.");
+    const allowedRefresh = await env.rumik([
+      "docs",
+      "checkout",
+      "docs",
+      "--workspace",
+      "server-b",
+      "--json",
+    ]);
+    expect(allowedRefresh.code).toBe(0);
+    expect(serverB.callsTo("docs.list")).toHaveLength(1);
+    expect(serverA.calls).toHaveLength(0);
+  });
+
+  it("acceptance 7: docs status stays local with no keys and no network", async () => {
+    const { env, serverA, serverB } = twoServers();
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-a"]);
+    rmSync(join(env.home, ".config"), { recursive: true, force: true });
+    env.env.RUMIK_URL = "http://127.0.0.1:1";
+    env.env.RUMIK_API_KEY = `rmk_${"z".repeat(43)}`;
+    reset(serverA, serverB);
+    const r = await env.rumik(["docs", "status", "docs", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.counts.clean).toBe(1);
+    expect(serverA.calls).toHaveLength(0);
+    expect(serverB.calls).toHaveLength(0);
+  });
+
+  it("new and empty checkouts save the workspace id", async () => {
+    const { env, serverA, dir } = twoServers();
+    serverA.docs.clear();
+    const r = await env.rumik(["docs", "checkout", "docs", "--workspace", "server-a", "--json"]);
+    expect(r.code).toBe(0);
+    expect(manifest(dir).workspaceId).toBe("ws-a");
+    expect(manifest(dir).docs).toEqual([]);
+  });
+
+  it("names the workspace id a checkout folder needs when no stored profile matches", async () => {
+    const { env, serverA, serverB } = twoServers();
+    expect((await env.rumik(["docs", "checkout", "docs", "--workspace", "server-b"])).code).toBe(0);
+    writeProfiles(env, { a: PROFILES.a }, "a");
+    reset(serverA, serverB);
+    const r = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(r.code).toBe(3);
+    expect(r.json.error.message).toContain("ws-b");
+    expect(serverA.calls).toHaveLength(0);
+    expect(serverB.calls).toHaveLength(0);
+  });
+
+  it("old checkout of A pushed with --workspace server-b stops with checkout_workspace and B receives no write", async () => {
+    const { env, serverA, serverB, dir } = twoServers();
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-a"]);
+    stripWorkspaceId(dir);
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    serverB.docs.get("DOC-3")!.doc.id = "doc-b-3";
+    const before = snapshot(dir);
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["docs", "push", "docs", "--workspace", "server-b", "--json"]);
+    expect(r.code).toBe(3);
+    expect(r.json.error.reason).toBe("checkout_workspace");
+    expect(r.json.error.hint).toEqual(expect.any(String));
+    expect(serverA.calls).toHaveLength(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(0);
+    expect(serverB.callsTo("docs.create")).toHaveLength(0);
+    expect(snapshot(dir)).toEqual(before);
+  });
+
+  it("old checkout refreshed with docs checkout against B changes no file and no manifest", async () => {
+    const { env, serverA, serverB, dir } = twoServers();
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-a"]);
+    stripWorkspaceId(dir);
+    serverB.docs.get("DOC-3")!.doc.id = "doc-b-3";
+    serverB.editDoc("DOC-3", "# Login on B\n\nUse B.");
+    const before = snapshot(dir);
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["docs", "checkout", "docs", "--workspace", "server-b", "--json"]);
+    expect(r.code).toBe(3);
+    expect(r.json.error.reason).toBe("checkout_workspace");
+    expect(snapshot(dir)).toEqual(before);
+    expect(serverA.calls).toHaveLength(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(0);
+  });
+
+  it("old checkout checks with --dry-run, refuses the wrong server and saves nothing", async () => {
+    const { env, serverA, serverB, dir } = twoServers();
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-a"]);
+    stripWorkspaceId(dir);
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    serverB.docs.get("DOC-3")!.doc.id = "doc-b-3";
+    const before = read(dir, ".rumik-checkout.json");
+    reset(serverA, serverB);
+
+    const wrong = await env.rumik([
+      "docs",
+      "push",
+      "docs",
+      "--workspace",
+      "server-b",
+      "--dry-run",
+      "--json",
+    ]);
+    expect(wrong.code).toBe(3);
+    expect(wrong.json.error.reason).toBe("checkout_workspace");
+    expect(serverB.callsTo("docs.update")).toHaveLength(0);
+    expect(read(dir, ".rumik-checkout.json")).toBe(before);
+
+    const right = await env.rumik([
+      "docs",
+      "push",
+      "docs",
+      "--workspace",
+      "server-a",
+      "--dry-run",
+      "--json",
+    ]);
+    expect(right.code).toBe(0);
+    expect(right.json.results[0].action).toBe("would-update");
+    expect(manifest(dir).workspaceId).toBeUndefined();
+    expect(read(dir, ".rumik-checkout.json")).toBe(before);
+    expect(serverA.callsTo("docs.update")).toHaveLength(0);
+  });
+
+  it("old checkout on the right server trusts the second document when the first was deleted and saves the id", async () => {
+    const { env, serverA, serverB, dir } = twoServers();
+    serverA.addDoc({ title: "Search design", markdown: "# Search\n\nIndex." });
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-a"]);
+    stripWorkspaceId(dir);
+    expect(manifest(dir).docs.map((entry: { key: string }) => entry.key)).toEqual([
+      "DOC-3",
+      "DOC-4",
+    ]);
+    serverA.docs.delete("DOC-3");
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["docs", "push", "docs", "--workspace", "server-a", "--json"]);
+    expect(r.code).toBe(0);
+    expect(serverA.calls.filter((call) => call.route === "docs.get")).toHaveLength(2);
+    expect(manifest(dir).workspaceId).toBe("ws-a");
+    expect(serverB.calls).toHaveLength(0);
+  });
+
+  it("docs push --team TEAM1 with new files stops with team_elsewhere before any modified file is sent", async () => {
+    const { env, serverA, serverB, dir } = twoServers({ link: true });
+    await env.rumik(["docs", "checkout", "docs", "--team", "CORE", "--json"]);
+    expect(manifest(dir).workspaceId).toBe("ws-a");
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    write(dir, "new.md", "# New\n");
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["docs", "push", "docs", "--team", "TEAM1", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error.reason).toBe("team_elsewhere");
+    expect(r.json.error.candidates).toEqual([{ workspace: "server-b", teams: ["TEAM1"] }]);
+    expect(serverA.callsTo("docs.update")).toHaveLength(0);
+    expect(serverA.callsTo("docs.create")).toHaveLength(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(0);
+    expect(serverB.callsTo("docs.create")).toHaveLength(0);
   });
 });
