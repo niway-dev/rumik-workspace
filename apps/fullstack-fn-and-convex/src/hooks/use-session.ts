@@ -1,4 +1,5 @@
 import { authClient } from "@/lib/auth/auth-client";
+import { forgetLastSession } from "@/lib/auth/last-session";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 
@@ -58,6 +59,7 @@ export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOu
             : "Sign out failed";
         throw new Error(message);
       }
+      forgetLastSession();
       await beforeLeaving?.();
     },
     onSuccess: async () => {

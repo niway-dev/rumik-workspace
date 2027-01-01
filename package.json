@@ -76,6 +76,7 @@
     "test:scripts": "bun test scripts/verify.test.ts scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts scripts/check-dependency-singletons.test.ts scripts/check-overlay-contracts.test.ts scripts/check-design-tokens.test.ts scripts/check-npm-pack.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts scripts/bench-metering-egress.test.ts scripts/check-mit-boundary.test.ts scripts/desktop-release-please.test.ts scripts/release-please-title-pattern.test.ts scripts/check-release-tagged.test.ts",
     "bench:metering-egress": "bun scripts/bench-metering-egress.ts",
     "bench:docs-ot-gates": "bun packages/sync-react/scripts/bench-docs-ot-gates.ts",
+    "test:e2e": "bun run --cwd tools/e2e e2e",
     "test:unit": "turbo run test --filter=@rumik/domain --filter=@rumik/application",
     "test:web": "turbo run test --filter=@rumik/web-ui",
     "test:desktop-tauri": "turbo run test --filter=desktop-tauri",
