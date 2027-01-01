@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.0](https://github.com/niway-dev/rumik-workspace/compare/desktop-tauri-v0.1.1...desktop-tauri-v0.2.0) (2027-01-01)
+
+
+### Features
+
+* **auth:** two-step sign-in with an authenticator app ([#440](https://github.com/niway-dev/rumik-workspace/issues/440)) ([d4b5860](https://github.com/niway-dev/rumik-workspace/commit/d4b5860f6164e36139979014f69afd0a61298f62))
+* **desktop:** check for updates on request and every few hours ([#418](https://github.com/niway-dev/rumik-workspace/issues/418)) ([386c69e](https://github.com/niway-dev/rumik-workspace/commit/386c69effe9c68699bf2ab51e3ddd89fc31a396c))
+* **desktop:** ship Windows and Linux builds with auto-update ([#417](https://github.com/niway-dev/rumik-workspace/issues/417)) ([5b72625](https://github.com/niway-dev/rumik-workspace/commit/5b72625cb30c491b6b6840763831851f4627ed08))
+* **dev-tools:** developer badge, feature flags and onboarding replay for dev builds ([#423](https://github.com/niway-dev/rumik-workspace/issues/423)) ([276c325](https://github.com/niway-dev/rumik-workspace/commit/276c325f9bc8bd953f96f6d32bfc5a030531cb54))
+* **notes:** discuss a note with an AI app and copy its audio path ([#459](https://github.com/niway-dev/rumik-workspace/issues/459)) ([2271db4](https://github.com/niway-dev/rumik-workspace/commit/2271db48b068328e4a1a7c36c0e3dd762f56cd32))
+* **security:** record access changes in a security log ([#437](https://github.com/niway-dev/rumik-workspace/issues/437)) ([a95725f](https://github.com/niway-dev/rumik-workspace/commit/a95725f14220e5fa09bfaece720e2a66a4f7bc28))
+
+
+### Bug Fixes
+
+* **notes:** copy a transcript and keep small windows compact ([#448](https://github.com/niway-dev/rumik-workspace/issues/448)) ([9ce871b](https://github.com/niway-dev/rumik-workspace/commit/9ce871bed8d9d05f0069d44721197cb1459c7d6a))
+
 ## [0.1.1](https://github.com/niway-dev/rumik-workspace/compare/desktop-tauri-v0.1.0...desktop-tauri-v0.1.1) (2026-12-30)
 
 
