@@ -32,6 +32,14 @@ describe("CommentsView", () => {
     expect(screen.getByText(/2m ago · edited/)).toBeInTheDocument();
   });
 
+  it("lets the reader select a comment body, whoever wrote it", () => {
+    setup({
+      comments: [comment({ mine: true }), comment({ id: "c2", body: "Run `bun test`" })],
+    });
+    expect(screen.getByText("Looks good").closest("[data-selectable]")).not.toBeNull();
+    expect(screen.getByText("bun test").closest("[data-selectable]")).not.toBeNull();
+  });
+
   it("uses the edited label override", () => {
     setup({ comments: [comment({ edited: true })], labels: { edited: "editado" } });
     expect(screen.getByText(/· editado/)).toBeInTheDocument();

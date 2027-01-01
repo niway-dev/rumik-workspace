@@ -223,7 +223,7 @@ function CommentRow({
             labels={{ cancel: text.cancel }}
           />
         ) : (
-          <div {...stylex.props(styles.text)}>
+          <div data-selectable="" {...stylex.props(styles.text)}>
             <CommentMarkdown body={comment.body} people={people} />
           </div>
         )}
