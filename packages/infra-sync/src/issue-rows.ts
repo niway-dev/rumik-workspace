@@ -83,6 +83,7 @@ export function buildCreateIssueRow(input: CreateIssueInput, ctx: CreateIssueCon
     labelIds: input.labelIds ?? [],
     sortKey,
     createdBy: { kind: "member", id: ctx.memberId },
+    updatedBy: { kind: "member", id: ctx.memberId },
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
@@ -116,6 +117,7 @@ export function buildUpdateIssueRow(
   patch: Record<string, unknown>,
   now: number,
   categoryOf?: CategoryOf,
+  memberId?: string,
 ): LocalRow {
   const data: Record<string, unknown> = { ...existing.data };
   for (const [key, value] of Object.entries(patch)) {
@@ -125,6 +127,8 @@ export function buildUpdateIssueRow(
     else data[key] = key === "title" && typeof value === "string" ? value.trim() : value;
   }
   data.updatedAt = now;
+  if (memberId !== undefined && memberId !== "") data.updatedBy = { kind: "member", id: memberId };
+  if (patch.assigneeMemberId !== undefined) delete data.takenAt;
   if (typeof patch.statusId === "string" && categoryOf !== undefined) {
     // A status the client does not know keeps the stamps: the server will settle them.
     const category = categoryOf(patch.statusId);

@@ -333,7 +333,11 @@ function bulkRowPatch(row: LocalRow, patch: BulkIssuePatch): Record<string, unkn
   return next;
 }
 
-function createIssueBulkWrites(deps: BatchDeps, statusRows: readonly LocalRow[]): IssueBulkWrites {
+function createIssueBulkWrites(
+  deps: BatchDeps,
+  statusRows: readonly LocalRow[],
+  memberId: string,
+): IssueBulkWrites {
   return {
     updateIssues: (issueIds, patch) =>
       runBatch(
@@ -347,7 +351,7 @@ function createIssueBulkWrites(deps: BatchDeps, statusRows: readonly LocalRow[])
             const changes = bulkRowPatch(row, patch);
             if (Object.keys(changes).length === 0) return null;
             const categoryOf = categoryOfScope(statusRows, row.scopeKey);
-            return buildUpdateIssueRow(row, changes, timestamp, categoryOf);
+            return buildUpdateIssueRow(row, changes, timestamp, categoryOf, memberId);
           },
         },
         issueIds,
@@ -360,7 +364,7 @@ function createIssueBulkWrites(deps: BatchDeps, statusRows: readonly LocalRow[])
           order: byScope,
           isDone: (row) => !isLive(row),
           optimistic: (row, timestamp) =>
-            buildUpdateIssueRow(row, { archivedAt: timestamp }, timestamp),
+            buildUpdateIssueRow(row, { archivedAt: timestamp }, timestamp, undefined, memberId),
         },
         issueIds,
       ),
@@ -387,7 +391,7 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
 
   return {
     ...createIssueTrashWrites({ engine, store, workspaceId, newId, now }),
-    ...createIssueBulkWrites({ engine, store, workspaceId, newId, now }, statusRows),
+    ...createIssueBulkWrites({ engine, store, workspaceId, newId, now }, statusRows, memberId),
 
     async create(values) {
       if (workspaceId === null) return { ok: false, reason: "no-workspace" };
@@ -445,6 +449,7 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
             patch,
             now(),
             categoryOfScope(statusRows, targetScope),
+            memberId,
           ),
         });
         return { ok: true };
@@ -481,7 +486,13 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
           fn: "issues:archiveIssue",
           args: { workspaceId, issueId: issue.id },
           scopeKey: existing.scopeKey,
-          optimistic: buildUpdateIssueRow(existing, { archivedAt: timestamp }, timestamp),
+          optimistic: buildUpdateIssueRow(
+            existing,
+            { archivedAt: timestamp },
+            timestamp,
+            undefined,
+            memberId,
+          ),
         });
         return { ok: true };
       } catch (error) {
