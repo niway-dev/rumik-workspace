@@ -7,7 +7,6 @@ import {
   keyPrefix,
   nonEmpty,
   readConfig,
-  resolveCredentials,
   writeConfig,
   type ConfigFile,
 } from "../config";
@@ -18,6 +17,7 @@ const login: Command = {
   summary: "Store a URL and API key as a profile (verified with agent.whoami first).",
   usage: "auth login --key <key> [--url <url>] [--profile <name>] [--no-verify]",
   example: "rumik auth login --key rmk_...",
+  destination: "local",
   options: {
     url: {
       type: "string",
@@ -108,7 +108,13 @@ const login: Command = {
     if (!ctx.opts.bool("no-verify")) identity = await client.whoami();
 
     const config: ConfigFile = readConfig(ctx.rt) ?? { profiles: {} };
-    config.profiles[profileName] = { url: normalized, apiKey: apiKey.trim() };
+    config.profiles[profileName] = {
+      url: normalized,
+      apiKey: apiKey.trim(),
+      ...(identity === undefined
+        ? {}
+        : { workspaceId: identity.workspace.id, workspace: identity.workspace.slug }),
+    };
     if (ctx.opts.bool("default") || config.default === undefined) config.default = profileName;
     const path = writeConfig(ctx.rt, config);
 
@@ -140,11 +146,22 @@ const login: Command = {
   },
 };
 
+const DESTINATION_REASONS = new Set([
+  "destination_required",
+  "unknown_workspace",
+  "ambiguous_workspace",
+  "link_workspace",
+  "key_workspace",
+  "no_profile_for_link",
+]);
+
 const status: Command = {
   path: ["auth", "status"],
   summary: "Show which URL and key the next command would use (no request is sent).",
   usage: "auth status [--json]",
   example: "rumik auth status --json",
+  destination: "report",
+  destinationOffline: true,
   options: {},
   positionals: [],
   async run(ctx) {
@@ -156,8 +173,42 @@ const status: Command = {
         default: config?.default === name,
         url: profile.url,
         keyPrefix: keyPrefix(profile.apiKey),
+        workspace: profile.workspace ?? "unknown",
       }));
-    const creds = resolveCredentials(ctx.rt, ctx.opts.str("profile"));
+    const resolution = ctx.resolution;
+    const creds = resolution?.creds ?? null;
+    if (creds === null) {
+      const error = resolution?.error ?? null;
+      if (
+        error !== null &&
+        error.reason !== undefined &&
+        DESTINATION_REASONS.has(error.reason) &&
+        profiles.length > 0
+      ) {
+        const text = [
+          `Active: none (${error.message})`,
+          `Config file: ${configPath(ctx.rt)}`,
+          `Profiles: ${profiles.map((p) => `${p.name}${p.default ? " (default)" : ""} [${p.workspace}]`).join(", ")}`,
+        ];
+        ctx.print(
+          {
+            configPath: configPath(ctx.rt),
+            active: null,
+            reason: error.reason,
+            message: error.message,
+            ...(error.candidates === undefined ? {} : { candidates: error.candidates }),
+            profiles,
+          },
+          text.join("\n"),
+        );
+        return;
+      }
+      if (error !== null) throw error;
+      void ctx.creds();
+      return;
+    }
+    const activeWorkspace = resolution?.workspace?.slug ?? "unknown";
+    const mismatch = resolution?.mismatch ?? null;
     const value = {
       configPath: configPath(ctx.rt),
       active: {
@@ -165,16 +216,20 @@ const status: Command = {
         url: creds.url,
         keyPrefix: keyPrefix(creds.apiKey),
         source: creds.source,
+        workspace: activeWorkspace,
       },
       profiles,
+      ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }),
     };
     const lines = [
       `Active: ${creds.url}, key ${keyPrefix(creds.apiKey)}`,
       `  profile: ${creds.profile ?? "(none, from the environment)"}; url from ${creds.source.url}, key from ${creds.source.apiKey}`,
+      `  workspace: ${activeWorkspace}`,
+      ...(mismatch === null ? [] : [`  mismatch: ${mismatch.message}`]),
       `Config file: ${value.configPath}`,
       profiles.length === 0
         ? "Profiles: none"
-        : `Profiles: ${profiles.map((p) => `${p.name}${p.default ? " (default)" : ""}`).join(", ")}`,
+        : `Profiles: ${profiles.map((p) => `${p.name}${p.default ? " (default)" : ""} [${p.workspace}]`).join(", ")}`,
     ];
     ctx.print(value, lines.join("\n"));
   },
@@ -185,6 +240,7 @@ const logout: Command = {
   summary: "Remove a stored profile (the key is not revoked; do that in Settings > Agents).",
   usage: "auth logout [--profile <name>]",
   example: "rumik auth logout --profile work",
+  destination: "local",
   options: {},
   positionals: [],
   async run(ctx) {

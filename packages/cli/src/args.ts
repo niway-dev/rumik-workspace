@@ -14,6 +14,12 @@ export type OptionSpecs = Record<string, OptionSpec>;
 /** Options every command takes. */
 export const GLOBAL_OPTIONS: OptionSpecs = {
   json: { type: "boolean", description: "Print one deterministic JSON value on stdout." },
+  workspace: {
+    type: "string",
+    placeholder: "slug",
+    description:
+      "Send this command to the workspace with this slug or id; overrides the repository link.",
+  },
   profile: {
     type: "string",
     placeholder: "name",

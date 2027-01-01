@@ -1,10 +1,10 @@
 import { RumikClient, RumikApiError, exitCodeFor, normalizeBaseUrl } from "@rumik/agent-sdk";
 import type { Command } from "../ctx";
-import { resolveCredentials } from "../config";
+import { rememberWorkspace, type Credentials } from "../config";
 import { fmtTime } from "../format";
 import { GUIDE } from "../guide";
 import { normalizeError, usageError } from "../errors";
-import { assertSameWorkspace, findLink, type FoundLink } from "../link";
+import { findLink, type FoundLink } from "../link";
 import { doctorVersionCheck } from "../updateCheck";
 
 const KEY_SHAPE = /^rmk_[A-Za-z0-9_-]{43}$/;
@@ -14,10 +14,17 @@ const whoami: Command = {
   summary: "Show the agent, the member it acts for, its scopes and teams.",
   usage: "whoami [--json]",
   example: "rumik whoami --json",
+  destination: "report",
   options: {},
   positionals: [],
   async run(ctx) {
     const who = await ctx.client().whoami();
+    rememberWorkspace(ctx.rt, ctx.creds(), {
+      id: who.workspace.id,
+      slug: who.workspace.slug,
+    });
+    const mismatch = ctx.resolution?.mismatch ?? null;
+    if (mismatch !== null) ctx.note(`warning: ${mismatch.message}`);
     const text = [
       `agent:     ${who.agent.name} (${who.agent.id})`,
       `acts for:  ${who.delegator.displayName}`,
@@ -26,8 +33,9 @@ const whoami: Command = {
       `personal:  ${who.personalScope ? "can read the member's private drafts" : "no private drafts"}`,
       `expires:   ${who.keyExpiresAt === undefined ? "never" : fmtTime(who.keyExpiresAt)}`,
       `teams:     ${who.teams.map((t) => `${t.key} (${t.name})`).join(", ") || "none"}`,
+      ...(mismatch === null ? [] : [`mismatch:  ${mismatch.message}`]),
     ].join("\n");
-    ctx.print(who, text);
+    ctx.print(mismatch === null ? who : { ...who, mismatch: mismatch.toJSON() }, text);
   },
 };
 
@@ -36,6 +44,7 @@ const context: Command = {
   summary: "List the teams with their statuses, labels and projects (cached for 60 s).",
   usage: "context [--team <KEY>] [--refresh] [--json]",
   example: "rumik context --team CORE",
+  destination: "report",
   options: {
     team: { type: "string", placeholder: "KEY", description: "Only this team." },
     refresh: { type: "boolean", description: "Skip the local cache." },
@@ -44,6 +53,12 @@ const context: Command = {
   async run(ctx) {
     const client = ctx.client();
     const who = await client.context({ refresh: ctx.opts.bool("refresh") });
+    rememberWorkspace(ctx.rt, ctx.creds(), {
+      id: who.workspace.id,
+      slug: who.workspace.slug,
+    });
+    const mismatch = ctx.resolution?.mismatch ?? null;
+    if (mismatch !== null) ctx.note(`warning: ${mismatch.message}`);
     let teams = who.context.teams;
     const only = ctx.opts.str("team");
     if (only !== undefined) {
@@ -53,6 +68,7 @@ const context: Command = {
     const value = {
       workspace: who.context.workspace,
       teams,
+      ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }),
     };
     const lines: string[] = [];
     for (const team of teams) {
@@ -69,6 +85,7 @@ const context: Command = {
     lines.push(
       `workspace projects: ${who.context.workspace.projects.map((p) => p.name).join(", ") || "none"}`,
     );
+    if (mismatch !== null) lines.push(`mismatch: ${mismatch.message}`);
     ctx.print(value, lines.join("\n"));
   },
 };
@@ -78,6 +95,7 @@ const guide: Command = {
   summary: "Print a compact reference: the workflow, the commands and the Markdown rules.",
   usage: "guide",
   example: "rumik guide",
+  destination: "local",
   options: {},
   positionals: [],
   async run(ctx) {
@@ -104,6 +122,7 @@ const doctor: Command = {
   summary: "Check the URL, the key, its scopes and the connection; says what is missing.",
   usage: "doctor [--json]",
   example: "rumik doctor",
+  destination: "report",
   options: {},
   positionals: [],
   async run(ctx) {
@@ -122,7 +141,7 @@ const doctor: Command = {
       fail("link", error);
     }
 
-    let creds: ReturnType<typeof resolveCredentials> | undefined;
+    let creds: Credentials | undefined;
     try {
       creds = ctx.creds();
       checks.push({
@@ -169,6 +188,10 @@ const doctor: Command = {
       let who: Awaited<ReturnType<RumikClient["whoami"]>> | undefined;
       try {
         who = await ctx.client().whoami();
+        rememberWorkspace(ctx.rt, ctx.creds(), {
+          id: who.workspace.id,
+          slug: who.workspace.slug,
+        });
         checks.push({
           name: "connection",
           status: "ok",
@@ -228,7 +251,16 @@ const doctor: Command = {
         if (link !== null) {
           try {
             const { team } = link.link;
-            assertSameWorkspace(link, who);
+            const mismatch = ctx.resolution?.mismatch ?? null;
+            if (mismatch !== null) throw mismatch;
+            if (who.workspace.id !== link.link.workspaceId) {
+              throw new RumikApiError({
+                code: "FORBIDDEN",
+                status: 0,
+                reason: "link_workspace",
+                message: `${link.path} links this repository to workspace "${link.link.workspace}", but the key belongs to workspace "${who.workspace.slug}".`,
+              });
+            }
             if (!who.teams.some((row) => row.key.toUpperCase() === team.toUpperCase())) {
               throw usageError(
                 `${link.path} links team ${team}, which this key does not cover (${who.teams.map((row) => row.key).join(", ") || "none"}). Add it in Settings > Agents, or run \`rumik link --team <KEY>\`.`,

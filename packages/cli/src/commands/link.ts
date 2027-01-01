@@ -4,7 +4,6 @@ import { usageError } from "../errors";
 import { isSymlink } from "../private";
 import {
   LINK_FILE,
-  assertSameWorkspace,
   findLink,
   identityOf,
   linkTarget,
@@ -63,16 +62,21 @@ const link: Command = {
       projectFlag === undefined &&
       queueFlag === undefined
     ) {
-      ctx.print(current, describe(current));
-      return;
+      const workspace = await ctx.workspace();
+      if (workspace.id === current.link.workspaceId) {
+        ctx.print(current, describe(current));
+        return;
+      }
     }
 
     const client = ctx.client();
     const who = await identityOf(ctx, { refresh: true });
-    if (current !== null && teamFlag === undefined) assertSameWorkspace(current, who);
     const { teams } = who;
+    const sameWorkspace = current !== null && current.link.workspaceId === who.workspace.id;
     const wanted =
-      teamFlag ?? current?.link.team ?? (teams.length === 1 ? teams[0]?.key : undefined);
+      teamFlag ??
+      (sameWorkspace ? current?.link.team : undefined) ??
+      (teams.length === 1 ? teams[0]?.key : undefined);
     if (wanted === undefined || wanted.trim() === "") {
       throw await missingFlag(ctx, "team", EXAMPLE);
     }
@@ -85,11 +89,7 @@ const link: Command = {
       );
     }
     const kept =
-      current !== null &&
-      current.link.workspaceId === who.workspace.id &&
-      current.link.team === team
-        ? current.link
-        : undefined;
+      sameWorkspace && current !== null && current.link.team === team ? current.link : undefined;
     const project = projectFlag ?? kept?.project ?? "";
     const queue = queueFlag ?? kept?.queue ?? "";
 

@@ -86,6 +86,7 @@ const status: Command = {
   path: ["docs", "status"],
   summary: "Show which files of a checkout are modified, new, deleted or invalid (reads only).",
   usage: "docs status <dir> [--json]",
+  destination: "local",
   example: "rumik docs status ./docs",
   options: {},
   positionals: ["dir"],

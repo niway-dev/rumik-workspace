@@ -1,16 +1,20 @@
-import { RumikApiError, localError } from "@rumik/agent-sdk";
+import { RumikApiError, localError, type WorkspaceCandidate } from "@rumik/agent-sdk";
 
 /** A bad command line or file: exit code 2, with what to do about it in the message. */
-export function usageError(
-  message: string,
-  extra: { field?: string; reason?: string; options?: readonly string[] } = {},
-): RumikApiError {
+export type ErrorExtra = {
+  field?: string;
+  reason?: string;
+  options?: readonly string[];
+  candidates?: readonly WorkspaceCandidate[];
+};
+
+export function usageError(message: string, extra: ErrorExtra = {}): RumikApiError {
   return localError(message, { reason: "usage", ...extra });
 }
 
 /** Missing or unusable credentials: exit code 3, raised before any request. */
-export function authError(message: string): RumikApiError {
-  return new RumikApiError({ code: "UNAUTHENTICATED", message, status: 0 });
+export function authError(message: string, extra: ErrorExtra = {}): RumikApiError {
+  return new RumikApiError({ code: "UNAUTHENTICATED", message, status: 0, ...extra });
 }
 
 /** Turns anything thrown into the `RumikApiError` the exit code table is written for. */
@@ -26,6 +30,20 @@ export function normalizeError(error: unknown): RumikApiError {
 
 /** One line telling the caller what to do next, from the error alone. `undefined` when there is none. */
 export function hintFor(error: RumikApiError): string | undefined {
+  switch (error.reason) {
+    case "destination_required":
+      return "Repeat with --workspace <slug>. If you do not know which one the person means, ask.";
+    case "unknown_workspace":
+      return "Repeat with a workspace this machine has a key for; `rumik auth status` lists them.";
+    case "ambiguous_workspace":
+      return "Repeat with --workspace <slug> or --profile <name> to choose one.";
+    case "link_workspace":
+      return "This repository belongs to another workspace. Use its own key, and leave the link only if the person named that other workspace.";
+    case "key_workspace":
+      return "Use the key of that workspace, or name the workspace this key belongs to. Never send a key to another server.";
+    case "no_profile_for_link":
+      return "A person must mint a key for that workspace in Settings > Agents, then run `rumik auth login --url <url> --key <key>`.";
+  }
   switch (error.code) {
     case "UNAUTHENTICATED":
     case "MEMBER_REVOKED":

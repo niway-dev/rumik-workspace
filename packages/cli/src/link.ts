@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { RumikApiError, type WhoAmI } from "@rumik/agent-sdk";
+import { rememberWorkspace } from "./config";
 import type { Ctx } from "./ctx";
 import { usageError } from "./errors";
+import { isSymlink } from "./private";
 import type { Runtime } from "./runtime";
 import { missingFlag } from "./suggest";
 
@@ -43,7 +45,11 @@ function nearestLink(rt: Runtime): string | null {
 
 export function findLink(rt: Runtime): FoundLink | null {
   const path = nearestLink(rt);
-  return path === null ? null : { path, link: parseLink(path) };
+  if (path === null) return null;
+  if (isSymlink(path)) {
+    throw usageError(`${path} is a symbolic link; remove it and run \`rumik link\` again.`);
+  }
+  return { path, link: parseLink(path) };
 }
 
 export function linkTarget(rt: Runtime): string {
@@ -93,24 +99,21 @@ function broken(path: string, why: string): RumikApiError {
 }
 
 export async function identityOf(ctx: Ctx, options: { refresh?: boolean } = {}): Promise<WhoAmI> {
+  let who: WhoAmI;
   try {
-    return await ctx.client().context(options);
+    who = await ctx.client().context(options);
   } catch (error) {
     if (error instanceof RumikApiError && error.code === "FORBIDDEN") {
-      return await ctx.client().whoami();
+      who = await ctx.client().whoami();
+    } else {
+      throw error;
     }
-    throw error;
   }
-}
-
-export function assertSameWorkspace(found: FoundLink, who: WhoAmI): void {
-  if (who.workspace.id === found.link.workspaceId) return;
-  throw new RumikApiError({
-    code: "FORBIDDEN",
-    status: 0,
-    reason: "link_workspace",
-    message: `${found.path} links this repository to workspace "${found.link.workspace}", but the key belongs to "${who.workspace.slug}". Use a key of "${found.link.workspace}" (--profile <name>), or pass --team to name a team of "${who.workspace.slug}".`,
+  rememberWorkspace(ctx.rt, ctx.creds(), {
+    id: who.workspace.id,
+    slug: who.workspace.slug,
   });
+  return who;
 }
 
 export type TeamChoice = { team: string; link: RepoLink | null };
@@ -127,6 +130,13 @@ export async function resolveTeam(ctx: Ctx, example: string): Promise<TeamChoice
       `${example} (or run \`rumik link --team CORE\` once here)`,
     );
   }
-  assertSameWorkspace(found, await identityOf(ctx));
+  const workspace = await ctx.workspace();
+  if (workspace.id !== found.link.workspaceId) {
+    throw await missingFlag(
+      ctx,
+      "team",
+      `${example} (or run \`rumik link --team CORE\` once here)`,
+    );
+  }
   return { team: found.link.team, link: found.link };
 }

@@ -1,0 +1,660 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  RumikApiError,
+  RumikClient,
+  normalizeBaseUrl,
+  type WhoAmI,
+  type WorkspaceCandidate,
+} from "@rumik/agent-sdk";
+import { fileContextStore } from "./cache";
+import {
+  cacheDir,
+  nonEmpty,
+  readConfig,
+  saveProfileWorkspace,
+  type ConfigFile,
+  type Credentials,
+  type Profile,
+} from "./config";
+import { authError, normalizeError } from "./errors";
+import { findLink, type FoundLink } from "./link";
+import { writePrivateFile } from "./private";
+import type { Runtime } from "./runtime";
+
+export type WorkspaceRef = { id: string; slug: string };
+export type DestinationSource =
+  | { source: "flag"; input: string }
+  | { source: "link"; path: string; id: string; slug: string };
+
+/** What the resolver decided before a command runs; the report mode also carries a mismatch. */
+export type DestinationResolution = {
+  creds: Credentials | null;
+  error: RumikApiError | null;
+  mismatch: RumikApiError | null;
+  workspace: WorkspaceRef | null;
+};
+
+export type ResolveOptions = {
+  mode: "required" | "report";
+  /** `auth status`: decide from the config alone and send no request. */
+  offline?: boolean;
+};
+
+const NO_CREDENTIALS =
+  "No credentials. Set RUMIK_URL and RUMIK_API_KEY, or run `rumik auth login --key <key>` for Rumik Cloud (add --url <url> for another server).";
+const IDENTITY_TTL_MS = 60_000;
+const PROBE_TIMEOUT_MS = 5_000;
+
+type Entry = { name: string; profile: Profile };
+type WorkspaceHit = { workspace: WorkspaceRef } | { workspace: null; error: unknown };
+
+function workspaceOf(profile: Profile): WorkspaceRef | null {
+  const id = nonEmpty(profile.workspaceId);
+  const slug = nonEmpty(profile.workspace);
+  return id === undefined || slug === undefined ? null : { id, slug };
+}
+
+function serverKey(url: string): string {
+  try {
+    return normalizeBaseUrl(url);
+  } catch {
+    return url.replace(/\/+$/, "");
+  }
+}
+
+export function credentialsOf(name: string, profile: Profile): Credentials {
+  return {
+    url: profile.url,
+    apiKey: profile.apiKey,
+    profile: name,
+    source: { url: "file", apiKey: "file" },
+  };
+}
+
+function entriesOf(config: ConfigFile | null): Entry[] {
+  if (config === null) return [];
+  return Object.entries(config.profiles).map(([name, profile]) => ({ name, profile }));
+}
+
+function candidatesOf(entries: readonly Entry[]): WorkspaceCandidate[] {
+  const seen = new Set<string>();
+  const out: WorkspaceCandidate[] = [];
+  for (const entry of entries) {
+    const workspace = workspaceOf(entry.profile);
+    if (workspace === null) continue;
+    const key = `${serverKey(entry.profile.url)}\n${workspace.id}\n${workspace.slug}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ workspace: workspace.slug });
+  }
+  return out;
+}
+
+function withCandidates(
+  error: RumikApiError,
+  candidates: readonly WorkspaceCandidate[],
+): RumikApiError {
+  if (candidates.length === 0) return error;
+  return new RumikApiError({
+    code: error.code,
+    message: error.message,
+    status: 0,
+    ...(error.reason === undefined ? {} : { reason: error.reason }),
+    candidates,
+  });
+}
+
+function destinationError(
+  reason: string,
+  message: string,
+  candidates?: readonly WorkspaceCandidate[],
+): RumikApiError {
+  return new RumikApiError({
+    code: "VALIDATION",
+    status: 0,
+    reason,
+    message,
+    ...(candidates === undefined || candidates.length === 0 ? {} : { candidates }),
+  });
+}
+
+function mismatchWorkspaceError(dest: DestinationSource, workspace: WorkspaceRef): RumikApiError {
+  if (dest.source === "link") {
+    return new RumikApiError({
+      code: "FORBIDDEN",
+      status: 0,
+      reason: "link_workspace",
+      message: `${dest.path} links this repository to workspace "${dest.slug}", but the key belongs to workspace "${workspace.slug}".`,
+    });
+  }
+  return new RumikApiError({
+    code: "FORBIDDEN",
+    status: 0,
+    reason: "key_workspace",
+    message: `The key belongs to workspace "${workspace.slug}", not "${dest.input}".`,
+  });
+}
+
+function matchesDest(dest: DestinationSource, workspace: WorkspaceRef): boolean {
+  if (dest.source === "link") return workspace.id === dest.id;
+  return workspace.id === dest.input || workspace.slug === dest.input;
+}
+
+function destinationWorkspace(dest: DestinationSource, workspace: WorkspaceRef): WorkspaceRef {
+  if (dest.source === "link") return { id: dest.id, slug: workspace.slug };
+  return { id: workspace.id, slug: workspace.slug };
+}
+
+function resultError(error: RumikApiError): DestinationResolution {
+  return { creds: null, error, mismatch: null, workspace: null };
+}
+
+function resultOk(
+  creds: Credentials,
+  workspace: WorkspaceRef | null = null,
+): DestinationResolution {
+  return { creds, error: null, mismatch: null, workspace };
+}
+
+function resultMismatch(
+  mismatch: RumikApiError,
+  creds: Credentials,
+  workspace: WorkspaceRef | null,
+): DestinationResolution {
+  return { creds, error: null, mismatch, workspace };
+}
+
+function readConfigOrError(rt: Runtime): { config: ConfigFile | null } | { error: RumikApiError } {
+  try {
+    return { config: readConfig(rt) };
+  } catch (error) {
+    return { error: normalizeError(error) };
+  }
+}
+
+function fallbackEntry(config: ConfigFile | null): Entry | null {
+  if (config === null) return null;
+  const names = Object.keys(config.profiles);
+  if (names.length === 0) return null;
+  if (config.default !== undefined) {
+    const profile = config.profiles[config.default];
+    if (profile !== undefined) return { name: config.default, profile };
+  }
+  if (names.length === 1 && names[0] !== undefined) {
+    return { name: names[0], profile: config.profiles[names[0]]! };
+  }
+  return null;
+}
+
+function failureOrFallback(
+  config: ConfigFile | null,
+  error: RumikApiError,
+  mode: ResolveOptions["mode"],
+): DestinationResolution {
+  if (mode === "required") return resultError(error);
+  const fallback = fallbackEntry(config);
+  if (fallback === null) return resultError(error);
+  return resultMismatch(
+    error,
+    credentialsOf(fallback.name, fallback.profile),
+    workspaceOf(fallback.profile),
+  );
+}
+
+/** The unverified-profile probe: its own URL and key, one attempt, five seconds. */
+async function askProfile(rt: Runtime, entry: Entry): Promise<WorkspaceHit> {
+  try {
+    const client = new RumikClient({
+      baseUrl: entry.profile.url,
+      apiKey: entry.profile.apiKey,
+      client: "cli",
+      retry: { maxRetries: 0 },
+      timeoutMs: PROBE_TIMEOUT_MS,
+      ...(rt.fetch === undefined ? {} : { fetch: rt.fetch }),
+    });
+    const who: WhoAmI = await client.whoami();
+    const workspace = { id: who.workspace.id, slug: who.workspace.slug };
+    saveProfileWorkspace(
+      rt,
+      { name: entry.name, url: entry.profile.url, apiKey: entry.profile.apiKey },
+      workspace,
+    );
+    entry.profile.workspaceId = workspace.id;
+    entry.profile.workspace = workspace.slug;
+    return { workspace };
+  } catch (error) {
+    return { workspace: null, error };
+  }
+}
+
+async function askUnverified(
+  rt: Runtime,
+  entries: readonly Entry[],
+): Promise<Array<{ name: string; error: unknown }>> {
+  const unverified = entries.filter((entry) => workspaceOf(entry.profile) === null);
+  if (unverified.length === 0) return [];
+  const hits = await Promise.all(
+    unverified.map(async (entry) => ({ entry, hit: await askProfile(rt, entry) })),
+  );
+  return hits.flatMap(({ entry, hit }) =>
+    hit.workspace === null ? [{ name: entry.name, error: hit.error }] : [],
+  );
+}
+
+function unansweredNote(names: readonly { name: string }[]): string {
+  if (names.length === 0) return "";
+  return ` Profile(s) ${names.map((row) => `"${row.name}"`).join(", ")} did not answer.`;
+}
+
+function identityCachePath(rt: Runtime, creds: Pick<Credentials, "url" | "apiKey">): string {
+  const digest = createHash("sha256")
+    .update(`${creds.url}\n${creds.apiKey}`)
+    .digest("hex")
+    .slice(0, 16);
+  return join(cacheDir(rt), `identity-${digest}.json`);
+}
+
+function readIdentityCache(
+  rt: Runtime,
+  creds: Pick<Credentials, "url" | "apiKey">,
+): WorkspaceRef | null {
+  try {
+    const parsed = JSON.parse(readFileSync(identityCachePath(rt, creds), "utf8")) as {
+      fetchedAt?: unknown;
+      workspace?: { id?: unknown; slug?: unknown };
+    };
+    if (typeof parsed.fetchedAt !== "number" || rt.now() - parsed.fetchedAt >= IDENTITY_TTL_MS) {
+      return null;
+    }
+    const id = parsed.workspace?.id;
+    const slug = parsed.workspace?.slug;
+    if (typeof id !== "string" || typeof slug !== "string") return null;
+    return { id, slug };
+  } catch {
+    return null;
+  }
+}
+
+function writeIdentityCache(
+  rt: Runtime,
+  creds: Pick<Credentials, "url" | "apiKey">,
+  workspace: WorkspaceRef,
+): void {
+  try {
+    mkdirSync(cacheDir(rt), { recursive: true, mode: 0o700 });
+    writePrivateFile(
+      identityCachePath(rt, creds),
+      JSON.stringify({ fetchedAt: rt.now(), workspace }),
+    );
+  } catch {
+    // A cache that cannot be written only costs one more request.
+  }
+}
+
+/**
+ * The workspace an environment key belongs to. Uses the SDK's context cache when a command filled
+ * it and a small identity cache for keys that can read; a key without `read` costs one whoami.
+ */
+async function envIdentity(
+  rt: Runtime,
+  creds: Credentials,
+): Promise<{ workspace: WorkspaceRef } | { workspace: null; error: unknown }> {
+  try {
+    const store = fileContextStore(rt, creds);
+    const cached = await store.get();
+    if (cached !== null && rt.now() - cached.fetchedAt < IDENTITY_TTL_MS) {
+      return {
+        workspace: { id: cached.whoami.workspace.id, slug: cached.whoami.workspace.slug },
+      };
+    }
+  } catch {
+    // Fall through to the network check.
+  }
+  const cachedWorkspace = readIdentityCache(rt, creds);
+  if (cachedWorkspace !== null) return { workspace: cachedWorkspace };
+  try {
+    const client = new RumikClient({
+      baseUrl: creds.url,
+      apiKey: creds.apiKey,
+      client: "cli",
+      now: rt.now,
+      ...(rt.fetch === undefined ? {} : { fetch: rt.fetch }),
+      ...(rt.retry === undefined ? {} : { retry: rt.retry }),
+      ...(rt.sleep === undefined ? {} : { sleep: rt.sleep }),
+    });
+    const who = await client.whoami();
+    const workspace = { id: who.workspace.id, slug: who.workspace.slug };
+    if (who.scopes.includes("read")) writeIdentityCache(rt, creds, workspace);
+    return { workspace };
+  } catch (error) {
+    return { workspace: null, error };
+  }
+}
+
+function noProfileError(
+  dest: Extract<DestinationSource, { source: "link" }>,
+  unanswered: readonly { name: string }[],
+  entries: readonly Entry[],
+): RumikApiError {
+  const candidates = candidatesOf(entries);
+  return withCandidates(
+    new RumikApiError({
+      code: "FORBIDDEN",
+      status: 0,
+      reason: "no_profile_for_link",
+      message: `${dest.path} links this repository to workspace "${dest.slug}", and no stored profile belongs to it. Run \`rumik auth login --url <url> --key <key>\` with a key of that workspace; a person must mint the key in Settings > Agents.${unansweredNote(unanswered)}`,
+    }),
+    candidates,
+  );
+}
+
+function unknownWorkspaceError(
+  dest: Extract<DestinationSource, { source: "flag" }>,
+  unanswered: readonly { name: string }[],
+  entries: readonly Entry[],
+): RumikApiError {
+  const candidates = candidatesOf(entries);
+  const known =
+    candidates.length === 0
+      ? ""
+      : ` Known workspaces: ${candidates.map((candidate) => candidate.workspace).join(", ")}.`;
+  return destinationError(
+    "unknown_workspace",
+    `No stored profile matches workspace "${dest.input}".${known}${unansweredNote(unanswered)}`,
+    candidates,
+  );
+}
+
+function ambiguousError(
+  message: string,
+  matches: readonly Entry[],
+  entries: readonly Entry[],
+): RumikApiError {
+  const matching = candidatesOf(matches);
+  return destinationError(
+    "ambiguous_workspace",
+    message,
+    matching.length > 0 ? matching : candidatesOf(entries),
+  );
+}
+
+async function resolveStoredForDestination(
+  rt: Runtime,
+  config: ConfigFile | null,
+  dest: DestinationSource,
+  mode: ResolveOptions["mode"],
+  offline: boolean,
+): Promise<DestinationResolution> {
+  const entries = entriesOf(config);
+  let matches = entries.filter((entry) => {
+    const workspace = workspaceOf(entry.profile);
+    return workspace !== null && matchesDest(dest, workspace);
+  });
+  let unanswered: Array<{ name: string; error: unknown }> = [];
+  if (matches.length === 0 && !offline) {
+    unanswered = await askUnverified(rt, entries);
+    matches = entries.filter((entry) => {
+      const workspace = workspaceOf(entry.profile);
+      return workspace !== null && matchesDest(dest, workspace);
+    });
+  }
+  if (matches.length === 0) {
+    const error =
+      dest.source === "link"
+        ? noProfileError(dest, unanswered, entries)
+        : unknownWorkspaceError(dest, unanswered, entries);
+    return failureOrFallback(config, error, mode);
+  }
+
+  const servers = new Set(matches.map((entry) => serverKey(entry.profile.url)));
+  const workspaces = new Set(matches.map((entry) => workspaceOf(entry.profile)!.id));
+  if (servers.size > 1 || workspaces.size > 1) {
+    const labels = candidatesOf(matches).map((candidate) => candidate.workspace);
+    return failureOrFallback(
+      config,
+      ambiguousError(
+        `Several profiles on different servers match workspace ${dest.source === "link" ? `"${dest.slug}"` : `"${dest.input}"`} (${labels.join(", ")}); pass --profile <name> to choose one.`,
+        matches,
+        entries,
+      ),
+      mode,
+    );
+  }
+
+  let chosen: Entry | undefined;
+  if (matches.length === 1) {
+    chosen = matches[0];
+  } else {
+    const envProfile = nonEmpty(rt.env.RUMIK_PROFILE);
+    chosen = matches.find((entry) => entry.name === envProfile);
+    if (chosen === undefined && config?.default !== undefined) {
+      chosen = matches.find((entry) => entry.name === config.default);
+    }
+  }
+  if (chosen === undefined) {
+    const workspace = workspaceOf(matches[0]!.profile)!;
+    return failureOrFallback(
+      config,
+      ambiguousError(
+        `Several profiles belong to workspace "${workspace.slug}" on this server; pass --profile <name> to choose one.`,
+        matches,
+        entries,
+      ),
+      mode,
+    );
+  }
+  const workspace = workspaceOf(chosen.profile)!;
+  return resultOk(
+    credentialsOf(chosen.name, chosen.profile),
+    destinationWorkspace(dest, workspace),
+  );
+}
+
+async function resolveStoredNoDestination(
+  rt: Runtime,
+  config: ConfigFile | null,
+  mode: ResolveOptions["mode"],
+  offline: boolean,
+): Promise<DestinationResolution> {
+  const entries = entriesOf(config);
+  if (entries.length === 0) return resultError(authError(NO_CREDENTIALS));
+  const envProfile = nonEmpty(rt.env.RUMIK_PROFILE);
+  if (envProfile !== undefined) {
+    const profile = config?.profiles[envProfile];
+    if (profile === undefined) {
+      const names = entries.map((entry) => entry.name);
+      return resultError(
+        authError(
+          `No profile "${envProfile}" in config. Profiles: ${names.length === 0 ? "none" : names.join(", ")}.`,
+        ),
+      );
+    }
+    return resultOk(credentialsOf(envProfile, profile), workspaceOf(profile));
+  }
+  if (entries.length === 1) {
+    const only = entries[0]!;
+    return resultOk(credentialsOf(only.name, only.profile), workspaceOf(only.profile));
+  }
+
+  let unanswered: Array<{ name: string; error: unknown }> = [];
+  if (!offline) unanswered = await askUnverified(rt, entries);
+  const verified = entries.flatMap((entry) => {
+    const workspace = workspaceOf(entry.profile);
+    return workspace === null ? [] : [{ entry, workspace }];
+  });
+  if (verified.length === entries.length) {
+    const servers = new Set(verified.map(({ entry }) => serverKey(entry.profile.url)));
+    const ids = new Set(verified.map(({ workspace }) => workspace.id));
+    if (servers.size === 1 && ids.size === 1) {
+      const def =
+        config?.default === undefined
+          ? undefined
+          : verified.find(({ entry }) => entry.name === config.default);
+      if (def !== undefined) {
+        return resultOk(credentialsOf(def.entry.name, def.entry.profile), def.workspace);
+      }
+      const first = verified[0]!.workspace;
+      return resultError(
+        destinationError(
+          "ambiguous_workspace",
+          `Several profiles belong to workspace "${first.slug}" on this server; pass --profile <name> to choose one.`,
+          [{ workspace: first.slug }],
+        ),
+      );
+    }
+  }
+
+  const count =
+    new Set(
+      verified.map(({ entry, workspace }) => `${serverKey(entry.profile.url)}\n${workspace.id}`),
+    ).size +
+    (entries.length - verified.length);
+  const total = Math.max(count, 2);
+  const error = destinationError(
+    "destination_required",
+    `This machine has keys for ${total} workspaces and this folder is not linked to one.${unansweredNote(unanswered)}`,
+    candidatesOf(entries.filter((entry) => workspaceOf(entry.profile) !== null)),
+  );
+  return failureOrFallback(config, error, mode);
+}
+
+/** Decides the destination and the key for one command, in the order of docs/specs/2026-12-31 CLI destination. */
+export async function resolveDestination(
+  rt: Runtime,
+  opts: { has(name: string): boolean; str(name: string): string | undefined },
+  options: ResolveOptions,
+): Promise<DestinationResolution> {
+  const rawWorkspace = opts.str("workspace");
+  const wantedWorkspace = nonEmpty(rawWorkspace);
+  if (opts.has("workspace") && wantedWorkspace === undefined) {
+    throw usageErrorWorkspace();
+  }
+  const rawProfile = opts.str("profile");
+  const explicitProfile = nonEmpty(rawProfile);
+  if (opts.has("profile") && explicitProfile === undefined) {
+    throw usageErrorProfile();
+  }
+
+  const mode = options.mode;
+  const offline = options.offline === true;
+
+  let dest: DestinationSource | null = null;
+  if (wantedWorkspace !== undefined) {
+    dest = { source: "flag", input: wantedWorkspace };
+  } else {
+    let link: FoundLink | null = null;
+    try {
+      link = findLink(rt);
+    } catch (error) {
+      if (mode === "required") return resultError(normalizeError(error));
+    }
+    if (link !== null) {
+      dest = {
+        source: "link",
+        path: link.path,
+        id: link.link.workspaceId,
+        slug: link.link.workspace,
+      };
+    }
+  }
+
+  if (explicitProfile !== undefined) {
+    const read = readConfigOrError(rt);
+    if ("error" in read) return resultError(read.error);
+    const config = read.config;
+    const profile = config?.profiles[explicitProfile];
+    const names = config === null ? [] : Object.keys(config.profiles);
+    if (profile === undefined) {
+      return resultError(
+        authError(
+          `No profile "${explicitProfile}" in config. Profiles: ${names.length === 0 ? "none" : names.join(", ")}.`,
+        ),
+      );
+    }
+    const creds = credentialsOf(explicitProfile, profile);
+    let workspace = workspaceOf(profile);
+    if (dest !== null) {
+      if (workspace === null) {
+        if (offline) return resultOk(creds, null);
+        const hit = await askProfile(rt, { name: explicitProfile, profile });
+        if (hit.workspace === null) {
+          const error = new RumikApiError({
+            code: "FORBIDDEN",
+            status: 0,
+            reason: dest.source === "link" ? "link_workspace" : "key_workspace",
+            message: `Could not check profile "${explicitProfile}" against ${dest.source === "link" ? `workspace "${dest.slug}"` : `"${dest.input}"`}: ${normalizeError(hit.error).message}`,
+          });
+          return mode === "required" ? resultError(error) : resultMismatch(error, creds, null);
+        }
+        workspace = hit.workspace;
+      }
+      if (workspace !== null) {
+        if (matchesDest(dest, workspace)) {
+          return resultOk(creds, destinationWorkspace(dest, workspace));
+        }
+        const error = mismatchWorkspaceError(dest, workspace);
+        return mode === "required" ? resultError(error) : resultMismatch(error, creds, workspace);
+      }
+    }
+    return resultOk(creds, workspace);
+  }
+
+  const envUrl = nonEmpty(rt.env.RUMIK_URL);
+  const envKey = nonEmpty(rt.env.RUMIK_API_KEY);
+  if (envUrl !== undefined && envKey !== undefined) {
+    const creds: Credentials = {
+      url: envUrl,
+      apiKey: envKey,
+      profile: null,
+      source: { url: "env", apiKey: "env" },
+    };
+    if (dest !== null && !offline) {
+      const identity = await envIdentity(rt, creds);
+      if (identity.workspace === null) return resultError(normalizeError(identity.error));
+      const workspace = identity.workspace;
+      if (matchesDest(dest, workspace)) {
+        return resultOk(creds, destinationWorkspace(dest, workspace));
+      }
+      const error = mismatchWorkspaceError(dest, workspace);
+      return mode === "required" ? resultError(error) : resultMismatch(error, creds, workspace);
+    }
+    return resultOk(creds, null);
+  }
+  if (envUrl !== undefined || envKey !== undefined) {
+    const [setName, missingName] =
+      envUrl === undefined ? ["RUMIK_API_KEY", "RUMIK_URL"] : ["RUMIK_URL", "RUMIK_API_KEY"];
+    return resultError(
+      authError(
+        `${setName} is set without ${missingName}. Set ${missingName} too, or unset ${setName} to use a stored profile.`,
+      ),
+    );
+  }
+
+  const read = readConfigOrError(rt);
+  if ("error" in read) return resultError(read.error);
+  const config = read.config;
+  if (dest !== null) return resolveStoredForDestination(rt, config, dest, mode, offline);
+  return resolveStoredNoDestination(rt, config, mode, offline);
+}
+
+function usageErrorWorkspace(): RumikApiError {
+  return new RumikApiError({
+    code: "VALIDATION",
+    status: 0,
+    reason: "usage",
+    field: "workspace",
+    message: "--workspace must not be empty.",
+  });
+}
+
+function usageErrorProfile(): RumikApiError {
+  return new RumikApiError({
+    code: "VALIDATION",
+    status: 0,
+    reason: "usage",
+    field: "profile",
+    message: "--profile must not be empty.",
+  });
+}

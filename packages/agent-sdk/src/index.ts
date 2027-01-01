@@ -16,8 +16,10 @@ export {
   exitCodeFor,
   isRumikApiError,
   localError,
+  type Candidate,
   type RumikApiErrorInit,
   type RumikErrorCode,
+  type WorkspaceCandidate,
 } from "./errors";
 export { newLeaseToken, newUuidV7 } from "./ids";
 export {

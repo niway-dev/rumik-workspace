@@ -12,6 +12,7 @@ import { skillCommands } from "./commands/skill";
 import { workflowCommands } from "./commands/workflow";
 import { workCommands } from "./commands/work";
 import { makeCtx, type Command } from "./ctx";
+import { resolveDestination, type DestinationResolution } from "./destination";
 import { hintFor, normalizeError, usageError } from "./errors";
 import { withNewline } from "./format";
 import { commandHelp, groupHelp, topHelp } from "./help";
@@ -56,11 +57,70 @@ function report(rt: Runtime, error: RumikApiError, json: boolean): number {
       `${stableStringify({ error: { ...error.toJSON(), ...(hint === undefined ? {} : { hint }) } })}\n`,
     );
   } else {
+    const candidates = error.candidates ?? [];
+    const candidateLine =
+      candidates.length === 0
+        ? ""
+        : `candidates: ${candidates
+            .map((candidate) =>
+              candidate.teams === undefined || candidate.teams.length === 0
+                ? candidate.workspace
+                : `${candidate.workspace} (${candidate.teams.join(", ")})`,
+            )
+            .join(", ")}\n`;
     rt.stderr.write(
-      `error [${error.code}]: ${error.message}\n${hint === undefined ? "" : `hint: ${hint}\n`}`,
+      `error [${error.code}]: ${error.message}\n${candidateLine}${hint === undefined ? "" : `hint: ${hint}\n`}`,
     );
   }
   return exitCodeFor(error);
+}
+
+async function resolveFor(
+  command: Command,
+  rt: Runtime,
+  opts: Opts,
+): Promise<DestinationResolution | undefined> {
+  if (opts.has("workspace") && (opts.str("workspace") ?? "").trim() === "") {
+    throw usageError("--workspace must not be empty.", { field: "workspace" });
+  }
+  if (opts.has("profile") && (opts.str("profile") ?? "").trim() === "") {
+    throw usageError("--profile must not be empty.", { field: "profile" });
+  }
+  const mode = command.destination ?? "required";
+  if (mode === "local") return undefined;
+  const resolution = await resolveDestination(rt, opts, {
+    mode,
+    ...(command.destinationOffline === true ? { offline: true } : {}),
+  });
+  if (mode === "required") {
+    const failure = resolution.error ?? resolution.mismatch;
+    if (failure !== null) throw failure;
+  }
+  return resolution;
+}
+
+/** The flags the missing-value path needs when `parseCommandLine` refused the whole line. */
+function recoverFlags(argv: string[]): Opts {
+  const wanted = new Set(["workspace", "profile", "team"]);
+  const values: Record<string, string | undefined> = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index]!;
+    if (token === "--") break;
+    if (!token.startsWith("--")) continue;
+    const equals = token.indexOf("=");
+    const name = equals === -1 ? token.slice(2) : token.slice(2, equals);
+    if (!wanted.has(name)) continue;
+    if (equals !== -1) {
+      values[name] = token.slice(equals + 1);
+      continue;
+    }
+    const next = argv[index + 1];
+    if (next !== undefined && next !== "--" && !(next.startsWith("-") && next !== "-")) {
+      values[name] = next;
+      index += 1;
+    }
+  }
+  return new Opts(values);
 }
 
 function find(words: string[]): { command: Command; consumed: number } | null {
@@ -132,6 +192,7 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
   const { command, consumed } = found;
   const rest = argv.slice(consumed);
   let parsed;
+  let missingField: "team" | "status" | undefined;
   try {
     parsed = parseCommandLine(rest, command.options);
   } catch (error) {
@@ -141,12 +202,19 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
       ((error as { field?: string }).field === "team" ||
         (error as { field?: string }).field === "status")
     ) {
-      // `--team` or `--status` with no value: say which values would have worked.
-      const flag = (error as { field?: string }).field === "team" ? "team" : "status";
-      throw await missingFlag(makeCtx(rt, new Opts({}), []), flag, command.example);
+      missingField = (error as { field?: string }).field as "team" | "status";
+    } else {
+      throw error;
     }
-    throw error;
   }
+  if (missingField !== undefined) {
+    // `--team` or `--status` with no value: resolve first so its errors are not swallowed,
+    // and keep the flags of this same command line for the resolver and the team lookup.
+    const opts = recoverFlags(rest);
+    const resolution = await resolveFor(command, rt, opts);
+    throw await missingFlag(makeCtx(rt, opts, [], resolution), missingField, command.example);
+  }
+  if (parsed === undefined) throw new Error("The command line was not parsed.");
   if (parsed.opts.bool("help")) {
     out(commandHelp(command));
     return 0;
@@ -165,7 +233,8 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
       `Unexpected argument "${parsed.positionals[names.length]}". Usage: rumik ${command.usage}.`,
     );
   }
-  const ctx = makeCtx(rt, parsed.opts, parsed.positionals);
+  const resolution = await resolveFor(command, rt, parsed.opts);
+  const ctx = makeCtx(rt, parsed.opts, parsed.positionals, resolution);
   const code = await command.run(ctx);
   return code === undefined ? 0 : code;
 }

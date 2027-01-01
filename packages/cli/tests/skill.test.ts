@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { GLOBAL_OPTIONS } from "../src/args";
 import { COMMANDS } from "../src/main";
 import { readSkill } from "../src/skill";
 import { makeEnv } from "./harness";
@@ -52,7 +53,7 @@ describe("the packaged skill", () => {
       expect(ok, `rumik ${first} ${second ?? ""}`).toBe(true);
     }
     // Every `--flag` on a rumik command line in a code block is an option of some command.
-    const flags = new Set(["--json", "--profile", "--help"]);
+    const flags = new Set(Object.keys(GLOBAL_OPTIONS).map((name) => `--${name}`));
     for (const command of COMMANDS)
       for (const name of Object.keys(command.options)) flags.add(`--${name}`);
     const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]!);
