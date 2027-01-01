@@ -77,18 +77,55 @@ describe("Getting started on the desktop Home", () => {
     expect(await screen.findByTestId("new-issue")).toBeInTheDocument();
   });
 
-  it("asks the server nothing while offline", async () => {
-    const asked: string[] = [];
+  const QUERIES = [
+    "agents:listWorkspaceAgents",
+    "github:getSetupStatus",
+    "invitations:listInvitations",
+    "members:listMembers",
+  ];
+  const asAdmin = (rows: typeof ROWS) =>
+    rows.map((r) => (r.id === "m1" ? { ...r, data: { ...r.data, role: "admin" } } : r));
+  const recordAsked = () => {
+    const asked = new Set<string>();
+    const live = (ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (QUERIES.includes(name)) asked.add(name);
+      return undefined;
+    };
+    return { asked, live };
+  };
+
+  it("asks for invitations only on behalf of an admin", async () => {
+    const member = recordAsked();
+    const view = await renderHome(seeded(), { live: member.live });
+    await screen.findByRole("region", { name: "Getting started" });
+    expect([...member.asked].sort()).toEqual(
+      QUERIES.filter((name) => name !== "invitations:listInvitations"),
+    );
+    view.unmount();
+
+    const admin = recordAsked();
+    await renderHome(seeded(), { rows: asAdmin(withoutIssues), live: admin.live });
+    await waitFor(() => expect([...admin.asked].sort()).toEqual(QUERIES));
+  });
+
+  it("counts an admin's pending invitation as inviting people", async () => {
+    const { stored } = await renderHome(seeded(), {
+      rows: asAdmin(withoutIssues),
+      live: answers({ "invitations:listInvitations": [{ invitationId: "inv1" }] }),
+    });
+    await waitFor(async () => expect((await stored())?.done).toContain("invite"));
+  });
+
+  it("asks the server nothing while offline, even for an admin", async () => {
+    const { asked, live } = recordAsked();
     await renderHome(seeded(), {
+      rows: asAdmin(withoutIssues),
       status: { state: "offline" },
-      live: (ref) => {
-        asked.push(getFunctionName(ref as never));
-        return undefined;
-      },
+      live,
     });
     await screen.findByRole("region", { name: "Getting started" });
-    expect(asked).not.toContain("github:getSetupStatus");
-    expect(asked).not.toContain("members:listMembers");
+    expect([...asked]).toEqual([]);
   });
 
   it("keeps what live data and the replica show as done", async () => {
