@@ -299,6 +299,7 @@ type FakeSocket = {
  */
 function clientWith(
   mutation: (...args: unknown[]) => Promise<unknown>,
+  action: (...args: unknown[]) => Promise<unknown>,
   socket: FakeSocket,
   results: Map<string, unknown>,
   listeners: Set<() => void>,
@@ -315,6 +316,7 @@ function clientWith(
     },
     query: async (ref: unknown, args: unknown) => (live === undefined ? {} : live(ref, args)),
     mutation,
+    action,
     watchQuery: (ref: never, args?: unknown) => ({
       onUpdate: (callback: () => void) => {
         listeners.add(callback);
@@ -345,6 +347,8 @@ export async function renderShell(
     body?: { rev: number; content: unknown } | null;
     /** The Convex client's `mutation`, for the live writes (a description save). */
     mutation?: (...args: unknown[]) => Promise<unknown>;
+    /** The Convex client's `action` (attachment finalize). */
+    action?: (...args: unknown[]) => Promise<unknown>;
     /** Render the window chrome strip too, so the shell's tab bar has a place to mount. */
     chrome?: boolean;
     /** With `chrome`, also mount the strip's own shortcuts, as `AppBody` does in the app. */
@@ -408,6 +412,7 @@ export async function renderShell(
     );
   const convexClient = clientWith(
     options.mutation ?? (async () => ({})),
+    options.action ?? (async () => ({})),
     socket,
     results,
     listeners,
