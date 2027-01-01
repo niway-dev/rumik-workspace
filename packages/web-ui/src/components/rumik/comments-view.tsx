@@ -223,7 +223,8 @@ function CommentRow({
             labels={{ cancel: text.cancel }}
           />
         ) : (
-          <div {...stylex.props(styles.text)}>
+          // The desktop body turns text selection off; `data-selectable` turns it back on here.
+          <div data-selectable="" {...stylex.props(styles.text)}>
             <CommentMarkdown body={comment.body} people={people} />
           </div>
         )}
