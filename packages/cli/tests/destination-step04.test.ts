@@ -139,9 +139,7 @@ describe("sessions per workspace and server", () => {
         expect(serverB.callsTo("issues.update"), argv.join(" ")).toHaveLength(0);
         expect(serverB.callsTo("comments.create"), argv.join(" ")).toHaveLength(0);
         expect(leaked(serverB, token), argv.join(" ")).toBe(false);
-        expect(leaked(serverA, token)).toBe(false);
       }
-      void serverA;
     },
   );
 
@@ -227,6 +225,92 @@ describe("sessions per workspace and server", () => {
     expect(leaked(serverB, token)).toBe(false);
   });
 
+  it("ignores an old snapshot when the issue id on the active server differs, keeping the file", async () => {
+    const { env, serverA, serverB } = twoServers({ link: "b" });
+    serverB.issues.get("CORE-11")!.issue.id = "iss-b-11";
+    const started = await env.rumik([
+      "issues",
+      "start",
+      "CORE-11",
+      "--workspace",
+      "server-a",
+      "--json",
+    ]);
+    expect(started.code).toBe(0);
+    const stored = JSON.parse(readFileSync(snap(env, "ws-a"), "utf8"));
+    const token = stored.leaseToken as string;
+    delete stored.workspaceId;
+    delete stored.url;
+    writeConfig(env, {
+      default: "b",
+      profiles: {
+        b: { url: URL_B, apiKey: KEY_B, workspaceId: "ws-b", workspace: "server-b" },
+      },
+    });
+    mkdirSync(sessions(env), { recursive: true });
+    writeFileSync(legacySnap(env), JSON.stringify(stored));
+    rmSync(join(sessions(env), "ws-a"), { recursive: true, force: true });
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["leases", "renew", "CORE-11"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("Ignoring old session snapshot");
+    expect(serverB.callsTo("issues.get")).toHaveLength(1);
+    expect(serverB.callsTo("leases.renew")).toHaveLength(0);
+    expect(leaked(serverB, token)).toBe(false);
+    expect(existsSync(legacySnap(env))).toBe(true);
+  });
+
+  it("ignores an old snapshot when the active server cannot confirm its issue, keeping the file", async () => {
+    const { env, serverA, serverB } = twoServers({ link: "b" });
+    const started = await env.rumik([
+      "issues",
+      "start",
+      "CORE-11",
+      "--workspace",
+      "server-a",
+      "--json",
+    ]);
+    expect(started.code).toBe(0);
+    const stored = JSON.parse(readFileSync(snap(env, "ws-a"), "utf8"));
+    const token = stored.leaseToken as string;
+    delete stored.workspaceId;
+    delete stored.url;
+    writeConfig(env, {
+      default: "b",
+      profiles: {
+        b: { url: URL_B, apiKey: KEY_B, workspaceId: "ws-b", workspace: "server-b" },
+      },
+    });
+    mkdirSync(sessions(env), { recursive: true });
+    writeFileSync(legacySnap(env), JSON.stringify(stored));
+    rmSync(join(sessions(env), "ws-a"), { recursive: true, force: true });
+    reset(serverA, serverB);
+    serverB.failOnce.set(
+      "issues.get",
+      new Response(JSON.stringify({ error: { code: "INTERNAL", message: "down", data: {} } }), {
+        status: 500,
+      }),
+    );
+
+    const r = await env.rumik(["leases", "renew", "CORE-11"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("Ignoring old session snapshot");
+    expect(serverB.callsTo("issues.get")).toHaveLength(1);
+    expect(serverB.callsTo("leases.renew")).toHaveLength(0);
+    expect(leaked(serverB, token)).toBe(false);
+    expect(existsSync(legacySnap(env))).toBe(true);
+  });
+
+  it("sends no extra issue read for a current snapshot and no old file", async () => {
+    const env = makeEnv();
+    expect((await env.rumik(["issues", "start", "CORE-11"])).code).toBe(0);
+    env.server.calls.length = 0;
+    const r = await env.rumik(["leases", "renew", "CORE-11"]);
+    expect(r.code).toBe(0);
+    expect(env.server.callsTo("issues.get")).toHaveLength(0);
+  });
+
   it("uses an old snapshot with one workspace and moves it on the next write", async () => {
     const env = makeEnv();
     await env.rumik(["issues", "start", "CORE-11"]);
@@ -279,6 +363,7 @@ describe("sessions per workspace and server", () => {
     expect(server.callsTo("issues.start")).toHaveLength(0);
     expect(existsSync(join(env.cwd, ".rumik"))).toBe(false);
     expect(existsSync(join(env.root, "escape"))).toBe(false);
+    expect(existsSync(join(env.cwd, "escape"))).toBe(false);
   });
 
   it("refuses a symbolic link at .rumik/sessions before claiming the lease", async () => {

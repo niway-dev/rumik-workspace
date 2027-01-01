@@ -326,29 +326,138 @@ describe("login names", () => {
   });
 
   it("acceptance 11: stops with --profile when the slug holds another workspace", async () => {
+    const serverA = new FakeServer({
+      baseUrl: URL_A,
+      workspace: { id: "ws-a", name: "Server A", slug: "server-a", issuePrefix: "SA" },
+      teams: ["CORE"],
+    });
+    const serverB = new FakeServer({
+      baseUrl: URL_B,
+      workspace: { id: "ws-b", name: "Server B", slug: "server-b", issuePrefix: "SB" },
+      teams: ["CORE"],
+    });
     const serverC = new FakeServer({
       baseUrl: URL_C,
       workspace: { id: "ws-c", name: "Server C", slug: "server-c", issuePrefix: "SC" },
       teams: ["CORE"],
     });
+    serverA.validKeys = new Set([KEY_A, KEY_A2]);
+    serverB.validKeys = new Set([KEY_B, KEY_B2]);
     serverC.validKeys = new Set([KEY_C]);
-    const { env, serverA, serverB } = loginEnv();
-    // Re-create with the third server routed.
-    const withC = makeEnv({ env: {}, servers: [serverA, serverB, serverC] });
-    writeConfig(withC, {
+    const env = makeEnv({ env: {}, servers: [serverA, serverB, serverC] });
+    writeConfig(env, {
       default: "default",
       profiles: {
         default: { url: URL_A, apiKey: KEY_A, workspaceId: "ws-a", workspace: "server-a" },
         "server-b": { url: URL_C, apiKey: KEY_C, workspaceId: "ws-c", workspace: "server-c" },
       },
     });
-    const before = readFileSync(configFile(withC.home), "utf8");
-    const r = await withC.rumik(["auth", "login", "--url", URL_B, "--key", KEY_B]);
+    const before = readFileSync(configFile(env.home), "utf8");
+    const r = await env.rumik(["auth", "login", "--url", URL_B, "--key", KEY_B]);
     expect(r.code).toBe(2);
     expect(r.err).toContain("--profile");
-    expect(readFileSync(configFile(withC.home), "utf8")).toBe(before);
+    expect(readFileSync(configFile(env.home), "utf8")).toBe(before);
     expect(serverB.callsTo("agent.whoami")).toHaveLength(1);
-    void env;
+  });
+
+  it("keeps concurrent config changes made while login probes", async () => {
+    const { env, serverA, serverB } = loginEnv();
+    writeConfig(env, {
+      default: "default",
+      profiles: {
+        default: { url: URL_A, apiKey: KEY_A },
+        work: { url: URL_B, apiKey: KEY_B, workspaceId: "ws-b", workspace: "server-b" },
+      },
+    });
+    let changed = false;
+    const fetch = async (url: string, init: RequestInit) => {
+      const auth = new Headers(init.headers as Record<string, string>).get("authorization");
+      if (!changed && url.startsWith(URL_A) && auth === `Bearer ${KEY_A}`) {
+        changed = true;
+        writeConfig(env, {
+          default: "work",
+          profiles: {
+            default: { url: URL_A, apiKey: KEY_A },
+            work: { url: URL_B, apiKey: KEY_B, workspaceId: "ws-b", workspace: "server-b" },
+            other: { url: URL_A, apiKey: KEY_A2, workspaceId: "ws-a", workspace: "server-a" },
+          },
+        });
+      }
+      return url.startsWith(URL_A) ? serverA.fetch(url, init) : serverB.fetch(url, init);
+    };
+    const r = await env.rumik(["auth", "login", "--url", URL_A, "--key", KEY_A2], { fetch });
+    expect(r.code).toBe(0);
+    const stored = readConfig(env);
+    expect(stored.default).toBe("work");
+    expect(stored.profiles.other).toMatchObject({
+      url: URL_A,
+      apiKey: KEY_A2,
+      workspaceId: "ws-a",
+    });
+    expect(stored.profiles.default).toEqual({
+      url: URL_A,
+      apiKey: KEY_A2,
+      workspaceId: "ws-a",
+      workspace: "server-a",
+    });
+  });
+
+  it("checks login naming rules against the config after probing", async () => {
+    const serverA = new FakeServer({
+      baseUrl: URL_A,
+      workspace: { id: "ws-a", name: "Server A", slug: "server-a", issuePrefix: "SA" },
+      teams: ["CORE"],
+    });
+    const serverB = new FakeServer({
+      baseUrl: URL_B,
+      workspace: { id: "ws-b", name: "Server B", slug: "server-b", issuePrefix: "SB" },
+      teams: ["CORE"],
+    });
+    const serverC = new FakeServer({
+      baseUrl: URL_C,
+      workspace: { id: "ws-c", name: "Server C", slug: "server-c", issuePrefix: "SC" },
+      teams: ["CORE"],
+    });
+    serverA.validKeys = new Set([KEY_A, KEY_A2]);
+    serverB.validKeys = new Set([KEY_B, KEY_B2]);
+    serverC.validKeys = new Set([KEY_C]);
+    const env = makeEnv({ env: {}, servers: [serverA, serverB, serverC] });
+    writeConfig(env, {
+      default: "default",
+      profiles: {
+        default: { url: URL_A, apiKey: KEY_A, workspaceId: "ws-a", workspace: "server-a" },
+        "server-b": { url: URL_B, apiKey: KEY_B },
+      },
+    });
+    let changed = false;
+    const fetch = async (url: string, init: RequestInit) => {
+      const auth = new Headers(init.headers as Record<string, string>).get("authorization");
+      if (!changed && url.startsWith(URL_B) && auth === `Bearer ${KEY_B}`) {
+        changed = true;
+        writeConfig(env, {
+          default: "default",
+          profiles: {
+            default: { url: URL_A, apiKey: KEY_A, workspaceId: "ws-a", workspace: "server-a" },
+            "server-b": { url: URL_C, apiKey: KEY_C, workspaceId: "ws-c", workspace: "server-c" },
+            other: { url: URL_A, apiKey: KEY_A2, workspaceId: "ws-a", workspace: "server-a" },
+          },
+        });
+      }
+      if (url.startsWith(URL_A)) return serverA.fetch(url, init);
+      if (url.startsWith(URL_B)) return serverB.fetch(url, init);
+      return serverC.fetch(url, init);
+    };
+    const r = await env.rumik(["auth", "login", "--url", URL_B, "--key", KEY_B2], { fetch });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("--profile");
+    const stored = readConfig(env);
+    expect(stored.profiles.other).toMatchObject({ url: URL_A, apiKey: KEY_A2 });
+    expect(stored.profiles["server-b"]).toMatchObject({
+      url: URL_C,
+      apiKey: KEY_C,
+      workspaceId: "ws-c",
+      workspace: "server-c",
+    });
   });
 
   it("acceptance 11: asks an unverified name's own server and treats no answer as another workspace", async () => {
@@ -803,7 +912,13 @@ describe("team_elsewhere (acceptance 4 and 12)", () => {
     const { env, serverA, serverB } = teamEnv();
     serverA.scopes = ["publish"];
     const r = await env.rumik(["issues", "next", "--team", "TEAM1", "--start", "--json"]);
-    expect(r.code).not.toBe(0);
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({
+      code: "VALIDATION",
+      reason: "usage",
+      field: "status",
+    });
+    expect(r.json.error.reason).not.toBe("team_elsewhere");
     expect(serverB.callsTo("agent.whoami")).toHaveLength(0);
   });
 });

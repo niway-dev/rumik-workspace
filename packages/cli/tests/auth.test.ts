@@ -318,6 +318,12 @@ describe("credential source precedence", () => {
     expect(serverA.calls).toHaveLength(1);
     expect(serverA.calls[0]!.url).toBe(`${URL_A}/agent/v1/agent.whoami`);
     expect(serverA.calls[0]!.authorization).toBe(`Bearer ${KEY_A}`);
+
+    const stop = await env.rumik(["issues", "list", "--json"]);
+    expect(stop.code).toBe(2);
+    expect(stop.json.error.reason).toBe("destination_required");
+    expect(serverA.callsTo("issues.list")).toHaveLength(0);
+    expect(env.servers[1]!.callsTo("issues.list")).toHaveLength(0);
   });
 });
 

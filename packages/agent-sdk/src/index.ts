@@ -16,7 +16,6 @@ export {
   exitCodeFor,
   isRumikApiError,
   localError,
-  type Candidate,
   type RumikApiErrorInit,
   type RumikErrorCode,
   type WorkspaceCandidate,

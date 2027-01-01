@@ -126,7 +126,6 @@ const login: Command = {
     let identity: Awaited<ReturnType<RumikClient["whoami"]>> | undefined;
     if (!ctx.opts.bool("no-verify")) identity = await client.whoami();
 
-    const config: ConfigFile = readConfig(ctx.rt) ?? { profiles: {} };
     const learned: Array<{
       name: string;
       url: string;
@@ -137,10 +136,11 @@ const login: Command = {
     const sameWorkspace = async (name: string, profile: Profile): Promise<boolean> => {
       let id = nonEmpty(profile.workspaceId);
       if (id === undefined) {
-        let hit = probes.get(name);
+        const probeKey = `${name}\n${profile.url}\n${profile.apiKey}`;
+        let hit = probes.get(probeKey);
         if (hit === undefined) {
           hit = await probeProfile(ctx.rt, profile);
-          probes.set(name, hit);
+          probes.set(probeKey, hit);
           if (hit.workspace !== null) {
             learned.push({
               name,
@@ -159,56 +159,61 @@ const login: Command = {
         serverKey(profile.url) === normalized
       );
     };
-    let profileName: string;
-    if (explicitName !== undefined) {
-      profileName = explicitName;
-    } else if (identity === undefined) {
-      const candidate = envName ?? DEFAULT_PROFILE;
-      assertProfileName(candidate);
-      if (config.profiles[candidate] !== undefined) {
-        throw usageError(
-          `Profile "${candidate}" already exists. Pass --profile <name> to replace it.`,
-          { field: "profile" },
-        );
+    const chooseProfileName = async (current: ConfigFile): Promise<string> => {
+      if (explicitName !== undefined) return explicitName;
+      if (identity === undefined) {
+        const candidate = envName ?? DEFAULT_PROFILE;
+        assertProfileName(candidate);
+        if (current.profiles[candidate] !== undefined) {
+          throw usageError(
+            `Profile "${candidate}" already exists. Pass --profile <name> to replace it.`,
+            { field: "profile" },
+          );
+        }
+        return candidate;
       }
-      profileName = candidate;
-    } else if (envName !== undefined) {
-      assertProfileName(envName);
-      const existing = config.profiles[envName];
-      if (existing !== undefined && !(await sameWorkspace(envName, existing))) {
-        throw usageError(
-          `Profile "${envName}" holds another workspace. Pass --profile <name> to replace it, or unset RUMIK_PROFILE.`,
-          { field: "profile" },
-        );
+      if (envName !== undefined) {
+        assertProfileName(envName);
+        const existing = current.profiles[envName];
+        if (existing !== undefined && !(await sameWorkspace(envName, existing))) {
+          throw usageError(
+            `Profile "${envName}" holds another workspace. Pass --profile <name> to replace it, or unset RUMIK_PROFILE.`,
+            { field: "profile" },
+          );
+        }
+        return envName;
       }
-      profileName = envName;
-    } else {
-      const existingDefault =
-        config.profiles[DEFAULT_PROFILE] === undefined
-          ? undefined
-          : config.profiles[DEFAULT_PROFILE];
+      const existingDefault = current.profiles[DEFAULT_PROFILE];
       if (
         existingDefault === undefined ||
         (await sameWorkspace(DEFAULT_PROFILE, existingDefault))
       ) {
-        profileName = DEFAULT_PROFILE;
-      } else {
-        const slug = identity.workspace.slug;
-        if (!PROFILE_NAME.test(slug)) {
-          throw usageError(
-            `Workspace slug "${slug}" is not a valid profile name. Pass --profile <name>.`,
-            { field: "profile" },
-          );
-        }
-        const existingSlug = config.profiles[slug];
-        if (existingSlug !== undefined && !(await sameWorkspace(slug, existingSlug))) {
-          throw usageError(
-            `Profile "${slug}" holds another workspace. Pass --profile <name> to choose a profile name.`,
-            { field: "profile" },
-          );
-        }
-        profileName = slug;
+        return DEFAULT_PROFILE;
       }
+      const slug = identity.workspace.slug;
+      if (!PROFILE_NAME.test(slug)) {
+        throw usageError(
+          `Workspace slug "${slug}" is not a valid profile name. Pass --profile <name>.`,
+          { field: "profile" },
+        );
+      }
+      const existingSlug = current.profiles[slug];
+      if (existingSlug !== undefined && !(await sameWorkspace(slug, existingSlug))) {
+        throw usageError(
+          `Profile "${slug}" holds another workspace. Pass --profile <name> to choose a profile name.`,
+          { field: "profile" },
+        );
+      }
+      return slug;
+    };
+
+    let config: ConfigFile;
+    let profileName: string;
+    for (;;) {
+      config = readConfig(ctx.rt) ?? { profiles: {} };
+      const before = probes.size;
+      profileName = await chooseProfileName(config);
+      if (probes.size === before) break;
     }
     for (const item of learned) {
       const current = config.profiles[item.name];

@@ -510,7 +510,7 @@ export async function pushCheckout(
       { field: "team" },
     );
   }
-  // Resolved once before the loop, so an unknown team stops before any modified file is sent.
+  // Keep this order: docs/features/cli.md.
   const resolvedTeam =
     fresh.length > 0 && team !== undefined ? await deps.client.resolveTeamKey(team) : team;
   let stopped: PushResult["error"];

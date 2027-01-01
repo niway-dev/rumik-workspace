@@ -35,7 +35,6 @@ export type ManifestEntry = {
 
 export type Manifest = {
   version: 1;
-  /** The workspace the checkout came from; absent in checkouts made by an older CLI. */
   workspaceId?: string;
   /** The team a `--team` checkout was made for; the default team of the new files a push creates. */
   teamKey?: string;

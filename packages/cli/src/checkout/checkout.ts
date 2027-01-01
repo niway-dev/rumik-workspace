@@ -37,10 +37,7 @@ export type Deps = {
   workspace(): Promise<{ id: string; slug: string }>;
 };
 
-/**
- * Makes sure the manifest names the workspace the checkout belongs to, before any server write or
- * file write. A checkout from an older CLI has no id: its documents prove the server by their id.
- */
+// See docs/features/cli.md (docs checkout).
 export async function ensureCheckoutWorkspace(
   deps: Deps,
   root: string,

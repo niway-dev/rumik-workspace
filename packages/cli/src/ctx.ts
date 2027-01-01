@@ -16,13 +16,11 @@ export type Ctx = {
   /** The positional arguments, after the command words. */
   args: string[];
   json: boolean;
-  /** What the resolver decided before the command ran; absent for local commands. */
   resolution?: DestinationResolution;
   /** The stored or environment credentials; throws an auth error (exit 3) when there are none. */
   creds(): Credentials;
   /** One client per run, with the file-backed name cache. */
   client(): RumikClient;
-  /** The workspace this run writes to; reads it once and saves what it learns in the profile. */
   workspace(): Promise<WorkspaceRef>;
   /** Data on stdout: `value` as JSON under `--json`, else `text`. */
   print(value: unknown, text: string): void;
@@ -41,11 +39,9 @@ export type Command = {
   options: OptionSpecs;
   /** Positional arguments by name; a trailing `?` makes one optional. */
   positionals: string[];
-  /** How the resolver treats this command; absent means `required`. */
+  /** See docs/features/cli.md (destination mode). */
   destination?: "report" | "local";
-  /** `auth status`: report mode without any request. */
   destinationOffline?: boolean;
-  /** The first positional is a docs checkout folder whose manifest may name the workspace. */
   checkoutFolder?: boolean;
   /** A non-zero return is the exit code (the command already printed why). */
   run(ctx: Ctx): Promise<number | void>;

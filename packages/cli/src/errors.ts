@@ -17,7 +17,6 @@ export function authError(message: string, extra: ErrorExtra = {}): RumikApiErro
   return new RumikApiError({ code: "UNAUTHENTICATED", message, status: 0, ...extra });
 }
 
-/** A docs checkout that may not be sent to another workspace: exit code 3, before any write. */
 export function checkoutWorkspaceError(message: string): RumikApiError {
   return new RumikApiError({
     code: "FORBIDDEN",

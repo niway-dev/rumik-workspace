@@ -1279,4 +1279,90 @@ describe("docs checkout workspace", () => {
     expect(serverB.callsTo("docs.update")).toHaveLength(0);
     expect(serverB.callsTo("docs.create")).toHaveLength(0);
   });
+
+  it("refuses --workspace when the resolved workspace is not the checkout's workspace", async () => {
+    const serverA = new FakeServer({
+      baseUrl: URL_A,
+      workspace: { id: "ws-a", name: "Server A", slug: "shared", issuePrefix: "SA" },
+      teams: ["CORE"],
+    });
+    const serverB = new FakeServer({
+      baseUrl: URL_B,
+      workspace: { id: "ws-b", name: "Server B", slug: "shared", issuePrefix: "SB" },
+      teams: ["CORE"],
+    });
+    serverA.validKeys = new Set([KEY_A]);
+    serverB.validKeys = new Set([KEY_B]);
+    const env = makeEnv({ env: {}, servers: [serverA, serverB] });
+    writeProfiles(
+      env,
+      {
+        a: { url: URL_A, apiKey: KEY_A, workspaceId: "ws-a", workspace: "shared" },
+        b: { url: URL_B, apiKey: KEY_B, workspaceId: "ws-b", workspace: "shared" },
+      },
+      "b",
+    );
+    expect((await env.rumik(["docs", "checkout", "docs", "--workspace", "ws-b"])).code).toBe(0);
+    const dir = join(env.cwd, "docs");
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    const before = snapshot(dir);
+    reset(serverA, serverB);
+
+    const r = await env.rumik([
+      "docs",
+      "push",
+      "docs",
+      "--workspace",
+      "shared",
+      "--profile",
+      "a",
+      "--json",
+    ]);
+    expect(r.code).toBe(3);
+    expect(r.json.error.reason).toBe("checkout_workspace");
+    expect(serverA.callsTo("docs.update")).toHaveLength(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(0);
+    expect(snapshot(dir)).toEqual(before);
+  });
+
+  it("accepts the checkout's slug with an environment-only key", async () => {
+    const { env, serverA, serverB, dir } = twoServers();
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-b"]);
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    rmSync(join(env.home, ".config"), { recursive: true, force: true });
+    env.env.RUMIK_URL = URL_B;
+    env.env.RUMIK_API_KEY = KEY_B;
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["docs", "push", "docs", "--workspace", "server-b", "--json"]);
+    expect(r.code).toBe(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(1);
+    expect(serverA.calls).toHaveLength(0);
+  });
+
+  it("accepts the checkout's slug with an unverified config", async () => {
+    const { env, serverA, serverB, dir } = twoServers();
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-b"]);
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    writeProfiles(env, { b: { url: URL_B, apiKey: KEY_B } }, "b");
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["docs", "push", "docs", "--workspace", "server-b", "--json"]);
+    expect(r.code).toBe(0);
+    expect(serverB.callsTo("docs.update")).toHaveLength(1);
+    expect(serverA.calls).toHaveLength(0);
+  });
+
+  it("uses the checkout as destination when --team has no value", async () => {
+    const { env, serverA, serverB } = twoServers();
+    await env.rumik(["docs", "checkout", "docs", "--workspace", "server-b"]);
+    reset(serverA, serverB);
+
+    const r = await env.rumik(["docs", "push", "docs", "--team", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error.field).toBe("team");
+    expect(r.json.error.options).toContain("TEAM1");
+    expect(serverB.calls.length).toBeGreaterThan(0);
+    expect(serverA.calls).toHaveLength(0);
+  });
 });

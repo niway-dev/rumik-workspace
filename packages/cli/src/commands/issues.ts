@@ -623,8 +623,7 @@ type StartRequest = { ttlMinutes?: number; runUrl?: string; ifStatusId?: string 
 async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
   const client = ctx.client();
   const { ttlMinutes, runUrl, ifStatusId } = request;
-  // The workspace decides the session folder; check it and the folder before claiming, because a
-  // refused write after the claim would lose the token.
+  // Keep this order: docs/features/cli.md.
   const owner = await activeSessionOwner(ctx);
   const workspace = await ctx.workspace();
   assertSessionDirSafe(ctx.rt, owner.workspaceId);

@@ -8,9 +8,7 @@ import type { Runtime } from "./runtime";
 export type Profile = {
   url: string;
   apiKey: string;
-  /** The workspace the key belongs to, once a request or `auth login` has learned it. */
   workspaceId?: string;
-  /** The workspace slug, refreshed by `whoami` and `context`. */
   workspace?: string;
 };
 export type ConfigFile = { default?: string; profiles: Record<string, Profile> };
@@ -91,13 +89,10 @@ export function writeConfig(rt: Runtime, config: ConfigFile): string {
   return path;
 }
 
-/** Where a profile identity came from: only the same URL and key may receive the saved workspace. */
+/** See docs/features/cli.md (profile workspace identity). */
 export type ProfileRef = { name: string; url: string; apiKey: string };
 
-/**
- * Saves the workspace a profile's key belongs to, reading the config again first and writing only
- * when the profile still holds the same URL and key. A failed write is ignored: it costs a request.
- */
+/** See docs/features/cli.md (profile workspace identity). */
 export function saveProfileWorkspace(
   rt: Runtime,
   ref: ProfileRef,
@@ -116,11 +111,10 @@ export function saveProfileWorkspace(
     };
     writeConfig(rt, config);
   } catch {
-    // A config that cannot be written only costs one more request later.
+    // See docs/features/cli.md (profile workspace identity).
   }
 }
 
-/** Saves the identity of the profile the credentials came from, if any. */
 export function rememberWorkspace(
   rt: Runtime,
   creds: Credentials,
@@ -138,14 +132,12 @@ export function nonEmpty(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value.trim();
 }
 
-/** `cloud` is the short name for the official Rumik Cloud site; anything else is a URL. */
 export function resolveSiteUrl(value: string): string {
   return value.trim().toLowerCase() === "cloud" ? RUMIK_CLOUD_SITE_URL : value;
 }
 
 export type WorkspaceListEntry = { profile: string; workspace: string; default: boolean };
 
-/** Every stored profile with its workspace slug (no request is sent). */
 export function listWorkspaces(rt: Runtime): WorkspaceListEntry[] {
   const config = readConfig(rt);
   return Object.entries(config?.profiles ?? {})

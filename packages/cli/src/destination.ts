@@ -31,7 +31,6 @@ export type DestinationSource =
   | { source: "link"; path: string; id: string; slug: string }
   | { source: "checkout"; path: string; id: string };
 
-/** What the resolver decided before a command runs; the report mode also carries a mismatch. */
 export type DestinationResolution = {
   creds: Credentials | null;
   error: RumikApiError | null;
@@ -41,9 +40,7 @@ export type DestinationResolution = {
 
 export type ResolveOptions = {
   mode: "required" | "report";
-  /** `auth status`: decide from the config alone and send no request. */
   offline?: boolean;
-  /** The docs checkout folder of this run, when the command named one; its manifest may name a workspace. */
   checkoutDir?: string;
 };
 
@@ -220,7 +217,6 @@ function failureOrFallback(
   );
 }
 
-/** The profile probe: its own URL and key, one attempt, five seconds. */
 async function hitProfile(rt: Runtime, profile: Profile): Promise<ProfileHit> {
   try {
     const client = new RumikClient({
@@ -252,23 +248,57 @@ async function askProfile(rt: Runtime, entry: Entry): Promise<ProfileHit> {
   return hit;
 }
 
-/** Asks one profile's own server without writing its workspace back (login names). */
 export async function probeProfile(rt: Runtime, profile: Profile): Promise<ProfileHit> {
   return await hitProfile(rt, profile);
 }
 
-async function askUnverified(
-  rt: Runtime,
-  entries: readonly Entry[],
-): Promise<Array<{ name: string; error: unknown }>> {
+type UnverifiedAsk = {
+  unanswered: Array<{ name: string; error: unknown }>;
+  hits: Map<string, ProfileHit>;
+};
+
+async function askUnverified(rt: Runtime, entries: readonly Entry[]): Promise<UnverifiedAsk> {
   const unverified = entries.filter((entry) => workspaceOf(entry.profile) === null);
-  if (unverified.length === 0) return [];
-  const hits = await Promise.all(
+  const hits = new Map<string, ProfileHit>();
+  const unanswered: Array<{ name: string; error: unknown }> = [];
+  if (unverified.length === 0) return { unanswered, hits };
+  const results = await Promise.all(
     unverified.map(async (entry) => ({ entry, hit: await askProfile(rt, entry) })),
   );
-  return hits.flatMap(({ entry, hit }) =>
-    hit.workspace === null ? [{ name: entry.name, error: hit.error }] : [],
+  for (const { entry, hit } of results) {
+    hits.set(entry.name, hit);
+    if (hit.workspace === null) unanswered.push({ name: entry.name, error: hit.error });
+  }
+  return { unanswered, hits };
+}
+
+async function teamCandidates(
+  rt: Runtime,
+  entries: readonly Entry[],
+  team: string,
+  knownHits: ReadonlyMap<string, ProfileHit>,
+): Promise<WorkspaceCandidate[]> {
+  const wanted = team.trim().toUpperCase();
+  const hits = await Promise.all(
+    entries.map(async (entry) => {
+      const known = knownHits.get(entry.name);
+      return { entry, hit: known ?? (await hitProfile(rt, entry.profile)) };
+    }),
   );
+  const candidates: WorkspaceCandidate[] = [];
+  const seen = new Set<string>();
+  for (const { entry, hit } of hits) {
+    if (hit.workspace === null) continue;
+    if (!hit.who.teams.some((row) => row.key.toUpperCase() === wanted)) continue;
+    const key = `${serverKey(entry.profile.url)}\n${hit.workspace.id}\n${hit.workspace.slug}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    candidates.push({
+      workspace: hit.workspace.slug,
+      teams: hit.who.teams.map((row) => row.key),
+    });
+  }
+  return candidates;
 }
 
 function unansweredNote(names: readonly { name: string }[]): string {
@@ -276,10 +306,7 @@ function unansweredNote(names: readonly { name: string }[]): string {
   return ` Profile(s) ${names.map((row) => `"${row.name}"`).join(", ")} did not answer.`;
 }
 
-/**
- * After a team was not found locally, asks every other stored profile's own server (its own key
- * only, in parallel, no retry, five seconds), keeping the workspaces that cover the team.
- */
+// See docs/features/cli.md (team_elsewhere).
 export async function findTeamElsewhere(
   rt: Runtime,
   activeProfile: string | null,
@@ -357,14 +384,11 @@ function writeIdentityCache(
       JSON.stringify({ fetchedAt: rt.now(), workspace }),
     );
   } catch {
-    // A cache that cannot be written only costs one more request.
+    // See docs/features/cli.md (identity cache).
   }
 }
 
-/**
- * The workspace an environment key belongs to. Uses the SDK's context cache when a command filled
- * it and a small identity cache for keys that can read; a key without `read` costs one whoami.
- */
+/** See docs/features/cli.md (identity cache). */
 async function envIdentity(
   rt: Runtime,
   creds: Credentials,
@@ -378,7 +402,7 @@ async function envIdentity(
       };
     }
   } catch {
-    // Fall through to the network check.
+    // See docs/features/cli.md (identity cache).
   }
   const cachedWorkspace = readIdentityCache(rt, creds);
   if (cachedWorkspace !== null) return { workspace: cachedWorkspace };
@@ -478,7 +502,7 @@ async function resolveStoredForDestination(
   });
   let unanswered: Array<{ name: string; error: unknown }> = [];
   if (matches.length === 0 && !offline) {
-    unanswered = await askUnverified(rt, entries);
+    ({ unanswered } = await askUnverified(rt, entries));
     matches = entries.filter((entry) => {
       const workspace = workspaceOf(entry.profile);
       return workspace !== null && matchesDest(dest, workspace);
@@ -543,6 +567,7 @@ async function resolveStoredNoDestination(
   config: ConfigFile | null,
   mode: ResolveOptions["mode"],
   offline: boolean,
+  team: string | undefined,
 ): Promise<DestinationResolution> {
   const entries = entriesOf(config);
   if (entries.length === 0) return resultError(authError(NO_CREDENTIALS));
@@ -565,7 +590,8 @@ async function resolveStoredNoDestination(
   }
 
   let unanswered: Array<{ name: string; error: unknown }> = [];
-  if (!offline) unanswered = await askUnverified(rt, entries);
+  let knownHits = new Map<string, ProfileHit>();
+  if (!offline) ({ unanswered, hits: knownHits } = await askUnverified(rt, entries));
   const verified = entries.flatMap((entry) => {
     const workspace = workspaceOf(entry.profile);
     return workspace === null ? [] : [{ entry, workspace }];
@@ -598,10 +624,14 @@ async function resolveStoredNoDestination(
     ).size +
     (entries.length - verified.length);
   const total = Math.max(count, 2);
+  const candidates =
+    team !== undefined && !offline
+      ? await teamCandidates(rt, entries, team, knownHits)
+      : candidatesOf(entries.filter((entry) => workspaceOf(entry.profile) !== null));
   const error = destinationError(
     "destination_required",
     `This machine has keys for ${total} workspaces and this folder is not linked to one.${unansweredNote(unanswered)}`,
-    candidatesOf(entries.filter((entry) => workspaceOf(entry.profile) !== null)),
+    candidates,
   );
   return failureOrFallback(config, error, mode);
 }
@@ -621,47 +651,21 @@ function findCheckoutWorkspace(
   return id === undefined ? null : { source: "checkout", path: dir, id };
 }
 
-/** Decides the destination and the key for one command, in the order of docs/specs/2026-12-31 CLI destination. */
-export async function resolveDestination(
+async function resolveDestinationFor(
   rt: Runtime,
   opts: { has(name: string): boolean; str(name: string): string | undefined },
   options: ResolveOptions,
+  checkout: Extract<DestinationSource, { source: "checkout" }> | null,
 ): Promise<DestinationResolution> {
-  const rawWorkspace = opts.str("workspace");
-  const wantedWorkspace = nonEmpty(rawWorkspace);
-  if (opts.has("workspace") && wantedWorkspace === undefined) {
-    throw usageErrorWorkspace();
-  }
-  const rawProfile = opts.str("profile");
-  const explicitProfile = nonEmpty(rawProfile);
-  if (opts.has("profile") && explicitProfile === undefined) {
-    throw usageErrorProfile();
-  }
+  const wantedWorkspace = nonEmpty(opts.str("workspace"));
+  const explicitProfile = nonEmpty(opts.str("profile"));
+  const team = nonEmpty(opts.str("team"));
 
   const mode = options.mode;
   const offline = options.offline === true;
 
-  const checkout =
-    options.checkoutDir === undefined ? null : findCheckoutWorkspace(rt, options.checkoutDir);
-  const flagNamesCheckout = (input: string): boolean => {
-    if (checkout === null) return true;
-    if (input === checkout.id) return true;
-    const read = readConfigOrError(rt);
-    if ("error" in read) return false;
-    return entriesOf(read.config).some(
-      (entry) => entry.profile.workspaceId === checkout.id && entry.profile.workspace === input,
-    );
-  };
-
   let dest: DestinationSource | null = null;
   if (wantedWorkspace !== undefined) {
-    if (!flagNamesCheckout(wantedWorkspace)) {
-      return resultError(
-        checkoutWorkspaceError(
-          `The checkout "${checkout!.path}" belongs to workspace "${checkout!.id}", not "--workspace ${wantedWorkspace}". Run the command on the checkout's workspace, or check out this workspace into a new folder.`,
-        ),
-      );
-    }
     dest = { source: "flag", input: wantedWorkspace };
   } else {
     let link: FoundLink | null = null;
@@ -771,25 +775,28 @@ export async function resolveDestination(
   if ("error" in read) return resultError(read.error);
   const config = read.config;
   if (dest !== null) return resolveStoredForDestination(rt, config, dest, mode, offline);
-  return resolveStoredNoDestination(rt, config, mode, offline);
+  return resolveStoredNoDestination(rt, config, mode, offline, team);
 }
 
-function usageErrorWorkspace(): RumikApiError {
-  return new RumikApiError({
-    code: "VALIDATION",
-    status: 0,
-    reason: "usage",
-    field: "workspace",
-    message: "--workspace must not be empty.",
-  });
-}
-
-function usageErrorProfile(): RumikApiError {
-  return new RumikApiError({
-    code: "VALIDATION",
-    status: 0,
-    reason: "usage",
-    field: "profile",
-    message: "--profile must not be empty.",
-  });
+/** Decides the destination and the key for one command, in the order of docs/specs/2027-01-01-cli-destination-design.md. */
+export async function resolveDestination(
+  rt: Runtime,
+  opts: { has(name: string): boolean; str(name: string): string | undefined },
+  options: ResolveOptions,
+): Promise<DestinationResolution> {
+  const checkout =
+    options.checkoutDir === undefined ? null : findCheckoutWorkspace(rt, options.checkoutDir);
+  const resolution = await resolveDestinationFor(rt, opts, options, checkout);
+  if (
+    checkout !== null &&
+    resolution.workspace !== null &&
+    resolution.workspace.id !== checkout.id
+  ) {
+    return resultError(
+      checkoutWorkspaceError(
+        `The checkout "${checkout.path}" belongs to workspace "${checkout.id}", but this run targets workspace "${resolution.workspace.slug}" (${resolution.workspace.id}). Run the command on the checkout's workspace, or check out this workspace into a new folder.`,
+      ),
+    );
+  }
+  return resolution;
 }

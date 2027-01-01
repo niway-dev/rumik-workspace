@@ -103,28 +103,22 @@ async function resolveFor(
   return resolution;
 }
 
-/** The flags the missing-value path needs when `parseCommandLine` refused the whole line. */
-function recoverFlags(argv: string[]): Opts {
-  const wanted = new Set(["workspace", "profile", "team"]);
-  const values: Record<string, string | undefined> = {};
+function recoverLine(
+  command: Command,
+  argv: string[],
+  missingField: "team" | "status",
+): { opts: Opts; positionals: string[] } {
+  const filtered: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]!;
-    if (token === "--") break;
-    if (!token.startsWith("--")) continue;
-    const equals = token.indexOf("=");
-    const name = equals === -1 ? token.slice(2) : token.slice(2, equals);
-    if (!wanted.has(name)) continue;
-    if (equals !== -1) {
-      values[name] = token.slice(equals + 1);
-      continue;
+    if (token === `--${missingField}`) {
+      const next = argv[index + 1];
+      if (next === undefined || next.startsWith("-")) continue;
     }
-    const next = argv[index + 1];
-    if (next !== undefined && next !== "--" && !(next.startsWith("-") && next !== "-")) {
-      values[name] = next;
-      index += 1;
-    }
+    filtered.push(token);
   }
-  return new Opts(values);
+  // See docs/features/cli.md (missing --team or --status).
+  return parseCommandLine(filtered, command.options);
 }
 
 function teamInputOf(rt: Runtime, opts: Opts): string | undefined {
@@ -137,7 +131,6 @@ function teamInputOf(rt: Runtime, opts: Opts): string | undefined {
   }
 }
 
-/** Turns a locally unknown team into `team_elsewhere` when another stored profile has it. */
 async function withTeamElsewhere(
   rt: Runtime,
   ctx: Ctx,
@@ -243,11 +236,14 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
     }
   }
   if (missingField !== undefined) {
-    // `--team` or `--status` with no value: resolve first so its errors are not swallowed,
-    // and keep the flags of this same command line for the resolver and the team lookup.
-    const opts = recoverFlags(rest);
-    const resolution = await resolveFor(command, rt, opts);
-    throw await missingFlag(makeCtx(rt, opts, [], resolution), missingField, command.example);
+    // Keep this order: docs/features/cli.md.
+    const { opts, positionals } = recoverLine(command, rest, missingField);
+    const resolution = await resolveFor(command, rt, opts, positionals);
+    throw await missingFlag(
+      makeCtx(rt, opts, positionals, resolution),
+      missingField,
+      command.example,
+    );
   }
   if (parsed === undefined) throw new Error("The command line was not parsed.");
   if (parsed.opts.bool("help")) {

@@ -5,7 +5,7 @@ import { normalizeBaseUrl } from "@rumik/agent-sdk";
 import { readConfig } from "./config";
 import type { Ctx } from "./ctx";
 import { probeProfile } from "./destination";
-import { usageError } from "./errors";
+import { normalizeError, usageError } from "./errors";
 import { isSymlink, writePrivateFile } from "./private";
 import { stableStringify } from "./json";
 import type { Runtime } from "./runtime";
@@ -158,7 +158,6 @@ export function assertWorkspaceId(workspaceId: string): void {
   }
 }
 
-/** The workspace and server of this run; also refuses a workspace id that is not a safe folder name. */
 export async function activeSessionOwner(ctx: Ctx): Promise<SessionOwner> {
   const workspace = await ctx.workspace();
   assertWorkspaceId(workspace.id);
@@ -186,11 +185,7 @@ function identityKey(url: string, workspaceId: string): string {
   return `${urlKey(url)}\n${workspaceId}`;
 }
 
-/**
- * An old snapshot has no workspace or URL. It is only safe to read when this machine has keys for
- * one workspace: count every stored profile and the active key, and treat a profile that does not
- * answer as another workspace.
- */
+// See docs/features/cli.md (old session snapshots).
 async function legacyReadable(ctx: Ctx, owner: SessionOwner): Promise<boolean> {
   let config;
   try {
@@ -198,23 +193,62 @@ async function legacyReadable(ctx: Ctx, owner: SessionOwner): Promise<boolean> {
   } catch {
     return false;
   }
-  const identities = new Set<string>([identityKey(owner.url, owner.workspaceId)]);
-  for (const [name, profile] of Object.entries(config?.profiles ?? {})) {
-    let id = profile.workspaceId;
-    if (id === undefined) {
+  const entries = Object.entries(config?.profiles ?? {});
+  const resolved = await Promise.all(
+    entries.map(async ([name, profile]) => {
+      if (profile.workspaceId !== undefined) return identityKey(profile.url, profile.workspaceId);
       const hit = await probeProfile(ctx.rt, profile);
-      if (hit.workspace === null) {
-        identities.add(`unanswered:${name}`);
-        continue;
-      }
-      id = hit.workspace.id;
-    }
-    identities.add(identityKey(profile.url, id));
-  }
+      if (hit.workspace === null) return `unanswered:${name}`;
+      return identityKey(profile.url, hit.workspace.id);
+    }),
+  );
+  const identities = new Set<string>([identityKey(owner.url, owner.workspaceId)]);
+  for (const identity of resolved) identities.add(identity);
   return identities.size === 1;
 }
 
-/** The snapshot of `key` for the active workspace and server, or `null`. */
+type LegacyConfirmation = { ok: true } | { ok: false; detail: string };
+
+async function confirmLegacy(
+  ctx: Ctx,
+  key: string,
+  stored: StoredSnapshot,
+): Promise<LegacyConfirmation> {
+  const issueId =
+    typeof stored.issueId === "string" && stored.issueId.trim() !== "" ? stored.issueId : undefined;
+  if (issueId === undefined) {
+    return { ok: false, detail: "the snapshot has no issue id" };
+  }
+  try {
+    const read = await ctx.client().issues.get(key);
+    if (read.issue.id === issueId) return { ok: true };
+    return {
+      ok: false,
+      detail: `the issue on this server is "${read.issue.id}", not "${issueId}"`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      detail: `the server could not confirm it: ${normalizeError(error).message}`,
+    };
+  }
+}
+
+function legacyBelongsTo(stored: StoredSnapshot, owner: SessionOwner): boolean {
+  return (
+    (stored.workspaceId === undefined || stored.workspaceId === owner.workspaceId) &&
+    (stored.url === undefined || urlKey(stored.url) === urlKey(owner.url))
+  );
+}
+
+function parseStoredOrNull(path: string, key: string): StoredSnapshot | null {
+  try {
+    return parseSnapshot(path, key);
+  } catch {
+    return null;
+  }
+}
+
 export async function readSnapshot(ctx: Ctx, key: string): Promise<Snapshot | null> {
   const dir = sessionsDir(ctx.rt);
   if (!existsSync(dir)) return null;
@@ -241,12 +275,16 @@ export async function readSnapshot(ctx: Ctx, key: string): Promise<Snapshot | nu
     return null;
   }
   const stored = parseSnapshot(legacy, key);
-  if (
-    (stored.workspaceId !== undefined && stored.workspaceId !== owner.workspaceId) ||
-    (stored.url !== undefined && urlKey(stored.url) !== urlKey(owner.url))
-  ) {
+  if (!legacyBelongsTo(stored, owner)) {
     ctx.note(
       `Ignoring old session snapshot ${legacy}: it belongs to another workspace or server. Run \`rumik issues start ${key}\` to create one for this workspace.`,
+    );
+    return null;
+  }
+  const confirmed = await confirmLegacy(ctx, key, stored);
+  if (!confirmed.ok) {
+    ctx.note(
+      `Ignoring old session snapshot ${legacy}: ${confirmed.detail}. Run \`rumik issues start ${key}\` to create one for this workspace.`,
     );
     return null;
   }
@@ -280,7 +318,6 @@ function storedAt(path: string, key: string): StoredSnapshot | null {
   }
 }
 
-/** Refuses a snapshot file of another server or workspace sitting at this workspace's path. */
 export function assertSessionFileWritable(rt: Runtime, key: string, owner: SessionOwner): void {
   const path = sessionPath(rt, key, owner.workspaceId);
   const existing = storedAt(path, key);
@@ -303,7 +340,13 @@ export async function writeSnapshot(ctx: Ctx, snapshot: Snapshot): Promise<strin
   writePrivateFile(path, `${JSON.stringify(sorted(snapshot), null, 2)}\n`);
   const legacy = legacySessionPath(ctx.rt, snapshot.key);
   if (existsSync(legacy) && (await legacyReadable(ctx, snapshot))) {
-    rmSync(legacy, { force: true });
+    const stored = parseStoredOrNull(legacy, snapshot.key);
+    const confirmed =
+      stored !== null && legacyBelongsTo(stored, snapshot)
+        ? await confirmLegacy(ctx, snapshot.key, stored)
+        : { ok: false as const, detail: "not a valid session snapshot for this workspace" };
+    if (confirmed.ok) rmSync(legacy, { force: true });
+    else ctx.note(`Leaving old session snapshot ${legacy}: ${confirmed.detail}.`);
   }
   return path;
 }
@@ -332,8 +375,17 @@ export async function deleteSnapshot(ctx: Ctx, key: string): Promise<boolean> {
   }
   const legacy = legacySessionPath(ctx.rt, key);
   if (existsSync(legacy) && (await legacyReadable(ctx, owner))) {
-    rmSync(legacy, { force: true });
-    removed = true;
+    const stored = parseStoredOrNull(legacy, key);
+    const confirmed =
+      stored !== null && legacyBelongsTo(stored, owner)
+        ? await confirmLegacy(ctx, key, stored)
+        : { ok: false as const, detail: "not a valid session snapshot for this workspace" };
+    if (confirmed.ok) {
+      rmSync(legacy, { force: true });
+      removed = true;
+    } else {
+      ctx.note(`Leaving old session snapshot ${legacy}: ${confirmed.detail}.`);
+    }
   }
   return removed;
 }

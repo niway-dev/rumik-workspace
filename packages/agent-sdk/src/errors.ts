@@ -20,14 +20,10 @@ export type RumikErrorCode = (typeof SERVER_ERROR_CODES)[number] | "NETWORK";
 
 const KNOWN_CODES: ReadonlySet<string> = new Set(SERVER_ERROR_CODES);
 
-/** One workspace an error points at; `teams` is left out unless a team narrowed the list. */
 export type WorkspaceCandidate = {
   workspace: string;
   teams?: readonly string[] | undefined;
 };
-
-/** Alias of {@link WorkspaceCandidate}. */
-export type Candidate = WorkspaceCandidate;
 
 export type RumikApiErrorInit = {
   code: RumikErrorCode;
@@ -42,7 +38,6 @@ export type RumikApiErrorInit = {
   retryAfterMs?: number | undefined;
   /** Valid values, when the error is "unknown name" (team, status, label, project). */
   options?: readonly string[] | undefined;
-  /** Workspaces a destination error can go to. */
   candidates?: readonly WorkspaceCandidate[] | undefined;
   /** 1-based line of the unsupported Markdown construct. */
   line?: number | undefined;

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { COMMANDS } from "../src/main";
 import { FakeServer, KEY, makeEnv, type Env } from "./harness";
+import { fakeLinear } from "./fixtures/linear";
 
 const URL_A = "https://server-a.example";
 const URL_B = "https://server-b.example";
@@ -104,7 +105,7 @@ const COMMAND_ARGS: Record<string, string[]> = {
   ],
 };
 
-const COMMANDS_WITHOUT_REQUEST = new Set(["auth status", "link", "import linear"]);
+const COMMANDS_WITHOUT_REQUEST = new Set(["auth status", "link"]);
 
 describe("the resolver covers every command", () => {
   it("gives every non-local command test arguments", () => {
@@ -134,13 +135,18 @@ describe("the resolver covers every command", () => {
         writeFileSync(join(env.cwd, "docs", "new.md"), "# New\n");
       }
       reset(serverA, serverB);
-      const result = await env.rumik(args);
+      const extra = name === "import linear" ? { linearFetch: fakeLinear().fetch } : {};
+      if (name === "import linear") env.env.LINEAR_API_KEY = "lin_api_test_key";
+      const result = await env.rumik(args, extra);
       expect(serverA.calls, `${name}: A received ${JSON.stringify(serverA.calls)}`).toHaveLength(0);
       if (!COMMANDS_WITHOUT_REQUEST.has(name)) {
         expect(
           serverB.calls.length,
           `${name}: expected a request to B (${result.code})`,
         ).toBeGreaterThan(0);
+      }
+      if (name === "import linear") {
+        expect(serverB.callsTo("issues.create"), name).toHaveLength(1);
       }
     }
   });
@@ -250,21 +256,23 @@ describe("destination and key", () => {
   });
 
   it("acceptance 3: without a link, two workspaces stop reads and writes until one is named", async () => {
-    const { env, serverA, serverB } = servers({ link: false });
     for (const args of [
       ["issues", "list", "--team", "CORE", "--json"],
       ["issues", "create", "--team", "CORE", "--title", "T", "--json"],
     ]) {
+      const { env, serverA, serverB } = servers({ link: false });
       const r = await env.rumik(args);
       expect(r.code).toBe(2);
       expect(r.json.error.reason).toBe("destination_required");
       expect(r.json.error.candidates).toEqual([
-        { workspace: "server-a" },
-        { workspace: "server-b" },
+        { workspace: "server-a", teams: ["CORE", "WEB"] },
+        { workspace: "server-b", teams: ["CORE", "WEB"] },
       ]);
       expect(r.json.error.hint).toContain("--workspace");
-      expect(serverA.calls).toHaveLength(0);
-      expect(serverB.calls).toHaveLength(0);
+      expect(serverA.calls.map((call) => call.route)).toEqual(["agent.whoami"]);
+      expect(serverB.calls.map((call) => call.route)).toEqual(["agent.whoami"]);
+      expect(serverA.calls[0]!.authorization).toBe(`Bearer ${KEY_A}`);
+      expect(serverB.calls[0]!.authorization).toBe(`Bearer ${KEY_B}`);
     }
 
     for (const choice of [
@@ -612,7 +620,7 @@ describe("link rules and files", () => {
     expect(serverA.calls.every((call) => call.authorization === `Bearer ${KEY_A}`)).toBe(true);
   });
 
-  it("still works when the config cannot be written", async () => {
+  it.skipIf(process.getuid?.() === 0)("still works when the config cannot be written", async () => {
     const { env, serverA, serverB } = servers();
     writeConfig(env, {
       default: "a",
@@ -705,5 +713,21 @@ describe("link rules and files", () => {
     expect(r.json.error.message).toContain("must not be empty");
     expect(serverA.calls).toHaveLength(0);
     expect(serverB.calls).toHaveLength(0);
+  });
+
+  it("filters destination_required candidates by --team with each profile's own key", async () => {
+    const { env, serverA, serverB } = servers({ link: false });
+    serverA.coveredTeams = ["CORE"];
+    serverB.coveredTeams = ["CORE", "TEAM1"];
+    const r = await env.rumik(["issues", "list", "--team", "TEAM1", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error.reason).toBe("destination_required");
+    expect(r.json.error.candidates).toEqual([{ workspace: "server-b", teams: ["CORE", "TEAM1"] }]);
+    expect(serverA.calls.map((call) => call.route)).toEqual(["agent.whoami"]);
+    expect(serverB.calls.map((call) => call.route)).toEqual(["agent.whoami"]);
+    expect(serverA.calls[0]!.authorization).toBe(`Bearer ${KEY_A}`);
+    expect(serverB.calls[0]!.authorization).toBe(`Bearer ${KEY_B}`);
+    expect(serverA.callsTo("issues.list")).toHaveLength(0);
+    expect(serverB.callsTo("issues.list")).toHaveLength(0);
   });
 });

@@ -151,7 +151,7 @@ const doctor: Command = {
     try {
       workspaces = listWorkspaces(ctx.rt);
     } catch {
-      // The credentials check reports an unreadable config.
+      // See docs/features/cli.md (doctor).
     }
 
     let link: FoundLink | null = null;
