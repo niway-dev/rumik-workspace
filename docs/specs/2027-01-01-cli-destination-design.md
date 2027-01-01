@@ -84,6 +84,18 @@ flowchart TD
   F -- no --> H[Stop: nothing was sent]
 ```
 
+### The link is optional, and binding when it exists
+
+`rumik.json` is never required. Without one:
+
+| Situation                                        | Result                                                                                                          |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Stored keys for one workspace                    | Works with no extra flag                                                                                        |
+| A container with `RUMIK_URL` and `RUMIK_API_KEY` | Works: the key already names the destination                                                                    |
+| Stored keys for several workspaces               | `--workspace <slug>` (or `RUMIK_PROFILE` for the whole shell); otherwise the CLI stops and lists the candidates |
+
+`issues create` and the other team commands still need `--team` without a link, as today.
+
 ## Stored profiles
 
 `auth login` already calls `agent.whoami`. It now also stores the answer:
@@ -156,11 +168,20 @@ The bundled skill gets these rules:
 
 ## Accepted risk
 
-`rumik.json` can arrive in a pull request, and a changed `workspaceId` can now move an agent's writes
-to another workspace the same person holds a key for. It cannot reach a server the person never
-logged in to. An attacker gains something only if they can also read that other workspace. The printed
-workspace and the diff of `rumik.json` make the change visible. Reopen if a real case appears; the
-next step would be to confirm a changed link once per machine.
+`rumik.json` can arrive in a pull request, so its `workspaceId` is untrusted input. An agent that
+works on that branch reads it before anything is merged.
+
+- **An invented id, or one of someone else's workspace:** no stored profile matches, so the CLI stops
+  and sends nothing.
+- **The id of another workspace the same person holds a key for:** the agent's writes land there. This
+  is the worst case: content of one workspace shows up in another. An attacker gains something only if
+  they can read that second workspace.
+- **The key:** it never leaves its own server, because the URL comes from the user's config.
+
+No extra protection is added. Whoever controls the branch can also change the instructions and scripts
+the agent runs, which is worse than a changed id. The printed workspace and the diff of `rumik.json`
+make the change visible. Reopen if a real case appears; the next step would be to confirm a changed
+link once per machine.
 
 ## Delivery
 
@@ -171,6 +192,14 @@ run today.
    workspace in results, and `cli.md`.
 2. **Agent surface:** the docs checkout's workspace, the skill and `guide`, the workspace list in
    `context` and `doctor`, and the deletion of this spec.
+
+The protocol becomes permanent documentation with the code, not before it, so the docs never describe
+behavior the CLI does not have:
+
+- `docs/features/cli.md`: how the destination is chosen, the link rules, the accepted risk and the
+  decisions above.
+- `packages/cli/README.md`: several servers on one machine, and the container setup.
+- `packages/cli/skills/rumik/SKILL.md`: the four rules for agents.
 
 A checkout made by an older CLI has no workspace id. It follows the other rules, and the next
 successful `docs push` or `docs checkout` records it.
