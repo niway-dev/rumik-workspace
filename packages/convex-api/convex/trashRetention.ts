@@ -575,7 +575,7 @@ export async function dropUndo(ctx: MutationCtx, undo: Doc<"docPublishUndos">): 
   });
 }
 
-/** Ends a publish's undo window and deletes the draft's history and comments it kept. */
+// See docs/features/docs-bank.md, "Undo publish".
 export const dropPublishUndo = internalMutation({
   args: { workspaceId: v.string(), undoId: v.string() },
   handler: async (ctx, { workspaceId, undoId }): Promise<"done" | "more"> => {

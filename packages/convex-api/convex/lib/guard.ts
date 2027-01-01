@@ -327,7 +327,7 @@ export type RawLookups = {
    * sprint must not be archived behind a reader's back.
    */
   sprintHasIssues(sprintId: string): Promise<boolean>;
-  /** The caller's undo of this doc's publish while it can still run: docs/features/docs-bank.md */
+  // See docs/features/docs-bank.md, "Undo publish".
   publishUndo(docId: string): Promise<Doc<"docPublishUndos"> | null>;
   /**
    * How many workspaces the caller owns (active owner memberships, in every workspace). Raw db:
@@ -364,7 +364,7 @@ export type Sys = RawLookups & {
    * an `archive` operation on the grantee's scope. Raw db, no role check: the model decides who may.
    */
   revokeDocGrants(docId: string, granteeTeamId?: string): Promise<number>;
-  /** Raw db: a parked row has no root the policy could check it against. */
+  // See docs/features/docs-bank.md, "Undo publish".
   parkDraftEra(undo: { id: string; docId: string }): Promise<void>;
   unparkDraftEra(undo: Doc<"docPublishUndos">): Promise<void>;
   /** Every `docGrants` row of the doc, archived ones included (raw db: the policy hides revoked rows). */

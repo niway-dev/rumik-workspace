@@ -1292,7 +1292,7 @@ async function runPublish(
   return { rev, otEpoch };
 }
 
-/** Until when the caller can undo this doc's publish, or `null`. */
+// See docs/features/docs-bank.md, "Undo publish".
 export async function getPublishUndo(
   ctx: PublishUndoCtx,
   access: Access,
@@ -1309,10 +1309,7 @@ export async function getPublishUndo(
   return undo === null ? null : { until: undo.expiresAt };
 }
 
-/**
- * Takes a published doc back to the publisher's private drafts, with the history and comments the
- * draft had and whatever they changed since. See docs/features/docs-bank.md, "Undo publish".
- */
+// See docs/features/docs-bank.md, "Undo publish".
 export async function undoPublish(
   ctx: WriteCtx,
   access: Access,

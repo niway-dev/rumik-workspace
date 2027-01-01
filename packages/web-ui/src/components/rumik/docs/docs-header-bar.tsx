@@ -134,7 +134,6 @@ export type DocsHeaderBarProps = {
   editMode?: DocEditModeControl;
   /** "Split into documents" for the open doc. */
   split?: DocSplitControl;
-  /** Takes the publish of the open doc back, while it can be. */
   undoPublish?: DocUndoPublishControl;
   /** Delete, last in the document options. */
   remove?: DocDeleteControl;

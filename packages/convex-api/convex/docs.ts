@@ -150,7 +150,7 @@ export const publishDoc = guardedMutation({
   },
 });
 
-/** The publisher takes a doc back to their private drafts: docs/features/docs-bank.md */
+// See docs/features/docs-bank.md, "Undo publish".
 export const undoPublish = guardedMutation({
   args: { operationId: v.string(), docId: v.string() },
   handler: (ctx, args) =>

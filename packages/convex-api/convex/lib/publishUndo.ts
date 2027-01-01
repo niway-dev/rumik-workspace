@@ -2,7 +2,7 @@ import { scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 
-// See docs/features/docs-bank.md, "Undo publish". Every function takes the raw database.
+// See docs/features/docs-bank.md, "Undo publish".
 
 export const PUBLISH_UNDO_MS = 24 * 60 * 60_000;
 
@@ -21,7 +21,6 @@ export async function publishUndoOf(
     .first();
 }
 
-/** The member's undo of this doc's publish while it can still run, else `null`. */
 export async function availablePublishUndo(
   db: Reader,
   workspaceId: string,
@@ -36,15 +35,26 @@ export async function availablePublishUndo(
     .withIndex("by_ws_spec_doc", (q) => q.eq("workspaceId", workspaceId).eq("specDocId", docId))
     .first();
   if (linked !== null) return null;
-  const othersDraft = await db
-    .query("changesetOps")
-    .withIndex("by_ws_target", (q) => q.eq("workspaceId", workspaceId).eq("targetId", docId))
-    .filter((q) => q.neq(q.field("scopeKey"), undo.scopeKey))
-    .first();
-  return othersDraft === null ? undo : null;
+  return (await hasOthersDraft(db, undo)) ? null : undo;
 }
 
-/** Ends the undo once anyone but the publisher (or an agent acting for them) changes the doc. */
+async function hasOthersDraft(db: Reader, undo: Undo): Promise<boolean> {
+  const ops = db
+    .query("changesetOps")
+    .withIndex("by_ws_target", (q) =>
+      q.eq("workspaceId", undo.workspaceId).eq("targetId", undo.docId),
+    )
+    .filter((q) => q.neq(q.field("scopeKey"), undo.scopeKey));
+  for await (const op of ops) {
+    const changeset = await db
+      .query("changesets")
+      .withIndex("by_logical_id", (q) => q.eq("id", op.changesetId))
+      .first();
+    if (changeset?.status === "open") return true;
+  }
+  return false;
+}
+
 export async function touchPublishUndo(
   db: Writer,
   workspaceId: string,
@@ -57,7 +67,6 @@ export async function touchPublishUndo(
     await db.patch(undo._id, { touchedAt: Date.now() });
 }
 
-/** Hands the doc's revisions, comments and removed images to `toRootId`, out of every reader's way. */
 async function rekeyChildren(
   db: Writer,
   workspaceId: string,
@@ -99,10 +108,6 @@ export async function parkDraftEra(db: Writer, undo: Pick<Undo, "workspaceId" | 
   await rekeyChildren(db, undo.workspaceId, undo.docId, undo.id);
 }
 
-/**
- * Brings the parked rows back and closes the undo. The revisions written since the publish restarted
- * at 1, so they move past the draft's own: a doc never holds two revisions of one body `rev`.
- */
 export async function unparkDraftEra(db: Writer, undo: Undo): Promise<void> {
   const published = await db
     .query("docRevisions")

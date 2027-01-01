@@ -393,19 +393,15 @@ export default defineSchema({
     .index("by_root", ["rootId"])
     .index("by_workspace", ["workspaceId"]),
 
-  // A publish that can still be undone: docs/features/docs-bank.md. The draft's revisions, comments
-  // and removed images wait under this row's `id` as their `rootId`. Server-only, never synced.
+  // See docs/features/docs-bank.md, "Undo publish".
   docPublishUndos: defineTable({
     id: v.string(),
     workspaceId: v.string(),
-    /** The publisher's own scope. */
     scopeKey: v.string(),
     docId: v.string(),
-    /** The draft's `bodies.rev` when it was published; 0 without a body. */
     draftBodyRev: v.number(),
     draftFolderId: v.optional(v.string()),
     draftPublishedAt: v.optional(v.number()),
-    /** Set once someone else changed the published doc. */
     touchedAt: v.optional(v.number()),
     expiresAt: v.number(),
   })

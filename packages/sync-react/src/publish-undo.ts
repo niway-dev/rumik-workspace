@@ -29,7 +29,6 @@ export type UsePublishUndoInput = {
   client: DocMergeClient;
   workspaceId: string;
   doc: PublishUndoDoc | null;
-  /** The live answer of `docs:getPublishUndo` for `doc`. */
   available: { until: number } | null | undefined;
   online: boolean;
   editor: { current: { flush(): Promise<unknown> } | null };
@@ -41,9 +40,7 @@ export type UsePublishUndoInput = {
 };
 
 export type PublishUndo = {
-  /** For the document options; `undefined` once the publish cannot be undone. */
   action: { onUndo(): void; until: number; disabledReason?: string } | undefined;
-  /** For the notice shown right after a publish, also once the screen has moved on. */
   undo(doc: PublishUndoDoc): void;
 };
 
@@ -55,7 +52,6 @@ const undoPublish = makeFunctionReference<
 const reasonOf = (error: unknown) =>
   (error as { data?: { reason?: unknown } } | null)?.data?.reason;
 
-/** A live query does not run again when time passes: the window also ends here. */
 function useOpenUntil(until: number | undefined): number | undefined {
   const [ended, setEnded] = useState<number>();
   useEffect(() => {

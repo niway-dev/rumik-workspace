@@ -53,9 +53,7 @@ export type DocSplitControl = {
 
 export type DocUndoPublishControl = {
   onUndo(): void;
-  /** When the option goes away. */
   until: number;
-  /** Why it cannot run now; the action is then disabled. */
   disabledReason?: string;
 };
 

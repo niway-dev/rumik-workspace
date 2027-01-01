@@ -67,7 +67,6 @@ async function setup() {
     JSON.stringify(await who.query(api.bodies.getBody, { ...w, rootKind: "doc", rootId: docId }));
   const all = (table: TableNames) => x.t.run((ctx) => ctx.db.query(table).collect());
 
-  /** Alice's private draft in a folder of hers, saved twice, with one comment. */
   const draft = async () => {
     const folderId = newLogicalId();
     await alice.mutation(api.docFolders.createDocFolder, {
@@ -320,6 +319,26 @@ describe("undo publish ends when someone else used the doc", () => {
     const { docId } = await x.draft();
     await x.publish(docId);
     await x.bob.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.undo(x.alice, docId);
+    expect(await x.get(x.bob, docId)).toBeNull();
+  });
+
+  it("and not once the teammate discarded their draft of it", async () => {
+    const x = await setup();
+    const { docId } = await x.draft();
+    await x.publish(docId);
+    await x.alice.mutation(api.docs.setDocEditMode, { ...x.op(), docId, mode: "publish" });
+    const changesetId = newLogicalId();
+    await x.bob.mutation(api.changesets.saveDocDraft, {
+      ...x.op(),
+      changesetId,
+      docId,
+      baseRev: 1,
+      contentJson: JSON.stringify(body("waiting")),
+    });
+    expect(await x.available(x.alice, docId)).toBeNull();
+    await x.bob.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
+    expect(await x.available(x.alice, docId)).not.toBeNull();
     await x.undo(x.alice, docId);
     expect(await x.get(x.bob, docId)).toBeNull();
   });
