@@ -111,11 +111,11 @@ function desktopWorkspaceFolders(): string[] {
     const names = Object.keys({ ...pkg.dependencies, ...(withDev ? pkg.devDependencies : {}) });
     for (const name of names) {
       const next = folderOf.get(name);
-      if (next !== undefined) visit(next, false);
+      if (next !== undefined && next !== SERVER_PACKAGE) visit(next, false);
     }
   };
   visit(APP_PATH, true);
-  return [...found].filter((folder) => folder !== SERVER_PACKAGE).sort();
+  return [...found].sort();
 }
 
 describe("desktop release-please configuration", () => {
