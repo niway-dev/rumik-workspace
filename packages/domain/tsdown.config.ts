@@ -22,6 +22,8 @@ export default defineConfig({
     // Getting started checklist items, roles and the progress merge, consumed as
     // `@rumik/domain/onboarding`.
     onboarding: "src/onboarding/index.ts",
+    // Usernames and the mentions a comment's Markdown carries, consumed as `@rumik/domain/people`.
+    people: "src/people/index.ts",
     // Scope primitives (logical ids, scope keys, actors, operation envelope),
     // consumed as `@rumik/domain/scope`.
     scope: "src/scope/index.ts",

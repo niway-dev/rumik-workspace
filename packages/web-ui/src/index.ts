@@ -157,6 +157,14 @@ export {
 } from "./components/rumik/settings/text-setting";
 export type { TextSettingProps } from "./components/rumik/settings/text-setting";
 export {
+  DEFAULT_USERNAME_COPY,
+  UsernameSetting,
+} from "./components/rumik/settings/username-setting";
+export type {
+  UsernameSettingCopy,
+  UsernameSettingProps,
+} from "./components/rumik/settings/username-setting";
+export {
   DEFAULT_TEAM_GENERAL_COPY,
   TeamGeneralSettings,
 } from "./components/rumik/settings/team-general-settings";
@@ -530,7 +538,7 @@ export {
 } from "./components/rumik/agent-handoff-dialog";
 export { CommentsView } from "./components/rumik/comments-view";
 export { CommentMarkdown } from "./components/rumik/comment-markdown";
-export type { CommentSuggestion } from "./components/rumik/comment-suggest";
+export { mentionablePeople, type CommentSuggestion } from "./components/rumik/comment-suggest";
 export type {
   CommentsViewLabels,
   CommentsViewProps,

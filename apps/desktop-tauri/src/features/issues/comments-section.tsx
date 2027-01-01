@@ -7,7 +7,7 @@ import { useFormatter, useTranslations } from "@rumik/i18n";
 import { useIsSyncOffline } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { CommentsView } from "@rumik/web-ui";
+import { CommentsView, mentionablePeople } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useErrorMessage } from "@rumik/i18n/ui";
 
@@ -33,7 +33,7 @@ export function CommentsSection({
 }: {
   workspaceId: string | null;
   issueId: string;
-  members: { memberId: string; displayName: string; status?: string }[];
+  members: { memberId: string; displayName: string; username?: string | null; status?: string }[];
   /** The labels `#` offers. */
   labels: { id: string; name: string }[];
   /** The documents `[[` offers: the ones the issue's whole team can read. */
@@ -53,13 +53,7 @@ export function CommentsSection({
   );
   // Stable while the member rows do not change, so `React.memo(CommentMarkdown)` holds. Inactive
   // members stay for author names, but never enter `@` mention suggestions.
-  const people = useMemo(
-    () =>
-      members
-        .filter((member) => member.status === undefined || member.status === "active")
-        .map((member) => ({ id: member.memberId, label: member.displayName })),
-    [members],
-  );
+  const people = useMemo(() => mentionablePeople(members), [members]);
 
   const authorName = (author: { kind: string; id: string }): string => {
     if (author.kind === "member") {

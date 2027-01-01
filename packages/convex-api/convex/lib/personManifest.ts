@@ -275,6 +275,7 @@ export async function anonymiseMember(
   } as const;
   await ctx.db.patch(member._id, {
     ...shown,
+    username: undefined,
     userId: deletedUserId(member.id),
     accessVersion: member.accessVersion + 1,
     rev,
@@ -288,7 +289,7 @@ export async function anonymiseMember(
     rootRev: rev,
     entityKind: "member",
     entityId: member.id,
-    patch: { ...shown, updatedAt },
+    patch: { ...shown, username: null, updatedAt },
   });
 }
 

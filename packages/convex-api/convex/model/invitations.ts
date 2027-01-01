@@ -9,6 +9,7 @@ import { toLogicalRow } from "../lib/rootKinds";
 import { rateLimit } from "../lib/rateLimits";
 import { requireTrialMemberQuota } from "../lib/trialQuotas";
 import { hashToken, newInviteToken } from "../lib/tokens";
+import { freeUsername } from "../lib/usernames";
 import { requireAdmin, requireMemberActor, requireOwner } from "./access";
 import { isWorkspaceActive } from "../lib/workspaceState";
 
@@ -342,6 +343,7 @@ export async function acceptInvitation(
     status: "active" as const,
     accessVersion: 1,
     displayName,
+    username: await freeUsername(ctx.db, invitation.workspaceId, displayName),
   };
   await ctx.db.insert("members", member);
   await appendOperationWith(ctx.db, invitation.workspaceId, actor, {

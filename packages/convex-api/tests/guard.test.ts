@@ -1114,6 +1114,7 @@ describe("wrappers at runtime", () => {
         "revokeAgentKeysOfMember",
         "revokeDocGrants",
         "revokeInvitationsOfMember",
+        "setOwnUsername",
         "sprintHasIssues",
         "storageFile",
         "storageReferenced",

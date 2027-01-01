@@ -45,7 +45,22 @@ export type IssueLike = {
 };
 
 export type LabelRow = { id: string; name: string; color: string };
-export type MemberRow = { memberId: string; displayName: string; status: string };
+export type MemberRow = {
+  memberId: string;
+  displayName: string;
+  username?: string | null;
+  status: string;
+};
+
+export function toMemberRow(row: LocalRow): MemberRow {
+  const { displayName, username, status } = row.data;
+  return {
+    memberId: row.id,
+    displayName: typeof displayName === "string" ? displayName : "",
+    ...(typeof username === "string" ? { username } : {}),
+    status: typeof status === "string" ? status : "",
+  };
+}
 
 /** One op of an open changeset (`getChangeset().ops`). */
 export type DraftOp = {

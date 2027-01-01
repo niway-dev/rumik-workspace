@@ -449,6 +449,14 @@ export const SETTINGS: readonly SettingDefinition[] = [
   ...IN_APP_SHORTCUT_SETTINGS,
 
   {
+    id: "username",
+    page: "accounts",
+    label: "Username",
+    hint: "People in this workspace mention you with @ and this name.",
+    aliases: "handle mention tag at profile usuario arroba mencionar perfil nombre",
+    scope: "account",
+  },
+  {
     id: "github-account",
     page: "accounts",
     label: "GitHub",

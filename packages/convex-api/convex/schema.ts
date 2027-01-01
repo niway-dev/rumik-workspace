@@ -96,9 +96,12 @@ export default defineSchema({
     status: memberStatusValidator,
     accessVersion: v.number(),
     displayName: v.string(),
+    // See docs/features/workspace-and-teams.md
+    username: v.optional(v.string()),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_user", ["workspaceId", "userId"])
+    .index("by_ws_username", ["workspaceId", "username"])
     .index("by_user", ["userId"])
     // Operator lookups of a redeemed allowlist email (`signupAllowlist:getAllowlistStatus`); `email` is stored lowercase.
     .index("by_email", ["email"])

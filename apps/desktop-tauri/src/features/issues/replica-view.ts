@@ -2,6 +2,7 @@ import type { LocalRow } from "@rumik/domain/repositories";
 import {
   isLive,
   issueKeyOf,
+  toMemberRow,
   type IssueLeaseView,
   type IssueLike,
   type LabelRow,
@@ -273,11 +274,7 @@ export function toLabelRows(rows: LocalRow[]): LabelRow[] {
 }
 
 export function toMemberRows(rows: LocalRow[]): MemberRow[] {
-  return rows.map((row) => ({
-    memberId: row.id,
-    displayName: str(row.data.displayName),
-    status: str(row.data.status),
-  }));
+  return rows.map(toMemberRow);
 }
 
 /**

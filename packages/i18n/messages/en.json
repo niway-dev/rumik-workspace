@@ -1314,6 +1314,10 @@
         "label": "Week starts on",
         "hint": "Used by This week and the calendar."
       },
+      "username": {
+        "label": "Username",
+        "hint": "People in this workspace mention you with @ and this name."
+      },
       "github-account": {
         "label": "GitHub",
         "hint": "Connect it so pull requests you open are credited to you."
@@ -1830,6 +1834,8 @@
       "conflict": "Someone else changed this first. Check it and try again.",
       "keyTaken": "Another team already uses that key.",
       "repoLinked": "That repository is already linked to the team.",
+      "usernameTaken": "That username is already taken in this workspace.",
+      "username": "Use up to 32 letters a-z, numbers, dots, dashes or underscores, starting and ending with a letter or number.",
       "name": "That name can’t be used: it is empty, too long or already taken.",
       "key": "A key is 2 to 5 capital letters, and some are reserved.",
       "description": "The description is too long.",
@@ -3865,7 +3871,8 @@
         "githubApp": "A GitHub App is already set up on this deployment.",
         "githubInstallation": "This GitHub installation is already connected to another workspace.",
         "githubAccount": "This GitHub account is already linked to another member.",
-        "githubRepo": "This repository is already linked to the team."
+        "githubRepo": "This repository is already linked to the team.",
+        "username": "That username is already taken in this workspace."
       }
     },
     "reasons": {

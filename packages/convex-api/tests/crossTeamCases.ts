@@ -1013,6 +1013,18 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
     args: (w) => ({ ...ws(w), memberId: w.members.alice }),
   },
 
+  "members:setMyUsername": {
+    as: "alice",
+    args: (w) => ({ ...ws(w), username: `user-${newLogicalId().slice(-8)}` }),
+    allowed: withFormer(
+      everyMember({
+        reason: "Takes no id: it writes only the caller's own username",
+        writes: ["members", "operations", "scopeSequences"],
+      }),
+      keptOwn("their username", ["members", ...OPS]),
+    ),
+  },
+
   "notes:createNote": {
     as: "alice",
     args: (w) => ({ ...op(w), noteId: newLogicalId(), title: "Note", mode: "quick" }),

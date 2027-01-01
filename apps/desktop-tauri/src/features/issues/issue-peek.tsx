@@ -50,7 +50,12 @@ export type IssuePatch = {
   sortKey?: string;
 };
 
-export type PeekMember = { memberId: string; displayName: string; status?: string };
+export type PeekMember = {
+  memberId: string;
+  displayName: string;
+  username?: string | null;
+  status?: string;
+};
 export type PeekLabel = { id: string; name: string; color: string };
 export type PeekProject = PeekProjectRow;
 /** A team the issue can move to: a warm team other than its own. */

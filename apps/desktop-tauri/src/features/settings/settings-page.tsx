@@ -243,7 +243,11 @@ function PageBody({
   switch (page.id) {
     case "accounts":
       return (
-        <AccountsSettings page={page} url={base === "" ? undefined : accountsUrlOf(webUrl, slug)} />
+        <AccountsSettings
+          page={page}
+          workspaceId={workspaceId}
+          url={base === "" ? undefined : accountsUrlOf(webUrl, slug)}
+        />
       );
     case "integrations":
       return (

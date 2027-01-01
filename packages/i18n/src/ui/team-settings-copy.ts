@@ -44,6 +44,7 @@ const FIELD_KEYS = {
   targetBranchGlob: "errors.branchPattern",
   action: "errors.ruleStatus",
   githubRepo: "errors.repo",
+  username: "errors.username",
 } as const;
 
 const PRESETS = Object.keys(
@@ -79,6 +80,7 @@ export function useTeamSettingsCopy() {
       if (data === null) return t("errors.generic");
       if (data.code === "CONFLICT" && data.field === "key") return t("errors.keyTaken");
       if (data.code === "CONFLICT" && data.field === "githubRepo") return t("errors.repoLinked");
+      if (data.code === "CONFLICT" && data.field === "username") return t("errors.usernameTaken");
       const fields: Partial<Record<string, (typeof FIELD_KEYS)[keyof typeof FIELD_KEYS]>> =
         FIELD_KEYS;
       const field = data.field === undefined ? undefined : fields[data.field];

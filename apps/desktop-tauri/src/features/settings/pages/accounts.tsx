@@ -10,6 +10,7 @@ import {
 } from "@rumik/web-ui";
 import { useTwoStepAccount } from "@/features/account/account-actions";
 import { rowOf } from "./row";
+import { DesktopUsername } from "./username";
 import { WebActions } from "./web-actions";
 
 const styles = stylex.create({
@@ -18,10 +19,18 @@ const styles = stylex.create({
 });
 
 /**
- * The member's linked GitHub account and two-step sign-in. The desktop only shows the synced GitHub
+ * The member's username, linked GitHub account and two-step sign-in. The desktop only shows the synced GitHub
  * login: connecting it is done on the web, in Preferences.
  */
-export function AccountsSettings({ page, url }: { page: VisibleSettingsPage; url?: string }) {
+export function AccountsSettings({
+  page,
+  workspaceId,
+  url,
+}: {
+  page: VisibleSettingsPage;
+  workspaceId: string | null;
+  url?: string;
+}) {
   const t = useTranslations();
   const github = useGitHubAccount();
   const { settingId, label } = rowOf(page)("github-account");
@@ -29,6 +38,7 @@ export function AccountsSettings({ page, url }: { page: VisibleSettingsPage; url
   const twoStepRow = rowOf(page)("two-step-sign-in");
   return (
     <SettingsGroup title={t("settingsDesktop.groups.accounts")} scope="account">
+      {workspaceId === null ? null : <DesktopUsername workspaceId={workspaceId} />}
       <div data-testid="github-account" {...stylex.props(styles.testId)}>
         <SettingsRow
           settingId={settingId}

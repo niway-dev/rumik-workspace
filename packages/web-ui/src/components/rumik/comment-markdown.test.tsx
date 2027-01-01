@@ -51,6 +51,20 @@ describe("CommentMarkdown", () => {
     expect(container.querySelector('[data-mention="person"]')).toHaveTextContent("@Gone");
   });
 
+  it("renders the typed @username of a known person as a mention, and no other", () => {
+    const { container } = render(
+      <CommentMarkdown
+        body={"Ask @Ana.Ruiz. Not @nobody, `@ana.ruiz` or me@ana.ruiz #launch"}
+        people={[{ id: "m1", label: "Ana Ruiz", username: "ana.ruiz" }]}
+      />,
+    );
+    const mentions = [...container.querySelectorAll('[data-mention="person"]')];
+    expect(mentions.map((mention) => mention.textContent)).toEqual(["@Ana Ruiz"]);
+    expect(container).toHaveTextContent(
+      "Ask @Ana Ruiz. Not @nobody, @ana.ruiz or me@ana.ruiz #launch",
+    );
+  });
+
   it("renders [[Title]] as a document chip and #tag as a tag chip, but not inside code", () => {
     const { container } = render(
       <CommentMarkdown body={"see [[Launch spec]] #bug and `[[no]] #no`"} />,

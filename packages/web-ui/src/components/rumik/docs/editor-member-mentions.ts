@@ -12,8 +12,8 @@
  * the editor side:
  *
  * - {@link buildMemberMentionEntries} / {@link searchMemberMentions}: what the picker offers. Only
- *   rows the host passes in, only active members, matched by name (never by email, so a search
- *   cannot be used to probe who exists). Two people with one name show different context rows.
+ *   rows the host passes in, only active members, matched by name or username (never by email, so a
+ *   search cannot be used to probe who exists). Two people with one name show different context rows.
  * - {@link createMemberMentionProvider}: a `SuggestionProvider` for the `mention` trigger. Join it
  *   with the documents provider through `composeSuggestionProviders`.
  * - {@link insertMemberMention}: one transaction, its own undo step, that replaces only the trigger
@@ -50,6 +50,7 @@ import {
 export type MemberDirectoryRow = {
   memberId: string;
   displayName: string;
+  username?: string;
   status: "active" | "suspended" | "removed";
   /** Present only when the viewer may read it (an admin). Shown, never searched. */
   email?: string | null;
@@ -63,7 +64,8 @@ export type MemberDirectoryRow = {
 export type MemberMentionEntry = {
   memberId: string;
   name: string;
-  /** Context to tell people apart: shared teams, email when visible, role. */
+  username?: string;
+  /** Context to tell people apart: username, shared teams, email when visible, role. */
   detail: string;
   /** More than one mentionable person has this name. */
   duplicateName: boolean;
@@ -92,7 +94,12 @@ export function buildMemberMentionEntries(
     .map((row) => ({
       row,
       name: row.displayName.replace(/\s+/g, " ").trim(),
-      detail: [row.teams?.join(", "), row.email ?? undefined, row.role]
+      detail: [
+        row.username === undefined ? undefined : `@${row.username}`,
+        row.teams?.join(", "),
+        row.email ?? undefined,
+        row.role,
+      ]
         .filter((part): part is string => part !== undefined && part !== "")
         .join(" · "),
     }))
@@ -113,6 +120,7 @@ export function buildMemberMentionEntries(
     return {
       memberId: row.memberId,
       name,
+      ...(row.username === undefined ? {} : { username: row.username }),
       detail: identical ? [detail, shortId(row.memberId)].filter(Boolean).join(" · ") : detail,
       duplicateName,
     };
@@ -122,8 +130,8 @@ export function buildMemberMentionEntries(
 export const DEFAULT_MENTION_RESULT_LIMIT = 6;
 
 /**
- * Matches by name only: a name that starts with the query, then a word that does, then any
- * substring. An empty query lists the first few, so `@` alone never dumps the directory.
+ * Matches by name and username: one that starts with the query, then a word of the name that does,
+ * then any substring. An empty query lists the first few, so `@` alone never dumps the directory.
  * Accents and case are ignored.
  */
 export function searchMemberMentions(
@@ -136,13 +144,15 @@ export function searchMemberMentions(
   const ranked: { entry: MemberMentionEntry; rank: number }[] = [];
   for (const entry of entries) {
     const name = normalizeTitle(entry.name);
-    const rank = name.startsWith(needle)
-      ? 0
-      : name.split(" ").some((word) => word.startsWith(needle))
-        ? 1
-        : name.includes(needle)
-          ? 2
-          : -1;
+    const username = entry.username ?? "";
+    const rank =
+      name.startsWith(needle) || username.startsWith(needle)
+        ? 0
+        : name.split(" ").some((word) => word.startsWith(needle))
+          ? 1
+          : name.includes(needle) || username.includes(needle)
+            ? 2
+            : -1;
     if (rank >= 0) ranked.push({ entry, rank });
   }
   // Array.sort is stable: entries keep their name order inside a rank.

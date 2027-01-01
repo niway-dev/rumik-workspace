@@ -4,7 +4,8 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { MEMBER_SCHEME, type CommentSuggestion } from "./comment-suggest";
+import { MEMBER_SCHEME, TYPED_MENTION } from "@rumik/domain/people";
+import type { CommentSuggestion } from "./comment-suggest";
 
 const DOC_SCHEME = "rumik-doc:";
 const TAG_SCHEME = "rumik-tag:";
@@ -73,15 +74,41 @@ function splitText(value: string): Node[] | null {
   return out;
 }
 
-/** Turns `[[Title]]` and `#tag` text into marker links, outside code and existing links. */
-function remarkInlineMentions() {
+function splitUsernames(value: string, people: readonly CommentSuggestion[]): Node[] {
+  const out: Node[] = [];
+  let last = 0;
+  for (const match of value.matchAll(TYPED_MENTION)) {
+    const handle = (match[2] ?? "").toLowerCase();
+    const person = people.find((candidate) => candidate.username === handle);
+    if (person === undefined) continue;
+    const from = (match.index ?? 0) + (match[1] ?? "").length;
+    if (from > last) out.push({ type: "text", value: value.slice(last, from) });
+    out.push({
+      type: "link",
+      url: `${MEMBER_SCHEME}${person.id}`,
+      children: [{ type: "text", value: `@${person.label}` }],
+    });
+    last = (match.index ?? 0) + match[0].length;
+  }
+  if (last < value.length) out.push({ type: "text", value: value.slice(last) });
+  return out;
+}
+
+/**
+ * Turns `[[Title]]`, `#tag` and the `@username` of a known person into marker links, outside code
+ * and existing links.
+ */
+function remarkInlineMentions({ people }: { people: readonly CommentSuggestion[] }) {
   const walk = (node: Node) => {
     if (node.children === undefined || node.type === "link" || node.type === "linkReference")
       return;
     const next: Node[] = [];
     for (const child of node.children) {
       if (child.type === "text" && child.value !== undefined) {
-        next.push(...(splitText(child.value) ?? [child]));
+        for (const part of splitText(child.value) ?? [child]) {
+          if (part.type === "text") next.push(...splitUsernames(part.value ?? "", people));
+          else next.push(part);
+        }
       } else {
         walk(child);
         next.push(child);
@@ -160,7 +187,7 @@ function CommentMarkdownBody({ body, people = NO_PEOPLE }: CommentMarkdownProps)
         allowedElements={ALLOWED}
         unwrapDisallowed
         urlTransform={urlTransform}
-        remarkPlugins={[remarkInlineMentions]}
+        remarkPlugins={[[remarkInlineMentions, { people }]]}
         components={components}
       >
         {body}
