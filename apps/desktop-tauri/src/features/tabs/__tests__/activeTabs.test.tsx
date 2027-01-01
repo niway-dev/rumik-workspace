@@ -256,7 +256,7 @@ describe("persistence", () => {
   it("writes every committed action in the same turn, and never the legacy keys", async () => {
     const user = userEvent.setup();
     const shell = await renderShell({ landing: "home" });
-    await screen.findByRole("heading", { level: 1, name: "Acme" });
+    await screen.findByRole("heading", { level: 1, name: /Good (morning|afternoon|evening)/ });
     expect(localStorage.getItem(tabsStorageKey(PROFILE))).toBeNull();
 
     await user.click(await railButton("issues"));
@@ -585,7 +585,9 @@ describe("the sidebar drives the active tab", () => {
   it("opens Home on a first launch, whatever the old single-view desktop remembered", async () => {
     localStorage.setItem(`rumik.lastTeam:w1`, "t2");
     await renderShell({ landing: "home" });
-    expect(await screen.findByRole("heading", { level: 1, name: "Acme" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /Good (morning|afternoon|evening)/ }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("heading", { name: "Operations" })).toBeNull();
   });
@@ -595,10 +597,9 @@ describe("the sidebar drives the active tab", () => {
       landing: "home",
       store: await seedStore({ scopes: ["ws", "user:m1"], rows: ROWS }),
     });
-    expect(await screen.findByRole("heading", { level: 1, name: "Acme" })).toBeInTheDocument();
-    // No team means no sprint and no issue: both blocks explain themselves instead of staying blank.
     expect(
-      await screen.findByText(/None of your issues is in a running sprint/),
+      await screen.findByRole("heading", { level: 1, name: /Good (morning|afternoon|evening)/ }),
     ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Start here" })).toBeInTheDocument();
   });
 });

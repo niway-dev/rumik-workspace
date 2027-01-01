@@ -160,6 +160,7 @@ export function HomeScreenView({
   docs,
   onNewDoc,
   onNewIssue,
+  newIssueDisabled = false,
   onStartHere,
   onOpenIssue,
   onTakeIssue,
@@ -328,6 +329,7 @@ export function HomeScreenView({
         sync={sync}
         onNewDoc={onNewDoc}
         onNewIssue={onNewIssue}
+        newIssueDisabled={newIssueDisabled}
       />
       <div
         ref={contentRef}

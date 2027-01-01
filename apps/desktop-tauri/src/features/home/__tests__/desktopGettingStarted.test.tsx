@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { expectNoAxeViolations } from "@rumik/web-ui/testing";
+import { expectNoAxeViolations, expectOverlayContract } from "@rumik/web-ui/testing";
 import type { GettingStarted } from "@rumik/domain/onboarding";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ROWS, renderShell, row, seedStore } from "@/features/issues/__tests__/harness";
@@ -45,16 +45,35 @@ const answers =
 
 beforeEach(() => localStorage.clear());
 
+const openSetup = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: /^Setup \d+\/7$/ }));
+  return screen.findByRole("region", { name: "Getting started" });
+};
+
 describe("Getting started on the desktop Home", () => {
   it("shows the seven items with the desktop's own shortcuts", async () => {
     await renderHome(seeded());
-    const card = await screen.findByRole("region", { name: "Getting started" });
+    const card = await openSetup();
     expect(card.querySelectorAll("[data-item]")).toHaveLength(7);
     expect(card.textContent).toContain(
       "5 left. The dashed ones are what you skipped during setup.",
     );
     expect(card.textContent).toContain("G then H");
     await expectNoAxeViolations(document.body);
+  });
+
+  it("keeps the keyboard contract of the Setup dialog", async () => {
+    await renderHome(seeded());
+    const trigger = await screen.findByRole("button", { name: /^Setup \d+\/7$/ });
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/home/getting-started.tsx",
+      trigger: () => trigger,
+      open: async (user) => {
+        await user.click(trigger);
+      },
+      overlay: () => screen.queryByRole("dialog"),
+      modal: true,
+    });
   });
 
   it.each([
@@ -66,6 +85,7 @@ describe("Getting started on the desktop Home", () => {
   ])("opens %s where it lives", async (name, location) => {
     const user = userEvent.setup();
     const shell = await renderHome(seeded());
+    await openSetup();
     await user.click(await screen.findByRole("button", { name }));
     await waitFor(() => expect(shell.tabs().active?.location).toEqual(location));
   });
@@ -73,6 +93,7 @@ describe("Getting started on the desktop Home", () => {
   it("starts a new issue from its item", async () => {
     const user = userEvent.setup();
     await renderHome(seeded());
+    await openSetup();
     await user.click(await screen.findByRole("button", { name: /Create your first issue/ }));
     expect(await screen.findByTestId("new-issue")).toBeInTheDocument();
   });
@@ -98,7 +119,7 @@ describe("Getting started on the desktop Home", () => {
   it("asks for invitations only on behalf of an admin", async () => {
     const member = recordAsked();
     const view = await renderHome(seeded(), { live: member.live });
-    await screen.findByRole("region", { name: "Getting started" });
+    await screen.findByRole("button", { name: /^Setup/ });
     expect([...member.asked].sort()).toEqual(
       QUERIES.filter((name) => name !== "invitations:listInvitations"),
     );
@@ -124,7 +145,7 @@ describe("Getting started on the desktop Home", () => {
       status: { state: "offline" },
       live,
     });
-    await screen.findByRole("region", { name: "Getting started" });
+    await screen.findByRole("button", { name: /^Setup/ });
     expect([...asked]).toEqual([]);
   });
 
@@ -153,12 +174,13 @@ describe("Getting started on the desktop Home", () => {
         return undefined;
       },
     });
-    const card = await screen.findByRole("region", { name: "Getting started" });
+    const card = await openSetup();
     expect(card.querySelector('[data-item="github"]')).toHaveAttribute("data-state", "todo");
   });
 
   it("marks the keys done once the four desktop shortcuts are practiced", async () => {
     const { stored } = await renderHome(seeded());
+    await openSetup();
     fireEvent.click(await screen.findByRole("button", { name: /Learn four keys/ }));
     const dialog = await screen.findByRole("dialog", { name: "Learn four keys" });
     for (const label of ["Create a new issue", "Open the command menu", "Go to Home"]) {
@@ -168,28 +190,19 @@ describe("Getting started on the desktop Home", () => {
     await waitFor(async () => expect((await stored())?.done).toContain("keys"));
   });
 
-  it("hides the card and brings it back from the sidebar", async () => {
+  it("drops the Setup button and its dialog once the card is hidden", async () => {
     const user = userEvent.setup();
     const { stored } = await renderHome(seeded());
+    await openSetup();
     await user.click(await screen.findByRole("button", { name: "Hide Getting started" }));
     await waitFor(async () => expect((await stored())?.hidden).toBe(true));
-    expect(await screen.findByRole("button", { name: "Show it again" })).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /Getting started.*2\/7/ }));
-    expect(await screen.findByRole("region", { name: "Getting started" })).toBeInTheDocument();
-  });
-
-  it("goes back to Home when the sidebar chip is pressed on another screen", async () => {
-    const user = userEvent.setup();
-    const shell = await renderHome(seeded({ hidden: true }), {
-      landing: { location: { kind: "workspace" } },
-    });
-    await user.click(await screen.findByRole("button", { name: /Getting started.*2\/7/ }));
-    await waitFor(() => expect(shell.tabs().active?.location).toEqual({ kind: "home" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /^Setup/ })).not.toBeInTheDocument();
   });
 
   it("stays away for a member who never ran the flow", async () => {
     await renderHome(null);
-    expect(await screen.findByText(/No private drafts or notes yet/)).toBeInTheDocument();
-    expect(screen.queryByText("Getting started")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Start here" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Setup/ })).not.toBeInTheDocument();
   });
 });

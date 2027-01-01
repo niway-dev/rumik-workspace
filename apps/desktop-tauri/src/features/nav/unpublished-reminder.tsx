@@ -29,14 +29,12 @@ export function UnpublishedDocsCountSource({ onChange }: { onChange: (count: num
 export function DesktopUnpublishedStrip({
   workspaceId,
   locationKey,
-  onHome,
   activeDocId,
   onOpenDoc,
 }: {
   workspaceId: string;
   /** Changes on every navigation, so a review handed to a doc that never opened is dropped. */
   locationKey: string;
-  onHome: boolean;
   activeDocId: string | null;
   onOpenDoc(docId: string): void;
 }) {
@@ -64,7 +62,7 @@ export function DesktopUnpublishedStrip({
   });
   const show = shouldShowUnpublishedStrip({
     items: summary.docs,
-    onHome,
+    onHome: false,
     inMergeScreen,
     activeDocId,
     hiddenForToday,

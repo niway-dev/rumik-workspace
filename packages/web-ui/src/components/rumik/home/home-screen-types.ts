@@ -109,6 +109,7 @@ export type HomeScreenLinkSlot = (look: {
 export type HomeScreenLinks = {
   issues?: HomeScreenLinkSlot;
   calendar?: HomeScreenLinkSlot;
+  planSprint?: HomeScreenLinkSlot;
   inbox?: HomeScreenLinkSlot;
   notes?: HomeScreenLinkSlot;
   docs?: HomeScreenLinkSlot;
@@ -143,6 +144,7 @@ export type HomeScreenViewProps = {
   docs: HomeScreenDoc[];
   onNewDoc(): void;
   onNewIssue(): void;
+  newIssueDisabled?: boolean;
   onStartHere?(item: HomeScreenStartItem): void;
   onOpenIssue(issue: HomeScreenIssue): void;
   onTakeIssue?(issue: HomeScreenIssue): void;
@@ -153,7 +155,7 @@ export type HomeScreenViewProps = {
   onOpenPinned(item: HomeScreenPinnedItem): void;
   onUnpinPinned(item: HomeScreenPinnedItem): void;
   onOpenDoc(doc: HomeScreenDoc): void;
-  onQuickNote(text: string): void;
+  onQuickNote(text: string): void | Promise<void>;
   onRecord?: () => void;
   overlay?: ReactNode;
   onOverlayClose?: () => void;

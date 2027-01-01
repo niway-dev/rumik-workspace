@@ -130,6 +130,12 @@ const styles = stylex.create({
     paddingInlineEnd: "0.5rem",
     paddingInlineStart: "0.5rem",
   },
+  privateTabs: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    display: "flex",
+    gap: "0.25rem",
+  },
   privateHeaderBorder: {
     borderTopColor: v5.line,
     borderTopStyle: "solid",
@@ -565,36 +571,36 @@ export function HomePrivate({
   return (
     <>
       <div
-        role="tablist"
-        aria-label={copy.notesAndDocs}
         {...stylex.props(styles.privateHeader, borderTop && styles.privateHeaderBorder)}
         style={{ height: `${fit.sizes.tabsBar}px` }}
       >
-        {(["private", "pinned"] as const).map((item) => {
-          const selected = item === tab;
-          return (
-            <button
-              key={item}
-              ref={(node) => {
-                tabs.current[item] = node;
-              }}
-              type="button"
-              role="tab"
-              id={`home-private-tab-${item}`}
-              aria-selected={selected}
-              aria-controls="home-private-panel"
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onTabChange(item)}
-              onKeyDown={onTabKeyDown}
-              {...stylex.props(styles.tab, selected && styles.tabOn, styles.focusRing)}
-            >
-              {item === "private" ? copy.privateTab : copy.pinnedTab}
-              <span {...stylex.props(styles.count)}>
-                {item === "private" ? privateCount : pinnedCount}
-              </span>
-            </button>
-          );
-        })}
+        <div role="tablist" aria-label={copy.notesAndDocs} {...stylex.props(styles.privateTabs)}>
+          {(["private", "pinned"] as const).map((item) => {
+            const selected = item === tab;
+            return (
+              <button
+                key={item}
+                ref={(node) => {
+                  tabs.current[item] = node;
+                }}
+                type="button"
+                role="tab"
+                id={`home-private-tab-${item}`}
+                aria-selected={selected}
+                aria-controls="home-private-panel"
+                tabIndex={selected ? 0 : -1}
+                onClick={() => onTabChange(item)}
+                onKeyDown={onTabKeyDown}
+                {...stylex.props(styles.tab, selected && styles.tabOn, styles.focusRing)}
+              >
+                {item === "private" ? copy.privateTab : copy.pinnedTab}
+                <span {...stylex.props(styles.count)}>
+                  {item === "private" ? privateCount : pinnedCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
         <span {...stylex.props(styles.spacer)} />
         <HomeLink slot={links?.notes} label={copy.notes} />
       </div>
@@ -701,19 +707,39 @@ export function HomeQuickNote({
 }: {
   fit: HomeFit;
   copy: HomeScreenCopy;
-  onQuickNote(text: string): void;
+  onQuickNote(text: string): void | Promise<void>;
   onRecord?: () => void;
 }) {
   const [value, setValue] = useState("");
   const composing = useRef(false);
+  const saving = useRef(false);
   useEffect(() => {
     composing.current = false;
   }, [fit.note.tall]);
   const submit = () => {
     const text = value.trim();
-    if (text === "") return;
-    onQuickNote(text);
-    setValue("");
+    if (text === "" || saving.current) return;
+    const clear = () => setValue((current) => (current === value ? "" : current));
+    let result: void | Promise<void>;
+    try {
+      result = onQuickNote(text);
+    } catch {
+      return;
+    }
+    if (result instanceof Promise) {
+      saving.current = true;
+      void result.then(
+        () => {
+          saving.current = false;
+          clear();
+        },
+        () => {
+          saving.current = false;
+        },
+      );
+    } else {
+      clear();
+    }
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key !== "Enter") return;

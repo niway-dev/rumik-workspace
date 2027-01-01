@@ -102,6 +102,7 @@ const styles = stylex.create({
   primaryFocus: {
     outlineColor: { ":focus-visible": v5.ctaInk },
   },
+  primaryDisabled: { cursor: "not-allowed", opacity: 0.42 },
   key: { fontFamily: v5.fontMono, fontSize: "0.6875rem", opacity: 0.7 },
 });
 
@@ -114,6 +115,7 @@ export function HomeHeader({
   sync,
   onNewDoc,
   onNewIssue,
+  newIssueDisabled = false,
 }: {
   copy: HomeScreenCopy;
   greeting: string;
@@ -123,6 +125,7 @@ export function HomeHeader({
   sync: HomeScreenSync;
   onNewDoc(): void;
   onNewIssue(): void;
+  newIssueDisabled?: boolean;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const syncCopy = useUiCopy().nav.sync;
@@ -165,7 +168,13 @@ export function HomeHeader({
       <button
         type="button"
         onClick={onNewIssue}
-        {...stylex.props(styles.primary, styles.focusRing, styles.primaryFocus)}
+        disabled={newIssueDisabled}
+        {...stylex.props(
+          styles.primary,
+          styles.focusRing,
+          styles.primaryFocus,
+          newIssueDisabled && styles.primaryDisabled,
+        )}
       >
         {copy.newIssue}
         {keys.createIssue.length === 0 ? null : (

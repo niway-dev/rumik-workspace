@@ -33,6 +33,10 @@ export type MenuCommand = {
   icon?: ReactNode;
   /** Key caps shown at the right, e.g. `["C"]` or `["⌘", "N"]`. */
   keys?: string[];
+  /** Shown but cannot run, e.g. creating a doc offline or an issue with no team. */
+  disabled?: boolean;
+  /** The reason shown at the right of a disabled action. */
+  path?: string;
   run(): void;
 };
 

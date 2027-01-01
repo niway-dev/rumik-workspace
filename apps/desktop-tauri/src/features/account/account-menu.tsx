@@ -20,6 +20,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   useUiCopy,
+  type ThemePreference,
   type UiCopy,
 } from "@rumik/web-ui";
 import { useDesktopProfileOrNull } from "@/features/sync/desktop-sync-provider";
@@ -41,6 +42,12 @@ const styles = stylex.create({
   },
 });
 
+const NEXT_THEME: Record<ThemePreference, ThemePreference> = {
+  system: "light",
+  light: "dark",
+  dark: "system",
+};
+
 /** What a sign-out that empties the replica deletes for good, as a sentence. */
 function lossText(words: UiCopy["feedback"]["account"], pending: number, drafts: number): string {
   const changes = words.changes({ count: pending });
@@ -53,13 +60,22 @@ function lossText(words: UiCopy["feedback"]["account"], pending: number, drafts:
 
 /**
  * The account control at the foot of the rail: the avatar opens who is signed in, Preferences in
- * Settings, and the two sign-out actions. Both sign-out actions drop the cached profile so the
- * next offline launch opens nothing; only "remove local data" empties the replica first, and asks
- * first when changes are unsynced or a doc draft is only here. Outside the gate there is no profile
- * to close, so it renders nothing.
+ * Settings, the Theme row that cycles System, Light and Dark, and the two sign-out actions. Both
+ * sign-out actions drop the cached profile so the next offline launch opens nothing; only "remove
+ * local data" empties the replica first, and asks first when changes are unsynced or a doc draft is
+ * only here. Outside the gate there is no profile to close, so it renders nothing.
  */
-export function AccountMenu({ onOpenPreferences }: { onOpenPreferences: () => void }) {
+export function AccountMenu({
+  onOpenPreferences,
+  theme,
+  onThemeChange,
+}: {
+  onOpenPreferences: () => void;
+  theme: ThemePreference;
+  onThemeChange: (next: ThemePreference) => void;
+}) {
   const words = useUiCopy().feedback.account;
+  const themeWords = useUiCopy().nav.theme;
   const onClosed = useCloseProfile();
   const identity = useAccountIdentity();
   const { store, signOutLocal } = useSyncEngine();
@@ -109,6 +125,12 @@ export function AccountMenu({ onOpenPreferences }: { onOpenPreferences: () => vo
         <DropdownMenuContent align="end" side="right">
           {email === "" ? null : <DropdownMenuLabel>{email}</DropdownMenuLabel>}
           <DropdownMenuItem onClick={onOpenPreferences}>{words.preferences}</DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => onThemeChange(NEXT_THEME[theme])}
+            aria-label={themeWords.current({ theme: themeWords[theme] })}
+          >
+            {themeWords.current({ theme: themeWords[theme] })}
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={busy} onClick={() => void onClosed()}>
             {words.signOut}

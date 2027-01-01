@@ -3,6 +3,9 @@ import { toast } from "sonner";
 /** How long an Archive or a Delete can be taken back from its toast. */
 export const UNDO_TOAST_MS = 8000;
 
+/** How long Take can be taken back from its toast. */
+export const TAKE_UNDO_MS = 5000;
+
 type TrashLink = {
   onOpenTrash?(): void;
   trashLabel?: string;
@@ -22,6 +25,24 @@ export function toastRemoved({
     ...(onOpenTrash === undefined
       ? {}
       : { cancel: { label: trashLabel, onClick: () => onOpenTrash() } }),
+  });
+}
+
+/** Says an action happened, with Undo for a while: the neutral form of `toastRemoved`. */
+export function toastWithUndo({
+  message,
+  onUndo,
+  undoLabel = "Undo",
+  duration = UNDO_TOAST_MS,
+}: {
+  message: string;
+  onUndo(): void;
+  undoLabel?: string;
+  duration?: number;
+}): string | number {
+  return toast.success(message, {
+    duration,
+    action: { label: undoLabel, onClick: () => onUndo() },
   });
 }
 

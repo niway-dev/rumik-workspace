@@ -21,9 +21,11 @@ const seedMember = (cursors?: string[], prefs: Record<string, unknown> = {}) =>
     rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1", ...prefs })],
   });
 
-/** Today is a Home panel row (with its count): the rail's Home first, then the row. */
+/** This week opens My day from the command menu; its panel then lists Today. */
 const openHomeRow = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
-  await user.click(await railButton("home"));
+  await railButton("home");
+  await user.keyboard("{Control>}k{/Control}");
+  await user.click(await screen.findByRole("option", { name: /This week/ }));
   await user.click(
     await within(await panelOf("home")).findByRole("button", { name: new RegExp(`^${name}`) }),
   );
