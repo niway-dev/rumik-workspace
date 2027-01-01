@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/niway-dev/rumik-workspace/compare/v0.6.2...v0.7.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** tell the user when a newer rumik-cli is out ([#479](https://github.com/niway-dev/rumik-workspace/issues/479)) ([2c1ae1c](https://github.com/niway-dev/rumik-workspace/commit/2c1ae1c90933da9a15dac7f1a5aa9a12f48602be))
+* **desktop:** show the Getting started card on Home ([#483](https://github.com/niway-dev/rumik-workspace/issues/483)) ([ed38496](https://github.com/niway-dev/rumik-workspace/commit/ed38496c39bcfc1f00b809e6c98e3eb1bf50c244))
+
+
+### Bug Fixes
+
+* **desktop:** let people select the text of a comment ([#476](https://github.com/niway-dev/rumik-workspace/issues/476)) ([24e59d6](https://github.com/niway-dev/rumik-workspace/commit/24e59d69cd9316017976fbabed3de86d46f4001d))
+
 ## [0.6.2](https://github.com/niway-dev/rumik-workspace/compare/v0.6.1...v0.6.2) (2027-01-01)
 
 
