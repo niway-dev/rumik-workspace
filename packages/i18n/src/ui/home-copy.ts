@@ -88,6 +88,8 @@ export function useHomeCopy(): HomeCopy & HomeScreenCopy {
       noSprint: t("noSprint"),
       planSprint: t("planSprint"),
       inboxEmpty: t("inboxEmpty"),
+      inboxUnread: t("inboxUnread"),
+      inboxRead: t("inboxRead"),
       seeAll: t("seeAll"),
       open: t("open"),
       agentsTitle: t("agentsTitle"),

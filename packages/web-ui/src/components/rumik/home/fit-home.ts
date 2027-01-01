@@ -1,25 +1,13 @@
-/**
- * The pure row budget of Home: which columns fit and exactly how many whole rows each block may
- * show. `width` and `height` are the CSS pixels of Home's own content box below the header, as
- * measured by a ResizeObserver, never the window. `rootFontSize` lets every size scale with the
- * root font so 150 % text shows fewer rows and never cuts one.
- */
 export type HomeFitCounts = {
-  /** Rows of the active Today, Assigned or Created list. */
   list: number;
   unassigned: number;
   updated: number;
-  /** Rows of the active Private or Pinned tab, including a staged-changes row when shown. */
   private: number;
   inbox: number;
   docs: number;
-  /** Active agent leases shown under Inbox. */
   agents?: number;
-  /** Start here rows of a new workspace; they replace the issue tabs and list. */
   startHere?: number;
-  /** Whether the workspace has work that opens the third column. Derived when omitted. */
   hasData?: boolean;
-  /** Whether the sprint strip is drawn. Defaults to true unless Start here replaces the list. */
   sprintStrip?: boolean;
 };
 
@@ -27,23 +15,18 @@ export type HomeFitInput = {
   width: number;
   height: number;
   counts: HomeFitCounts;
-  /** Root font size in CSS pixels. Defaults to 16. */
   rootFontSize?: number;
 };
 
 export type HomeFit = {
   layout: "stacked" | "two" | "three";
   stacked: boolean;
-  /** True at the wider row rhythm design px 36 when Home's height is 676+ design px. */
   tall: boolean;
-  /** Rows are wider too: the row shows its project chip from 1100 design px. */
   wideRow: boolean;
   scale: number;
-  /** CSS grid-template-columns of the column area, or null when stacked. */
   columns: string | null;
   rightColumnWidth: number | null;
   overlayWidth: number | null;
-  /** Row height in CSS pixels. */
   rowHeight: number;
   note: { tall: boolean; height: number; boxHeight: number };
   list: { shown: number; more: number };
@@ -54,7 +37,6 @@ export type HomeFit = {
   inbox: { shown: number };
   private: { shown: number };
   docs: { shown: number };
-  /** The vertical space actually drawn per column, in CSS pixels. */
   used: { left: number; middle: number; right: number };
   sizes: {
     header: number;
@@ -112,7 +94,6 @@ function fitStacked(counts: HomeFitCounts, scale: number): HomeFit {
   const privateShown = Math.min(Math.max(0, counts.private), rowCap);
   const unassignedShown = Math.min(Math.max(0, counts.unassigned), rowCap);
   const updatedShown = Math.min(Math.max(0, counts.updated), rowCap);
-  // In a single scrolling column the content is allowed to be taller than the box.
   return {
     layout: "stacked",
     stacked: true,
@@ -156,7 +137,6 @@ function scaleSizes(scale: number): HomeFit["sizes"] {
   };
 }
 
-/** How many rows of the own list fit in `k` row slots, leaving one for the "N more" line. */
 export function fitOwnList(listLength: number, k: number): { shown: number; more: number } {
   const safeK = Math.max(0, Math.floor(k));
   if (listLength <= safeK) return { shown: listLength, more: 0 };
@@ -197,7 +177,6 @@ export function fitHome(input: HomeFitInput): HomeFit {
   const noteBoxHeight = noteTall ? DESIGN.noteTallBox : DESIGN.noteSmallBox;
   const segmentHeader = DESIGN.sectionHeader;
 
-  // Left column: tabs or Start here, the active list, Unassigned, Updated and the sprint strip.
   const startHereBlock = startHereCount > 0;
   let leftUsed = 0;
   let listShown = 0;
@@ -220,8 +199,11 @@ export function fitHome(input: HomeFitInput): HomeFit {
     const listCost = counts.list > 0 ? listRows * rowHeight : DESIGN.emptyLine;
     left -= listCost;
     const fitSection = (count: number, extra: number): number => {
-      const n = Math.min(count, Math.floor((left - segmentHeader - extra) / rowHeight));
-      if (n < 2) return 0;
+      if (count <= 0) return 0;
+      const minRows = Math.min(2, count);
+      const rows = Math.floor((left - segmentHeader - extra) / rowHeight);
+      if (rows < minRows) return 0;
+      const n = Math.min(count, rows);
       left -= segmentHeader + extra + n * rowHeight;
       return n;
     };
@@ -236,11 +218,10 @@ export function fitHome(input: HomeFitInput): HomeFit {
       sprintCost;
   }
 
-  // Right side: Quick note, Private, Inbox and Recent docs.
   const agentsShown = Math.min(agentsCount, DESIGN.agentsVisible);
   const agentsExtra = agentsShown > 0 ? 6 + segmentHeader + agentsShown * DESIGN.inboxRow : 0;
   const privateEmpty = DESIGN.emptyLine;
-  const privateHeader = 49; // 40px tabs bar + 9px list padding
+  const privateHeader = DESIGN.tabsBar + DESIGN.listPadding;
   const privateMin =
     privateHeader + Math.max(privateEmpty, Math.min(counts.private, 3) * DESIGN.privateRow);
   const roomAboveNote = height - noteHeight;
@@ -261,7 +242,8 @@ export function fitHome(input: HomeFitInput): HomeFit {
       DESIGN.docsCap,
       Math.floor((privateRoom - privateUsed - segmentHeader) / DESIGN.docRow),
     );
-    docsShown = docsCap >= 2 ? Math.min(counts.docs, Math.max(0, docsCap)) : 0;
+    const docsNeed = Math.min(2, counts.docs);
+    docsShown = docsCap >= docsNeed ? Math.min(counts.docs, Math.max(0, docsCap)) : 0;
   } else {
     const inboxCap = roomAboveNote - privateMin - DESIGN.tabsBar - agentsExtra;
     inboxShown = Math.max(0, Math.min(counts.inbox, Math.floor(inboxCap / DESIGN.inboxRow)));
@@ -276,7 +258,8 @@ export function fitHome(input: HomeFitInput): HomeFit {
       DESIGN.docsCap,
       Math.floor((privateRoom - privateUsed - segmentHeader) / DESIGN.docRow),
     );
-    docsShown = docsCap >= 2 ? Math.min(counts.docs, Math.max(0, docsCap)) : 0;
+    const docsNeed = Math.min(2, counts.docs);
+    docsShown = docsCap >= docsNeed ? Math.min(counts.docs, Math.max(0, docsCap)) : 0;
   }
 
   const privateUsed = counts.private > 0 ? privateShown * DESIGN.privateRow : privateEmpty;

@@ -217,19 +217,24 @@ export function HomeScreenView({
     if (!expanded && overlay === undefined) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isPlainEscape(event)) return;
-      if (expanded) {
-        event.preventDefault();
-        setExpanded(false);
-        return;
-      }
       if (overlay !== undefined && onOverlayClose !== undefined) {
         event.preventDefault();
         onOverlayClose();
+        return;
+      }
+      if (expanded) {
+        event.preventDefault();
+        setExpanded(false);
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [expanded, overlay, onOverlayClose]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    if (fit.list.more === 0 || startHere !== undefined) setExpanded(false);
+  }, [expanded, fit.list.more, startHere]);
 
   const name = firstNameSuffix(memberName).replace(/^, /, "");
   const period = greetingPeriod(nowMs, zone);

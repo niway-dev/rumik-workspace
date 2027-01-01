@@ -35,6 +35,8 @@ export type HomeScreenCopy = {
 
   inbox: string;
   inboxEmpty: string;
+  inboxUnread: string;
+  inboxRead: string;
   seeAll: string;
   open: string;
   agentsTitle: string;
@@ -93,6 +95,8 @@ export const HOME_SCREEN_COPY: HomeScreenCopy = {
 
   inbox: "Inbox",
   inboxEmpty: "Nothing waiting on you",
+  inboxUnread: "Unread",
+  inboxRead: "Read",
   seeAll: "See all",
   open: "Open",
   agentsTitle: "Agents",

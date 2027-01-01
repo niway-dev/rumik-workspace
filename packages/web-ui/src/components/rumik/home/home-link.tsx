@@ -28,7 +28,6 @@ const styles = stylex.create({
   },
 });
 
-/** An app-owned link drawn with Home's link look; absent when the app passes no slot. */
 export function HomeLink({ slot, label }: { slot: HomeScreenLinkSlot | undefined; label: string }) {
   if (slot === undefined) return null;
   const look = stylex.props(styles.link, styles.focusRing);

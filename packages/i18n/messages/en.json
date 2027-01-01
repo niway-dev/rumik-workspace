@@ -399,6 +399,8 @@
     "noSprint": "No sprint is running.",
     "planSprint": "Plan a sprint",
     "inboxEmpty": "Nothing waiting on you",
+    "inboxUnread": "Unread",
+    "inboxRead": "Read",
     "seeAll": "See all",
     "open": "Open",
     "agentsTitle": "Agents",

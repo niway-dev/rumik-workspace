@@ -183,6 +183,38 @@ describe("fitHome", () => {
     expect(many.updated.shown).toBeGreaterThanOrEqual(2);
   });
 
+  it("shows a single Unassigned or Updated issue only when one row fits", () => {
+    const base = {
+      list: 9,
+      unassigned: 0,
+      updated: 0,
+      private: 0,
+      inbox: 0,
+      docs: 0,
+      agents: 0,
+    };
+    const unassigned = fitHome({
+      width: 900,
+      height: 460,
+      counts: { ...base, unassigned: 1 },
+    });
+    expect(unassigned.unassigned.shown).toBe(1);
+    expect(unassigned.used.left).toBeLessThanOrEqual(460);
+    const updated = fitHome({
+      width: 900,
+      height: 460,
+      counts: { ...base, updated: 1 },
+    });
+    expect(updated.updated.shown).toBe(1);
+    expect(updated.used.left).toBeLessThanOrEqual(460);
+    const tooShort = fitHome({
+      width: 900,
+      height: 460,
+      counts: { ...base, list: 10, unassigned: 1 },
+    });
+    expect(tooShort.unassigned.shown).toBe(0);
+  });
+
   it("keeps at least three private rows or one empty line", () => {
     const fit = fitHome({
       width: 900,
@@ -234,10 +266,14 @@ describe("fitHome", () => {
       expect(fit.private.shown).toBeLessThanOrEqual(counts.private);
       expect(fit.inbox.shown).toBeLessThanOrEqual(counts.inbox);
       expect(fit.docs.shown).toBeLessThanOrEqual(Math.min(counts.docs, 4));
-      if (fit.unassigned.shown > 0) expect(fit.unassigned.shown).toBeGreaterThanOrEqual(2);
-      if (fit.updated.shown > 0) expect(fit.updated.shown).toBeGreaterThanOrEqual(2);
-      if (fit.docs.shown > 0 && counts.docs >= 2) {
-        expect(fit.docs.shown).toBeGreaterThanOrEqual(2);
+      if (fit.unassigned.shown > 0) {
+        expect(fit.unassigned.shown).toBeGreaterThanOrEqual(Math.min(2, counts.unassigned));
+      }
+      if (fit.updated.shown > 0) {
+        expect(fit.updated.shown).toBeGreaterThanOrEqual(Math.min(2, counts.updated));
+      }
+      if (fit.docs.shown > 0) {
+        expect(fit.docs.shown).toBeGreaterThanOrEqual(Math.min(2, counts.docs));
       }
     }
   });

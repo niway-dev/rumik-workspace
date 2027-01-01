@@ -1,26 +1,46 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { CSSProperties, ReactNode } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeScreenView, type HomeScreenIssue, type HomeScreenViewProps } from "../../../index";
+import { fitHome } from "./fit-home";
+import { HomePrivate } from "./home-right";
 import { HOME_SCREEN_COPY } from "./home-screen-copy";
 
 let box = { width: 900, height: 600 };
+const observers: MockResizeObserver[] = [];
 
 class MockResizeObserver {
+  private active = false;
   constructor(private readonly callback: ResizeObserverCallback) {}
   observe() {
+    this.active = true;
+    observers.push(this);
+    this.deliver();
+  }
+  unobserve() {
+    this.active = false;
+  }
+  disconnect() {
+    this.active = false;
+  }
+  deliver() {
+    if (!this.active) return;
     this.callback(
       [{ contentRect: box } as unknown as ResizeObserverEntry],
       this as unknown as ResizeObserver,
     );
   }
-  unobserve() {}
-  disconnect() {}
+}
+
+function resize(next: { width: number; height: number }) {
+  box = next;
+  for (const observer of [...observers]) observer.deliver();
 }
 
 beforeEach(() => {
   box = { width: 900, height: 600 };
+  observers.length = 0;
   vi.stubGlobal("ResizeObserver", MockResizeObserver);
 });
 
@@ -156,11 +176,16 @@ describe("HomeScreenView", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: /Pinned/ }));
     expect(screen.getByText("Pin a view to keep it here.")).toBeInTheDocument();
-    expect(screen.queryByText("Pin a view to keep it here.")).toBeInTheDocument();
     const pinnedTab = screen.getByRole("tab", { name: /Pinned/ });
     expect(pinnedTab).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(pinnedTab, { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: /Private/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Private/ }), { key: "End" });
+    expect(screen.getByRole("tab", { name: /Pinned/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Pinned/ })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Pinned/ }), { key: "Home" });
+    expect(screen.getByRole("tab", { name: /Private/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Private/ })).toHaveFocus();
   });
 
   it("shows Start here instead of the issue lists when the app passes it", () => {
@@ -212,9 +237,11 @@ describe("HomeScreenView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tiered sync" }));
     expect(props.onOpenIssue).toHaveBeenCalledWith(props.lists.today[0]);
     expect(screen.getAllByText("Today").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole("heading", { name: "Unassigned" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Unassigned" })).toBeInTheDocument();
     expect(screen.getByText("6")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Updated in your teams" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Updated in your teams" }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Auto-zoom" }));
     expect(props.onOpenIssue).toHaveBeenCalledWith(props.updated.items[0]);
   });
@@ -239,11 +266,13 @@ describe("HomeScreenView", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Take RMK-1" }));
     expect(onTakeIssue).toHaveBeenCalledWith(ready);
-    const pendingButton = screen.getByRole("button", { name: "Taking…" });
+    const pendingButton = screen.getByRole("button", { name: "Take RMK-2" });
     expect(pendingButton).toBeDisabled();
     expect(pendingButton).toHaveAttribute("aria-busy", "true");
-    const offlineButton = screen.getByRole("button", { name: "Take" });
+    expect(pendingButton).toHaveTextContent("Taking…");
+    const offlineButton = screen.getByRole("button", { name: "Take RMK-3" });
     expect(offlineButton).toBeDisabled();
+    expect(offlineButton).toHaveTextContent("Take");
     expect(offlineButton).toHaveAttribute("title", "You are offline");
     expect(screen.getByText("You are offline")).toBeInTheDocument();
     expect(screen.getByText("Ana has it")).toBeInTheDocument();
@@ -259,20 +288,143 @@ describe("HomeScreenView", () => {
     );
     render(<HomeScreenView {...baseProps({ lists: { today, assigned: [], created: [] } })} />);
     const more = screen.getByRole("button", { name: /\d+ more/ });
-    const shownBefore = today.length;
     expect(screen.getByText("Issue number 1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Issue number 22" })).toBeNull();
     fireEvent.click(more);
     const panel = screen.getByRole("region", { name: "Today" });
+    expect(panel).toHaveFocus();
     expect(within(panel).getByRole("button", { name: "Show less" })).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: /This week/ })).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Issue number 22" })).toBeInTheDocument();
-    expect(shownBefore).toBe(22);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("button", { name: "Show less" })).toBeNull();
-    expect(screen.getByRole("button", { name: /\d+ more/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /\d+ more/ }));
+    const moreAgain = screen.getByRole("button", { name: /\d+ more/ });
+    expect(moreAgain).toHaveFocus();
+    fireEvent.click(moreAgain);
     fireEvent.click(screen.getByRole("button", { name: "Show less" }));
     expect(screen.queryByRole("button", { name: "Show less" })).toBeNull();
+    expect(screen.getByRole("button", { name: /\d+ more/ })).toHaveFocus();
+  });
+
+  it("makes the covered list inert and closes the overlay before collapsing N more", () => {
+    const onOverlayClose = vi.fn();
+    box = { width: 900, height: 600 };
+    const today = Array.from({ length: 22 }, (_, index) =>
+      issue(String(index + 1), { title: `Issue number ${index + 1}` }),
+    );
+    const { rerender } = render(
+      <HomeScreenView
+        {...baseProps({
+          lists: { today, assigned: [], created: [] },
+          overlay: <div>Peek content</div>,
+          onOverlayClose,
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /\d+ more/ }));
+    expect(screen.getByRole("region", { name: "Today" })).toHaveFocus();
+    expect(screen.getByRole("tablist", { name: "My issues" }).closest("[inert]")).not.toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onOverlayClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+    rerender(
+      <HomeScreenView
+        {...baseProps({ lists: { today, assigned: [], created: [] }, onOverlayClose })}
+      />,
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Show less" })).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "My issues" })?.closest("[inert]")).toBeNull();
+  });
+
+  it("collapses N more without focus on the body when the overflow disappears", () => {
+    box = { width: 900, height: 600 };
+    const today = Array.from({ length: 22 }, (_, index) =>
+      issue(String(index + 1), { title: `Issue number ${index + 1}` }),
+    );
+    const { rerender } = render(
+      <HomeScreenView {...baseProps({ lists: { today, assigned: [], created: [] } })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /\d+ more/ }));
+    expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+    rerender(
+      <HomeScreenView
+        {...baseProps({ lists: { today: today.slice(0, 3), assigned: [], created: [] } })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Show less" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole("tab", { name: /Today/ })).toHaveFocus();
+  });
+
+  it("collapses N more without focus on the body when Start here appears", () => {
+    box = { width: 900, height: 600 };
+    const today = Array.from({ length: 22 }, (_, index) =>
+      issue(String(index + 1), { title: `Issue number ${index + 1}` }),
+    );
+    const { rerender } = render(
+      <HomeScreenView {...baseProps({ lists: { today, assigned: [], created: [] } })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /\d+ more/ }));
+    rerender(
+      <HomeScreenView
+        {...baseProps({
+          lists: { today, assigned: [], created: [] },
+          startHere: [{ id: "issue", title: "Create the first issue", description: "Start" }],
+        })}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Start here" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show less" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole("button", { name: /Create the first issue/ })).toHaveFocus();
+  });
+
+  it("does not draw staged changes when the Private tab has no rows to show", () => {
+    const fit = fitHome({
+      width: 900,
+      height: 600,
+      counts: { list: 0, unassigned: 0, updated: 0, private: 0, inbox: 0, docs: 0, agents: 0 },
+    });
+    expect(fit.private.shown).toBe(0);
+    render(
+      <HomePrivate
+        fit={fit}
+        copy={HOME_SCREEN_COPY}
+        tab="private"
+        onTabChange={noop}
+        stagedChanges={{ id: "staged", title: "Staged changes", summary: "2 changes" }}
+        privateItems={[]}
+        pinnedItems={[]}
+        docs={[]}
+        nowMs={NOW}
+        formatAgo={() => "6m"}
+        onOpenPrivateItem={noop}
+        onOpenPinned={noop}
+        onUnpinPinned={noop}
+        onOpenDoc={noop}
+        borderTop
+      />,
+    );
+    expect(screen.queryByText("Staged changes")).toBeNull();
+  });
+
+  it("draws a single Unassigned issue in fitted and stacked layouts", () => {
+    const lone = issue("1", { title: "Lone unassigned", take: { state: "ready" } });
+    box = { width: 900, height: 600 };
+    const { unmount } = render(
+      <HomeScreenView
+        {...baseProps({ unassigned: { items: [lone], total: 1 }, onTakeIssue: vi.fn() })}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "Unassigned" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lone unassigned" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take RMK-1" })).toBeInTheDocument();
+    unmount();
+    box = { width: 390, height: 800 };
+    render(<HomeScreenView {...baseProps({ unassigned: { items: [lone], total: 1 } })} />);
+    expect(screen.getByRole("heading", { level: 2, name: "Unassigned" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lone unassigned" })).toBeInTheDocument();
   });
 
   it("draws the sprint strip with its bar, other sprints and empty state", () => {
@@ -344,10 +496,21 @@ describe("HomeScreenView", () => {
     expect(screen.getByRole("heading", { name: "Agents" })).toBeInTheDocument();
     expect(screen.getByText("Claude is working")).toBeInTheDocument();
     expect(screen.getByRole("tablist", { name: "Notes and docs" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Unread, Lucía mentioned you 0, DOC-0 Tiered sync, 2h",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Read, Lucía mentioned you 1, DOC-1 Tiered sync, 2h",
+      }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Staged changes")).toBeInTheDocument();
     expect(screen.getByText("Sprint notes")).toBeInTheDocument();
     expect(screen.getByText("Untitled")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Recent docs" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Recent docs" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Agents" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Sprint notes/ }));
     expect(props.onOpenPrivateItem).toHaveBeenCalledWith(props.privateItems[0]);
     fireEvent.click(screen.getByRole("button", { name: /Untitled/ }));
@@ -382,6 +545,34 @@ describe("HomeScreenView", () => {
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onQuickNote).toHaveBeenCalledWith("Remember the tray icon");
     expect(textarea).toHaveValue("");
+  });
+
+  it("resets the IME composing flag when the quick note swaps input and textarea", () => {
+    box = { width: 900, height: 600 };
+    const onQuickNote = vi.fn();
+    render(<HomeScreenView {...baseProps({ onQuickNote })} />);
+    const input = screen.getByRole("textbox", { name: "Quick note, only you can see it" });
+    expect(input.tagName).toBe("INPUT");
+    fireEvent.change(input, { target: { value: "After swap" } });
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onQuickNote).not.toHaveBeenCalled();
+    act(() => {
+      resize({ width: 1280, height: 800 });
+    });
+    const textarea = screen.getByRole("textbox", { name: "Quick note, only you can see it" });
+    expect(textarea.tagName).toBe("TEXTAREA");
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onQuickNote).toHaveBeenCalledWith("After swap");
+    fireEvent.change(textarea, { target: { value: "Back to input" } });
+    fireEvent.compositionStart(textarea);
+    act(() => {
+      resize({ width: 900, height: 600 });
+    });
+    const inputAgain = screen.getByRole("textbox", { name: "Quick note, only you can see it" });
+    expect(inputAgain.tagName).toBe("INPUT");
+    fireEvent.keyDown(inputAgain, { key: "Enter" });
+    expect(onQuickNote).toHaveBeenLastCalledWith("Back to input");
   });
 
   it("shows the small quick note without a mic unless onRecord is given", () => {
@@ -432,7 +623,7 @@ describe("HomeScreenView", () => {
     expect(screen.getByText("RMK-11")).toBeInTheDocument();
   });
 
-  it("keeps a sensible keyboard order and the list clickable under the overlay", () => {
+  it("keeps the list clickable under the overlay and closes the overlay with Escape", () => {
     const onOpenIssue = vi.fn();
     const onOverlayClose = vi.fn();
     const props = baseProps({

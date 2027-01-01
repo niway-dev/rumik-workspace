@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Clock, FileText, Mic, Pin, PinOff, StickyNote } from "lucide-react";
-import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { isComposingKey } from "../../../hooks/use-keyboard-layer";
 import { HomeLink } from "./home-link";
@@ -28,7 +28,7 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     gap: "0.5rem",
-    paddingInline: "0 8px",
+    paddingInlineEnd: "0.5rem",
     paddingInlineStart: "1rem",
   },
   headerTitle: {
@@ -57,7 +57,7 @@ const styles = stylex.create({
     flexShrink: 0,
     fontFamily: "inherit",
     gap: "0.625rem",
-    paddingInline: "0 12px",
+    paddingInlineEnd: "0.75rem",
     paddingInlineStart: "1rem",
     textAlign: "left",
     width: "100%",
@@ -107,10 +107,11 @@ const styles = stylex.create({
     borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "0.0625rem",
+    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     gap: "0.5rem",
-    paddingInline: "0 8px",
+    paddingInlineEnd: "0.5rem",
     paddingInlineStart: "1rem",
   },
   subsectionTitle: {
@@ -122,10 +123,11 @@ const styles = stylex.create({
   },
   privateHeader: {
     alignItems: "center",
+    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     gap: "0.25rem",
-    paddingInline: "0 8px",
+    paddingInlineEnd: "0.5rem",
     paddingInlineStart: "0.5rem",
   },
   privateHeaderBorder: {
@@ -186,7 +188,7 @@ const styles = stylex.create({
     flexShrink: 0,
     fontFamily: "inherit",
     gap: "0.625rem",
-    paddingInline: "0 12px",
+    paddingInlineEnd: "0.75rem",
     paddingInlineStart: "1rem",
     textAlign: "left",
     width: "100%",
@@ -215,7 +217,8 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     gap: "0.25rem",
-    paddingInline: "0 4px 0 16px",
+    paddingInlineEnd: "0.25rem",
+    paddingInlineStart: "1rem",
   },
   pinnedOpen: {
     alignItems: "center",
@@ -258,7 +261,7 @@ const styles = stylex.create({
     flexShrink: 0,
     fontFamily: "inherit",
     gap: "0.625rem",
-    paddingInline: "0 12px",
+    paddingInlineEnd: "0.75rem",
     paddingInlineStart: "1rem",
     textAlign: "left",
     width: "100%",
@@ -268,10 +271,11 @@ const styles = stylex.create({
     borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "0.0625rem",
+    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     gap: "0.5rem",
-    paddingInline: "0 8px",
+    paddingInlineEnd: "0.5rem",
     paddingInlineStart: "1rem",
   },
   noteWrap: {
@@ -294,7 +298,7 @@ const styles = stylex.create({
     gap: "0.125rem",
     minHeight: 0,
     minWidth: 0,
-    paddingInline: "0.25rem",
+    paddingInlineEnd: "0.25rem",
     paddingInlineStart: "0.6875rem",
     ":focus-within": {
       outlineColor: v5Accent.acc,
@@ -363,10 +367,12 @@ const styles = stylex.create({
 
 function InboxRow({
   item,
+  copy,
   height,
   onClick,
 }: {
   item: HomeScreenInboxItem;
+  copy: HomeScreenCopy;
   height: number;
   onClick: () => void;
 }) {
@@ -374,7 +380,7 @@ function InboxRow({
   return (
     <button
       type="button"
-      aria-label={`${item.title}, ${item.subtitle}`}
+      aria-label={`${unread ? copy.inboxUnread : copy.inboxRead}, ${item.title}, ${item.subtitle}, ${item.ageLabel}`}
       onClick={onClick}
       {...stylex.props(styles.inboxRow, styles.focusRing)}
       style={{ height: `${height}px` }}
@@ -431,6 +437,7 @@ export function HomeInbox({
         <InboxRow
           key={item.id}
           item={item}
+          copy={copy}
           height={fit.sizes.inboxRow}
           onClick={() => onOpenItem(item)}
         />
@@ -448,6 +455,7 @@ export function HomeInbox({
             <InboxRow
               key={item.id}
               item={item}
+              copy={copy}
               height={fit.sizes.inboxRow}
               onClick={() => onOpenAgent(item)}
             />
@@ -538,9 +546,16 @@ export function HomePrivate({
   const pinnedCount = pinnedItems.length;
   const total = tab === "private" ? privateCount : pinnedCount;
   const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    let next: HomeScreenPrivateTab | null = null;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      next = tab === "private" ? "pinned" : "private";
+    } else if (event.key === "Home") {
+      next = "private";
+    } else if (event.key === "End") {
+      next = "pinned";
+    }
+    if (next === null) return;
     event.preventDefault();
-    const next: HomeScreenPrivateTab = tab === "private" ? "pinned" : "private";
     onTabChange(next);
     tabs.current[next]?.focus();
   };
@@ -595,7 +610,7 @@ export function HomePrivate({
           </div>
         ) : tab === "private" ? (
           <>
-            {stagedChanges === undefined ? null : (
+            {stagedVisible && stagedChanges !== undefined ? (
               <button
                 type="button"
                 title={stagedChanges.summary}
@@ -606,7 +621,7 @@ export function HomePrivate({
                 <Clock size={14} aria-hidden {...stylex.props(styles.privateIcon)} />
                 <span {...stylex.props(styles.rowTitle)}>{stagedChanges.title}</span>
               </button>
-            )}
+            ) : null}
             {privateItems.slice(0, privateItemsShown).map((item) => (
               <PrivateRowButton
                 key={item.id}
@@ -653,7 +668,7 @@ export function HomePrivate({
             {...stylex.props(styles.docsHeader)}
             style={{ height: `${fit.sizes.sectionHeader}px` }}
           >
-            <h3 {...stylex.props(styles.subsectionTitle)}>{copy.recentDocs}</h3>
+            <h2 {...stylex.props(styles.subsectionTitle)}>{copy.recentDocs}</h2>
             <span {...stylex.props(styles.spacer)} />
             <HomeLink slot={links?.docs} label={copy.docs} />
           </div>
@@ -691,6 +706,9 @@ export function HomeQuickNote({
 }) {
   const [value, setValue] = useState("");
   const composing = useRef(false);
+  useEffect(() => {
+    composing.current = false;
+  }, [fit.note.tall]);
   const submit = () => {
     const text = value.trim();
     if (text === "") return;
@@ -754,5 +772,3 @@ export function HomeQuickNote({
     </div>
   );
 }
-
-export { styles as rightStyles };

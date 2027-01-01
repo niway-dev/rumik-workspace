@@ -1,5 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import { layers } from "@rumik/tokens/layers.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Chip } from "../chip";
@@ -26,6 +31,12 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
     position: "relative",
+  },
+  underlay: {
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
+    minWidth: 0,
   },
   focusRing: {
     outlineColor: { ":focus-visible": v5Accent.acc },
@@ -89,7 +100,7 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     gap: "0.625rem",
-    paddingInline: "0 12px",
+    paddingInlineEnd: "0.75rem",
     paddingInlineStart: "1rem",
     width: "100%",
   },
@@ -99,7 +110,10 @@ const styles = stylex.create({
     flexShrink: 0,
     fontFamily: v5.fontMono,
     fontSize: "0.6875rem",
-    width: "3rem",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    width: "3.5rem",
   },
   titleButton: {
     backgroundColor: "transparent",
@@ -186,6 +200,7 @@ const styles = stylex.create({
   },
   empty: {
     alignItems: "center",
+    boxSizing: "border-box",
     color: v5.ink2,
     display: "flex",
     fontSize: "0.8125rem",
@@ -200,7 +215,7 @@ const styles = stylex.create({
     display: "flex",
     fontFamily: "inherit",
     fontSize: "0.8125rem",
-    paddingInline: "0 12px",
+    paddingInlineEnd: "0.75rem",
     paddingInlineStart: "1rem",
     textAlign: "left",
     width: "100%",
@@ -210,10 +225,11 @@ const styles = stylex.create({
     borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "0.0625rem",
+    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     gap: "0.5rem",
-    paddingInline: "0 8px",
+    paddingInlineEnd: "0.5rem",
     paddingInlineStart: "1rem",
   },
   sectionTitle: {
@@ -234,10 +250,11 @@ const styles = stylex.create({
     borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "0.0625rem",
+    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     gap: "0.75rem",
-    paddingInline: "0 8px",
+    paddingInlineEnd: "0.5rem",
     paddingInlineStart: "1rem",
   },
   sprintLabel: { color: v5.ink, flexShrink: 0, fontSize: "0.8125rem", fontWeight: 600 },
@@ -324,10 +341,11 @@ const styles = stylex.create({
     borderBottomColor: v5.line,
     borderBottomStyle: "solid",
     borderBottomWidth: "0.0625rem",
+    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     gap: "0.25rem",
-    paddingInline: "0 8px",
+    paddingInlineEnd: "0.5rem",
     paddingInlineStart: "1rem",
   },
   expandedTitle: {
@@ -392,6 +410,7 @@ function TakeControl({
         type="button"
         disabled
         aria-busy="true"
+        aria-label={copy.takeIssue(issue.key ?? issue.title)}
         {...stylex.props(styles.take, styles.takeDisabled)}
       >
         {copy.taking}
@@ -407,6 +426,7 @@ function TakeControl({
           disabled
           title={take.reason}
           aria-describedby={reasonId}
+          aria-label={copy.takeIssue(issue.key ?? issue.title)}
           {...stylex.props(styles.take, styles.takeDisabled)}
         >
           {copy.take}
@@ -569,7 +589,7 @@ function SectionHeader({
 }) {
   return (
     <div {...stylex.props(styles.sectionHeader)} style={{ height: `${height}px` }}>
-      <h3 {...stylex.props(styles.sectionTitle)}>{title}</h3>
+      <h2 {...stylex.props(styles.sectionTitle)}>{title}</h2>
       <span {...stylex.props(styles.sectionCount)}>{count}</span>
       <span {...stylex.props(styles.spacer)} />
       {link}
@@ -606,7 +626,7 @@ function Section({
   link?: ReactNode;
   indented?: boolean;
 }) {
-  if (shown < 2) return null;
+  if (shown === 0) return null;
   return (
     <section aria-label={title} {...stylex.props(indented && styles.updatedSection)}>
       <SectionHeader title={title} count={count} height={fit.sizes.sectionHeader} link={link} />
@@ -677,15 +697,31 @@ export function HomeLeft({
     assigned: null,
     created: null,
   });
+  const columnRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const wasExpanded = useRef(false);
 
-  useEffect(() => {
-    if (expanded) panelRef.current?.focus();
-    else if (wasExpanded.current) triggerRef.current?.focus();
+  useLayoutEffect(() => {
+    if (expanded) {
+      panelRef.current?.focus();
+    } else if (wasExpanded.current) {
+      const trigger = triggerRef.current;
+      if (trigger !== null) {
+        trigger.focus();
+      } else {
+        const activeTab = tabRefs.current[tab];
+        if (activeTab !== null) {
+          activeTab.focus();
+        } else {
+          const firstStart = columnRef.current?.querySelector<HTMLElement>("button");
+          if (firstStart !== null && firstStart !== undefined) firstStart.focus();
+          else columnRef.current?.focus();
+        }
+      }
+    }
     wasExpanded.current = expanded;
-  }, [expanded]);
+  }, [expanded, tab]);
 
   const selectTab = (next: HomeScreenTab, focus = false) => {
     onTabChange(next);
@@ -717,149 +753,160 @@ export function HomeLeft({
   const headerHeight = fit.sizes.tabsBar;
 
   return (
-    <div {...stylex.props(styles.column)} style={{ height: stacked ? "auto" : "100%" }}>
-      {startHereBlock ? (
-        <section aria-label={copy.startHere}>
-          <div {...stylex.props(styles.startHeader)} style={{ height: `${headerHeight}px` }}>
-            <h2 {...stylex.props(styles.startTitle)}>{copy.startHere}</h2>
-          </div>
-          {startHere.length === 0 ? (
-            <div
-              {...stylex.props(styles.empty)}
-              style={{
-                height: `${fit.sizes.emptyLine}px`,
-                borderTopColor: v5.line,
-                borderTopStyle: "solid",
-                borderTopWidth: "0.0625rem",
-              }}
-            >
-              {copy.startHereEmpty}
+    <div
+      ref={columnRef}
+      tabIndex={-1}
+      {...stylex.props(styles.column)}
+      style={{ height: stacked ? "auto" : "100%" }}
+    >
+      <div
+        {...stylex.props(styles.underlay)}
+        style={{ height: stacked ? "auto" : "100%" }}
+        inert={expanded}
+      >
+        {startHereBlock ? (
+          <section aria-label={copy.startHere}>
+            <div {...stylex.props(styles.startHeader)} style={{ height: `${headerHeight}px` }}>
+              <h2 {...stylex.props(styles.startTitle)}>{copy.startHere}</h2>
             </div>
-          ) : (
-            startHere.slice(0, fit.startHere.shown).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onStartHere?.(item)}
-                {...stylex.props(styles.startRow, styles.focusRing)}
-                style={{ height: `${fit.sizes.startRow}px` }}
+            {startHere.length === 0 ? (
+              <div
+                {...stylex.props(styles.empty)}
+                style={{
+                  height: `${fit.sizes.emptyLine}px`,
+                  borderTopColor: v5.line,
+                  borderTopStyle: "solid",
+                  borderTopWidth: "0.0625rem",
+                }}
               >
-                <span {...stylex.props(styles.startIcon)}>
-                  {item.icon ?? <PriorityIcon priority={3} />}
-                </span>
-                <span {...stylex.props(styles.startText)}>
-                  <span {...stylex.props(styles.startName)}>{item.title}</span>
-                  <span {...stylex.props(styles.startDescription)}>{item.description}</span>
-                </span>
-                {item.keyHint === undefined ? null : (
-                  <span {...stylex.props(styles.keyCap)}>{item.keyHint}</span>
-                )}
-              </button>
-            ))
-          )}
-        </section>
-      ) : (
-        <>
-          <div
-            role="tablist"
-            aria-label={copy.myIssues}
-            {...stylex.props(styles.tabBar)}
-            style={{ height: `${fit.sizes.tabsBar}px` }}
-          >
-            {TABS.map((item) => {
-              const selected = item === tab;
-              return (
-                <button
-                  key={item}
-                  ref={(node) => {
-                    tabRefs.current[item] = node;
-                  }}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  aria-controls="home-issue-panel"
-                  id={`home-tab-${item}`}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => selectTab(item)}
-                  onKeyDown={onTabKeyDown}
-                  {...stylex.props(styles.tab, selected && styles.tabOn, styles.focusRing)}
-                >
-                  {copy.tabs[item]}
-                  <span {...stylex.props(styles.tabCount)}>{lists[item].length}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div
-            {...stylex.props(styles.listBlock)}
-            id="home-issue-panel"
-            role="tabpanel"
-            aria-labelledby={`home-tab-${tab}`}
-          >
-            {list.length === 0 ? (
-              <div {...stylex.props(styles.empty)} style={{ height: `${fit.sizes.emptyLine}px` }}>
-                {emptyText}
+                {copy.startHereEmpty}
               </div>
             ) : (
-              <>
-                {list.slice(0, fit.list.shown).map((issue) => (
-                  <IssueRow
-                    key={issue.id}
-                    issue={issue}
-                    mode="own"
-                    fit={fit}
-                    copy={copy}
-                    nowMs={nowMs}
-                    formatAgo={formatAgo}
-                    onOpen={onOpenIssue}
-                  />
-                ))}
-                {fit.list.more > 0 ? (
-                  <button
-                    ref={triggerRef}
-                    type="button"
-                    onClick={onExpand}
-                    {...stylex.props(styles.moreButton, styles.focusRing)}
-                    style={{ height: `${fit.rowHeight}px` }}
-                  >
-                    {copy.more(fit.list.more)}
-                  </button>
-                ) : null}
-              </>
+              startHere.slice(0, fit.startHere.shown).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onStartHere?.(item)}
+                  {...stylex.props(styles.startRow, styles.focusRing)}
+                  style={{ height: `${fit.sizes.startRow}px` }}
+                >
+                  <span {...stylex.props(styles.startIcon)}>
+                    {item.icon ?? <PriorityIcon priority={3} />}
+                  </span>
+                  <span {...stylex.props(styles.startText)}>
+                    <span {...stylex.props(styles.startName)}>{item.title}</span>
+                    <span {...stylex.props(styles.startDescription)}>{item.description}</span>
+                  </span>
+                  {item.keyHint === undefined ? null : (
+                    <span {...stylex.props(styles.keyCap)}>{item.keyHint}</span>
+                  )}
+                </button>
+              ))
             )}
-          </div>
-          <Section
-            title={copy.unassignedTitle}
-            count={unassigned.total}
-            shown={fit.unassigned.shown}
-            items={unassigned.items}
-            mode="unassigned"
-            fit={fit}
-            copy={copy}
-            nowMs={nowMs}
-            formatAgo={formatAgo}
-            onOpen={onOpenIssue}
-            onTake={onTakeIssue}
-            link={<HomeLink slot={links?.issues} label={copy.devIssues} />}
-          />
-          <Section
-            title={copy.updatedTitle}
-            count={updated.total}
-            shown={fit.updated.shown}
-            items={updated.items}
-            mode="updated"
-            fit={fit}
-            copy={copy}
-            nowMs={nowMs}
-            formatAgo={formatAgo}
-            onOpen={onOpenIssue}
-            link={<HomeLink slot={links?.issues} label={copy.allIssues} />}
-            indented
-          />
-          <span {...stylex.props(styles.spacer)} />
-          <SprintStrip sprint={sprint} copy={copy} links={links} height={fit.sizes.sprintStrip} />
-        </>
-      )}
+          </section>
+        ) : (
+          <>
+            <div
+              role="tablist"
+              aria-label={copy.myIssues}
+              {...stylex.props(styles.tabBar)}
+              style={{ height: `${fit.sizes.tabsBar}px` }}
+            >
+              {TABS.map((item) => {
+                const selected = item === tab;
+                return (
+                  <button
+                    key={item}
+                    ref={(node) => {
+                      tabRefs.current[item] = node;
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls="home-issue-panel"
+                    id={`home-tab-${item}`}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => selectTab(item)}
+                    onKeyDown={onTabKeyDown}
+                    {...stylex.props(styles.tab, selected && styles.tabOn, styles.focusRing)}
+                  >
+                    {copy.tabs[item]}
+                    <span {...stylex.props(styles.tabCount)}>{lists[item].length}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              {...stylex.props(styles.listBlock)}
+              id="home-issue-panel"
+              role="tabpanel"
+              aria-labelledby={`home-tab-${tab}`}
+            >
+              {list.length === 0 ? (
+                <div {...stylex.props(styles.empty)} style={{ height: `${fit.sizes.emptyLine}px` }}>
+                  {emptyText}
+                </div>
+              ) : (
+                <>
+                  {list.slice(0, fit.list.shown).map((issue) => (
+                    <IssueRow
+                      key={issue.id}
+                      issue={issue}
+                      mode="own"
+                      fit={fit}
+                      copy={copy}
+                      nowMs={nowMs}
+                      formatAgo={formatAgo}
+                      onOpen={onOpenIssue}
+                    />
+                  ))}
+                  {fit.list.more > 0 ? (
+                    <button
+                      ref={triggerRef}
+                      type="button"
+                      onClick={onExpand}
+                      {...stylex.props(styles.moreButton, styles.focusRing)}
+                      style={{ height: `${fit.rowHeight}px` }}
+                    >
+                      {copy.more(fit.list.more)}
+                    </button>
+                  ) : null}
+                </>
+              )}
+            </div>
+            <Section
+              title={copy.unassignedTitle}
+              count={unassigned.total}
+              shown={fit.unassigned.shown}
+              items={unassigned.items}
+              mode="unassigned"
+              fit={fit}
+              copy={copy}
+              nowMs={nowMs}
+              formatAgo={formatAgo}
+              onOpen={onOpenIssue}
+              onTake={onTakeIssue}
+              link={<HomeLink slot={links?.issues} label={copy.devIssues} />}
+            />
+            <Section
+              title={copy.updatedTitle}
+              count={updated.total}
+              shown={fit.updated.shown}
+              items={updated.items}
+              mode="updated"
+              fit={fit}
+              copy={copy}
+              nowMs={nowMs}
+              formatAgo={formatAgo}
+              onOpen={onOpenIssue}
+              link={<HomeLink slot={links?.issues} label={copy.allIssues} />}
+              indented
+            />
+            <span {...stylex.props(styles.spacer)} />
+            <SprintStrip sprint={sprint} copy={copy} links={links} height={fit.sizes.sprintStrip} />
+          </>
+        )}
+      </div>
       {expanded ? (
         <section
           ref={panelRef}

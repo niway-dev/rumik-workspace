@@ -19,7 +19,7 @@ const styles = stylex.create({
     flexShrink: 0,
     gap: "0.5rem",
     height: "2.75rem",
-    paddingInline: "0 12px",
+    paddingInlineEnd: "0.75rem",
     paddingInlineStart: "1rem",
     width: "100%",
   },
