@@ -324,7 +324,7 @@ describe("the code block keyboard and editing behavior", () => {
     await waitFor(() =>
       expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: "python" }),
     );
-    await waitFor(() => expect(editor.view.dom.contains(document.activeElement)).toBe(true));
+    await waitFor(() => expect(editor.view.dom).toHaveFocus());
     expect(editor.state.selection.from).toBe(selectionBefore);
 
     // Arrow keys move the highlight and Enter picks it.
