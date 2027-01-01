@@ -1,6 +1,6 @@
 ---
 title: Inbox and notifications
-description: Scoped per-recipient notifications, server-side emission from issues, comments and agent leases, the replica hooks, and the Inbox screen and Home blocks on Web and Desktop
+description: Scoped per-recipient notifications, server-side emission from issues, comments and agent leases, the replica hooks, and the Inbox screen and Home's Inbox column on Web and Desktop
 lastVerified: 2026-12-31
 paths:
   - packages/convex-api/convex/schema.ts
@@ -20,8 +20,7 @@ paths:
   - packages/application/src/sync/entity-tables.ts
   - packages/sync-react/src/inbox.ts
   - packages/web-ui/src/components/rumik/inbox-view.tsx
-  - packages/web-ui/src/components/rumik/home-view.tsx
-  - packages/web-ui/src/components/rumik/home-blocks.tsx
+  - packages/web-ui/src/components/rumik/home
   - packages/web-ui/src/components/rumik/rail.tsx
   - packages/web-ui/src/lib/navigation/areas.ts
   - packages/web-ui/src/lib/navigation/area-panel.ts
@@ -54,13 +53,13 @@ Every member has a private Inbox of work that is waiting on them or changing on 
 - **Read/archive writes.** `notifications:markRead`, `markUnread`, `markAllRead` and `archiveNotification` are guarded mutations; each is idempotent by `operationId` and appends `update` or `archive` operations on the recipient's `user:` scope (mark read sets `readAt`, mark unread clears it with a `null` patch, archive sets `archivedAt`). A successful no-op also records its `operationId` as an `update` operation on a root clients already hold (at its current rev, so clients skip it without a hydration fetch), so a retry after another device changed the row replays instead of applying the change again. `markAllRead` takes optional `notificationIds` (at most 100 per call) or scans at most 100 unread rows when ids are omitted, returning `{ updated, hasMore }`; it writes one operation per changed row with the caller's `operationId` on the first and `<operationId>:<id>` on the rest, and an empty call records a marker on the scope's first notification row or, when the scope has none, on the workspace row at rev 0 whose rev is already passed on every client. A replay writes nothing.
 - **Replica hooks (`@rumik/sync-react`).** `useInbox()` returns `{ ready, items, unreadCount, waitingOnYou, subscribed }`: non-archived rows newest first, with actor/agent name, team key and issue key resolved from the replica, filtered to teams the member can still read (`owner`/`admin` or a warm team scope) and live team rows; `waitingOnYou` and `subscribed` are the unread slices for Home. `useNotificationActions()` queues the four writes through `engine.write` with optimistic rows; `markAllRead` sends unread ids in chunks of 100, enqueuing each chunk's `notifications:markAllRead` mutation before applying its local read rows and touching the reader, so a failed write never leaves locally read rows with no outbox item.
 - **UI.** `InboxView` (`@rumik/web-ui`) is the shared presentational screen: filter tabs, Mark all read, unread dot, actor/kind/issue key/title/preview/time-ago, row actions (`Mark read`/`Mark unread`, `Archive`), click-to-open issue, keyboard `J`/`K`/`E`/`U`, and clear empty states. `Rail` accepts optional `badges` per area and a localized `badgeLabel`, shows an unread dot for Inbox while its count is positive with that count in its accessible name, keeps the Docs amber unpublished count, and reads its tooltip keys from the shortcut catalog. Web mounts the route `/w/$slug/inbox` (route tree regenerated, Start `Register` footer kept), `G B` and the Inbox panel; Desktop adds `{ kind: "inbox" }` to `DesktopLocation`, tab title, nav matrix, panel and screen, and keeps old stored tabs readable (same version 2 envelope).
-- **Home.** `HomeView` draws **Waiting on you** and **Subscribed** from unread Inbox items, each with a link to Inbox and click-to-open the issue; both apps wire it from `useInbox()`.
+- **Home.** One Inbox column lists what is waiting on the member and what they follow, unread first then newest; a click marks the item read and opens the issue ([home](home.md)).
 
 ## Contracts
 
 - Convex: `notifications:markRead`, `markUnread`, `markAllRead`, `archiveNotification`; model `emitNotification` and the four operations. `notifications` is in `ROOT_KINDS`, `ENTITY_TABLES`, `BOOTSTRAP_TABLES.user` and `policy`.
 - Sync: adding `notifications` to `ENTITY_TABLES` makes the existing rewrite-based schema guard backfill a warm scope once; `LEGACY_SYNCED_TABLES` is not edited and no SQL migration is needed because replica rows are generic.
-- UI: `useInbox`, `useNotificationActions`, `InboxView`, `HomeView` waiting/subscribed blocks, `Rail.badges`, `go-inbox` (`G B`), `inbox` area and panel target.
+- UI: `useInbox`, `useNotificationActions`, `InboxView`, Home's Inbox column, `Rail.badges`, `go-inbox` (`G B`), `inbox` area and panel target.
 
 ## Decisions
 
@@ -71,7 +70,7 @@ Every member has a private Inbox of work that is waiting on them or changing on 
 - **`markAllRead` is bounded in chunks of 100 ids with derived per-row operation ids, and empty calls use a real root marker.** The client loops over chunks; an id-less call scans at most 100 unread rows and returns `hasMore`. No-op markers sit on the scope's first notification row (at its current rev) or, on a scope with no rows, on the workspace row at rev 0, so clients skip them without hydrating a nonexistent root. **Your call.** _Rejected:_ an unbounded `.collect()` and per-row writes (a large backlog can exceed Convex mutation limits); a fake notification root (every device pays a fetch). _Reopen when:_ Convex limits rise or the client can stream paginated mark-all progress.
 - **No retention cap or pruning in this change.** Archived rows stay in the replica and every live notification stays. **Your call.** _Rejected:_ a server cleanup job without a stated retention policy. _Reopen when:_ Inboxes grow enough to affect bootstrap size or cost.
 - **An agent action records `actorAgentName` and the delegating member as `actorMemberId`; self-suppression compares the delegating member.** The actor is the human behind the agent; their own action never notifies them. Lease notifications keep the `agent_lease` kind but carry `Claimed the lease` / `Released the lease` previews, and a member force release is attributed to that member with `Stopped <agent>'s lease`, never to the stopped agent. **Your call.** _Rejected:_ treating the agent as a separate recipient-targetable actor; adding a second kind for releases (outside the closed kind list). _Reopen when:_ members want to be notified about their own agent's work, or lease events need separate kinds for filtering.
-- **Inbox is a rail area on both apps with `G B`, an unread dot (with the count in its accessible name) and a panel row; Home shows unread Waiting on you and Subscribed.** This reopens the earlier "Inbox is not part of the navigation" decision now that the notification model exists. _Rejected:_ a Home-only Inbox with no rail entry. _Reopen when:_ the rail is crowded or Inbox belongs under Home.
+- **Inbox is a rail area on both apps with `G B`, an unread dot (with the count in its accessible name) and a panel row; Home shows Waiting on you and Subscribed as one list.** This reopens the earlier "Inbox is not part of the navigation" decision now that the notification model exists. _Rejected:_ a Home-only Inbox with no rail entry. _Reopen when:_ the rail is crowded or Inbox belongs under Home.
 - **Desktop copy is localized in `@rumik/i18n`; web uses the English defaults from the shared components.** Desktop base pages are localized, the web is English-only. _Rejected:_ hard-coded desktop strings. _Reopen when:_ the web gains localization.
 
 ## Gotchas

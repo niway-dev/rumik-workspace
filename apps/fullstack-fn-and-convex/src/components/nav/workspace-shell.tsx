@@ -13,6 +13,7 @@ import {
   buildAreaPanel,
   currentOs,
   matchesShortcut,
+  useCommandRegistry,
   resolveNewIssueTarget,
   type AreaId,
   type AreaResolver,
@@ -40,7 +41,7 @@ import {
   useOpenNewIssue,
 } from "@/components/command-menu/workspace-commands";
 import { DocsPanel } from "@/components/docs/docs-panel";
-import { GettingStartedSidebarChip } from "@/components/home/getting-started";
+import { HomeShellContext } from "@/components/home/home-shell-context";
 import { AccountMenu } from "@/components/nav/account-menu";
 import { NotesPanelHostContext } from "@/components/notes/notes-panel-host";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
@@ -100,6 +101,7 @@ export function WorkspaceShell(props: Props) {
 }
 
 function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Props) {
+  const registry = useCommandRegistry();
   const router = useRouter();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
@@ -196,6 +198,16 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const isHomePage = pathname === base || pathname === `${base}/`;
+  const [homeResetToken, setHomeResetToken] = useState(0);
+  const [homeNewIssueRequest, setHomeNewIssueRequest] = useState<{
+    teamId: string;
+    seq: number;
+  } | null>(null);
+  // Home again while on Home: back to Today and close any open issue.
+  const resetHome = () => {
+    if (isHomePage) setHomeResetToken((token) => token + 1);
+  };
   // `⌘\` hides the panel while Docs is on screen; leaving Docs shows it again.
   const [docsPanelHidden, setDocsPanelHidden] = useState(false);
   useEffect(() => {
@@ -234,7 +246,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     void navigate(destination as never);
   };
   useAreaChords({
-    "go-home": () => goToArea("home"),
+    "go-home": () => {
+      resetHome();
+      goToArea("home");
+    },
     "go-inbox": () => goToArea("inbox"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
@@ -253,6 +268,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         // A modified click keeps the browser's own "open in a new tab".
         if (!isPlainClick(event)) return;
         event.preventDefault();
+        if (id === "home") resetHome();
         void navigate(destination as never);
       },
     };
@@ -296,6 +312,11 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   // `C` creates an issue in the team on screen or the member's only team; with several teams and
   // none on screen (or no team at all) the rail's New menu is the team picker.
   const createIssue = useCallback(() => {
+    // Home registers its own `new-issue` handler and opens the form over itself.
+    if (isHomePage) {
+      registry?.request("new-issue", { wait: false });
+      return;
+    }
     const target = resolveNewIssueTarget(
       memberTeams.map((team) => ({ id: team.id, label: team.name })),
       teamIdOnScreen ?? null,
@@ -306,7 +327,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       return;
     }
     setNewMenuOpen(true);
-  }, [memberTeams, teamIdOnScreen, openNewIssue]);
+  }, [isHomePage, registry, memberTeams, teamIdOnScreen, openNewIssue]);
   // A pin may name a team the member only reads (an owner or admin who is not a member), so it
   // resolves against every team row the replica holds, not only the member's teams.
   const pinTeamKeyOf = (teamId: string): string | undefined => {
@@ -514,6 +535,19 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     }
   };
 
+  const openPin = (pinId: string) => {
+    const pin = homePanel.pins.find((entry) => entry.id === pinId);
+    if (pin === undefined) return;
+    const destination = pinDestination(pin, {
+      slug,
+      teamKeyOf: pinTeamKeyOf,
+      firstTeamKey: memberTeams[0]?.key,
+    });
+    if (destination === null) return;
+    if (destination.to === "/w/$slug") resetHome();
+    void navigate(destination as never);
+  };
+
   const onSignOut = async () => {
     const drafts = await countOfflineDrafts(store);
     if (pending + drafts > 0 && !window.confirm(unsyncedWarning(pending, drafts))) return;
@@ -560,6 +594,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       onSelect={selectWorkspace}
       onAdd={() => void navigate({ to: "/onboarding" })}
       onSettings={() => void navigate({ to: "/w/$slug/settings/general", params: { slug } })}
+      overview={{
+        label: "Workspace overview",
+        onSelect: () => void navigate({ to: "/w/$slug/workspace", params: { slug } }),
+      }}
       onSignOut={() => void onSignOut()}
     />
   );
@@ -574,7 +612,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     </div>
   );
 
-  const isHomePage = pathname === base || pathname === `${base}/`;
   const activeDocId =
     area === "docs" && search.tab !== "table" && typeof search.doc === "string" && search.doc !== ""
       ? search.doc
@@ -585,17 +622,12 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       <HomePanelSource isAdminOnWeb={isAdmin} onChange={setHomePanel} />
       <UnpublishedDocsCountSource onChange={setUnpublishedDocCount} />
       <NavShell
-        panelHidden={area === "docs" && docsPanelHidden}
+        panelHidden={isHomePage || (area === "docs" && docsPanelHidden)}
         stackOnPhone={area === "settings"}
         footer={
           <>
             <SessionEndedNotice />
-            <WebUnpublishedStrip
-              slug={slug}
-              workspaceId={workspaceId}
-              onHome={isHomePage}
-              activeDocId={activeDocId}
-            />
+            <WebUnpublishedStrip slug={slug} workspaceId={workspaceId} activeDocId={activeDocId} />
           </>
         }
         rail={{
@@ -615,7 +647,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             teams: memberTeams.map((team) => ({ id: team.id, label: team.name })),
             contextTeamId: teamIdOnScreen ?? null,
             issueNote: newIssueNote,
-            onIssue: (teamId) => openNewIssue(teamKeyOf(teamId)),
+            onIssue: (teamId) => {
+              if (!isHomePage) return openNewIssue(teamKeyOf(teamId));
+              setHomeNewIssueRequest((prev) => ({ teamId, seq: (prev?.seq ?? 0) + 1 }));
+            },
             onDoc: createDoc,
             onNote: () => void createNote(),
           },
@@ -637,7 +672,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           footer: (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }}>
               <PrivateDraftEntry slug={slug} liveTeams={teams} />
-              <GettingStartedSidebarChip slug={slug} />
               <SyncFooter />
             </div>
           ),
@@ -665,7 +699,18 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           },
         }}
       >
-        {children}
+        <HomeShellContext.Provider
+          value={{
+            teams: memberTeams,
+            pins: homePanel.pins,
+            resetToken: homeResetToken,
+            newIssueRequest: homeNewIssueRequest,
+            openNewMenu: () => setNewMenuOpen(true),
+            openPin,
+          }}
+        >
+          {children}
+        </HomeShellContext.Provider>
       </NavShell>
       <WorkspaceCommandMenu
         slug={slug}

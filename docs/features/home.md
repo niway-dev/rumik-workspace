@@ -1,0 +1,73 @@
+---
+title: Home
+description: The workspace Home on Web and Desktop, one screen for deciding what to do next, with its sections, fit rules, Take and the decisions behind them
+lastVerified: 2027-01-01
+paths:
+  - packages/web-ui/src/components/rumik/home
+  - packages/domain/src/views/home.ts
+  - packages/sync-react/src/home.ts
+  - packages/convex-api/convex/issues.ts
+  - apps/fullstack-fn-and-convex/src/components/home
+  - apps/fullstack-fn-and-convex/src/components/nav/workspace-shell.tsx
+  - apps/desktop-tauri/src/features/home
+  - apps/desktop-tauri/src/features/issues/desktop-shell.tsx
+---
+
+# Home
+
+## What it does
+
+Home (`/w/$slug` on the web, the `home` tab on the desktop) answers "what do I do next". An issue can be opened, taken and written without leaving it. It has no area panel. It has:
+
+- **Header:** greeting and date, sync state with the rejected-changes drawer, **Setup done/total** while [Getting started](workspace-and-teams.md#getting-started) has items left, New doc and New issue (`C`).
+- **Issues:** the tabs **Today**, **Assigned to me** and **Created by me**. Under them, **Unassigned** (with Take), **Updated in your teams**, and one sprint strip that opens the Calendar on that sprint or offers to plan one.
+- **Inbox:** the [Inbox](inbox.md) items that need the member and changes in what they follow, unread first, and the agent leases.
+- **Private:** the quick note, **Notes** (staged changes first, then private drafts and notes), **Recent docs** and **Pinned** (the member's pins, with Unpin).
+- **Start here** replaces the issue lists only when there are no issues and no list to show.
+
+## How it works
+
+Everything is read from the local replica (`useHome`); there is no Home query or index. `@rumik/domain/views/home` holds the section rules, so both apps agree:
+
+- **Today:** open issues assigned to me that are in a running sprint, due today or earlier, or taken today in my time zone. Order: due date (none last), priority (none last), id.
+- **Unassigned:** issues of my teams with no assignee and an unstarted status. Order: priority, then oldest.
+- **Updated in your teams:** issues of my teams last changed by someone else or by an agent, newest first.
+- **Sprint strip:** one running sprint, the one with the most of my Today issues, then the earliest end date.
+
+**Take** calls `issues:takeIssue` online. The row moves to Today at once with a 5 second Undo, and **taken** counts from the server's time. If someone else got there first, the row goes back and says who has it. Undo writes nothing when the issue is no longer mine.
+
+A row opens the peek over Home; New issue opens the form over Home. With several teams the New menu picks the team first. Clicking Home in the rail while on Home returns to Today and closes the peek. An Inbox item is marked read and opened; one from a team that is not loaded opens the Inbox screen.
+
+`?filter=assigned|created` (web) and `home.filter` (a desktop tab) open that tab, and so does the My active work pin. Changing tabs does not write it back.
+
+On the web the Workspace overview page, linked from the panel elsewhere, is reached from the workspace switcher on Home.
+
+## Fit rules
+
+`fitHome` decides what fits from the width, the height and the root font size:
+
+- **Only whole rows** are drawn, and the page never scrolls at 800×540 and larger.
+- **Below 800 px wide or 460 px tall** the screen is one scrolling column of up to 5 rows per section; the peek takes the full width.
+- **From 800 px** there are two columns, and **from 1240 px with data** three.
+- **"N more"** expands the tab over the left column; "Show less" or `Esc` returns.
+- A section with room for fewer than 2 of its rows is left out. Rows are 36 px when the screen is 676 px tall or more, otherwise 32 px.
+
+## Decisions
+
+- **Home is one shared screen with no area panel, on both apps.** What the panel held moved onto the screen (pins, private drafts, sync, Setup), so nothing was lost and the screen gets the width. _Rejected:_ keeping the panel beside the new sections (its filters duplicate the tabs); a screen per app (they drift). _Reopen when:_ Home needs navigation that does not fit on the screen.
+- **Take counts when it reaches the server, never from the device clock, and it is online only.** Two people taking one issue must end with one owner and no rejected change later. _Rejected:_ queuing Take in the outbox (the loser finds out hours later). _Reopen when:_ members need to claim work offline.
+- **`issues.updatedBy` and `issues.takenAt` are optional fields, with no backfill.** "Updated in your teams" and "taken today" cannot be read from the bounded history. _Rejected:_ deriving both from operations. _Reopen when:_ Home needs per-field attribution.
+- **Start here shows only with no issues and no list; otherwise Getting started is a "Setup done/total" header button.** Once there is work, the work comes first. _Rejected:_ the card above the lists; the sidebar chip. _Reopen when:_ members hide it and need a way back.
+- **The desktop minimum window stays 900×600 and must never get smaller, although Home already fits 800×540.** Issues, Docs and Settings have not adapted. _Rejected:_ lowering it for Home alone. _Reopen when:_ those screens fit 800×540.
+- **Stacked below 800 px wide or 460 px tall.** Two columns under that cut titles and rows. _Rejected:_ shrinking text or scrolling each column. _Reopen when:_ phones become a target with their own design.
+- **"N more" expands the tab over the left column instead of leaving Home.** The member keeps their place. _Rejected:_ a link to the Issues screen; scrolling inside the section. _Reopen when:_ a tab needs filters or grouping.
+- **One sprint strip, not a card per team.** Home says what to do next; the Calendar compares teams. _Rejected:_ a card per running sprint. _Reopen when:_ members work in several sprints at once and miss one.
+- **The peek over Home is local state, not a route.** Closing it returns to the same Home without a history entry. _Rejected:_ navigating to the team screen and back. _Reopen when:_ members want to share or reload a peek opened from Home.
+- **The rail keeps an unread dot on Inbox and an amber count on Docs, and Inbox keeps `G B`.** They carry what Home no longer repeats. _Rejected:_ a count on Inbox; moving the chord. _Reopen when:_ members cannot tell urgent from unread.
+- **"Don't forget to publish" is not a Home section; the unpublished strip shows on Home like elsewhere.** One reminder in one place ([docs-bank](docs-bank.md#unpublished-changes-reminder)). _Rejected:_ both. _Reopen when:_ drafts go unpublished because the strip is missed.
+
+## Gotchas
+
+- **The screen skeletons until `useHome()` leaves `syncing`** (`ws`, `user:` and every `team:` scope have a cursor), never on "zero rows".
+- **Unassigned and Updated keep 12 rows**; their counts are the real totals.
+- **Out of scope:** pinning docs, doc comments or mentions in Inbox, and an Account menu redesign.

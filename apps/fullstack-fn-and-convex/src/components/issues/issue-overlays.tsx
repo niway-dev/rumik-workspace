@@ -73,6 +73,8 @@ export type IssueOverlaysProps = {
   returnFocusTo?: IssueOverlayReturnTarget;
   draftMode?: boolean;
   onOpenTrash?: () => void;
+  /** Where a copied issue link points when the screen is not the issue's team screen. */
+  issuePageUrl?: WebIssueOverlayHostOptions["issuePageUrl"];
 };
 
 function returnTargetOf(target: IssueOverlayReturnTarget | undefined): HTMLElement | null {
@@ -245,6 +247,7 @@ function IssueOverlaysInner({
   onOpenFull,
   draftMode,
   onOpenTrash,
+  issuePageUrl,
   handlesPeekKeys,
   onPeekFocus,
   onPeekBlur,
@@ -271,6 +274,7 @@ function IssueOverlaysInner({
     peek: activeToken,
     onClosePeek,
     ...(onOpenTrash === undefined ? {} : { onOpenTrash }),
+    ...(issuePageUrl === undefined ? {} : { issuePageUrl }),
     ...(draftMode === undefined ? {} : { initialDraftMode: draftMode }),
   };
   const host = useIssueOverlayHost(teamId, options);

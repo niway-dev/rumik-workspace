@@ -118,6 +118,7 @@ export type WebIssueOverlayHostOptions = {
   onOpenTrash?: () => void;
   initialDraftMode?: boolean;
   copyCurrentUrl?: boolean;
+  issuePageUrl?: (teamKey: string, token: string) => string;
 };
 
 const EMPTY_OPS: DraftOp[] = [];
@@ -528,7 +529,7 @@ function useHostActions(input: {
     }
   };
   const copyIssueLink = (token: string) => {
-    const url = new URL(window.location.href);
+    const url = new URL(options.issuePageUrl?.(team.key, token) ?? window.location.href);
     url.searchParams.set("peek", token);
     void copyText(url.toString(), "Link copied");
   };

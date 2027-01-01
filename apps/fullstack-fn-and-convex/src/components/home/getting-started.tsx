@@ -1,12 +1,18 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   GettingStartedPanel,
-  GettingStartedReminder,
+  useUiCopy,
   type GettingStartedDerived,
   type GettingStartedPlace,
+  type HomeScreenSetup,
 } from "@rumik/web-ui";
 import { checklistView, type GettingStarted } from "@rumik/domain/onboarding";
 import { useGettingStarted } from "@rumik/sync-react";
@@ -16,7 +22,7 @@ import { useWorkspaceAgents } from "@/components/directory/directory-support";
 /**
  * Which items live data already shows as done: another member or a pending invitation, any issue
  * in the member's teams, an active agent in the workspace, a GitHub installation. The queries run
- * while the stored list is incomplete, hidden or not, so the sidebar chip's count stays right; they
+ * while the stored list is incomplete, hidden or not, so the header's Setup count stays right; they
  * stop once every item is done.
  */
 function useDerivedItems(
@@ -45,7 +51,17 @@ function failed(error: unknown) {
   toast.error(error instanceof Error ? error.message : "Could not save. Try again.");
 }
 
-type SectionProps = {
+/**
+ * Home's Setup button and the dialog it opens: the header shows "Setup done/total" while the stored
+ * list has work left, and hides when it is done, hidden or absent.
+ */
+export function useWebSetup({
+  slug,
+  workspaceId,
+  isAdmin,
+  hasIssues,
+  onNewIssue,
+}: {
   slug: string;
   workspaceId: string;
   /** An owner or admin: only they may list pending invitations. */
@@ -53,20 +69,9 @@ type SectionProps = {
   /** Whether Home sees any issue in the member's teams; `undefined` while Home syncs. */
   hasIssues: boolean | undefined;
   onNewIssue: () => void;
-};
-
-/**
- * The Getting started card on the web's Home, for a member who ran the first-run flow (see the
- * decisions in `docs/features/workspace-and-teams.md`). Renders nothing for anyone else.
- */
-export function GettingStartedSection({
-  slug,
-  workspaceId,
-  isAdmin,
-  hasIssues,
-  onNewIssue,
-}: SectionProps) {
+}): { setup?: HomeScreenSetup; dialog: ReactNode; listAbsent: boolean } {
   const { state, update } = useGettingStarted();
+  const copy = useUiCopy().gettingStarted;
   const progress = state.status === "ready" ? state.progress : null;
   const derived = useDerivedItems(
     workspaceId,
@@ -75,9 +80,17 @@ export function GettingStartedSection({
     hasIssues,
   );
   const navigate = useNavigate();
-  if (progress === null) return null;
+  const view = progress === null ? null : checklistView(progress, derived);
+  const shown = progress !== null && view !== null && !progress.hidden && !view.complete;
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!shown) setOpen(false);
+  }, [shown]);
+  const listAbsent = state.status === "absent";
+  if (!shown || progress === null || view === null) return { dialog: null, listAbsent };
 
-  const open = (place: GettingStartedPlace) => {
+  const go = (place: GettingStartedPlace) => {
+    setOpen(false);
     switch (place) {
       case "workspace":
         return void navigate({ to: "/w/$slug/workspace", params: { slug } });
@@ -94,31 +107,30 @@ export function GettingStartedSection({
     }
   };
 
-  return (
-    <GettingStartedPanel
-      app="web"
-      progress={progress}
-      derived={derived}
-      update={update}
-      onOpen={open}
-      onFailed={failed}
-    />
-  );
-}
-
-/** The sidebar chip; Home latches what live data shows, so its count catches up there. */
-export function GettingStartedSidebarChip({ slug }: { slug: string }) {
-  const { state, update } = useGettingStarted();
-  const navigate = useNavigate();
-  if (state.status !== "ready") return null;
-  return (
-    <GettingStartedReminder
-      progress={state.progress}
-      update={update}
-      onShow={() => void navigate({ to: "/w/$slug", params: { slug } })}
-      onFailed={failed}
-    />
-  );
+  return {
+    listAbsent,
+    setup: {
+      label: `Setup ${view.doneCount}/${view.total}`,
+      onClick: () => setOpen(true),
+    },
+    dialog: (
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{copy.title}</DialogTitle>
+          </DialogHeader>
+          <GettingStartedPanel
+            app="web"
+            progress={progress}
+            derived={derived}
+            update={update}
+            onOpen={go}
+            onFailed={failed}
+          />
+        </DialogContent>
+      </Dialog>
+    ),
+  };
 }
 
 /** Whether the member still has board tips to see, and how to dismiss them for good. */
