@@ -162,7 +162,7 @@ describe("Getting started on Home", () => {
     state = { status: "ready", progress: seeded() };
     render(section());
     await expectOverlayContract({
-      source: "apps/fullstack-fn-and-convex/src/components/home/getting-started.tsx",
+      source: "packages/web-ui/src/components/rumik/getting-started-panel.tsx",
       trigger: () => screen.getByRole("button", { name: /Learn four keys/ }),
       overlay: () => screen.queryByRole("dialog"),
       modal: true,

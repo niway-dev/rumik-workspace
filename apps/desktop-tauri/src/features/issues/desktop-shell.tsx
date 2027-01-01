@@ -34,6 +34,7 @@ import {
   useCommandHandler,
   useCommandRegistry,
   type AreaResolver,
+  type GettingStartedPlace,
   type MenuShortcut,
   type NewMenuCopy,
   type PanelResolver,
@@ -77,6 +78,7 @@ import { DictationIndicator } from "@/features/notes/dictation/dictation-indicat
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
+import { DesktopGettingStartedReminder } from "@/features/home/getting-started";
 import { DesktopInboxScreen } from "@/features/inbox/desktop-inbox-screen";
 import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
 import { DesktopTrashScreen } from "@/features/trash/desktop-trash-screen";
@@ -122,6 +124,14 @@ function DesktopSyncFooter() {
 function settingsPlace({ page, teamId }: SettingsTarget): DesktopLocation {
   return { kind: "settings", page, ...(teamId === undefined ? {} : { teamId }) };
 }
+
+const GETTING_STARTED_PLACES: Record<Exclude<GettingStartedPlace, "issue">, DesktopLocation> = {
+  workspace: { kind: "workspace" },
+  teams: { kind: "settings", page: "teams" },
+  invite: { kind: "settings", page: "members" },
+  agent: { kind: "settings", page: "agents" },
+  github: { kind: "settings", page: "integrations" },
+};
 
 /** Every shortcut the desktop handles, for the command menu's list (the registry's table). */
 function desktopShortcuts(t: ReturnType<typeof useTranslations>): MenuShortcut[] {
@@ -676,6 +686,7 @@ function DesktopShellBody() {
                 onOpen={(teamId, event) => openPlace(teamLocation(teamId), event)}
                 onAuxOpen={(teamId, event) => openInNewTab(teamLocation(teamId), event)}
               />
+              <DesktopGettingStartedReminder onShow={() => openPlace({ kind: "home" })} />
               <RumikSidebarFooter
                 trailing={
                   <RumikSidebarThemeToggle
@@ -821,6 +832,8 @@ function DesktopShellBody() {
                     id: createTabId(),
                   }),
                 newNote: createNote,
+                openGettingStarted: (place) =>
+                  place === "issue" ? createIssue() : openPlace(GETTING_STARTED_PLACES[place]),
               }}
             />
           ) : location?.kind === "inbox" ? (

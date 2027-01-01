@@ -6,6 +6,7 @@ import { COMMON_COPY } from "./common";
 import { DIRECTORY_COPY } from "./directory";
 import { DOCS_COPY } from "./docs";
 import { EDITOR_COPY } from "./editor";
+import { GETTING_STARTED_COPY } from "./getting-started";
 import { HOME_COPY } from "./home";
 import { FEEDBACK_COPY } from "./feedback";
 import { ISSUES_COPY } from "./issues";
@@ -22,6 +23,7 @@ export const UI_COPY = {
   editor: EDITOR_COPY,
   docs: DOCS_COPY,
   home: HOME_COPY,
+  gettingStarted: GETTING_STARTED_COPY,
   directory: DIRECTORY_COPY,
   twoStep: TWO_STEP_COPY,
 };

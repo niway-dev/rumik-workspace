@@ -4,6 +4,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
+import { useUiCopy } from "../../../lib/copy/context";
 import type { AppId } from "../../../lib/navigation/areas";
 import { Button } from "../../ui/button";
 
@@ -1117,6 +1118,7 @@ export function KeysPractice({
   onShortcut: (id: OnboardingShortcutId) => void;
   app?: AppId;
 }) {
+  const copy = useUiCopy().gettingStarted.practice;
   const previous = useRef<string | null>(null);
   const shortcuts = onboardingShortcuts(app);
   const onPractice = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -1145,7 +1147,7 @@ export function KeysPractice({
               <span {...stylex.props(styles.shortcutKeys)}>
                 <Keys keys={shortcut.keys} />
               </span>
-              <span {...stylex.props(styles.grow)}>{shortcut.label}</span>
+              <span {...stylex.props(styles.grow)}>{copy.shortcuts[shortcut.id]}</span>
               {learned && (
                 <span {...stylex.props(styles.learned)}>
                   <Icon d={ICONS.check} size={14} strokeWidth={2} />
@@ -1156,9 +1158,9 @@ export function KeysPractice({
         })}
       </div>
       <button type="button" onKeyDown={onPractice} {...stylex.props(styles.pad)}>
-        <span {...stylex.props(styles.strong)}>Practice pad</span>
+        <span {...stylex.props(styles.strong)}>{copy.pad}</span>
         <span aria-live="polite">
-          Click here, then press the keys. {learnedIds.length} of {shortcuts.length} learned.
+          {copy.progress({ learned: learnedIds.length, total: shortcuts.length })}
         </span>
       </button>
     </>

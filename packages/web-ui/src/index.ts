@@ -661,6 +661,15 @@ export type {
   GettingStartedCopy,
   GettingStartedRow,
 } from "./components/rumik/getting-started";
+export {
+  GettingStartedPanel,
+  GettingStartedReminder,
+} from "./components/rumik/getting-started-panel";
+export type {
+  GettingStartedDerived,
+  GettingStartedPanelProps,
+  GettingStartedPlace,
+} from "./components/rumik/getting-started-panel";
 export { HomeView } from "./components/rumik/home-view";
 export type {
   HomeActionKeys,
@@ -1001,7 +1010,6 @@ export {
   importAgentPrompt,
   importLinearCommands,
   needsWorkspace,
-  ONBOARDING_SHORTCUTS,
   onboardingShortcuts,
   placedLabel,
   primaryLabel,

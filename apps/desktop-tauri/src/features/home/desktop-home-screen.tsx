@@ -22,11 +22,13 @@ import {
   type HomeListFilter,
   type HomeViewNote,
   type HomeViewNotification,
+  type GettingStartedPlace,
   useLocalizedAgo,
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { isMac } from "@/features/tabs/native-window";
 import { useHomeCopy } from "@rumik/i18n/ui";
+import { DesktopGettingStarted } from "./getting-started";
 
 const GREETING_KEY = {
   morning: "greetingMorning",
@@ -53,6 +55,8 @@ export type DesktopHomeActions = {
   openNote(noteId: string): void;
   /** Creates a note and opens it (the quick-note card). */
   newNote(): void;
+  /** Opens where a Getting started item is done. */
+  openGettingStarted(place: GettingStartedPlace): void;
 };
 
 /**
@@ -188,6 +192,13 @@ export function DesktopHomeScreen({
       onOpenNote={(note) => actions.openNote(note.id)}
       onNewNote={actions.newNote}
       unpublished={unpublishedSection}
+      banner={
+        <DesktopGettingStarted
+          workspaceId={workspaceId}
+          hasIssues={(ready?.recent.length ?? 0) > 0}
+          onOpen={actions.openGettingStarted}
+        />
+      }
       onOpenSprint={(teamKey) => {
         const teamId = teamIdOf(teamKey);
         if (teamId !== null) actions.openSprints(teamId);
