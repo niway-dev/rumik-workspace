@@ -186,7 +186,7 @@ export function fitHome(input: HomeFitInput): HomeFit {
   let startShown = 0;
   if (startHereBlock) {
     startShown = Math.min(startHereCount, DESIGN.stackedRowCap);
-    leftUsed = DESIGN.tabsBar + (startShown > 0 ? startShown * DESIGN.startRow : DESIGN.emptyLine);
+    leftUsed = DESIGN.tabsBar + startShown * DESIGN.startRow;
   } else {
     const showSprint = counts.sprintStrip ?? true;
     const sprintCost = showSprint ? DESIGN.sprintStrip : 0;
