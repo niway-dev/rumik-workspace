@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getToken } from "./auth-server";
+import type { AuthSession } from "./last-session";
 import { userIdFromToken } from "./token-subject";
 
 /**
@@ -7,7 +8,7 @@ import { userIdFromToken } from "./token-subject";
  * without waiting for `authClient.getSession()`; it is `null` whenever `token` is.
  */
 export const getAuthSession = createServerFn({ method: "GET" }).handler(
-  async (): Promise<{ token: string | null; userId: string | null }> => {
+  async (): Promise<AuthSession> => {
     const token = (await getToken()) ?? null;
     return { token, userId: userIdFromToken(token) };
   },

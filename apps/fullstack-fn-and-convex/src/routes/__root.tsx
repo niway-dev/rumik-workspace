@@ -7,10 +7,11 @@ import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanst
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import appCss from "../index.css?url";
-import { getAuthSession } from "@/lib/auth/get-auth-session";
+import { keepLastSession, readLastSession } from "@/lib/auth/last-session";
+import { getRouteSession } from "@/lib/auth/route-session";
 import { convexAuthClient } from "@/lib/auth/auth-client";
 import { ThemeDocument, ThemeEffect, ThemedToaster } from "@/components/theme/theme-document";
 import { getThemePreference } from "@/lib/theme/request-preference";
@@ -54,14 +55,9 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   }),
   component: RootDocument,
   staleTime: 10 * 60 * 1000, // 10 minutes
-  // NOTE: beforeLoad runs on every route tree evaluation. After sign-in,
-  // router.invalidate() re-runs this, then the login page's redirect to /
-  // triggers a second evaluation — resulting in 2 session fetches. This is
-  // inherent to TanStack Router's redirect flow (beforeLoad is not subject to
-  // staleTime like loaders). The cost is minimal since it only happens on
-  // sign-in/sign-up/sign-out, not during normal navigation.
+  // Runs on every navigation: docs/features/auth.md.
   beforeLoad: async ({ context }) => {
-    const { token, userId } = await getAuthSession();
+    const { token, userId } = await getRouteSession();
     if (token !== null) {
       context.convexQueryClient.serverHttpClient?.setAuth(token);
     }
@@ -81,7 +77,10 @@ const styles = stylex.create({
 });
 
 function RootDocument() {
-  const { token, convexQueryClient, themePreference } = Route.useRouteContext();
+  const { token, userId, convexQueryClient, themePreference } = Route.useRouteContext();
+  useEffect(() => {
+    if (readLastSession() === null) keepLastSession({ token, userId });
+  }, [token, userId]);
   // The first value only: later choices move classes on the document, not these props.
   const [renderedTheme] = useState(themePreference);
 

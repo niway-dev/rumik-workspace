@@ -11,6 +11,7 @@ vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ invalidate: async () => {} }),
 }));
 
+import { keepLastSession, readLastSession } from "@/lib/auth/last-session";
 import { useSignOut } from "../use-session";
 
 function setup(beforeLeaving?: () => Promise<void>, options?: { stay?: boolean }) {
@@ -33,6 +34,14 @@ describe("useSignOut", () => {
     await result.current.mutateAsync();
     expect(order).toEqual(["server", "local"]);
     expect(navigate).toHaveBeenCalledWith({ to: "/auth/login" });
+  });
+
+  it("forgets the session even when emptying the replica fails", async () => {
+    signOut.mockResolvedValue({ data: { success: true }, error: null });
+    keepLastSession({ token: "token-ada", userId: "ada" });
+    const { result } = setup(() => Promise.reject(new Error("replica is locked")));
+    await expect(result.current.mutateAsync()).rejects.toThrow("replica is locked");
+    expect(readLastSession()).toBeNull();
   });
 
   it("keeps the replica and stays on the page when the server sign-out fails", async () => {
