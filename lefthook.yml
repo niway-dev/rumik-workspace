@@ -34,7 +34,7 @@ commit-msg:
         exit 1
 
 # pre-push is the first of the verification tiers (docs/features/ci-and-release.md): the same
-# `bun run verify` that test-main.yml runs after each merge and every release gate runs on the
+# checks that test-main.yml runs after each merge and every release gate runs on the
 # tagged SHA. A pull request runs only `verify:pr` (no tests), so this is the last full run before
 # a change reaches `main`. Measured 2026-09-26
 # on the owner's machine: ~10 s cold, ~3 s with a warm Turbo cache.
