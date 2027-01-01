@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.3.1...rumik-cli-v0.4.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** tell the user when a newer rumik-cli is out ([#479](https://github.com/niway-dev/rumik-workspace/issues/479)) ([2c1ae1c](https://github.com/niway-dev/rumik-workspace/commit/2c1ae1c90933da9a15dac7f1a5aa9a12f48602be))
+
+
+### Documentation
+
+* **cli:** teach the rumik skill to find context and write issues and comments ([#478](https://github.com/niway-dev/rumik-workspace/issues/478)) ([dc9f617](https://github.com/niway-dev/rumik-workspace/commit/dc9f617ffb416a49ee2cfe36786997368f4b4e37))
+
 ## [0.3.1](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.3.0...rumik-cli-v0.3.1) (2027-01-01)
 
 
