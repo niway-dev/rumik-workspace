@@ -10,6 +10,7 @@ import {
   setFilterValues,
   viewAppliesToTeam,
   viewParamOf,
+  withEmptyStatusGroups,
 } from "../view-display";
 import type { GroupNames, ViewGroupItem } from "../view-display";
 
@@ -156,6 +157,33 @@ describe("groupViewItems", () => {
     const rows = [item("b", { sortKey: "b" }), item("a", { sortKey: "a" })];
     groupViewItems(rows, { groupBy: "none", orderBy: "manual" }, names);
     expect(rows.map((row) => row.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("withEmptyStatusGroups", () => {
+  const grouped = (groupBy: "status" | "priority", items: ViewGroupItem[]) =>
+    withEmptyStatusGroups(
+      groupViewItems(items, { groupBy, orderBy: "manual" }, names),
+      names.statuses,
+    );
+
+  it("adds the statuses with no row in their place, and keeps a status that is gone last", () => {
+    const groups = grouped("status", [
+      item("a", { statusId: "s-todo" }),
+      item("b", { statusId: "s-gone" }),
+    ]);
+    expect(groups.map((group) => [group.key, group.items.length])).toEqual([
+      ["status:s-doing", 0],
+      ["status:s-todo", 1],
+      ["status:s-back", 0],
+      ["status:s-done", 0],
+      ["status:s-gone", 1],
+    ]);
+  });
+
+  it("adds nothing to another grouping or to a view with no rows", () => {
+    expect(grouped("priority", [item("a")])).toHaveLength(1);
+    expect(grouped("status", [])).toEqual([]);
   });
 });
 

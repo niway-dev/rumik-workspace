@@ -1,4 +1,4 @@
-import { ArrowRight, Archive, Copy, Split, Trash2 } from "lucide-react";
+import { ArrowRight, Archive, Copy, GitBranch, Split, Trash2 } from "lucide-react";
 import { createElement, useRef, type ReactNode } from "react";
 import { useUiCopy } from "../../lib/copy/context";
 import {
@@ -167,7 +167,7 @@ export function issueMenuEntries(
       kind: "item",
       id: "copy-branch",
       label: text.copyBranch,
-      icon: icon(Copy),
+      icon: icon(GitBranch),
       disabled: copyBranchDisabled,
       onSelect: onCopyBranch,
     });

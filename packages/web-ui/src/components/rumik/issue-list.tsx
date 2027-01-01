@@ -50,6 +50,18 @@ const styles = stylex.create({
     paddingRight: "4px",
     textAlign: "left",
   },
+  // A status with no issue: the same header, quieter, with nothing to open.
+  emptyHeader: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    flex: "1 1 auto",
+    fontSize: typeScale.ui,
+    gap: "8px",
+    minWidth: 0,
+    paddingLeft: "12px",
+    paddingRight: "4px",
+  },
   chevron: { color: v5.ink3, flexShrink: 0, marginLeft: "auto" },
   name: { fontWeight: 600 },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
@@ -132,6 +144,7 @@ function groupLabel(
 /**
  * One collapsible section: a glyph, the name and the count in its header, then its rows. An expanded
  * header shows only the `+`; a collapsed one is a single button with a `›`, and a click on it expands.
+ * A section with no row has nothing to open: its header is plain text beside the `+`.
  */
 function IssueListSection({
   label,
@@ -144,28 +157,38 @@ function IssueListSection({
   children,
 }: SectionProps) {
   const copy = useUiCopy().issues.list;
+  const empty = count + drafts === 0;
+  const heading = (
+    <>
+      {category === undefined ? null : (
+        <StatusGlyph category={category} label={label} specReview={label === "Spec Review"} />
+      )}
+      <span {...stylex.props(styles.name)}>{label}</span>
+      <span {...stylex.props(styles.count)}>{count}</span>
+    </>
+  );
   return (
     <section aria-label={label} {...stylex.props(styles.group)}>
       <div {...stylex.props(styles.header)}>
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          onClick={onToggle}
-          {...stylex.props(styles.toggle)}
-        >
-          {category === undefined ? null : (
-            <StatusGlyph category={category} label={label} specReview={label === "Spec Review"} />
-          )}
-          <span {...stylex.props(styles.name)}>{label}</span>
-          <span {...stylex.props(styles.count)}>{count}</span>
-          {drafts > 0 ? (
-            <span {...stylex.props(styles.draftCount)}>{copy.draftCount({ count: drafts })}</span>
-          ) : null}
-          {collapsed ? (
-            <ChevronRight size={12} aria-hidden {...stylex.props(styles.chevron)} />
-          ) : null}
-        </button>
-        {onAdd === undefined || collapsed ? null : (
+        {empty ? (
+          <div {...stylex.props(styles.emptyHeader)}>{heading}</div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            onClick={onToggle}
+            {...stylex.props(styles.toggle)}
+          >
+            {heading}
+            {drafts > 0 ? (
+              <span {...stylex.props(styles.draftCount)}>{copy.draftCount({ count: drafts })}</span>
+            ) : null}
+            {collapsed ? (
+              <ChevronRight size={12} aria-hidden {...stylex.props(styles.chevron)} />
+            ) : null}
+          </button>
+        )}
+        {onAdd === undefined || (collapsed && !empty) ? null : (
           <button
             type="button"
             aria-label={copy.addTo({ name: label })}
@@ -182,13 +205,13 @@ function IssueListSection({
 }
 
 type Props<T extends IssueListItem> = {
-  /** Groups with no items are not drawn. */
+  /** A status group with no items is drawn as a header; any other empty group is not drawn. */
   groups: readonly IssueListGroup<T>[];
   /** Draws one row, normally an `IssueRow`. */
   renderRow(item: T): ReactNode;
   /** Opens the new-issue dialog with this status; omitted, no section has a `+`. */
   onAdd?(statusId: string): void;
-  /** Shown instead of the sections when no group has an item. */
+  /** Shown instead of the sections when no group has an item; omitted, empty statuses still show. */
   emptyText?: string | undefined;
   selecting?: boolean;
   onVisibleChange?: ((ids: readonly string[]) => void) | undefined;
@@ -214,7 +237,11 @@ function IssueListRoot<T extends IssueListItem>({
   onVisibleChange,
 }: Props<T>) {
   const copy = useUiCopy().issues;
-  const shown = groups.filter((group) => group.items.length > 0);
+  const isEmpty = groups.every((group) => group.items.length === 0);
+  const shown =
+    isEmpty && emptyText !== undefined
+      ? []
+      : groups.filter((group) => group.items.length > 0 || group.statusId !== undefined);
   // Groups whose state the member flipped from their default.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set());
   const isCollapsed = (group: IssueListGroup<T>) =>

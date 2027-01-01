@@ -15,6 +15,7 @@ const blink = stylex.keyframes({ "0%, 100%": { opacity: 1 }, "50%": { opacity: 0
 
 const styles = stylex.create({
   body: {
+    outlineStyle: "none",
     borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
@@ -184,7 +185,14 @@ export function CardBody({
   children,
 }: CardBodyProps) {
   return (
-    <div data-recording-transcript="" {...stylex.props(styles.body)}>
+    // Selected words are for copying. The body takes the focus on a press, so a key typed over them
+    // never reaches the editor around it, and they cannot be dragged and dropped into the note.
+    <div
+      data-recording-transcript=""
+      tabIndex={-1}
+      onDragStart={(event) => event.preventDefault()}
+      {...stylex.props(styles.body)}
+    >
       {transcriptRows(lines, pauses).map((row) =>
         row.kind === "pause" ? (
           <div

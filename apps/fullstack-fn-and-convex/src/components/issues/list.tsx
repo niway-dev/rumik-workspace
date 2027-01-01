@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useRef } from "react";
-import { listGroupsOf, useStableMap, type IssueLeaseView } from "@rumik/sync-react";
+import { listGroupsOf, useStableMap, type IssueLeaseView, type StatusRow } from "@rumik/sync-react";
 import {
   IssueContextMenu,
   IssueList as SharedIssueList,
@@ -15,6 +15,8 @@ import { leaseChipOf } from "@/lib/replica-issues";
 
 type Props = {
   groups: ViewGroup<BoardItem>[];
+  /** The team's statuses: one with no row is still drawn when the view groups by status. */
+  statuses: readonly StatusRow[];
   /** Live leases by issue id: a row shows the agent that holds its issue. */
   leases: Map<string, IssueLeaseView>;
   selectedKey: string | undefined;
@@ -70,6 +72,7 @@ const ListRow = memo(function ListRow({
 /** The team's rows in their view groups, drawn by the shared `IssueList`: a status group has a `+`. */
 export function IssueList({
   groups,
+  statuses,
   leases,
   selectedKey,
   onOpen,
@@ -84,7 +87,7 @@ export function IssueList({
   const actionsRef = useRef(actionsOf);
   actionsRef.current = actionsOf;
   const actions = useCallback((issueId: string) => actionsRef.current(issueId), []);
-  const listGroups = useMemo(() => listGroupsOf(groups), [groups]);
+  const listGroups = useMemo(() => listGroupsOf(groups, statuses), [groups, statuses]);
   // `leases` is a new map after most replica changes; a chip that did not change keeps its object,
   // so memoized rows hold.
   const chips = useMemo(
