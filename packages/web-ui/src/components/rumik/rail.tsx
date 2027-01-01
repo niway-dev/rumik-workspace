@@ -23,11 +23,8 @@ import { NewMenu, type NewMenuProps } from "./new-menu";
 
 /** The rail's width. It never changes: the panel is what resizes. */
 export const RAIL_WIDTH = 48;
-/** One rail control's height and width. */
 export const RAIL_ITEM_SIZE = 36;
-/** The gap between rail controls. */
 export const RAIL_GAP = 4;
-/** The rail's vertical padding. */
 export const RAIL_PADDING = 8;
 
 const AREA_SHORTCUTS: Record<AreaId, ShortcutRef> = {
@@ -186,7 +183,6 @@ export type RailProps = {
   workspaceSwitcher?: ReactNode;
 };
 
-/** Whether an open menu or dialog is on screen, where a tooltip would take the first Escape. */
 const BLOCKING_OVERLAY =
   '[role="dialog"]:not([data-ending-style]):not([data-closed]), ' +
   '[role="alertdialog"]:not([data-ending-style]):not([data-closed]), ' +
@@ -204,7 +200,6 @@ function RailTooltip({
   trigger: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
-  // A tooltip that stayed open over a menu or dialog would take the first Escape for itself.
   useEffect(() => {
     if (!open) return;
     if (hasBlockingOverlay()) {
@@ -256,7 +251,6 @@ function RailItem({
   selected?: boolean;
   private?: boolean;
   amberBadge?: boolean;
-  /** The unread indicator is a dot without a number; the count stays in the accessible name. */
   dot?: boolean;
   icon: ReactNode;
   badgeCount?: number;

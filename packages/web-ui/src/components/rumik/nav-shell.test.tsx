@@ -126,11 +126,41 @@ describe("Rail", () => {
     ]);
   });
 
-  it("fits ten controls at 540 px tall", () => {
-    const controls = 10;
-    // Two rail groups, a divider under New and the rail's outer gaps: the same layout the CSS draws.
-    const height = RAIL_PADDING * 2 + controls * RAIL_ITEM_SIZE + (controls + 1) * RAIL_GAP + 1;
-    expect(height).toBeLessThanOrEqual(540);
+  it("fits the rendered rail of each app in 540 px tall", () => {
+    const column = (element: Element): number => {
+      const children = [...element.children];
+      const heights = children.map((child) => {
+        if (child.tagName === "SPAN" && child.getAttribute("aria-hidden") === "true") return 1;
+        if (child.tagName === "DIV") return column(child);
+        return RAIL_ITEM_SIZE;
+      });
+      return (
+        heights.reduce((total, height) => total + height, 0) +
+        Math.max(0, children.length - 1) * RAIL_GAP
+      );
+    };
+    const rails = [
+      { app: "web" as const, switcher: true },
+      { app: "desktop" as const, switcher: false },
+    ];
+    for (const { app, switcher } of rails) {
+      const view = render(
+        <Rail
+          app={app}
+          area="home"
+          resolve={() => ({})}
+          newMenu={{ teams: [], onIssue: vi.fn(), onDoc: vi.fn() }}
+          onSearch={vi.fn()}
+          account={<button type="button">Account</button>}
+          {...(switcher
+            ? { workspaceSwitcher: <button type="button">Acme, switch workspace</button> }
+            : {})}
+        />,
+      );
+      const nav = screen.getByRole("navigation", { name: "Areas" });
+      expect(RAIL_PADDING * 2 + column(nav)).toBeLessThanOrEqual(540);
+      view.unmount();
+    }
   });
 
   it("shows Notes on the desktop too", () => {

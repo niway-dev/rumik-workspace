@@ -26,7 +26,6 @@ const styles = stylex.create({
   content: { width: "280px" },
   row: { alignItems: "center", display: "flex", gap: "10px", minWidth: 0, width: "100%" },
   icon: { alignItems: "center", color: v5.ink2, display: "flex", flex: "0 0 auto" },
-  // Notes and meetings are private to the person: the same amber as the Notes area.
   iconPrivate: { color: v5.dink },
   text: { display: "flex", flex: "1 1 auto", flexDirection: "column", gap: "1px", minWidth: 0 },
   label: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500, lineHeight: "16px" },

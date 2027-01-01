@@ -44,7 +44,6 @@ describe("Settings signed out", () => {
     expect(screen.getByText("dictation")).toBeInTheDocument();
     await user.click(nav.getByText("Keyboard shortcuts"));
     expect(screen.getByText("global keys")).toBeInTheDocument();
-    // The Inbox shortcut is in the catalog list, not only in the design notes.
     expect(screen.getByText("Go to Inbox")).toBeInTheDocument();
     const inboxRow = screen
       .getByText("Go to Inbox")
