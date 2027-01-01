@@ -211,6 +211,11 @@ describe("undo publish", () => {
           new RegExp(`${undoId}|private note|first secret`),
         );
       }
+      const publisher = await x.t.query(internal.accountExport.exportPage, {
+        ...first,
+        memberId: x.s.alice.memberId,
+      });
+      expect(publisher.lines.join("\n"), `publisher ${table}`).toContain(undoId);
     }
     const exported = await x.t.query(internal.workspaceExport.exportPage, {
       workspaceId: x.s.workspaceId,
