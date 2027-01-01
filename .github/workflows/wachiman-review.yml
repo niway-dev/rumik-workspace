@@ -11,6 +11,10 @@ on:
 permissions: { contents: read, pull-requests: write, issues: read, actions: read, id-token: write }
 jobs:
   review:
+    # Release pull requests are not reviewed: docs/features/ci-and-release.md
+    if: >-
+      github.event_name != 'pull_request' ||
+      !startsWith(github.head_ref, 'release-please--branches--')
     uses: niway-dev/wachiman/.github/workflows/wachiman-platform.yml@v2.0.0-beta.5
     with:
       operator: csdev19
