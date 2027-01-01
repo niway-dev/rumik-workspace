@@ -81,6 +81,7 @@ const importLinear: Command = {
         { field: "LINEAR_API_KEY" },
       );
     }
+    const workspace = await ctx.workspace();
     const report = await importFromLinear({
       rt: ctx.rt,
       client: ctx.client(),
@@ -90,7 +91,10 @@ const importLinear: Command = {
       dryRun: ctx.opts.bool("dry-run"),
       note: ctx.note,
     });
-    ctx.print(report, render(report));
+    ctx.print(
+      { ...report, workspace: { id: workspace.id, slug: workspace.slug } },
+      render(report, workspace.slug),
+    );
     return hasFailures(report) ? 1 : 0;
   },
 };
@@ -116,7 +120,7 @@ function commentsCell(outcome: IssueOutcome): string {
   return `${posted}/${total} comment(s)${failed > 0 ? `, ${failed} failed` : ""}`;
 }
 
-function render(report: ImportReport): string {
+function render(report: ImportReport, workspaceSlug: string): string {
   const count = (result: IssueOutcome["result"]) =>
     report.issues.filter((i) => i.result === result).length;
   const parts = (["created", "draft", "planned", "failed"] as const)
@@ -124,7 +128,7 @@ function render(report: ImportReport): string {
     .filter(([n]) => n > 0)
     .map(([n, result]) => `${n} ${result === "planned" ? "to create" : result}`);
   const lines = [
-    `${report.dryRun ? "Dry run, nothing written. " : ""}Linear to ${report.team}: ${report.issues.length} issue(s)${parts.length === 0 ? "" : ` (${parts.join(", ")})`}.`,
+    `${report.dryRun ? "Dry run, nothing written. " : ""}Linear to ${report.team}: ${report.issues.length} issue(s)${parts.length === 0 ? "" : ` (${parts.join(", ")})`}. Workspace: ${workspaceSlug}.`,
   ];
   if (report.issues.length > 0) {
     lines.push(

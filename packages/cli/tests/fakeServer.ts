@@ -44,11 +44,21 @@ const STATUSES = [
   { id: "st-canceled", name: "Canceled", category: "canceled" },
 ];
 
+export type FakeServerOptions = {
+  baseUrl?: string;
+  /** Alias of `baseUrl`. */
+  url?: string;
+  workspace?: { id?: string; name?: string; slug?: string; issuePrefix?: string };
+  teams?: readonly string[];
+};
+
 export class FakeServer {
+  readonly baseUrl: string;
+  workspace: { id: string; name: string; slug: string; issuePrefix: string };
   validKeys = new Set<string>([KEY]);
   scopes: string[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
   /** The team keys this key covers, as `agent.whoami` reports them. */
-  coveredTeams: string[] = ["CORE", "WEB"];
+  coveredTeams: string[];
   keyExpiresAt: number | undefined;
   now = Date.UTC(2026, 11, 17, 10, 0, 0);
   calls: Call[] = [];
@@ -56,10 +66,7 @@ export class FakeServer {
   issues = new Map<string, FakeIssue>();
   docs = new Map<string, FakeDoc>();
   changesets = new Set<string>();
-  teamStatuses = new Map<string, Array<Json>>([
-    ["CORE", STATUSES.map((status, position) => ({ ...status, position }))],
-    ["WEB", []],
-  ]);
+  teamStatuses = new Map<string, Array<Json>>();
   /** The document `workflow.get` answers with. */
   workflowDocument: Json = {
     statuses: STATUSES.map(({ name, category }) => ({ name, category })),
@@ -82,9 +89,52 @@ export class FakeServer {
   private issueNumber = 10;
   private docNumber = 2;
 
-  constructor() {
+  constructor(
+    options: FakeServerOptions | string = {},
+    workspace?: NonNullable<FakeServerOptions["workspace"]>,
+    teams?: readonly string[],
+  ) {
+    const config: FakeServerOptions =
+      typeof options === "string"
+        ? {
+            baseUrl: options,
+            ...(workspace === undefined ? {} : { workspace }),
+            ...(teams === undefined ? {} : { teams }),
+          }
+        : options;
+    this.baseUrl = config.baseUrl ?? config.url ?? BASE;
+    this.workspace = {
+      id: config.workspace?.id ?? "ws-1",
+      name: config.workspace?.name ?? "Acme",
+      slug: config.workspace?.slug ?? "acme",
+      issuePrefix: config.workspace?.issuePrefix ?? "RMK",
+    };
+    this.coveredTeams = [...(config.teams ?? ["CORE", "WEB"])];
+    for (const key of new Set([...this.coveredTeams, "CORE", "WEB"])) {
+      this.teamStatuses.set(
+        key,
+        key === "CORE" ? STATUSES.map((status, position) => ({ ...status, position })) : [],
+      );
+    }
     this.addIssue({ title: "Fix login", description: "Users cannot log in." });
     this.addDoc({ title: "Login design", markdown: "# Login\n\nUse OAuth." });
+  }
+
+  get url(): string {
+    return this.baseUrl;
+  }
+
+  private teamName(key: string): string {
+    return key === "CORE" ? "Core" : key === "WEB" ? "Web" : key;
+  }
+
+  private teamId(key: string): string {
+    return `team-${key.toLowerCase()}`;
+  }
+
+  private primaryTeamKey(): string {
+    if (this.coveredTeams.includes("CORE")) return "CORE";
+    return this.coveredTeams[0] ?? "CORE";
   }
 
   readonly fetch: FetchLike = async (url, init) => {
@@ -153,7 +203,7 @@ export class FakeServer {
         key,
         number,
         title: input.title,
-        scopeKey: "team:team-core",
+        scopeKey: `team:${this.teamId(this.primaryTeamKey())}`,
         statusId: input.statusId ?? "st-todo",
         priority: input.priority ?? 0,
         labelIds: [],
@@ -210,7 +260,12 @@ export class FakeServer {
     const number = ++this.docNumber;
     const key = `DOC-${number}`;
     this.docs.set(key, {
-      doc: this.docView(key, number, input.title, input.scopeKey ?? "team:team-core"),
+      doc: this.docView(
+        key,
+        number,
+        input.title,
+        input.scopeKey ?? `team:${this.teamId(this.primaryTeamKey())}`,
+      ),
       bodyRev: 1,
       content: input.markdown === undefined ? null : parseMarkdown(input.markdown, "body").content,
     });
@@ -289,7 +344,7 @@ export class FakeServer {
       tags: [],
       access: "edit",
       live: false,
-      ...(scopeKey.startsWith("team:") ? { teamKey: "CORE" } : {}),
+      ...(scopeKey.startsWith("team:") ? { teamKey: this.primaryTeamKey() } : {}),
     };
   }
 
@@ -303,29 +358,31 @@ export class FakeServer {
   }
 
   private context(): Json {
-    const statuses = (this.teamStatuses.get("CORE") ?? []).map((status) => ({
-      id: status.id,
-      name: status.name,
-      category: status.category,
-    }));
     return {
       workspace: {
         labels: [{ id: "lb-customer", name: "Customer", scopeKey: "ws" }],
         projects: [],
       },
-      teams: [
-        {
-          teamKey: "CORE",
-          teamId: "team-core",
-          statuses,
-          labels: [
-            { id: "lb-bug", name: "Bug", scopeKey: "team:team-core" },
-            { id: "lb-api", name: "API", scopeKey: "team:team-core" },
-          ],
-          projects: [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }],
-        },
-        { teamKey: "WEB", teamId: "team-web", statuses: [], labels: [], projects: [] },
-      ].filter((team) => this.coveredTeams.includes(team.teamKey)),
+      teams: this.coveredTeams.map((teamKey) => ({
+        teamKey,
+        teamId: this.teamId(teamKey),
+        statuses: (this.teamStatuses.get(teamKey) ?? []).map((status) => ({
+          id: status.id,
+          name: status.name,
+          category: status.category,
+        })),
+        labels:
+          teamKey === "CORE"
+            ? [
+                { id: "lb-bug", name: "Bug", scopeKey: "team:team-core" },
+                { id: "lb-api", name: "API", scopeKey: "team:team-core" },
+              ]
+            : [],
+        projects:
+          teamKey === "CORE"
+            ? [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }]
+            : [],
+      })),
     };
   }
 
@@ -335,13 +392,14 @@ export class FakeServer {
         const whoami: Json = {
           agent: this.agent,
           delegator: { id: "member-ana", displayName: "Ana" },
-          workspace: { id: "ws-1", name: "Acme", slug: "acme", issuePrefix: "RMK" },
+          workspace: this.workspace,
           scopes: this.scopes,
           personalScope: false,
-          teams: [
-            { id: "team-core", key: "CORE", name: "Core" },
-            { id: "team-web", key: "WEB", name: "Web" },
-          ].filter((team) => this.coveredTeams.includes(team.key)),
+          teams: this.coveredTeams.map((key) => ({
+            id: this.teamId(key),
+            key,
+            name: this.teamName(key),
+          })),
           ...(this.keyExpiresAt === undefined ? {} : { keyExpiresAt: this.keyExpiresAt }),
         };
         if (body.includeContext === true) {
@@ -371,7 +429,7 @@ export class FakeServer {
             field: "statusId",
           });
         }
-        const teamScope = teamKey === "CORE" ? "team:team-core" : "team:team-web";
+        const teamScope = `team:${this.teamId(teamKey)}`;
         const all = [...this.issues.values()]
           .map((row) => row.issue)
           .filter((issue) => issue.scopeKey === teamScope);
@@ -598,7 +656,10 @@ export class FakeServer {
         const docs =
           body.teamKey === undefined
             ? all
-            : (this.teamCheck(body.teamKey), all.filter((d) => d.scopeKey === "team:team-core"));
+            : (
+                this.teamCheck(body.teamKey),
+                all.filter((d) => d.scopeKey === `team:${this.teamId(String(body.teamKey))}`)
+              );
         return { docs, nextCursor: null };
       }
       case "docs.get": {
@@ -611,7 +672,10 @@ export class FakeServer {
         const publishes = this.scopes.includes("publish");
         const key = this.addDoc({
           title: body.title,
-          scopeKey: publishes && body.teamKey !== undefined ? "team:team-core" : "user:member-ana",
+          scopeKey:
+            publishes && body.teamKey !== undefined
+              ? `team:${this.teamId(String(body.teamKey))}`
+              : "user:member-ana",
         });
         const row = this.docRow(key);
         if (typeof body.docId === "string") row.doc.id = body.docId;
@@ -684,8 +748,9 @@ export class FakeServer {
       }
       case "docs.publish": {
         const row = this.docRow(body.key);
-        row.doc.scopeKey = "team:team-core";
-        row.doc.teamKey = "CORE";
+        const teamKey = String(body.teamKey ?? this.primaryTeamKey());
+        row.doc.scopeKey = `team:${this.teamId(teamKey)}`;
+        row.doc.teamKey = teamKey;
         row.doc.rev += 1;
         return { rev: row.doc.rev, otEpoch: 0 };
       }

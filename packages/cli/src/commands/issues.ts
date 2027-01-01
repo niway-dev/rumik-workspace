@@ -6,6 +6,7 @@ import {
   type StatusCategory,
 } from "@rumik/agent-sdk";
 import type { Command, Ctx } from "../ctx";
+import { findTeamElsewhere } from "../destination";
 import { renderHunks } from "../diff";
 import { usageError } from "../errors";
 import { readBodyOption, readTextFile } from "../files";
@@ -21,7 +22,9 @@ import {
 import { metaLines, resolveMeta, type Meta } from "../meta";
 import { loadNames, type NameBook } from "../names";
 import {
+  activeSessionOwner,
   assertSessionDirSafe,
+  assertSessionFileWritable,
   readSnapshot,
   requireSnapshot,
   sessionPath,
@@ -46,8 +49,9 @@ import { relative } from "node:path";
 
 const keyArg = (ctx: Ctx) => ctx.client().issueKey(ctx.args[0] ?? "");
 
-function snapshotLabel(ctx: Ctx, key: string): string {
-  return relative(ctx.rt.cwd, sessionPath(ctx.rt, key)) || sessionPath(ctx.rt, key);
+function snapshotLabel(ctx: Ctx, key: string, workspaceId: string): string {
+  const path = sessionPath(ctx.rt, key, workspaceId);
+  return relative(ctx.rt.cwd, path) || path;
 }
 
 function parsePriorityFlag(ctx: Ctx): number | undefined {
@@ -233,21 +237,24 @@ const get: Command = {
     const comments = needComments ? (await client.comments.list(key)).comments : [];
 
     if (ctx.opts.bool("track")) {
+      const owner = await activeSessionOwner(ctx);
       const who = await client.context();
-      const existing = readSnapshot(ctx.rt, key);
+      const existing = await readSnapshot(ctx, key);
       const fresh = newSnapshot({
         read,
         comments,
+        workspaceId: owner.workspaceId,
+        url: owner.url,
         agentId: who.agent.id,
         now: ctx.rt.now(),
         branchName: read.branchName,
       });
       const saved: Snapshot = existing === null ? fresh : { ...existing, synced: fresh.synced };
-      writeSnapshot(ctx.rt, saved);
+      await writeSnapshot(ctx, saved);
       ctx.note(
         existing === null
-          ? `Tracking ${key}: snapshot saved to ${snapshotLabel(ctx, key)}.`
-          : `Tracking ${key}: baseline of ${snapshotLabel(ctx, key)} moved to rev ${read.issue.rev}.`,
+          ? `Tracking ${key}: snapshot saved to ${snapshotLabel(ctx, key, owner.workspaceId)}.`
+          : `Tracking ${key}: baseline of ${snapshotLabel(ctx, key, owner.workspaceId)} moved to rev ${read.issue.rev}.`,
       );
     }
 
@@ -368,6 +375,7 @@ const create: Command = {
     const commentBodies =
       commentsFile === undefined ? [] : await readCommentsFile(ctx, commentsFile);
     const client = ctx.client();
+    const workspace = await ctx.workspace();
     const status = ctx.opts.str("status");
     const labels = ctx.opts.csv("labels");
     const project = ctx.opts.str("project") ?? link?.project;
@@ -403,6 +411,7 @@ const create: Command = {
         }
       }
     }
+    const workspaceValue = { id: workspace.id, slug: workspace.slug };
     const value = result.draft
       ? {
           draft: true,
@@ -410,6 +419,7 @@ const create: Command = {
           issueId: result.issueId,
           operationId: result.operationId,
           comments: posted,
+          workspace: workspaceValue,
         }
       : {
           draft: false,
@@ -418,12 +428,13 @@ const create: Command = {
           number: result.number,
           operationId: result.operationId,
           comments: posted,
+          workspace: workspaceValue,
         };
     ctx.print(
       value,
       result.draft
-        ? `Created a private draft (changeset ${result.changesetId}); the key lacks the publish scope.\nPublish it with: rumik drafts publish ${result.changesetId}`
-        : `Created ${result.key}${posted.length === 0 ? "" : ` with ${posted.length} comment(s)`}.\nNext: rumik issues start ${result.key}`,
+        ? `Created a private draft in ${workspace.slug} (changeset ${result.changesetId}); the key lacks the publish scope.\nPublish it with: rumik drafts publish ${result.changesetId}`
+        : `Created ${result.key}${posted.length === 0 ? "" : ` with ${posted.length} comment(s)`} in ${workspace.slug}.\nNext: rumik issues start ${result.key}`,
     );
   },
 };
@@ -442,8 +453,8 @@ export async function rebaseSnapshot(
   const { key } = snapshot;
   try {
     const fresh = await ctx.client().issues.get(key);
-    writeSnapshot(
-      ctx.rt,
+    await writeSnapshot(
+      ctx,
       rebaseAfterWrite(snapshot, {
         rev: write.rev,
         bodyRev: write.bodyRev,
@@ -531,7 +542,8 @@ const update: Command = {
       );
     }
 
-    const snapshot = readSnapshot(ctx.rt, key);
+    const workspace = await ctx.workspace();
+    const snapshot = await readSnapshot(ctx, key);
     const force = ctx.opts.bool("force");
     const explicitBase = ctx.opts.int("base-rev", { min: 0 });
     let baseRev = explicitBase;
@@ -595,8 +607,9 @@ const update: Command = {
         ...(result.bodyOperationId === undefined
           ? {}
           : { bodyOperationId: result.bodyOperationId }),
+        workspace: { id: workspace.id, slug: workspace.slug },
       },
-      `Updated ${key} (rev ${result.rev}${result.bodyRev === undefined ? "" : `, body rev ${result.bodyRev}`}).`,
+      `Updated ${key} (rev ${result.rev}${result.bodyRev === undefined ? "" : `, body rev ${result.bodyRev}`}) in ${workspace.slug}.`,
     );
   },
 };
@@ -610,8 +623,11 @@ type StartRequest = { ttlMinutes?: number; runUrl?: string; ifStatusId?: string 
 async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
   const client = ctx.client();
   const { ttlMinutes, runUrl, ifStatusId } = request;
-  // Check the snapshot folder before claiming: a refused write after the claim would lose the token.
-  assertSessionDirSafe(ctx.rt, key);
+  // Keep this order: docs/features/cli.md.
+  const owner = await activeSessionOwner(ctx);
+  const workspace = await ctx.workspace();
+  assertSessionDirSafe(ctx.rt, owner.workspaceId);
+  assertSessionFileWritable(ctx.rt, key, owner);
   const started = await client.issues.start(key, {
     ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
     ...(runUrl === undefined ? {} : { runUrl }),
@@ -626,6 +642,8 @@ async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
     newSnapshot({
       read,
       comments,
+      workspaceId: owner.workspaceId,
+      url: owner.url,
       agentId,
       now: ctx.rt.now(),
       branchName: started.branchName,
@@ -639,14 +657,14 @@ async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
     branchName: started.branchName,
     descriptionMarkdown: null,
   };
-  writeSnapshot(ctx.rt, snapshotOf(minimal, []));
+  await writeSnapshot(ctx, snapshotOf(minimal, []));
   // The enriched snapshot is taken after the start, so its baseline already includes the move
   // to started. A failure here leaves the minimal snapshot (and the token) on disk.
   let content: StartedContent = null;
   try {
     const read = await client.issues.get(key);
     const comments = (await client.comments.list(key)).comments;
-    writeSnapshot(ctx.rt, snapshotOf(read, comments));
+    await writeSnapshot(ctx, snapshotOf(read, comments));
     content = { read, comments };
   } catch (error) {
     if (!(error instanceof RumikApiError) || error.code !== "FORBIDDEN") {
@@ -659,7 +677,7 @@ async function startAndSave(ctx: Ctx, key: string, request: StartRequest) {
       "The key cannot read (no read scope), so the snapshot has no description or comments; `issues diff` will be limited.",
     );
   }
-  return { key, started, expiresAt, leaseInfo, content };
+  return { key, started, expiresAt, leaseInfo, content, workspace };
 }
 
 async function printStarted(
@@ -667,19 +685,20 @@ async function printStarted(
   outcome: Awaited<ReturnType<typeof startAndSave>>,
   meta?: Meta,
 ): Promise<void> {
-  const { key, started, expiresAt, leaseInfo, content } = outcome;
+  const { key, started, expiresAt, leaseInfo, content, workspace } = outcome;
   const names = await loadNames(ctx.client());
   const status = names.status(started.issue.statusId);
   ctx.print(
     {
       ...meta,
+      ...(meta === undefined ? { workspace: { id: workspace.id, slug: workspace.slug } } : {}),
       key,
       status,
       issue: started.issue,
       branchName: started.branchName,
       lease: leaseInfo,
       operationId: started.operationId,
-      snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, key)),
+      snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, key, workspace.id)),
       ...(content === null
         ? {}
         : {
@@ -689,9 +708,9 @@ async function printStarted(
     },
     [
       ...(meta === undefined ? [] : [...metaLines(meta), ""]),
-      `Started ${key} (${status}). Branch: ${started.branchName}`,
+      `Started ${key} (${status}) in ${workspace.slug}. Branch: ${started.branchName}`,
       `Lease until ${fmtTime(expiresAt)}; renew with: rumik leases renew ${key}`,
-      `Snapshot: ${snapshotLabel(ctx, key)}. Before you write back, run: rumik issues diff ${key}`,
+      `Snapshot: ${snapshotLabel(ctx, key, workspace.id)}. Before you write back, run: rumik issues diff ${key}`,
       "",
       ...(content === null
         ? [
@@ -746,11 +765,8 @@ const start: Command = {
 
 // ---- next -----------------------------------------------------------------------------------
 
-async function resolveQueue(
-  client: ReturnType<Ctx["client"]>,
-  teamInput: string,
-  statusInput: string,
-) {
+async function resolveQueue(ctx: Ctx, teamInput: string, statusInput: string) {
+  const client = ctx.client();
   try {
     const teamKey = await client.resolveTeamKey(teamInput);
     const status = await client.resolveStatus(teamKey, statusInput);
@@ -761,6 +777,12 @@ async function resolveQueue(
       error.reason === "unknown_name" &&
       error.field === "teamKey"
     ) {
+      const elsewhere = await findTeamElsewhere(
+        ctx.rt,
+        ctx.resolution?.creds?.profile ?? null,
+        teamInput,
+      );
+      if (elsewhere !== null) throw elsewhere;
       await client.call("issues.list", { teamKey: teamInput.trim().toUpperCase() });
     }
     throw error;
@@ -829,14 +851,15 @@ const next: Command = {
     const example = 'rumik issues next --team CORE --status "Ready for Agent work" --start';
     const { team: teamInput, link } = await resolveTeam(ctx, example);
     const statusInput = ctx.opts.str("status") ?? link?.queue;
+    const client = ctx.client();
     if (statusInput === undefined || statusInput.trim() === "") {
+      await client.resolveTeamKey(teamInput);
       throw await missingFlag(ctx, "status", example);
     }
     const withStart = ctx.opts.bool("start");
     const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
     const runUrl = ctx.opts.str("run-url");
-    const client = ctx.client();
-    const { teamKey, status } = await resolveQueue(client, teamInput, statusInput);
+    const { teamKey, status } = await resolveQueue(ctx, teamInput, statusInput);
     if (withStart && status.category !== "backlog" && status.category !== "unstarted") {
       throw usageError(
         `--status "${status.name}" is a ${status.category} status; --start needs a backlog or unstarted status because issues.start only moves issues out of those.`,
@@ -975,7 +998,7 @@ const diff: Command = {
   async run(ctx) {
     const client = ctx.client();
     const key = keyArg(ctx);
-    const snapshot = requireSnapshot(ctx.rt, key);
+    const snapshot = await requireSnapshot(ctx, key);
     const current = await fetchCurrent(client, snapshot);
     const result = diffAgainstBaseline(snapshot, current, ctx.rt.now());
     const names = await loadNames(client);
@@ -984,11 +1007,13 @@ const diff: Command = {
       const fresh = newSnapshot({
         read: current.read,
         comments: current.comments,
+        workspaceId: snapshot.workspaceId,
+        url: snapshot.url,
         agentId: snapshot.agentId,
         now: ctx.rt.now(),
         branchName: snapshot.branchName,
       });
-      writeSnapshot(ctx.rt, { ...snapshot, synced: fresh.synced });
+      await writeSnapshot(ctx, { ...snapshot, synced: fresh.synced });
       ctx.note(`Baseline of ${key} moved to rev ${current.read.issue.rev}.`);
     }
     ctx.print(result, renderDiff(result, names));
@@ -1042,7 +1067,7 @@ const history: Command = {
     }
     let sinceRev = ctx.opts.int("since-rev", { min: 0 });
     if (ctx.opts.bool("since-snapshot")) {
-      const snapshot = requireSnapshot(ctx.rt, key);
+      const snapshot = await requireSnapshot(ctx, key);
       sinceRev = snapshot.synced.activityFrom ?? snapshot.synced.rev;
     }
     const limit = ctx.opts.int("limit", { min: 1, max: 200 }) ?? 20;

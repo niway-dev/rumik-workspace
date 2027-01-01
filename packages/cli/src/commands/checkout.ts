@@ -31,6 +31,7 @@ const checkout: Command = {
     doc: { type: "string", placeholder: "DOC-KEY", description: "Only this document." },
   },
   positionals: ["dir"],
+  checkoutFolder: true,
   async run(ctx) {
     const team = ctx.opts.str("team");
     const doc = ctx.opts.str("doc");
@@ -38,10 +39,14 @@ const checkout: Command = {
       throw usageError("Use --team or --doc, not both.", { field: "doc" });
     }
     const root = prepareRoot(ctx.rt.cwd, dirArg(ctx), true);
-    const outcome = await checkoutDocs({ client: ctx.client(), note: ctx.note }, root, {
-      ...(team === undefined ? {} : { team }),
-      ...(doc === undefined ? {} : { doc }),
-    });
+    const outcome = await checkoutDocs(
+      { client: ctx.client(), note: ctx.note, workspace: () => ctx.workspace() },
+      root,
+      {
+        ...(team === undefined ? {} : { team }),
+        ...(doc === undefined ? {} : { doc }),
+      },
+    );
     const counts: Record<string, number> = {};
     for (const result of outcome.results) counts[result.action] = (counts[result.action] ?? 0) + 1;
     const summary = Object.entries(counts)
@@ -86,6 +91,7 @@ const status: Command = {
   path: ["docs", "status"],
   summary: "Show which files of a checkout are modified, new, deleted or invalid (reads only).",
   usage: "docs status <dir> [--json]",
+  destination: "local",
   example: "rumik docs status ./docs",
   options: {},
   positionals: ["dir"],
@@ -203,6 +209,7 @@ const push: Command = {
     "dry-run": { type: "boolean", description: "Show what would be sent; change nothing." },
   },
   positionals: ["dir"],
+  checkoutFolder: true,
   async run(ctx) {
     const { root, manifest } = loadCheckout(ctx);
     const items = scanCheckout(root, manifest);
@@ -215,8 +222,9 @@ const push: Command = {
         field: "on-conflict",
       });
     }
+    const workspace = await ctx.workspace();
     const outcome = await pushCheckout(
-      { client: ctx.client(), note: ctx.note },
+      { client: ctx.client(), note: ctx.note, workspace: () => ctx.workspace() },
       root,
       manifest,
       items,
@@ -240,6 +248,7 @@ const push: Command = {
             `${outcome.deleted.length} file(s) deleted locally (${outcome.deleted.join(", ")}); their documents stay on the server, push never deletes.`,
           ]),
       outcome.results.length === 0 ? "Nothing to push." : `${dryRun ? "Dry run: " : ""}${summary}.`,
+      `Workspace: ${workspace.slug}.`,
     ];
     ctx.print(
       {
@@ -248,6 +257,7 @@ const push: Command = {
         counts,
         results: outcome.results,
         deleted: outcome.deleted,
+        workspace: { id: workspace.id, slug: workspace.slug },
       },
       lines.join("\n"),
     );

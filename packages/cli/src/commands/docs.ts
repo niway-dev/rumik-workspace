@@ -136,6 +136,7 @@ const create: Command = {
     const issueKey = specFor === undefined ? undefined : parseIssueKeyArg(specFor, "spec-for");
     const tags = ctx.opts.csv("tags");
     const client = ctx.client();
+    const workspace = await ctx.workspace();
     const result = await client.docs.create({
       title,
       teamKey: team,
@@ -170,10 +171,11 @@ const create: Command = {
         ...(result.bodyRev === undefined ? {} : { bodyRev: result.bodyRev }),
         ...(issueKey === undefined ? {} : { specFor: issueKey, specLinked }),
         operationId: result.operationId,
+        workspace: { id: workspace.id, slug: workspace.slug },
       },
       result.draft
-        ? `Created ${result.key} as a private draft. Publish it with: rumik docs publish ${result.key} --team ${team}`
-        : `Created ${result.key}${specLinked ? `, linked as the spec of ${issueKey}` : ""}.`,
+        ? `Created ${result.key} as a private draft in ${workspace.slug}. Publish it with: rumik docs publish ${result.key} --team ${team}`
+        : `Created ${result.key}${specLinked ? `, linked as the spec of ${issueKey}` : ""} in ${workspace.slug}.`,
     );
   },
 };
@@ -237,6 +239,7 @@ const update: Command = {
         ...(baseBodyRev === current.bodyRev ? { baseMarkdown: current.markdown } : {}),
       };
     }
+    const workspace = await ctx.workspace();
     const result = await client.docs.update(key, {
       ...(Object.keys(patch).length === 0 ? {} : { patch }),
       ...(body === undefined ? {} : { body }),
@@ -248,8 +251,9 @@ const update: Command = {
         ...(result.bodyRev === undefined ? {} : { bodyRev: result.bodyRev }),
         ...(result.merged === undefined ? {} : { merged: result.merged }),
         operationId: result.operationId,
+        workspace: { id: workspace.id, slug: workspace.slug },
       },
-      `Updated ${key} (rev ${result.rev}${result.bodyRev === undefined ? "" : `, body rev ${result.bodyRev}`})${result.merged === true ? "; merged into the live editing session" : ""}.`,
+      `Updated ${key} (rev ${result.rev}${result.bodyRev === undefined ? "" : `, body rev ${result.bodyRev}`})${result.merged === true ? "; merged into the live editing session" : ""} in ${workspace.slug}.`,
     );
   },
 };
@@ -266,10 +270,16 @@ const publish: Command = {
   async run(ctx) {
     const key = docKeyArg(ctx);
     const team = await requireTeam(ctx, `rumik docs publish ${key} --team CORE`);
+    const workspace = await ctx.workspace();
     const result = await ctx.client().docs.publish(key, { teamKey: team });
     ctx.print(
-      { key, rev: result.rev, operationId: result.operationId },
-      `Published ${key} to ${team.toUpperCase()} (rev ${result.rev}).`,
+      {
+        key,
+        rev: result.rev,
+        operationId: result.operationId,
+        workspace: { id: workspace.id, slug: workspace.slug },
+      },
+      `Published ${key} to ${team.toUpperCase()} (rev ${result.rev}) in ${workspace.slug}.`,
     );
   },
 };

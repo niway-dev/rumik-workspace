@@ -13,6 +13,7 @@ import {
 
 const install: Command = {
   path: ["skill", "install"],
+  destination: "local",
   summary: "Install the rumik skill so coding agents (Claude, Codex, Cursor, ...) know the CLI.",
   usage:
     "skill install [--target claude|codex|cursor|agents|all] [--path <dir>] [--force] [--json]",
@@ -78,6 +79,7 @@ const install: Command = {
 
 const print: Command = {
   path: ["skill", "print"],
+  destination: "local",
   summary: "Print the rumik skill (SKILL.md) to stdout, to read it or to pipe it somewhere.",
   usage: "skill print [--json]",
   example: "rumik skill print > SKILL.md",

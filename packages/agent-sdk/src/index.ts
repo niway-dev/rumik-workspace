@@ -18,6 +18,7 @@ export {
   localError,
   type RumikApiErrorInit,
   type RumikErrorCode,
+  type WorkspaceCandidate,
 } from "./errors";
 export { newLeaseToken, newUuidV7 } from "./ids";
 export {

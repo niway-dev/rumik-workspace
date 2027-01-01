@@ -148,7 +148,7 @@ const teamOf = async (client: RumikClient, key: string) => {
     const options = whoami.context.teams.map((t) => t.teamKey);
     throw usageError(
       `The key has no team ${key}.${options.length === 0 ? "" : ` Valid teams: ${options.join(", ")}.`}`,
-      { field: "team", options },
+      { field: "teamKey", reason: "unknown_name", options },
     );
   }
   return { whoami, team };

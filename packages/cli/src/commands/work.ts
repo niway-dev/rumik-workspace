@@ -62,22 +62,28 @@ const commentsAdd: Command = {
       );
     }
     const replyTo = ctx.opts.str("reply-to");
+    const workspace = await ctx.workspace();
     const result = await ctx.client().comments.create(key, {
       body,
       ...(replyTo === undefined ? {} : { parentCommentId: replyTo }),
     });
     ctx.print(
-      { key, commentId: result.commentId, operationId: result.operationId },
-      `Commented on ${key} [${result.commentId}].`,
+      {
+        key,
+        commentId: result.commentId,
+        operationId: result.operationId,
+        workspace: { id: workspace.id, slug: workspace.slug },
+      },
+      `Commented on ${key} [${result.commentId}] in ${workspace.slug}.`,
     );
   },
 };
 
 /** The lease token from `--lease-token`, else from the key's session snapshot. */
-function leaseTokenFor(ctx: Ctx, key: string): string {
+async function leaseTokenFor(ctx: Ctx, key: string): Promise<string> {
   const flag = ctx.opts.str("lease-token");
   if (flag !== undefined) return flag;
-  const token = readSnapshot(ctx.rt, key)?.leaseToken;
+  const token = (await readSnapshot(ctx, key))?.leaseToken;
   if (token === undefined) {
     throw usageError(
       `No lease token for ${key}: there is no session snapshot with one. Run \`rumik issues start ${key}\` (which stores it) or pass --lease-token.`,
@@ -104,27 +110,33 @@ const renew: Command = {
   positionals: ["KEY"],
   async run(ctx) {
     const key = keyArg(ctx);
-    const leaseToken = leaseTokenFor(ctx, key);
+    const leaseToken = await leaseTokenFor(ctx, key);
     const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
     const runUrl = ctx.opts.str("run-url");
+    const workspace = await ctx.workspace();
     const result = await ctx.client().leases.renew(key, {
       leaseToken,
       ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
       ...(runUrl === undefined ? {} : { runUrl }),
     });
     const expiresAt = result.lease.holder?.expiresAt;
-    const snapshot = readSnapshot(ctx.rt, key);
+    const snapshot = await readSnapshot(ctx, key);
     if (snapshot !== null && expiresAt !== undefined) {
-      writeSnapshot(ctx.rt, {
+      await writeSnapshot(ctx, {
         ...snapshot,
         lease: { ...snapshot.lease, expiresAt, ...(runUrl === undefined ? {} : { runUrl }) },
       });
     }
     ctx.print(
-      { key, lease: result.lease, operationId: result.operationId },
+      {
+        key,
+        lease: result.lease,
+        operationId: result.operationId,
+        workspace: { id: workspace.id, slug: workspace.slug },
+      },
       expiresAt === undefined
-        ? `Renewed ${key}.`
-        : `Renewed ${key}; the lease now ends ${fmtTime(expiresAt)}.`,
+        ? `Renewed ${key} in ${workspace.slug}.`
+        : `Renewed ${key} in ${workspace.slug}; the lease now ends ${fmtTime(expiresAt)}.`,
     );
   },
 };
@@ -142,18 +154,25 @@ const release: Command = {
     },
     "keep-snapshot": {
       type: "boolean",
-      description: "Keep .rumik/sessions/<KEY>.json (for a later diff).",
+      description: "Keep .rumik/sessions/<workspace id>/<KEY>.json (for a later diff).",
     },
   },
   positionals: ["KEY"],
   async run(ctx) {
     const key = keyArg(ctx);
-    const leaseToken = leaseTokenFor(ctx, key);
+    const leaseToken = await leaseTokenFor(ctx, key);
+    const workspace = await ctx.workspace();
     const result = await ctx.client().leases.release(key, { leaseToken });
-    const removed = ctx.opts.bool("keep-snapshot") ? false : deleteSnapshot(ctx.rt, key);
+    const removed = ctx.opts.bool("keep-snapshot") ? false : await deleteSnapshot(ctx, key);
     ctx.print(
-      { key, released: true, snapshotDeleted: removed, operationId: result.operationId },
-      `Released ${key}.${removed ? " Session snapshot deleted." : ""}`,
+      {
+        key,
+        released: true,
+        snapshotDeleted: removed,
+        operationId: result.operationId,
+        workspace: { id: workspace.id, slug: workspace.slug },
+      },
+      `Released ${key} in ${workspace.slug}.${removed ? " Session snapshot deleted." : ""}`,
     );
   },
 };
@@ -168,8 +187,12 @@ const publish: Command = {
   async run(ctx) {
     const changesetId = (ctx.args[0] ?? "").trim();
     if (changesetId === "") throw usageError("Missing <changesetId>.", { field: "changesetId" });
+    const workspace = await ctx.workspace();
     const result = await ctx.client().drafts.publish({ changesetId });
-    ctx.print({ changesetId, ...result }, `Published changeset ${changesetId}.`);
+    ctx.print(
+      { changesetId, ...result, workspace: { id: workspace.id, slug: workspace.slug } },
+      `Published changeset ${changesetId} in ${workspace.slug}.`,
+    );
   },
 };
 

@@ -35,6 +35,7 @@ export type ManifestEntry = {
 
 export type Manifest = {
   version: 1;
+  workspaceId?: string;
   /** The team a `--team` checkout was made for; the default team of the new files a push creates. */
   teamKey?: string;
   /** Sorted by key. */
@@ -123,8 +124,15 @@ export function parseManifest(text: string): Manifest {
     });
   }
   if (raw.teamKey !== undefined && typeof raw.teamKey !== "string") return bad("teamKey");
+  if (
+    raw.workspaceId !== undefined &&
+    (typeof raw.workspaceId !== "string" || raw.workspaceId === "")
+  ) {
+    return bad("workspaceId");
+  }
   return {
     version: 1,
+    ...(raw.workspaceId === undefined ? {} : { workspaceId: raw.workspaceId as string }),
     ...(raw.teamKey === undefined ? {} : { teamKey: raw.teamKey as string }),
     docs: sortDocs(docs),
   };

@@ -20,6 +20,11 @@ export type RumikErrorCode = (typeof SERVER_ERROR_CODES)[number] | "NETWORK";
 
 const KNOWN_CODES: ReadonlySet<string> = new Set(SERVER_ERROR_CODES);
 
+export type WorkspaceCandidate = {
+  workspace: string;
+  teams?: readonly string[] | undefined;
+};
+
 export type RumikApiErrorInit = {
   code: RumikErrorCode;
   message: string;
@@ -33,6 +38,7 @@ export type RumikApiErrorInit = {
   retryAfterMs?: number | undefined;
   /** Valid values, when the error is "unknown name" (team, status, label, project). */
   options?: readonly string[] | undefined;
+  candidates?: readonly WorkspaceCandidate[] | undefined;
   /** 1-based line of the unsupported Markdown construct. */
   line?: number | undefined;
   /** The unsupported Markdown construct (an mdast node type or a specific reason). */
@@ -55,6 +61,7 @@ export class RumikApiError extends Error {
   readonly opSeq: number | undefined;
   readonly retryAfterMs: number | undefined;
   readonly options: readonly string[] | undefined;
+  readonly candidates: readonly WorkspaceCandidate[] | undefined;
   readonly line: number | undefined;
   readonly construct: string | undefined;
 
@@ -70,6 +77,7 @@ export class RumikApiError extends Error {
     this.opSeq = init.opSeq;
     this.retryAfterMs = init.retryAfterMs;
     this.options = init.options;
+    this.candidates = init.candidates;
     this.line = init.line;
     this.construct = init.construct;
   }
@@ -95,6 +103,7 @@ export class RumikApiError extends Error {
       "opSeq",
       "retryAfterMs",
       "options",
+      "candidates",
       "line",
       "construct",
     ] as const) {

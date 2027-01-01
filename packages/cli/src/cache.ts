@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { CachedContext, ContextStore } from "@rumik/agent-sdk";
@@ -13,13 +13,11 @@ import type { Runtime } from "./runtime";
 export function fileContextStore(
   rt: Runtime,
   creds: Pick<Credentials, "url" | "apiKey">,
-): ContextStore {
-  const digest = createHash("sha256")
-    .update(`${creds.url}\n${creds.apiKey}`)
-    .digest("hex")
-    .slice(0, 16);
+): ContextStore & { path: string } {
+  const digest = createHmac("sha256", creds.apiKey).update(creds.url).digest("hex").slice(0, 16);
   const path = join(cacheDir(rt), `context-${digest}.json`);
   return {
+    path,
     get() {
       try {
         const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<CachedContext>;

@@ -7,7 +7,7 @@ CHECK    rumik doctor | rumik whoami | rumik context --json     (teams, statuses
 REPO     rumik link --team CORE [--project P] [--queue S]   writes rumik.json; with it, omit --team
 
 WORKFLOW on an issue
- 1. rumik issues next --start   (unlinked: --team CORE --status "Ready for Agent work")   claims and prints the next issue, saves .rumik/sessions/<KEY>.json
+ 1. rumik issues next --start   (unlinked: --team CORE --status "Ready for Agent work")   claims and prints the next issue, saves .rumik/sessions/<workspace id>/<KEY>.json
  2. rumik leases renew CORE-11              before 15 min lease ends
  3. rumik issues finish CORE-11 --status "In Review" --comment "..."   exit 4 = people changed it: issues diff CORE-11 --accept, repeat
  Also: issues start <KEY>, issues get <KEY> --comments, issues update, issues list --status <name>, issues history, comments add, leases release, drafts publish <changesetId>.

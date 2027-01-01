@@ -1,8 +1,8 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { DocDetail, RumikClient } from "@rumik/agent-sdk";
+import { RumikApiError, type DocDetail, type RumikClient } from "@rumik/agent-sdk";
 import { MIRROR_TOP_DIRS } from "@rumik/domain/docs";
-import { usageError } from "../errors";
+import { checkoutWorkspaceError, usageError } from "../errors";
 import { exportText, fileNameFor } from "./docfile";
 import {
   emptyManifest,
@@ -31,7 +31,50 @@ export type CheckoutOutcome = {
   results: CheckoutResult[];
 };
 
-export type Deps = { client: RumikClient; note(message: string): void };
+export type Deps = {
+  client: RumikClient;
+  note(message: string): void;
+  workspace(): Promise<{ id: string; slug: string }>;
+};
+
+// See docs/features/cli.md (docs checkout).
+export async function ensureCheckoutWorkspace(
+  deps: Deps,
+  root: string,
+  manifest: Manifest,
+  options: { save: boolean },
+): Promise<Manifest> {
+  if (manifest.workspaceId !== undefined) return manifest;
+  if (manifest.docs.length === 0) {
+    if (!options.save) return manifest;
+    const workspace = await deps.workspace();
+    const next: Manifest = { ...manifest, workspaceId: workspace.id };
+    writeManifest(root, next);
+    return next;
+  }
+  for (const entry of manifest.docs) {
+    let detail: DocDetail;
+    try {
+      detail = await deps.client.docs.get(entry.key);
+    } catch (error) {
+      if (error instanceof RumikApiError && error.code === "NOT_FOUND") continue;
+      throw error;
+    }
+    if (detail.doc.id !== entry.docId) {
+      throw checkoutWorkspaceError(
+        `The checkout "${root}" belongs to another workspace: ${entry.key} is ${entry.docId} in the manifest but ${detail.doc.id} on this server. Run \`rumik docs checkout <new folder>\` to make a fresh checkout.`,
+      );
+    }
+    if (!options.save) return manifest;
+    const workspace = await deps.workspace();
+    const next: Manifest = { ...manifest, workspaceId: workspace.id };
+    writeManifest(root, next);
+    return next;
+  }
+  throw checkoutWorkspaceError(
+    `None of the checkout's documents exist on this server, so "${root}" cannot be verified or sent here. Run \`rumik docs checkout <new folder>\` to make a fresh checkout.`,
+  );
+}
 
 const isDir = (path: string): boolean => {
   try {
@@ -135,6 +178,7 @@ export async function checkoutDocs(
   options: { team?: string; doc?: string },
 ): Promise<CheckoutOutcome> {
   let manifest: Manifest = readManifest(root) ?? emptyManifest();
+  manifest = await ensureCheckoutWorkspace(deps, root, manifest, { save: true });
   if (options.team !== undefined) manifest = { ...manifest, teamKey: options.team.toUpperCase() };
   const details = await fetchDetails(deps.client, options);
   const results: CheckoutResult[] = [];

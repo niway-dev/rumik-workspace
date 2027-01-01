@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeServer, makeEnv, type Env } from "./harness";
 
-const snap = (env: Env) => join(env.cwd, ".rumik", "sessions", "CORE-11.json");
+const snap = (env: Env) => join(env.cwd, ".rumik", "sessions", "ws-1", "CORE-11.json");
 
 describe("comments", () => {
   it("lists comments and adds one", async () => {

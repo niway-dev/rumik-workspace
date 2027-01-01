@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FakeServer, makeEnv, type Env } from "./harness";
 
 const snapshotPath = (env: Env, key = "CORE-11") =>
-  join(env.cwd, ".rumik", "sessions", `${key}.json`);
+  join(env.cwd, ".rumik", "sessions", "ws-1", `${key}.json`);
 const readSnap = (env: Env, key = "CORE-11") =>
   JSON.parse(readFileSync(snapshotPath(env, key), "utf8"));
 
@@ -508,8 +508,8 @@ describe("issues start and snapshots", () => {
     const env = makeEnv();
     await env.rumik(["issues", "start", "CORE-11"]);
     expect(env.server.calledRoutes()).toEqual([
-      "issues.start",
       "agent.whoami",
+      "issues.start",
       "issues.get",
       "comments.list",
     ]);

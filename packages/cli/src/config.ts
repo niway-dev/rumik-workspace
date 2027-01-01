@@ -1,10 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { RUMIK_CLOUD_SITE_URL } from "@rumik/domain/deployment";
 import { authError, usageError } from "./errors";
 import { writePrivateFile } from "./private";
 import type { Runtime } from "./runtime";
 
-export type Profile = { url: string; apiKey: string };
+export type Profile = {
+  url: string;
+  apiKey: string;
+  workspaceId?: string;
+  workspace?: string;
+};
 export type ConfigFile = { default?: string; profiles: Record<string, Profile> };
 
 export type Credentials = {
@@ -59,7 +65,16 @@ export function readConfig(rt: Runtime): ConfigFile | null {
     for (const [name, value] of Object.entries(raw)) {
       const url = (value as { url?: unknown }).url;
       const apiKey = (value as { apiKey?: unknown }).apiKey;
-      if (typeof url === "string" && typeof apiKey === "string") profiles[name] = { url, apiKey };
+      const workspaceId = (value as { workspaceId?: unknown }).workspaceId;
+      const workspace = (value as { workspace?: unknown }).workspace;
+      if (typeof url === "string" && typeof apiKey === "string") {
+        profiles[name] = {
+          url,
+          apiKey,
+          ...(typeof workspaceId === "string" && workspaceId.trim() !== "" ? { workspaceId } : {}),
+          ...(typeof workspace === "string" && workspace.trim() !== "" ? { workspace } : {}),
+        };
+      }
     }
   }
   const def = (parsed as { default?: unknown }).default;
@@ -74,81 +89,71 @@ export function writeConfig(rt: Runtime, config: ConfigFile): string {
   return path;
 }
 
-const NO_CREDENTIALS =
-  "No credentials. Set RUMIK_URL and RUMIK_API_KEY, or run `rumik auth login --key <key>` for Rumik Cloud (add --url <url> for another server).";
+/** See docs/features/cli.md (profile workspace identity). */
+export type ProfileRef = { name: string; url: string; apiKey: string };
 
-/** Order of precedence and the all-or-nothing rule: docs/features/cli.md, Decisions. */
-export function resolveCredentials(rt: Runtime, profileFlag?: string): Credentials {
-  const explicitProfile = nonEmpty(profileFlag);
-  if (profileFlag !== undefined && explicitProfile === undefined) {
-    throw usageError("--profile must not be empty.", { field: "profile" });
-  }
-  if (explicitProfile !== undefined) {
+/** See docs/features/cli.md (profile workspace identity). */
+export function saveProfileWorkspace(
+  rt: Runtime,
+  ref: ProfileRef,
+  workspace: { id: string; slug: string },
+): void {
+  try {
     const config = readConfig(rt);
-    const names = config === null ? [] : Object.keys(config.profiles);
-    const profile = config?.profiles[explicitProfile];
-    if (profile === undefined) {
-      throw authError(
-        `No profile "${explicitProfile}" in ${configPath(rt)}. Profiles: ${names.length === 0 ? "none" : names.join(", ")}.`,
-      );
-    }
-    return {
-      url: profile.url,
-      apiKey: profile.apiKey,
-      profile: explicitProfile,
-      source: { url: "file", apiKey: "file" },
+    const profile = config?.profiles[ref.name];
+    if (config === null || profile === undefined) return;
+    if (profile.url !== ref.url || profile.apiKey !== ref.apiKey) return;
+    if (profile.workspaceId === workspace.id && profile.workspace === workspace.slug) return;
+    config.profiles[ref.name] = {
+      ...profile,
+      workspaceId: workspace.id,
+      workspace: workspace.slug,
     };
+    writeConfig(rt, config);
+  } catch {
+    // See docs/features/cli.md (profile workspace identity).
   }
+}
 
-  const envUrl = nonEmpty(rt.env.RUMIK_URL);
-  const envKey = nonEmpty(rt.env.RUMIK_API_KEY);
-  if (envUrl !== undefined && envKey !== undefined) {
-    return {
-      url: envUrl,
-      apiKey: envKey,
-      profile: null,
-      source: { url: "env", apiKey: "env" },
-    };
-  }
-  if (envUrl !== undefined || envKey !== undefined) {
-    const [setName, missingName] =
-      envUrl === undefined ? ["RUMIK_API_KEY", "RUMIK_URL"] : ["RUMIK_URL", "RUMIK_API_KEY"];
-    throw authError(
-      `${setName} is set without ${missingName}. Set ${missingName} too, or unset ${setName} to use a stored profile.`,
-    );
-  }
-
-  const envProfile = nonEmpty(rt.env.RUMIK_PROFILE);
-  const config = readConfig(rt);
-  if (config === null) {
-    if (envProfile !== undefined) {
-      throw authError(`No profile "${envProfile}" in ${configPath(rt)}. Profiles: none.`);
-    }
-    throw authError(NO_CREDENTIALS);
-  }
-  const names = Object.keys(config.profiles);
-  const profileName = envProfile ?? config.default ?? (names.length === 1 ? names[0] : undefined);
-  if (profileName === undefined) {
-    throw authError(
-      names.length === 0
-        ? NO_CREDENTIALS
-        : `Several profiles exist (${names.join(", ")}) and none is the default. Pass --profile <name>.`,
-    );
-  }
-  const profile = config.profiles[profileName];
-  if (profile === undefined) {
-    throw authError(
-      `No profile "${profileName}" in ${configPath(rt)}. Profiles: ${names.length === 0 ? "none" : names.join(", ")}.`,
-    );
-  }
-  return {
-    url: profile.url,
-    apiKey: profile.apiKey,
-    profile: profileName,
-    source: { url: "file", apiKey: "file" },
-  };
+export function rememberWorkspace(
+  rt: Runtime,
+  creds: Credentials,
+  workspace: { id: string; slug: string },
+): void {
+  if (creds.profile === null) return;
+  saveProfileWorkspace(
+    rt,
+    { name: creds.profile, url: creds.url, apiKey: creds.apiKey },
+    workspace,
+  );
 }
 
 export function nonEmpty(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value.trim();
+}
+
+export function resolveSiteUrl(value: string): string {
+  return value.trim().toLowerCase() === "cloud" ? RUMIK_CLOUD_SITE_URL : value;
+}
+
+export type WorkspaceListEntry = { profile: string; workspace: string; default: boolean };
+
+export function listWorkspaces(rt: Runtime): WorkspaceListEntry[] {
+  const config = readConfig(rt);
+  return Object.entries(config?.profiles ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, profile]) => ({
+      profile: name,
+      workspace: nonEmpty(profile.workspace) ?? "unknown",
+      default: config?.default === name,
+    }));
+}
+
+export function formatWorkspaces(list: readonly WorkspaceListEntry[]): string {
+  if (list.length === 0) return "none";
+  const entries = list
+    .map((entry) => `${entry.profile}${entry.default ? " (default)" : ""} [${entry.workspace}]`)
+    .join(", ");
+  const noDefault = list.length > 1 && !list.some((entry) => entry.default);
+  return noDefault ? `${entries} (no default)` : entries;
 }

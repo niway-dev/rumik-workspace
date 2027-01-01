@@ -96,7 +96,7 @@ const finish: Command = {
   async run(ctx) {
     const client = ctx.client();
     const key = client.issueKey(ctx.args[0] ?? "");
-    const snapshot = requireSnapshot(ctx.rt, key);
+    const snapshot = await requireSnapshot(ctx, key);
     if (ctx.opts.str("comment-file") === "-" && ctx.opts.str("body-file") === "-") {
       throw usageError("Only one of --comment-file and --body-file can read stdin.", {
         field: "comment-file",
@@ -117,6 +117,7 @@ const finish: Command = {
     const diff = diffAgainstBaseline(snapshot, current, ctx.rt.now());
     assertNothingUnseen(ctx, key, unseenChanges(diff, status?.id), current);
     const leaseToken = heldToken(snapshot, current);
+    const workspace = await ctx.workspace();
 
     const moves = status !== undefined && status.id !== issue.statusId;
     const done: string[] = [];
@@ -161,7 +162,7 @@ const finish: Command = {
       throw error;
     }
     if (released) done.push("released");
-    const snapshotDeleted = deleteSnapshot(ctx.rt, key);
+    const snapshotDeleted = await deleteSnapshot(ctx, key);
     ctx.print(
       {
         key,
@@ -170,8 +171,9 @@ const finish: Command = {
         ...(commentId === undefined ? {} : { commentId }),
         released,
         snapshotDeleted,
+        workspace: { id: workspace.id, slug: workspace.slug },
       },
-      `Finished ${key}${status === undefined ? "" : ` (${status.name})`}: ${done.length === 0 ? "nothing to write" : done.join(", ")}.${released ? "" : " There was no lease of this session to release."}`,
+      `Finished ${key}${status === undefined ? "" : ` (${status.name})`} in ${workspace.slug}: ${done.length === 0 ? "nothing to write" : done.join(", ")}.${released ? "" : " There was no lease of this session to release."}`,
     );
   },
 };

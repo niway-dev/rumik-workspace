@@ -20,7 +20,7 @@
     },
     "apps/desktop-tauri": {
       "name": "desktop-tauri",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "@convex-dev/better-auth": "catalog:",
         "@rumik/convex-api": "workspace:*",
@@ -172,7 +172,7 @@
     },
     "packages/cli": {
       "name": "rumik-cli",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "rumik": "./dist/bin.mjs",
       },

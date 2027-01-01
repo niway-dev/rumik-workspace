@@ -189,7 +189,7 @@ describe("doctor", () => {
   it("uses the explicit --profile over RUMIK_URL and RUMIK_API_KEY", async () => {
     const profileUrl = "https://profile-doc.convex.site";
     const profileKey = `rmk_${"p".repeat(43)}`;
-    const env = makeEnv({ env: {} });
+    const env = makeEnv({ env: {}, server: new FakeServer({ baseUrl: profileUrl }) });
     env.server.validKeys.add(profileKey);
     expect(
       (

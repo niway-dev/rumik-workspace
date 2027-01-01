@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeEnv, type Env } from "./harness";
 
-const snap = (env: Env) => join(env.cwd, ".rumik", "sessions", "CORE-11.json");
+const snap = (env: Env) => join(env.cwd, ".rumik", "sessions", "ws-1", "CORE-11.json");
 const finish = (env: Env, ...flags: string[]) =>
   env.rumik(["issues", "finish", "CORE-11", ...flags]);
 const writes = (env: Env) =>

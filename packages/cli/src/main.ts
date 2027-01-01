@@ -1,4 +1,4 @@
-import { exitCodeFor, type RumikApiError } from "@rumik/agent-sdk";
+import { RumikApiError, exitCodeFor } from "@rumik/agent-sdk";
 import { Opts, parseCommandLine } from "./args";
 import { authCommands } from "./commands/auth";
 import { checkoutCommands } from "./commands/checkout";
@@ -11,10 +11,12 @@ import { orientationCommands } from "./commands/orientation";
 import { skillCommands } from "./commands/skill";
 import { workflowCommands } from "./commands/workflow";
 import { workCommands } from "./commands/work";
-import { makeCtx, type Command } from "./ctx";
+import { makeCtx, type Command, type Ctx } from "./ctx";
+import { findTeamElsewhere, resolveDestination, type DestinationResolution } from "./destination";
 import { hintFor, normalizeError, usageError } from "./errors";
 import { withNewline } from "./format";
 import { commandHelp, groupHelp, topHelp } from "./help";
+import { findLink } from "./link";
 import { stableStringify } from "./json";
 import type { Runtime } from "./runtime";
 import { missingFlag } from "./suggest";
@@ -56,11 +58,97 @@ function report(rt: Runtime, error: RumikApiError, json: boolean): number {
       `${stableStringify({ error: { ...error.toJSON(), ...(hint === undefined ? {} : { hint }) } })}\n`,
     );
   } else {
+    const candidates = error.candidates ?? [];
+    const candidateLine =
+      candidates.length === 0
+        ? ""
+        : `candidates: ${candidates
+            .map((candidate) =>
+              candidate.teams === undefined || candidate.teams.length === 0
+                ? candidate.workspace
+                : `${candidate.workspace} (${candidate.teams.join(", ")})`,
+            )
+            .join(", ")}\n`;
     rt.stderr.write(
-      `error [${error.code}]: ${error.message}\n${hint === undefined ? "" : `hint: ${hint}\n`}`,
+      `error [${error.code}]: ${error.message}\n${candidateLine}${hint === undefined ? "" : `hint: ${hint}\n`}`,
     );
   }
   return exitCodeFor(error);
+}
+
+async function resolveFor(
+  command: Command,
+  rt: Runtime,
+  opts: Opts,
+  positionals: readonly string[] = [],
+): Promise<DestinationResolution | undefined> {
+  if (opts.has("workspace") && (opts.str("workspace") ?? "").trim() === "") {
+    throw usageError("--workspace must not be empty.", { field: "workspace" });
+  }
+  if (opts.has("profile") && (opts.str("profile") ?? "").trim() === "") {
+    throw usageError("--profile must not be empty.", { field: "profile" });
+  }
+  const mode = command.destination ?? "required";
+  if (mode === "local") return undefined;
+  const checkoutDir = command.checkoutFolder === true ? positionals[0] : undefined;
+  const resolution = await resolveDestination(rt, opts, {
+    mode,
+    ...(command.destinationOffline === true ? { offline: true } : {}),
+    ...(checkoutDir === undefined ? {} : { checkoutDir }),
+  });
+  if (mode === "required") {
+    const failure = resolution.error ?? resolution.mismatch;
+    if (failure !== null) throw failure;
+  }
+  return resolution;
+}
+
+function recoverLine(
+  command: Command,
+  argv: string[],
+  missingField: "team" | "status",
+): { opts: Opts; positionals: string[] } {
+  const filtered: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index]!;
+    if (token === `--${missingField}`) {
+      const next = argv[index + 1];
+      if (next === undefined || next.startsWith("-")) continue;
+    }
+    filtered.push(token);
+  }
+  // See docs/features/cli.md (missing --team or --status).
+  return parseCommandLine(filtered, command.options);
+}
+
+function teamInputOf(rt: Runtime, opts: Opts): string | undefined {
+  const flag = opts.str("team");
+  if (flag !== undefined && flag.trim() !== "") return flag;
+  try {
+    return findLink(rt)?.link.team;
+  } catch {
+    return undefined;
+  }
+}
+
+async function withTeamElsewhere(
+  rt: Runtime,
+  ctx: Ctx,
+  opts: Opts,
+  error: unknown,
+): Promise<unknown> {
+  if (!(error instanceof RumikApiError)) return error;
+  if (error.reason !== "unknown_name" || error.field !== "teamKey") return error;
+  const team = teamInputOf(rt, opts);
+  if (team === undefined) return error;
+  let activeProfile: string | null = null;
+  try {
+    activeProfile = ctx.creds().profile;
+  } catch {
+    // Keep the original error when the active credentials cannot be read.
+  }
+  const elsewhere = await findTeamElsewhere(rt, activeProfile, team);
+  return elsewhere ?? error;
 }
 
 function find(words: string[]): { command: Command; consumed: number } | null {
@@ -132,6 +220,7 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
   const { command, consumed } = found;
   const rest = argv.slice(consumed);
   let parsed;
+  let missingField: "team" | "status" | undefined;
   try {
     parsed = parseCommandLine(rest, command.options);
   } catch (error) {
@@ -141,12 +230,22 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
       ((error as { field?: string }).field === "team" ||
         (error as { field?: string }).field === "status")
     ) {
-      // `--team` or `--status` with no value: say which values would have worked.
-      const flag = (error as { field?: string }).field === "team" ? "team" : "status";
-      throw await missingFlag(makeCtx(rt, new Opts({}), []), flag, command.example);
+      missingField = (error as { field?: string }).field as "team" | "status";
+    } else {
+      throw error;
     }
-    throw error;
   }
+  if (missingField !== undefined) {
+    // Keep this order: docs/features/cli.md.
+    const { opts, positionals } = recoverLine(command, rest, missingField);
+    const resolution = await resolveFor(command, rt, opts, positionals);
+    throw await missingFlag(
+      makeCtx(rt, opts, positionals, resolution),
+      missingField,
+      command.example,
+    );
+  }
+  if (parsed === undefined) throw new Error("The command line was not parsed.");
   if (parsed.opts.bool("help")) {
     out(commandHelp(command));
     return 0;
@@ -165,7 +264,13 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
       `Unexpected argument "${parsed.positionals[names.length]}". Usage: rumik ${command.usage}.`,
     );
   }
-  const ctx = makeCtx(rt, parsed.opts, parsed.positionals);
-  const code = await command.run(ctx);
+  const resolution = await resolveFor(command, rt, parsed.opts, parsed.positionals);
+  const ctx = makeCtx(rt, parsed.opts, parsed.positionals, resolution);
+  let code: number | void;
+  try {
+    code = await command.run(ctx);
+  } catch (error) {
+    throw await withTeamElsewhere(rt, ctx, parsed.opts, error);
+  }
   return code === undefined ? 0 : code;
 }
