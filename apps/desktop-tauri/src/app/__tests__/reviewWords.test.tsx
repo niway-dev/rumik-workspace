@@ -1,8 +1,12 @@
 import { I18nProvider, messages, useDocsReviewWords } from "@rumik/i18n";
 import { REVIEW_WORDS } from "@rumik/sync-react";
+import { useReviewWords } from "@rumik/sync-react/review-words";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { I18nRoot } from "@/app/i18n-root";
+import { SettingsProvider } from "@/app/settings-context";
+import { installFakeApi } from "@/test/fake-api";
 
 const inEnglish = ({ children }: { children: ReactNode }) => (
   <I18nProvider initialLocale="en" messagesByLocale={messages}>
@@ -32,5 +36,24 @@ describe("the review words", () => {
     const { result } = renderHook(() => useDocsReviewWords(), { wrapper: inEnglish });
 
     expect(spoken(result.current)).toEqual(spoken(REVIEW_WORDS));
+  });
+});
+
+describe("I18nRoot", () => {
+  beforeEach(() => void installFakeApi({ settings: { locale: "es" } }));
+
+  it("hands the review screens their words in the app's language", () => {
+    const { result } = renderHook(() => useReviewWords(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <SettingsProvider initialSettings={{ locale: "es", theme: "system" }}>
+          <I18nRoot>{children}</I18nRoot>
+        </SettingsProvider>
+      ),
+    });
+
+    expect(result.current.common.publishedVersion).toBe(
+      messages.es.docsReview.common.publishedVersion,
+    );
+    expect(result.current.common.publishedVersion).not.toBe(REVIEW_WORDS.common.publishedVersion);
   });
 });
