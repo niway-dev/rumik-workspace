@@ -21,7 +21,6 @@ const seedMember = (cursors?: string[], prefs: Record<string, unknown> = {}) =>
     rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1", ...prefs })],
   });
 
-/** This week opens My day from the command menu; its panel then lists Today. */
 const openHomeRow = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   await railButton("home");
   await user.keyboard("{Control>}k{/Control}");

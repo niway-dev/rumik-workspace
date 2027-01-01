@@ -185,3 +185,14 @@ describe("isCreateIssueKey and isNewMenuKey", () => {
     document.body.innerHTML = "";
   });
 });
+
+describe("a handler that does not take pending requests", () => {
+  it("drops a request left for another screen instead of running it", () => {
+    const registry = createCommandRegistry();
+    registry.request("new-issue");
+    const handler = vi.fn();
+    registry.register("new-issue", handler, { runPending: false });
+    registry.register("new-issue", handler);
+    expect(handler).not.toHaveBeenCalled();
+  });
+});

@@ -580,13 +580,11 @@ function DesktopShellBody() {
       // Home again while on Home: back to Today and close any open issue.
       return {
         onClick: (event) => {
-          setHomeResetToken((token) => token + 1);
+          // A mod-click opens one more tab and leaves this Home as it is.
+          if (!(event?.metaKey || event?.ctrlKey)) setHomeResetToken((token) => token + 1);
           openPlace({ kind: "home" }, event);
         },
-        onAuxClick: (event) => {
-          setHomeResetToken((token) => token + 1);
-          openInNewTab({ kind: "home" }, event);
-        },
+        onAuxClick: (event) => openInNewTab({ kind: "home" }, event),
       };
     }
     const place = areaPlace(id, navContext);
@@ -860,7 +858,7 @@ function DesktopShellBody() {
             />
           ) : location?.kind === "home" ? (
             <DesktopHomeScreen
-              key={`${active?.tab.id ?? ""}:${location.filter ?? "today"}:${homeResetToken}`}
+              key={active?.tab.id ?? ""}
               {...(location.filter === undefined ? {} : { filter: location.filter })}
               teams={warmTeams.map((team) => ({
                 id: team.id,
@@ -869,6 +867,7 @@ function DesktopShellBody() {
               pins={homePanel.pins}
               {...(homeStaged === undefined ? {} : { stagedChanges: homeStaged })}
               newIssueRequest={homeNewIssueRequest}
+              resetToken={homeResetToken}
               draftState={draft}
               webUrl={activeServer?.webUrl ?? webUrl}
               actions={{

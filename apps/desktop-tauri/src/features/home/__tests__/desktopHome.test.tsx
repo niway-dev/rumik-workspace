@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { consumeNewDocFocus } from "@rumik/web-ui";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import {
   ROWS,
@@ -47,7 +48,6 @@ const notification = (id: string, data: Record<string, unknown> = {}) =>
     ...data,
   });
 
-// Unassigned and Updated list only the viewer's own teams.
 const MY_TEAM = row("teamMembers", "tm1", "ws", { teamId: "t1", memberId: "m1" });
 
 const openRunningHome = async (extraRows: typeof ROWS = []) =>
@@ -154,7 +154,7 @@ describe("the desktop Home", () => {
     expect(within(peek).getByDisplayValue("Fix login redirect")).toBeInTheDocument();
     expect(activeLocation(shell)).toEqual({ kind: "home", filter: "assigned" });
 
-    await user.click(await railButton("home"));
+    await user.click(await await railButton("home"));
     await waitFor(() =>
       expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
     );
@@ -327,6 +327,11 @@ describe("the desktop Home", () => {
     expect(await within(main).findByText("Sprint 4")).toBeInTheDocument();
     await user.click(within(main).getByRole("button", { name: "Calendar" }));
     await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "calendar" }));
+    const panel = await panelOf("calendar");
+    expect(await within(panel).findByRole("button", { name: /Sprint 4/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
 
     shell.unmount();
     localStorage.clear();
@@ -396,8 +401,11 @@ describe("the desktop Home", () => {
 
   it("keeps the quick note text when saving fails", async () => {
     const user = userEvent.setup();
-    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2"], rows: ROWS });
-    await renderShell({ landing: "home", store });
+    const shell = await renderShell({
+      landing: "home",
+      store: await seedStore({ scopes: SCOPES }),
+    });
+    vi.mocked(shell.engine.write).mockRejectedValue(new Error("refused"));
     const main = await screen.findByRole("main");
     const field = await within(main).findByRole("textbox", {
       name: "Quick note, only you can see it",
@@ -405,6 +413,48 @@ describe("the desktop Home", () => {
     await user.type(field, "Do not lose this{Enter}");
     await waitFor(() => expect(document.querySelector("[data-sonner-toast]")).not.toBeNull());
     expect(field).toHaveValue("Do not lose this");
+  });
+
+  it("starts the record action from the quick note's mic", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({
+      landing: "home",
+      store: await seedStore({ scopes: SCOPES }),
+    });
+    const main = await screen.findByRole("main");
+    await user.click(within(main).getByRole("button", { name: /Record/ }));
+    await waitFor(() =>
+      expect(shell.engine.write).toHaveBeenCalledWith(
+        expect.objectContaining({ fn: "notes:createNote" }),
+      ),
+    );
+  });
+
+  it("draws placeholders, and no empty state, until the scopes are ready", async () => {
+    await renderShell({
+      landing: "home",
+      store: await seedStore({ scopes: SCOPES, cursors: ["ws"] }),
+    });
+    const main = await screen.findByRole("main");
+    expect(await within(main).findByRole("status", { name: /loading/i })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(within(main).queryByText("No sprint is running.")).toBeNull();
+    expect(within(main).queryByText("Nothing waiting on you")).toBeNull();
+  });
+
+  it("offers no New issue or Plan a sprint start item without a team", async () => {
+    const store = await seedStore({
+      scopes: ["ws", USER_SCOPE],
+      cursors: ["ws", USER_SCOPE],
+      rows: [ROWS[0]!, ROWS[3]!, ROWS[4]!],
+    });
+    await renderShell({ landing: "home", store });
+    const main = await screen.findByRole("main");
+    expect(await within(main).findByRole("button", { name: /Write a doc/ })).toBeInTheDocument();
+    expect(within(main).queryByRole("button", { name: /Create the first issue/ })).toBeNull();
+    expect(within(main).queryByRole("button", { name: /Plan a sprint/ })).toBeNull();
   });
 
   it("creates a private doc from New doc with the cursor in the title, and reports offline", async () => {
@@ -433,6 +483,7 @@ describe("the desktop Home", () => {
         tab: "editor",
       }),
     );
+    expect(consumeNewDocFocus((call[1] as { docId: string }).docId)).toBe(true);
 
     shell.unmount();
     localStorage.clear();
@@ -654,6 +705,7 @@ describe("Take on the desktop Home", () => {
     await waitFor(() =>
       expect(within(main).getByRole("button", { name: "Take RUM-8" })).toBeVisible(),
     );
+    expect(within(todayPanel).queryByRole("button", { name: "Write the docs" })).toBeNull();
   });
 
   it("does not send Undo when someone else took the issue in the meantime", async () => {
@@ -673,6 +725,8 @@ describe("Take on the desktop Home", () => {
     await act(async () => {
       await Promise.resolve();
     });
+    const panel = await within(main).findByRole("tabpanel", { name: /Today/ });
+    expect(within(panel).queryByRole("button", { name: "Write the docs" })).toBeNull();
     expect(
       (shell.engine.write as unknown as { mock: { calls: [unknown][] } }).mock.calls.some(
         ([input]) => (input as { fn?: string }).fn === "issues:updateIssue",
@@ -700,6 +754,115 @@ describe("Take on the desktop Home", () => {
     const todayPanel = await within(main).findByRole("tabpanel", { name: /Today/ });
     expect(within(todayPanel).queryByRole("button", { name: "Write the docs" })).toBeNull();
     await waitFor(() => expect(screen.queryByText("Took RUM-8")).toBeNull());
+  });
+
+  const updateCalls = (shell: Awaited<ReturnType<typeof renderShell>>) =>
+    (
+      shell.engine.write as unknown as {
+        mock: { calls: [{ fn: string; args: { patch: Record<string, unknown> } }][] };
+      }
+    ).mock.calls.filter(([input]) => input.fn === "issues:updateIssue");
+
+  const assignInReplica = async (
+    shell: Awaited<ReturnType<typeof renderShell>>,
+    store: Awaited<ReturnType<typeof seedStore>>,
+    assigneeMemberId: string | null,
+  ) => {
+    const current = (await store.getRow("issues", "i2"))!;
+    await store.applyBatch({
+      upserts: [{ ...current, data: { ...current.data, assigneeMemberId } }],
+      deletes: [],
+    });
+    await act(async () => shell.setStatus({}));
+  };
+
+  const deferredTake = () => {
+    let resolve!: (value: unknown) => void;
+    const mutation = vi.fn((ref: unknown) => {
+      if (getFunctionName(ref as never) !== "issues:takeIssue") return Promise.resolve({});
+      return new Promise((done) => {
+        resolve = done;
+      });
+    });
+    return { mutation, resolve: (value: unknown) => act(async () => resolve(value)) };
+  };
+
+  it("drops a taken row once the replica says someone else holds the issue", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({ scopes: SCOPES, rows: [...ROWS, MY_TEAM] });
+    const shell = await renderShell({ landing: "home", mutation: takeMutation(), store });
+    const main = await screen.findByRole("main");
+    await user.click(await within(main).findByRole("button", { name: "Take RUM-8" }));
+    const todayPanel = await within(main).findByRole("tabpanel", { name: /Today/ });
+    expect(await within(todayPanel).findByRole("button", { name: "Write the docs" })).toBeVisible();
+
+    await assignInReplica(shell, store, "m2");
+    await waitFor(() =>
+      expect(within(todayPanel).queryByRole("button", { name: "Write the docs" })).toBeNull(),
+    );
+
+    await assignInReplica(shell, store, null);
+    expect(await within(main).findByRole("button", { name: "Take RUM-8" })).toBeEnabled();
+  });
+
+  it("releases the issue when Undo is pressed before the Take answers", async () => {
+    const user = userEvent.setup();
+    const { mutation, resolve } = deferredTake();
+    const shell = await renderShell({
+      landing: "home",
+      mutation,
+      store: await seedStore({ scopes: SCOPES, rows: [...ROWS, MY_TEAM] }),
+    });
+    const main = await screen.findByRole("main");
+    await user.click(await within(main).findByRole("button", { name: "Take RUM-8" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    const todayPanel = await within(main).findByRole("tabpanel", { name: /Today/ });
+    expect(within(todayPanel).queryByRole("button", { name: "Write the docs" })).toBeNull();
+    expect(updateCalls(shell)).toHaveLength(0);
+
+    await resolve({ taken: true });
+    await waitFor(() => expect(updateCalls(shell)).toHaveLength(1));
+    expect(updateCalls(shell)[0]![0].args.patch).toEqual({
+      assigneeMemberId: null,
+      sprintId: null,
+    });
+    expect(within(todayPanel).queryByRole("button", { name: "Write the docs" })).toBeNull();
+  });
+
+  it("keeps who has it after the replica syncs the winner", async () => {
+    const user = userEvent.setup();
+    const { mutation, resolve } = deferredTake();
+    const store = await seedStore({ scopes: SCOPES, rows: [...ROWS, MY_TEAM] });
+    const shell = await renderShell({ landing: "home", mutation, store });
+    const main = await screen.findByRole("main");
+    await user.click(await within(main).findByRole("button", { name: "Take RUM-8" }));
+    await assignInReplica(shell, store, "m2");
+    await resolve({ taken: false, assigneeMemberId: "m2" });
+    expect(await within(main).findByText("Grace Hopper has it")).toBeInTheDocument();
+  });
+
+  it("keeps an in-flight Take and its Undo across a Home rail click", async () => {
+    const user = userEvent.setup();
+    const { mutation, resolve } = deferredTake();
+    const shell = await renderShell({
+      landing: "home",
+      mutation,
+      store: await seedStore({ scopes: SCOPES, rows: [...ROWS, MY_TEAM] }),
+    });
+    const main = await screen.findByRole("main");
+    await user.click(await within(main).findByRole("button", { name: "Take RUM-8" }));
+    await user.click(within(main).getByRole("tab", { name: /Assigned/ }));
+    await user.click(await railButton("home"));
+    await waitFor(() =>
+      expect(within(main).getByRole("tab", { name: /Today/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+    expect(within(main).getByRole("button", { name: "Take RUM-8" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await resolve({ taken: true });
+    await waitFor(() => expect(updateCalls(shell)).toHaveLength(1));
   });
 
   it("shows a pending state while the take stays pending and appears in Today at once", async () => {

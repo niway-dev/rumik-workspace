@@ -565,6 +565,8 @@ describe("HomeScreenView", () => {
     const input = screen.getByRole("textbox", { name: "Quick note, only you can see it" });
     fireEvent.change(input, { target: { value: "Lost thought" } });
     fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onQuickNote).toHaveBeenCalledTimes(1);
     expect(input).toHaveValue("Lost thought");
     await act(async () => {
       rejectSave(new Error("refused"));
@@ -672,6 +674,21 @@ describe("HomeScreenView", () => {
     expect(screen.getByRole("dialog", { name: "Changes that need attention" })).toBeInTheDocument();
     expect(screen.getByText("Changed on the server")).toBeInTheDocument();
     expect(screen.getByText("RMK-11")).toBeInTheDocument();
+  });
+
+  it("leaves Escape to a menu or dialog drawn outside Home while the overlay is open", () => {
+    const onOverlayClose = vi.fn();
+    render(
+      <HomeScreenView
+        {...baseProps({ overlay: <button type="button">Inside peek</button>, onOverlayClose })}
+      />,
+    );
+    const popup = document.body.appendChild(document.createElement("button"));
+    fireEvent.keyDown(popup, { key: "Escape" });
+    expect(onOverlayClose).not.toHaveBeenCalled();
+    popup.remove();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Inside peek" }), { key: "Escape" });
+    expect(onOverlayClose).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the list clickable under the overlay and closes the overlay with Escape", () => {

@@ -18,7 +18,7 @@ export type CommandRegistry = {
    */
   request(id: CommandId, options?: { wait?: boolean }): boolean;
   /** Adds a handler; the returned function removes it. */
-  register(id: CommandId, handler: () => void): () => void;
+  register(id: CommandId, handler: () => void, options?: { runPending?: boolean }): () => void;
 };
 
 /** How long a request with no handler waits for one to mount. */
@@ -42,13 +42,13 @@ export function createCommandRegistry(now: () => number = Date.now): CommandRegi
       handler();
       return true;
     },
-    register(id, handler) {
+    register(id, handler, { runPending = true } = {}) {
       const stack = handlers.get(id) ?? [];
       stack.push(handler);
       handlers.set(id, stack);
       const requestedAt = pending.get(id);
       pending.delete(id);
-      if (requestedAt !== undefined && now() - requestedAt <= PENDING_MS) handler();
+      if (runPending && requestedAt !== undefined && now() - requestedAt <= PENDING_MS) handler();
       return () => {
         const current = handlers.get(id) ?? [];
         const index = current.lastIndexOf(handler);
@@ -72,14 +72,19 @@ export function useCommandRegistry(): CommandRegistry | null {
  * Registers `handler` for `id` while the calling component is mounted and `enabled` is true. The
  * latest `handler` is always the one that runs, without re-registering on every render.
  */
-export function useCommandHandler(id: CommandId, handler: () => void, enabled = true): void {
+export function useCommandHandler(
+  id: CommandId,
+  handler: () => void,
+  enabled = true,
+  { runPending = true }: { runPending?: boolean } = {},
+): void {
   const registry = useContext(Context);
   const latest = useRef(handler);
   latest.current = handler;
   useEffect(() => {
     if (registry === null || !enabled) return;
-    return registry.register(id, () => latest.current());
-  }, [registry, id, enabled]);
+    return registry.register(id, () => latest.current(), { runPending });
+  }, [registry, id, enabled, runPending]);
 }
 
 /**

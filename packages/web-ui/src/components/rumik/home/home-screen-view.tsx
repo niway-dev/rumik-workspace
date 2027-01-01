@@ -7,6 +7,7 @@ import { useUiLocale } from "../../../lib/copy/context";
 import { firstNameSuffix, greetingPeriod } from "../home-intro";
 import { fitHome } from "./fit-home";
 import { HOME_SCREEN_COPY } from "./home-screen-copy";
+import { Skeleton } from "../../ui/skeleton";
 import { HomeHeader } from "./home-header";
 import { HomeLeft } from "./home-left";
 import { HomeInbox, HomePrivate, HomeQuickNote } from "./home-right";
@@ -35,6 +36,8 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
   },
+  loading: { display: "flex", flexDirection: "column", gap: "0.75rem", padding: "1rem" },
+  loadingRow: { height: "2rem" },
   grid: { display: "grid", height: "100%", minHeight: 0, minWidth: 0 },
   pane: {
     display: "flex",
@@ -149,6 +152,9 @@ export function HomeScreenView({
   startHere,
   lists,
   initialTab,
+  resetKey,
+  loading = false,
+  loadingLabel,
   unassigned,
   updated,
   sprint,
@@ -214,10 +220,28 @@ export function HomeScreenView({
     },
   });
 
+  const seenResetKey = useRef(resetKey);
+  useEffect(() => {
+    if (resetKey === seenResetKey.current) return;
+    seenResetKey.current = resetKey;
+    setTab(initialTab ?? "today");
+    setPrivateTab("private");
+    setExpanded(false);
+  }, [resetKey, initialTab]);
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!expanded && overlay === undefined) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isPlainEscape(event)) return;
+      // A menu or dialog opened from the peek is drawn outside Home: its Escape is its own.
+      const { target } = event;
+      const elsewhere =
+        target instanceof Element &&
+        target !== document.body &&
+        target !== document.documentElement &&
+        rootRef.current?.contains(target) !== true;
+      if (elsewhere) return;
       if (overlay !== undefined && onOverlayClose !== undefined) {
         event.preventDefault();
         onOverlayClose();
@@ -319,7 +343,7 @@ export function HomeScreenView({
     );
 
   return (
-    <div {...stylex.props(styles.root)}>
+    <div ref={rootRef} {...stylex.props(styles.root)}>
       <HomeHeader
         copy={copy}
         greeting={greeting}
@@ -336,7 +360,18 @@ export function HomeScreenView({
         {...stylex.props(styles.content)}
         style={{ overflowY: fit.stacked ? "auto" : "hidden" }}
       >
-        {fit.stacked ? (
+        {loading ? (
+          <div
+            aria-busy="true"
+            aria-label={loadingLabel}
+            role="status"
+            {...stylex.props(styles.loading)}
+          >
+            {[0, 1, 2, 3].map((row) => (
+              <Skeleton key={row} style={styles.loadingRow} />
+            ))}
+          </div>
+        ) : fit.stacked ? (
           <>
             {left}
             <div {...stylex.props(styles.stackedPane)}>

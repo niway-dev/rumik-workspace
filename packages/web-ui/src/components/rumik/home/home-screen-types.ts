@@ -132,6 +132,11 @@ export type HomeScreenViewProps = {
   setup?: HomeScreenSetup;
   startHere?: HomeScreenStartItem[];
   lists: Record<HomeScreenTab, HomeScreenIssue[]>;
+  /** A new value puts the lists back on `initialTab`, collapsed. */
+  resetKey?: string;
+  /** Nothing is known yet: draw placeholders, never an empty state. */
+  loading?: boolean;
+  loadingLabel?: string;
   initialTab?: HomeScreenTab;
   unassigned: HomeScreenIssueSection;
   updated: HomeScreenIssueSection;

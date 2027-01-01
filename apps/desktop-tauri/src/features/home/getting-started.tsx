@@ -47,11 +47,6 @@ function useFailureToast() {
   return (error: unknown) => void toast.error(message(error));
 }
 
-/**
- * The desktop Home's Setup button and the dialog it opens: the header shows "Setup done/total"
- * while the stored list has work left, and hides when it is done, hidden or absent. The dialog
- * owns the shared Getting started card.
- */
 export function useDesktopSetup({
   workspaceId,
   hasIssues,
