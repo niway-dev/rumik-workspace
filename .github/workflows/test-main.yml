@@ -39,3 +39,46 @@ jobs:
       use-cache: ${{ github.event_name != 'schedule' }}
       # A dispatch from another branch saves nothing: only that branch could read it.
       save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+  # The whole web app in Chromium against a disposable Convex backend (docs/features/ci-and-release.md).
+  # It needs no secret. It runs beside `verify` and, like it, blocks nothing.
+  e2e:
+    name: Check the web app end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Cache bun dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        run: bunx playwright install --with-deps chromium
+        working-directory: tools/e2e
+
+      - name: Run the end-to-end tests
+        run: bun run test:e2e
+
+      - name: Keep the report of a failed run
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-report
+          path: |
+            tools/e2e/playwright-report
+            tools/e2e/test-results
+          retention-days: 7

@@ -78,12 +78,16 @@ function sqliteWorkerOutOfServerBundle(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ isPreview }) => ({
   plugins: [
     sqliteWorkerOutOfServerBundle(),
     tsconfigPaths(),
     tanstackStart(),
-    varlockCloudflareVitePlugin({ viteEnvironment: { name: "ssr" }, inspectorPort: 9234 }),
+    varlockCloudflareVitePlugin({
+      viteEnvironment: { name: "ssr" },
+      // Off in preview: a fixed port would stop a second server on this machine.
+      inspectorPort: isPreview ? false : 9234,
+    }),
     viteReact({
       babel: {
         plugins: [["@stylexjs/babel-plugin", stylexOptions]],
@@ -97,4 +101,4 @@ export default defineConfig({
   // dependency pre-bundling would break. The module worker format lets the worker `import()` it.
   optimizeDeps: { exclude: ["@sqlite.org/sqlite-wasm"] },
   worker: { format: "es" },
-});
+}));

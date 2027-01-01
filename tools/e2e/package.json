@@ -1,0 +1,22 @@
+{
+  "name": "@rumik/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "End-to-end tests: the production web build in Chromium against a throwaway local Convex backend",
+  "type": "module",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "e2e": "playwright test",
+    "stack": "bun stack.ts"
+  },
+  "dependencies": {
+    "@rumik/convex-api": "workspace:*",
+    "@rumik/domain": "workspace:*",
+    "convex": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}
