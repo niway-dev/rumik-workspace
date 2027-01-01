@@ -4,13 +4,36 @@ import type { Command } from "../ctx";
 import {
   DEFAULT_PROFILE,
   configPath,
+  formatWorkspaces,
   keyPrefix,
+  listWorkspaces,
   nonEmpty,
   readConfig,
+  resolveSiteUrl,
   writeConfig,
   type ConfigFile,
+  type Profile,
 } from "../config";
+import { probeProfile } from "../destination";
 import { authError, usageError } from "../errors";
+
+const PROFILE_NAME = /^[\w.-]+$/;
+
+function assertProfileName(name: string): void {
+  if (!PROFILE_NAME.test(name)) {
+    throw usageError(`Profile name "${name}" may hold only letters, digits, "_", "-" and ".".`, {
+      field: "profile",
+    });
+  }
+}
+
+function serverKey(url: string): string {
+  try {
+    return normalizeBaseUrl(resolveSiteUrl(url));
+  } catch {
+    return url.replace(/\/+$/, "");
+  }
+}
 
 const login: Command = {
   path: ["auth", "login"],
@@ -73,25 +96,21 @@ const login: Command = {
         );
       }
     }
-    const normalized = normalizeBaseUrl(url);
-    const profileName =
-      ctx.opts.str("profile") ?? nonEmpty(ctx.rt.env.RUMIK_PROFILE) ?? DEFAULT_PROFILE;
-    if (!/^[\w.-]+$/.test(profileName)) {
-      throw usageError(
-        `Profile name "${profileName}" may hold only letters, digits, "_", "-" and ".".`,
-        {
-          field: "profile",
-        },
-      );
-    }
+    const normalized = normalizeBaseUrl(resolveSiteUrl(url));
+    const explicitName = ctx.opts.str("profile");
+    const envName = nonEmpty(ctx.rt.env.RUMIK_PROFILE);
+    const intendedName = explicitName ?? envName ?? DEFAULT_PROFILE;
+    if (explicitName !== undefined) assertProfileName(explicitName);
+    else if (envName !== undefined) assertProfileName(envName);
     if (hasFlagKey && !hasFlagUrl) {
       const envUrl = nonEmpty(ctx.rt.env.RUMIK_URL);
-      const storedUrl = readConfig(ctx.rt)?.profiles[profileName]?.url;
+      const storedUrl = readConfig(ctx.rt)?.profiles[intendedName]?.url;
+      const cloud = normalizeBaseUrl(RUMIK_CLOUD_SITE_URL);
       if (
-        [envUrl, storedUrl].some((site) => site && normalizeBaseUrl(site) !== RUMIK_CLOUD_SITE_URL)
+        [envUrl, storedUrl].some((site) => site && normalizeBaseUrl(resolveSiteUrl(site)) !== cloud)
       ) {
         throw usageError(
-          "RUMIK_URL or this profile points to another server. Pass --url <url> with --key to confirm the destination.",
+          "RUMIK_URL or this profile points to another server. Pass --url <url> (or --url cloud) with --key to confirm the destination.",
           { field: "url" },
         );
       }
@@ -108,6 +127,104 @@ const login: Command = {
     if (!ctx.opts.bool("no-verify")) identity = await client.whoami();
 
     const config: ConfigFile = readConfig(ctx.rt) ?? { profiles: {} };
+    const learned: Array<{
+      name: string;
+      url: string;
+      apiKey: string;
+      workspace: { id: string; slug: string };
+    }> = [];
+    const probes = new Map<string, Awaited<ReturnType<typeof probeProfile>>>();
+    const sameWorkspace = async (name: string, profile: Profile): Promise<boolean> => {
+      let id = nonEmpty(profile.workspaceId);
+      if (id === undefined) {
+        let hit = probes.get(name);
+        if (hit === undefined) {
+          hit = await probeProfile(ctx.rt, profile);
+          probes.set(name, hit);
+          if (hit.workspace !== null) {
+            learned.push({
+              name,
+              url: profile.url,
+              apiKey: profile.apiKey,
+              workspace: hit.workspace,
+            });
+          }
+        }
+        if (hit.workspace === null) return false;
+        id = hit.workspace.id;
+      }
+      return (
+        identity !== undefined &&
+        id === identity.workspace.id &&
+        serverKey(profile.url) === normalized
+      );
+    };
+    let profileName: string;
+    if (explicitName !== undefined) {
+      profileName = explicitName;
+    } else if (identity === undefined) {
+      const candidate = envName ?? DEFAULT_PROFILE;
+      assertProfileName(candidate);
+      if (config.profiles[candidate] !== undefined) {
+        throw usageError(
+          `Profile "${candidate}" already exists. Pass --profile <name> to replace it.`,
+          { field: "profile" },
+        );
+      }
+      profileName = candidate;
+    } else if (envName !== undefined) {
+      assertProfileName(envName);
+      const existing = config.profiles[envName];
+      if (existing !== undefined && !(await sameWorkspace(envName, existing))) {
+        throw usageError(
+          `Profile "${envName}" holds another workspace. Pass --profile <name> to replace it, or unset RUMIK_PROFILE.`,
+          { field: "profile" },
+        );
+      }
+      profileName = envName;
+    } else {
+      const existingDefault =
+        config.profiles[DEFAULT_PROFILE] === undefined
+          ? undefined
+          : config.profiles[DEFAULT_PROFILE];
+      if (
+        existingDefault === undefined ||
+        (await sameWorkspace(DEFAULT_PROFILE, existingDefault))
+      ) {
+        profileName = DEFAULT_PROFILE;
+      } else {
+        const slug = identity.workspace.slug;
+        if (!PROFILE_NAME.test(slug)) {
+          throw usageError(
+            `Workspace slug "${slug}" is not a valid profile name. Pass --profile <name>.`,
+            { field: "profile" },
+          );
+        }
+        const existingSlug = config.profiles[slug];
+        if (existingSlug !== undefined && !(await sameWorkspace(slug, existingSlug))) {
+          throw usageError(
+            `Profile "${slug}" holds another workspace. Pass --profile <name> to choose a profile name.`,
+            { field: "profile" },
+          );
+        }
+        profileName = slug;
+      }
+    }
+    for (const item of learned) {
+      const current = config.profiles[item.name];
+      if (
+        current !== undefined &&
+        current.url === item.url &&
+        current.apiKey === item.apiKey &&
+        nonEmpty(current.workspaceId) === undefined
+      ) {
+        config.profiles[item.name] = {
+          ...current,
+          workspaceId: item.workspace.id,
+          workspace: item.workspace.slug,
+        };
+      }
+    }
     config.profiles[profileName] = {
       url: normalized,
       apiKey: apiKey.trim(),
@@ -175,6 +292,7 @@ const status: Command = {
         keyPrefix: keyPrefix(profile.apiKey),
         workspace: profile.workspace ?? "unknown",
       }));
+    const workspaces = listWorkspaces(ctx.rt);
     const resolution = ctx.resolution;
     const creds = resolution?.creds ?? null;
     if (creds === null) {
@@ -189,6 +307,7 @@ const status: Command = {
           `Active: none (${error.message})`,
           `Config file: ${configPath(ctx.rt)}`,
           `Profiles: ${profiles.map((p) => `${p.name}${p.default ? " (default)" : ""} [${p.workspace}]`).join(", ")}`,
+          `Workspaces: ${formatWorkspaces(workspaces)}`,
         ];
         ctx.print(
           {
@@ -198,6 +317,7 @@ const status: Command = {
             message: error.message,
             ...(error.candidates === undefined ? {} : { candidates: error.candidates }),
             profiles,
+            workspaces,
           },
           text.join("\n"),
         );
@@ -219,6 +339,7 @@ const status: Command = {
         workspace: activeWorkspace,
       },
       profiles,
+      workspaces,
       ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }),
     };
     const lines = [
@@ -230,6 +351,7 @@ const status: Command = {
       profiles.length === 0
         ? "Profiles: none"
         : `Profiles: ${profiles.map((p) => `${p.name}${p.default ? " (default)" : ""} [${p.workspace}]`).join(", ")}`,
+      `Workspaces: ${formatWorkspaces(workspaces)}`,
     ];
     ctx.print(value, lines.join("\n"));
   },

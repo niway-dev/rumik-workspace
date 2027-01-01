@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { RUMIK_CLOUD_SITE_URL } from "@rumik/domain/deployment";
 import { authError, usageError } from "./errors";
 import { writePrivateFile } from "./private";
 import type { Runtime } from "./runtime";
@@ -135,4 +136,32 @@ export function rememberWorkspace(
 
 export function nonEmpty(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value.trim();
+}
+
+/** `cloud` is the short name for the official Rumik Cloud site; anything else is a URL. */
+export function resolveSiteUrl(value: string): string {
+  return value.trim().toLowerCase() === "cloud" ? RUMIK_CLOUD_SITE_URL : value;
+}
+
+export type WorkspaceListEntry = { profile: string; workspace: string; default: boolean };
+
+/** Every stored profile with its workspace slug (no request is sent). */
+export function listWorkspaces(rt: Runtime): WorkspaceListEntry[] {
+  const config = readConfig(rt);
+  return Object.entries(config?.profiles ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, profile]) => ({
+      profile: name,
+      workspace: nonEmpty(profile.workspace) ?? "unknown",
+      default: config?.default === name,
+    }));
+}
+
+export function formatWorkspaces(list: readonly WorkspaceListEntry[]): string {
+  if (list.length === 0) return "none";
+  const entries = list
+    .map((entry) => `${entry.profile}${entry.default ? " (default)" : ""} [${entry.workspace}]`)
+    .join(", ");
+  const noDefault = list.length > 1 && !list.some((entry) => entry.default);
+  return noDefault ? `${entries} (no default)` : entries;
 }

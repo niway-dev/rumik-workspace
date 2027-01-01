@@ -6,6 +6,7 @@ import {
   type StatusCategory,
 } from "@rumik/agent-sdk";
 import type { Command, Ctx } from "../ctx";
+import { findTeamElsewhere } from "../destination";
 import { renderHunks } from "../diff";
 import { usageError } from "../errors";
 import { readBodyOption, readTextFile } from "../files";
@@ -746,11 +747,8 @@ const start: Command = {
 
 // ---- next -----------------------------------------------------------------------------------
 
-async function resolveQueue(
-  client: ReturnType<Ctx["client"]>,
-  teamInput: string,
-  statusInput: string,
-) {
+async function resolveQueue(ctx: Ctx, teamInput: string, statusInput: string) {
+  const client = ctx.client();
   try {
     const teamKey = await client.resolveTeamKey(teamInput);
     const status = await client.resolveStatus(teamKey, statusInput);
@@ -761,6 +759,12 @@ async function resolveQueue(
       error.reason === "unknown_name" &&
       error.field === "teamKey"
     ) {
+      const elsewhere = await findTeamElsewhere(
+        ctx.rt,
+        ctx.resolution?.creds?.profile ?? null,
+        teamInput,
+      );
+      if (elsewhere !== null) throw elsewhere;
       await client.call("issues.list", { teamKey: teamInput.trim().toUpperCase() });
     }
     throw error;
@@ -829,14 +833,15 @@ const next: Command = {
     const example = 'rumik issues next --team CORE --status "Ready for Agent work" --start';
     const { team: teamInput, link } = await resolveTeam(ctx, example);
     const statusInput = ctx.opts.str("status") ?? link?.queue;
+    const client = ctx.client();
     if (statusInput === undefined || statusInput.trim() === "") {
+      await client.resolveTeamKey(teamInput);
       throw await missingFlag(ctx, "status", example);
     }
     const withStart = ctx.opts.bool("start");
     const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
     const runUrl = ctx.opts.str("run-url");
-    const client = ctx.client();
-    const { teamKey, status } = await resolveQueue(client, teamInput, statusInput);
+    const { teamKey, status } = await resolveQueue(ctx, teamInput, statusInput);
     if (withStart && status.category !== "backlog" && status.category !== "unstarted") {
       throw usageError(
         `--status "${status.name}" is a ${status.category} status; --start needs a backlog or unstarted status because issues.start only moves issues out of those.`,

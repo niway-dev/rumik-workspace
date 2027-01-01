@@ -37,6 +37,8 @@ export function hintFor(error: RumikApiError): string | undefined {
       return "Repeat with a workspace this machine has a key for; `rumik auth status` lists them.";
     case "ambiguous_workspace":
       return "Repeat with --workspace <slug> or --profile <name> to choose one.";
+    case "team_elsewhere":
+      return "Repeat with --workspace <slug> for one of the candidates. If you do not know which one the person means, ask.";
     case "link_workspace":
       return "This repository belongs to another workspace. Use its own key, and leave the link only if the person named that other workspace.";
     case "key_workspace":

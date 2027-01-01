@@ -1,4 +1,4 @@
-import { exitCodeFor, type RumikApiError } from "@rumik/agent-sdk";
+import { RumikApiError, exitCodeFor } from "@rumik/agent-sdk";
 import { Opts, parseCommandLine } from "./args";
 import { authCommands } from "./commands/auth";
 import { checkoutCommands } from "./commands/checkout";
@@ -11,11 +11,12 @@ import { orientationCommands } from "./commands/orientation";
 import { skillCommands } from "./commands/skill";
 import { workflowCommands } from "./commands/workflow";
 import { workCommands } from "./commands/work";
-import { makeCtx, type Command } from "./ctx";
-import { resolveDestination, type DestinationResolution } from "./destination";
+import { makeCtx, type Command, type Ctx } from "./ctx";
+import { findTeamElsewhere, resolveDestination, type DestinationResolution } from "./destination";
 import { hintFor, normalizeError, usageError } from "./errors";
 import { withNewline } from "./format";
 import { commandHelp, groupHelp, topHelp } from "./help";
+import { findLink } from "./link";
 import { stableStringify } from "./json";
 import type { Runtime } from "./runtime";
 import { missingFlag } from "./suggest";
@@ -121,6 +122,37 @@ function recoverFlags(argv: string[]): Opts {
     }
   }
   return new Opts(values);
+}
+
+function teamInputOf(rt: Runtime, opts: Opts): string | undefined {
+  const flag = opts.str("team");
+  if (flag !== undefined && flag.trim() !== "") return flag;
+  try {
+    return findLink(rt)?.link.team;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Turns a locally unknown team into `team_elsewhere` when another stored profile has it. */
+async function withTeamElsewhere(
+  rt: Runtime,
+  ctx: Ctx,
+  opts: Opts,
+  error: unknown,
+): Promise<unknown> {
+  if (!(error instanceof RumikApiError)) return error;
+  if (error.reason !== "unknown_name" || error.field !== "teamKey") return error;
+  const team = teamInputOf(rt, opts);
+  if (team === undefined) return error;
+  let activeProfile: string | null = null;
+  try {
+    activeProfile = ctx.creds().profile;
+  } catch {
+    // Keep the original error when the active credentials cannot be read.
+  }
+  const elsewhere = await findTeamElsewhere(rt, activeProfile, team);
+  return elsewhere ?? error;
 }
 
 function find(words: string[]): { command: Command; consumed: number } | null {
@@ -235,6 +267,11 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
   }
   const resolution = await resolveFor(command, rt, parsed.opts);
   const ctx = makeCtx(rt, parsed.opts, parsed.positionals, resolution);
-  const code = await command.run(ctx);
+  let code: number | void;
+  try {
+    code = await command.run(ctx);
+  } catch (error) {
+    throw await withTeamElsewhere(rt, ctx, parsed.opts, error);
+  }
   return code === undefined ? 0 : code;
 }

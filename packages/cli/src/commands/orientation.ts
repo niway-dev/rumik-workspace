@@ -1,6 +1,12 @@
 import { RumikClient, RumikApiError, exitCodeFor, normalizeBaseUrl } from "@rumik/agent-sdk";
 import type { Command } from "../ctx";
-import { rememberWorkspace, type Credentials } from "../config";
+import {
+  formatWorkspaces,
+  listWorkspaces,
+  rememberWorkspace,
+  type Credentials,
+  type WorkspaceListEntry,
+} from "../config";
 import { fmtTime } from "../format";
 import { GUIDE } from "../guide";
 import { normalizeError, usageError } from "../errors";
@@ -25,6 +31,7 @@ const whoami: Command = {
     });
     const mismatch = ctx.resolution?.mismatch ?? null;
     if (mismatch !== null) ctx.note(`warning: ${mismatch.message}`);
+    const workspaces = listWorkspaces(ctx.rt);
     const text = [
       `agent:     ${who.agent.name} (${who.agent.id})`,
       `acts for:  ${who.delegator.displayName}`,
@@ -33,9 +40,13 @@ const whoami: Command = {
       `personal:  ${who.personalScope ? "can read the member's private drafts" : "no private drafts"}`,
       `expires:   ${who.keyExpiresAt === undefined ? "never" : fmtTime(who.keyExpiresAt)}`,
       `teams:     ${who.teams.map((t) => `${t.key} (${t.name})`).join(", ") || "none"}`,
+      `workspaces: ${formatWorkspaces(workspaces)}`,
       ...(mismatch === null ? [] : [`mismatch:  ${mismatch.message}`]),
     ].join("\n");
-    ctx.print(mismatch === null ? who : { ...who, mismatch: mismatch.toJSON() }, text);
+    ctx.print(
+      { ...who, workspaces, ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }) },
+      text,
+    );
   },
 };
 
@@ -65,9 +76,11 @@ const context: Command = {
       const key = await client.resolveTeamKey(only);
       teams = teams.filter((team) => team.teamKey === key);
     }
+    const workspaces = listWorkspaces(ctx.rt);
     const value = {
       workspace: who.context.workspace,
       teams,
+      workspaces,
       ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }),
     };
     const lines: string[] = [];
@@ -85,6 +98,7 @@ const context: Command = {
     lines.push(
       `workspace projects: ${who.context.workspace.projects.map((p) => p.name).join(", ") || "none"}`,
     );
+    lines.push(`workspaces: ${formatWorkspaces(workspaces)}`);
     if (mismatch !== null) lines.push(`mismatch: ${mismatch.message}`);
     ctx.print(value, lines.join("\n"));
   },
@@ -133,6 +147,12 @@ const doctor: Command = {
       firstFailure ??= error;
       checks.push({ name, status: "fail", detail: detail ?? normalizeError(error).message });
     };
+    let workspaces: WorkspaceListEntry[] = [];
+    try {
+      workspaces = listWorkspaces(ctx.rt);
+    } catch {
+      // The credentials check reports an unreadable config.
+    }
 
     let link: FoundLink | null = null;
     try {
@@ -150,7 +170,11 @@ const doctor: Command = {
         detail: `${creds.profile === null ? "from the environment" : `profile "${creds.profile}"`} (url from ${creds.source.url}, key from ${creds.source.apiKey})`,
       });
     } catch (error) {
-      fail("credentials", error);
+      const noDefault =
+        workspaces.length > 1 && !workspaces.some((entry) => entry.default)
+          ? `${normalizeError(error).message} No default profile is set.`
+          : undefined;
+      fail("credentials", error, noDefault);
     }
 
     let urlOk = false;
@@ -276,12 +300,15 @@ const doctor: Command = {
 
     checks.push({ name: "version", ...(await version) });
     const ok = firstFailure === undefined;
+    const mismatch = ctx.resolution?.mismatch ?? null;
     ctx.print(
-      { ok, checks },
+      { ok, checks, workspaces, ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }) },
       [
         ...checks.map(
           (c) => `${c.status.toUpperCase().padEnd(7)} ${c.name.padEnd(11)} ${c.detail}`,
         ),
+        `workspaces: ${formatWorkspaces(workspaces)}`,
+        ...(mismatch === null ? [] : [`mismatch: ${mismatch.message}`]),
         ok ? "All checks passed." : "Fix the failed checks above, then run `rumik doctor` again.",
       ].join("\n"),
     );

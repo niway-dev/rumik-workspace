@@ -13,6 +13,7 @@ import {
   cacheDir,
   nonEmpty,
   readConfig,
+  resolveSiteUrl,
   saveProfileWorkspace,
   type ConfigFile,
   type Credentials,
@@ -48,7 +49,8 @@ const IDENTITY_TTL_MS = 60_000;
 const PROBE_TIMEOUT_MS = 5_000;
 
 type Entry = { name: string; profile: Profile };
-type WorkspaceHit = { workspace: WorkspaceRef } | { workspace: null; error: unknown };
+type ProfileHit = { workspace: WorkspaceRef; who: WhoAmI } | { workspace: null; error: unknown };
+export type { ProfileHit };
 
 function workspaceOf(profile: Profile): WorkspaceRef | null {
   const id = nonEmpty(profile.workspaceId);
@@ -58,7 +60,7 @@ function workspaceOf(profile: Profile): WorkspaceRef | null {
 
 function serverKey(url: string): string {
   try {
-    return normalizeBaseUrl(url);
+    return normalizeBaseUrl(resolveSiteUrl(url));
   } catch {
     return url.replace(/\/+$/, "");
   }
@@ -203,30 +205,41 @@ function failureOrFallback(
   );
 }
 
-/** The unverified-profile probe: its own URL and key, one attempt, five seconds. */
-async function askProfile(rt: Runtime, entry: Entry): Promise<WorkspaceHit> {
+/** The profile probe: its own URL and key, one attempt, five seconds. */
+async function hitProfile(rt: Runtime, profile: Profile): Promise<ProfileHit> {
   try {
     const client = new RumikClient({
-      baseUrl: entry.profile.url,
-      apiKey: entry.profile.apiKey,
+      baseUrl: profile.url,
+      apiKey: profile.apiKey,
       client: "cli",
       retry: { maxRetries: 0 },
       timeoutMs: PROBE_TIMEOUT_MS,
       ...(rt.fetch === undefined ? {} : { fetch: rt.fetch }),
     });
     const who: WhoAmI = await client.whoami();
-    const workspace = { id: who.workspace.id, slug: who.workspace.slug };
-    saveProfileWorkspace(
-      rt,
-      { name: entry.name, url: entry.profile.url, apiKey: entry.profile.apiKey },
-      workspace,
-    );
-    entry.profile.workspaceId = workspace.id;
-    entry.profile.workspace = workspace.slug;
-    return { workspace };
+    return { workspace: { id: who.workspace.id, slug: who.workspace.slug }, who };
   } catch (error) {
     return { workspace: null, error };
   }
+}
+
+async function askProfile(rt: Runtime, entry: Entry): Promise<ProfileHit> {
+  const hit = await hitProfile(rt, entry.profile);
+  if (hit.workspace !== null) {
+    saveProfileWorkspace(
+      rt,
+      { name: entry.name, url: entry.profile.url, apiKey: entry.profile.apiKey },
+      hit.workspace,
+    );
+    entry.profile.workspaceId = hit.workspace.id;
+    entry.profile.workspace = hit.workspace.slug;
+  }
+  return hit;
+}
+
+/** Asks one profile's own server without writing its workspace back (login names). */
+export async function probeProfile(rt: Runtime, profile: Profile): Promise<ProfileHit> {
+  return await hitProfile(rt, profile);
 }
 
 async function askUnverified(
@@ -246,6 +259,46 @@ async function askUnverified(
 function unansweredNote(names: readonly { name: string }[]): string {
   if (names.length === 0) return "";
   return ` Profile(s) ${names.map((row) => `"${row.name}"`).join(", ")} did not answer.`;
+}
+
+/**
+ * After a team was not found locally, asks every other stored profile's own server (its own key
+ * only, in parallel, no retry, five seconds), keeping the workspaces that cover the team.
+ */
+export async function findTeamElsewhere(
+  rt: Runtime,
+  activeProfile: string | null,
+  team: string,
+): Promise<RumikApiError | null> {
+  const wanted = team.trim().toUpperCase();
+  if (wanted === "") return null;
+  const read = readConfigOrError(rt);
+  if ("error" in read) return null;
+  const entries = entriesOf(read.config).filter((entry) => entry.name !== activeProfile);
+  if (entries.length === 0) return null;
+  const hits = await Promise.all(
+    entries.map(async (entry) => ({ entry, hit: await askProfile(rt, entry) })),
+  );
+  const candidates: WorkspaceCandidate[] = [];
+  const seen = new Set<string>();
+  for (const { entry, hit } of hits) {
+    if (hit.workspace === null) continue;
+    const match = hit.who.teams.find((row) => row.key.toUpperCase() === wanted);
+    if (match === undefined) continue;
+    const key = `${serverKey(entry.profile.url)}\n${hit.workspace.id}\n${hit.workspace.slug}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    candidates.push({ workspace: hit.workspace.slug, teams: [match.key] });
+  }
+  if (candidates.length === 0) return null;
+  const list = candidates.map((candidate) => `"${candidate.workspace}"`).join(", ");
+  return new RumikApiError({
+    code: "VALIDATION",
+    status: 0,
+    reason: "team_elsewhere",
+    message: `Team "${team.trim()}" is not in this workspace. It is in workspace ${list}.`,
+    candidates,
+  });
 }
 
 function identityCachePath(rt: Runtime, creds: Pick<Credentials, "url" | "apiKey">): string {
@@ -601,7 +654,8 @@ export async function resolveDestination(
     return resultOk(creds, workspace);
   }
 
-  const envUrl = nonEmpty(rt.env.RUMIK_URL);
+  const rawEnvUrl = nonEmpty(rt.env.RUMIK_URL);
+  const envUrl = rawEnvUrl === undefined ? undefined : resolveSiteUrl(rawEnvUrl);
   const envKey = nonEmpty(rt.env.RUMIK_API_KEY);
   if (envUrl !== undefined && envKey !== undefined) {
     const creds: Credentials = {

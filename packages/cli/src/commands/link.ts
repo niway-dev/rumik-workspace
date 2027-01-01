@@ -85,7 +85,7 @@ const link: Command = {
       const options = teams.map((row) => row.key);
       throw usageError(
         `This key does not cover team "${wanted}". Valid teams: ${options.join(", ") || "none"}.`,
-        { field: "team", options },
+        { field: "teamKey", reason: "unknown_name", options },
       );
     }
     const kept =
