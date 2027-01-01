@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0](https://github.com/niway-dev/rumik-workspace/compare/v0.5.0...v0.6.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** link a repository to its team and finish an issue in one command ([#430](https://github.com/niway-dev/rumik-workspace/issues/430)) ([f729a20](https://github.com/niway-dev/rumik-workspace/commit/f729a20ae1495c7bd8af73cfee49ea4cf687c930))
+* **notes:** discuss a note with an AI app and copy its audio path ([#459](https://github.com/niway-dev/rumik-workspace/issues/459)) ([2271db4](https://github.com/niway-dev/rumik-workspace/commit/2271db48b068328e4a1a7c36c0e3dd762f56cd32))
+
+
+### Bug Fixes
+
+* **notes:** copy a transcript and keep small windows compact ([#448](https://github.com/niway-dev/rumik-workspace/issues/448)) ([9ce871b](https://github.com/niway-dev/rumik-workspace/commit/9ce871bed8d9d05f0069d44721197cb1459c7d6a))
+* **sync:** deliver only what the reader can access now ([#434](https://github.com/niway-dev/rumik-workspace/issues/434)) ([2a95401](https://github.com/niway-dev/rumik-workspace/commit/2a954011eae0a71252fb1128e7cac0940402fa73))
+
 ## [0.5.0](https://github.com/niway-dev/rumik-workspace/compare/v0.4.0...v0.5.0) (2026-12-31)
 
 
