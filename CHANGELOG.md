@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/niway-dev/rumik-workspace/compare/v0.6.1...v0.6.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **web:** keep the screen when a member navigates offline, with end-to-end tests ([#469](https://github.com/niway-dev/rumik-workspace/issues/469)) ([963c380](https://github.com/niway-dev/rumik-workspace/commit/963c380d50f5d7fa0ba29e3a0f075595813a56a5))
+
 ## [0.6.1](https://github.com/niway-dev/rumik-workspace/compare/v0.6.0...v0.6.1) (2027-01-01)
 
 
