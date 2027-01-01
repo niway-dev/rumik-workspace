@@ -11,8 +11,8 @@ name: Publish CLI to npm
 # - Keeping `npm publish` directly inside `publish-npm.yml` matches the entry-point workflow
 #   filename registered in npmjs.com Trusted Publisher for `rumik-cli`.
 #
-# Jobs: `verify` runs the full suite without `id-token: write`; only `publish` can mint the OIDC
-# token, and it just installs, builds, packs, smoke-tests and publishes.
+# Jobs: `verify` runs the full gate (check-everything.yml) without `id-token: write`; only `publish`
+# can mint the OIDC token, and it just installs, builds, packs, smoke-tests and publishes.
 #
 # Triggers:
 # - `push` to `main`: runs release-please; if a release PR was merged, verifies and publishes.
@@ -103,28 +103,9 @@ jobs:
           needs.release-please.outputs.cli_released == 'true'
         )
       )
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Check lint, format, types, builds and all tests
-        run: bun run verify
+    uses: ./.github/workflows/check-everything.yml
 
   publish:
     name: Pack and publish rumik-cli

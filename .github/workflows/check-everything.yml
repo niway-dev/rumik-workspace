@@ -1,0 +1,137 @@
+name: Check everything
+
+# The full `bun run verify`, split over several machines that run at the same time. Called by
+# every workflow that needs the whole gate: a release pull request (pr-validation.yml), `main`
+# (test-main.yml), and the web, npm and desktop releases.
+#
+# Each job runs one part of scripts/verify.ts (`--part=<name>`). The parts are defined there, and
+# scripts/verify.test.ts fails when the list below differs from them.
+#
+# Two Turbo caches, both saved only by test-main.yml and readable from any branch or tag:
+#   Linux-turbo-main-<run>          the builds and types (saved by the `checks` part)
+#   Linux-turbo-tests-<part>-<run>  the test results of one part
+# They are apart because a build cache is over 100 MB: one copy per part would fill the 10 GB quota.
+#
+# Remove when one machine runs the whole `verify` in a few minutes.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Tag, branch or SHA to check (empty = the commit of the run)
+        type: string
+        default: ""
+      web-build:
+        description: Also build the web app, with placeholder Convex URLs
+        type: boolean
+        default: false
+      use-cache:
+        description: Reuse results from `main`; false runs every check again
+        type: boolean
+        default: true
+      save-cache:
+        description: Save the results for later runs (only on `main`)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # One failure must not hide the others.
+      fail-fast: false
+      matrix:
+        part: [checks, desktop-1, desktop-2, web-1, web-2, web-ui, convex, other]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      # Keyed on inputs, never on github.sha: cache entries are immutable, so a per-SHA
+      # key mints a new entry on every push.
+      - name: Restore bun dependencies
+        id: bun-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      # The newest entry with the prefix wins: each run on `main` saves a new one, because Turbo's
+      # outputs change with every merge and a saved entry can never be updated.
+      - name: Restore builds and types from main
+        if: inputs.use-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-main-
+
+      - name: Restore test results from main
+        if: inputs.use-cache && matrix.part != 'checks'
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/tests
+          key: ${{ runner.os }}-turbo-tests-${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-tests-${{ matrix.part }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Change the checks in scripts/verify.ts, never here.
+      - name: Run the checks of this part
+        env:
+          PART: ${{ matrix.part }}
+        run: bun scripts/verify.ts --part="$PART"
+
+      - name: Build app
+        if: inputs.web-build && matrix.part == 'checks'
+        working-directory: apps/fullstack-fn-and-convex
+        env:
+          VITE_CONVEX_URL: https://placeholder.convex.cloud
+          VITE_CONVEX_SITE_URL: https://placeholder.convex.site
+        run: bun run build
+
+      # Each run restores the last entry and adds to it, and Turbo never deletes a local entry, so
+      # entries written more than 7 days ago go (tar keeps their original time on restore). One
+      # still in use is written again by the next run that misses it.
+      - name: Prune old turbo outputs
+        if: ${{ !cancelled() && inputs.save-cache }}
+        run: find .turbo -type f -mtime +7 -delete 2>/dev/null || true
+
+      # Saved even when a check fails: Turbo stores only the tasks that passed, and those still
+      # spare the next run and every pull request their work.
+      - name: Save builds and types
+        if: ${{ !cancelled() && inputs.save-cache && matrix.part == 'checks' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
+
+      - name: Save test results
+        if: ${{ !cancelled() && inputs.save-cache && matrix.part != 'checks' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .turbo/tests
+          key: ${{ runner.os }}-turbo-tests-${{ matrix.part }}-${{ github.run_id }}
+
+      - name: Save bun dependencies
+        if: inputs.save-cache && matrix.part == 'checks' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}

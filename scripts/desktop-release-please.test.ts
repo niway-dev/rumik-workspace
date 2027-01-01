@@ -150,7 +150,9 @@ describe("desktop release-please configuration", () => {
     const job = jobOf(WORKFLOW_PATH, name);
 
     test("runs on a manual dispatch, where release-please is skipped", () => {
-      expect(job).toContain("if: ${{ !cancelled() && needs.verify.result == 'success' }}");
+      expect(job).toContain(
+        "if: ${{ !cancelled() && needs.verify.result == 'success' && needs.check.result == 'success' }}",
+      );
     });
 
     test("builds the workspace packages before the app", () => {

@@ -9,8 +9,12 @@ name: Deploy web app and Convex to production
 # or run by hand from the Actions tab to redeploy a ref (default: the branch run on).
 # There is no push trigger.
 #
-# Order: `bun run verify` gates everything; Convex env sync + deploy run before the
-# Worker so the new client never calls functions or auth providers that are missing.
+# Order: the full gate (check-everything.yml) runs first, on several machines and without the
+# production secrets; Convex env sync + deploy run before the Worker so the new client never calls
+# functions or auth providers that are missing. The deploy builds from source, never from a cache.
+#
+# To redeploy a tag older than check-everything.yml, pick that tag in "Use
+# workflow from" instead of typing it in `ref`: the old code does not know the parts of the gate.
 #
 # ---------------------------------------------------------------------------
 # GitHub Environment `production` secrets:
@@ -80,8 +84,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A branch can move while the checks run: every job below uses this one commit.
+  commit:
+    name: Pick the commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Read the commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Check
+    needs: commit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check-everything.yml
+    with:
+      ref: ${{ needs.commit.outputs.sha }}
+
   deploy-production:
-    name: Check everything, then deploy to production
+    name: Deploy to production
+    needs: [commit, check]
     runs-on: ubuntu-latest
     environment: production
 
@@ -89,7 +121,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.commit.outputs.sha }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -98,9 +130,6 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      - name: Check lint, format, types, builds and all tests
-        run: bun run verify
 
       - name: Build packages only
         run: bun run build --filter='@rumik/*'
