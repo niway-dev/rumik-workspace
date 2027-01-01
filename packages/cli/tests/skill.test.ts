@@ -39,6 +39,21 @@ describe("the packaged skill", () => {
     expect(rules.match(/^\d\. /gm)).toHaveLength(5);
   });
 
+  it("states the workspace rules and the destination errors an agent must act on", () => {
+    for (const needle of [
+      "In a repository with `rumik.json`, pass neither `--workspace` nor `--profile`.",
+      "Outside one, take the workspace from what the person said; if they did not say, ask.",
+      "Never try workspaces one after another until a command works.",
+      "Report the workspace printed by each write.",
+      "`destination_required`",
+      "`team_elsewhere`",
+      "`link_workspace`",
+    ]) {
+      expect(SKILL, needle).toContain(needle);
+    }
+    expect(SKILL).not.toContain("`--profile <name>` ignores the environment");
+  });
+
   it("only names commands and flags that exist", () => {
     const known = new Set(COMMANDS.map((c) => c.path.join(" ")));
     const mentioned = [...SKILL.matchAll(/\brumik ([a-z]+)(?: ([a-z]+))?/g)];

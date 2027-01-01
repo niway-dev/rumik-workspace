@@ -782,7 +782,7 @@ async function resolveDestinationFor(
   return resolveStoredNoDestination(rt, config, mode, offline, team);
 }
 
-/** Decides the destination and the key for one command, in the order of docs/specs/2027-01-01-cli-destination-design.md. */
+/** Decides the destination and the key for one command, in the documented order (docs/features/cli.md). */
 export async function resolveDestination(
   rt: Runtime,
   opts: { has(name: string): boolean; str(name: string): string | undefined },

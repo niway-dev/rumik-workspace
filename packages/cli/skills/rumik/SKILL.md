@@ -17,21 +17,30 @@ rumik guide                  # a 400-token reference of every command
 ```
 
 If `doctor` fails on credentials, the person needs a key: Settings, then Agents, then Mint key
-(it starts with `rmk_` and is shown once). Ask them to run `rumik auth login --key rmk_...`
-themselves (Rumik Cloud; add `--url <site URL>` for another server), or to set both `RUMIK_URL`
-and `RUMIK_API_KEY` (a single leftover variable is an error; `--profile <name>` ignores the
-environment). Never ask for the key in the chat, and never print, log or commit it. If the
-harness has a private secret prompt, use that instead of the chat.
+(starts with `rmk_`, shown once). Ask them to run `rumik auth login --key rmk_...` themselves
+(Rumik Cloud; add `--url <site URL>` for another server), or to set both `RUMIK_URL` and
+`RUMIK_API_KEY` (`RUMIK_URL=cloud` means Rumik Cloud; one variable alone is an error). Never ask
+for the key in chat and never print, log or commit it; use a harness secret prompt when it has one.
 
-If a command or flag in this skill is missing, or `auth login --key` asks for `--url`, the CLI is
-old: compare `rumik --version` with `npm view rumik-cli version` and suggest
-`bun add -g rumik-cli@latest`, then `rumik skill install --force`.
+If a command or flag here is missing, or `auth login --key` asks for `--url`, the CLI is old:
+compare `rumik --version` with `npm view rumik-cli version`, suggest `bun add -g rumik-cli@latest`,
+then `rumik skill install --force`.
 
-**Which team?** When the repository has a `rumik.json`, it names the workspace, the team, the default
-project and the queue: omit `--team`. Without it, and when the person says which team the
-repository belongs to, run `rumik link --team CORE --queue "Ready for Agent work"` once and
-commit the file (it holds no secret). The examples below show `--team CORE` for a repository
-without a link. `docs publish`, `workflow apply` and `import linear` always need `--team`.
+**Which workspace?** `rumik.json` names the workspace, or `--workspace <slug>` names another.
+
+1. In a repository with `rumik.json`, pass neither `--workspace` nor `--profile`.
+2. Outside one, take the workspace from what the person said; if they did not say, ask.
+3. Never try workspaces one after another until a command works.
+4. Report the workspace printed by each write.
+
+On `destination_required`, repeat with `--workspace <slug>` from the error's candidates, or ask.
+On `team_elsewhere`, name a candidate with `--workspace` only if the person named it, else ask.
+On `link_workspace`, use the repository's own key; leave the link with `--workspace` only if the person named that workspace, never `--profile`.
+
+**Which team?** A `rumik.json` names the workspace, team, default project and queue: omit `--team`.
+Without one, when the person says which team the repository belongs to, run
+`rumik link --team CORE --queue "Ready for Agent work"` once and commit it (no secret). The examples
+below show `--team CORE` without a link. `docs publish`, `workflow apply`, `import linear` need `--team`.
 
 A wrong name is not a dead end: `--team`, `--status`, `--labels` and `--project` errors list
 the valid values, so read the error and retry with one of them.
@@ -40,8 +49,7 @@ the valid values, so read the error and retry with one of them.
 
 The loop with a person: agree the plan in chat, move the issue to the queue status with
 `rumik issues update CORE-11 --status "Ready for Agent work"`, then take the next one. In a
-repository whose `rumik.json` has a `queue`, the whole loop is two commands (without a queue, add
-`--status`):
+repository whose `rumik.json` has a `queue`, it is two commands (without a queue, add `--status`):
 
 ```bash
 rumik issues next --start                # claims the next unleased issue, saves its snapshot, prints it
@@ -83,8 +91,7 @@ with `comments add`, so the answer stays with the work, not only in the chat.
 
 ## 4. Write issues and comments people can act on
 
-Before creating an issue, search with `issues list --text` so you do not file a duplicate; if one
-exists, comment on it instead.
+Before creating an issue, search with `issues list --text`; if one exists, comment on it instead.
 
 - **Title:** the outcome, in a few words ("Reduce desktop memory at launch"), not the activity
   ("Investigate memory").
@@ -100,8 +107,7 @@ exists, comment on it instead.
   to the workspace, so another workspace with the same prefix has its own `CORE-1` and neither can
   read the other.
 
-A comment has one purpose: a result, a question, a blocker or a hand-off. Write it so it stands
-alone:
+A comment has one purpose: a result, a question, a blocker or a hand-off; make it stand alone:
 
 - Lead with the outcome ("Done in the linked PR", "Blocked: which provider?").
 - Separate what you verified (you ran it, you read the code) from what you did not, and mark
@@ -168,12 +174,10 @@ If a push says `unsupported construct`, fix that line; do not try to work around
 - A key has scopes. `read` lists and reads. `drafts:write` makes **private drafts**. `publish`
   writes live, comments included. `lease` lets you start an issue. `rumik whoami` shows yours.
 - Exit 3 (auth or permission) is not a retry: say which scope is missing and stop.
-- Without `publish`, `issues create` and `docs create` print a changeset id and nothing is live.
-  Say so and ask the person to publish it (`rumik drafts publish <changesetId>`). Never look
-  for another key or a way around the scope.
+- Without `publish`, `issues create` and `docs create` print a changeset id and nothing is live;
+  ask the person to publish it (`rumik drafts publish <changesetId>`); never work around the scope.
 - Documents and issues reach the server only through `rumik`. Never edit the desktop app's
-  Markdown mirror folder, and never use developer shortcuts such as `npx convex run`
-  (or `--identity`) against the deployment: they skip the access checks.
+  Markdown mirror folder or use shortcuts like `npx convex run` (`--identity`): they skip access checks.
 - Every write has an operationId, so retrying a command is safe (except `workflow apply`, which is
   idempotent by state). Exit codes: 0 ok, 1 error, 2 bad input, 3 auth or permission, 4 conflict.
   Add `--json` for one parseable JSON value.
@@ -190,6 +194,6 @@ rumik workflow apply --team CORE --preset agentic
 ```
 
 Edit `workflow.json` (statuses by name and category, rules by `on`, `moveTo`, `repo`, `branch`)
-before applying. The statuses list adds missing statuses and renames with `renameFrom`; nothing is
-deleted. When `rules` is present it replaces the team's rules. `--dry-run` lists the changes and
-writes nothing; applying the same document again says "No changes".
+before applying. Statuses adds missing ones and renames with `renameFrom`; nothing is deleted.
+When `rules` is present it replaces the team's rules. `--dry-run` lists changes and writes nothing;
+applying the same document again says "No changes".

@@ -85,6 +85,11 @@ describe("guide", () => {
     expect(rules.match(/^\s*[1-9]\. /gm)).toHaveLength(5);
   });
 
+  it("names the repository link and --workspace", () => {
+    expect(GUIDE).toContain("rumik.json");
+    expect(GUIDE).toContain("--workspace");
+  });
+
   it("only names commands that exist", () => {
     const known = new Set(COMMANDS.map((c) => c.path.join(" ")));
     const groups = new Set(COMMANDS.map((c) => c.path[0]!));
