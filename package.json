@@ -8,6 +8,7 @@
     "packages": [
       "apps/*",
       "packages/*",
+      "!packages/mcp",
       "ee/*",
       "tools/*"
     ],

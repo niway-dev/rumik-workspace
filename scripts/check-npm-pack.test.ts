@@ -34,12 +34,12 @@ describe("validatePackedManifest", () => {
   it("rejects mismatched version, missing bin, and non-public access", () => {
     const problems = validatePackedManifest(
       {
-        name: "rumik-mcp",
+        name: "rumik-cli",
         version: "0.2.0",
         bin: {},
         publishConfig: { access: "restricted" },
       },
-      { name: "rumik-mcp", binName: "rumik-mcp", version: "0.1.0" },
+      { name: "rumik-cli", binName: "rumik", version: "0.1.0" },
     );
     expect(problems).toHaveLength(3);
   });
@@ -68,7 +68,7 @@ describe("validateExportTargets", () => {
 
   it("rejects targets missing from the tarball, including nested conditions", () => {
     const problems = validateExportTargets(
-      { name: "rumik-mcp", exports: { "./bin": { default: "./dist/bin.mjs" } } },
+      { name: "rumik-cli", exports: { "./bin": { default: "./dist/bin.mjs" } } },
       exists,
     );
     expect(problems).toHaveLength(1);
@@ -82,10 +82,10 @@ describe("validateExportTargets", () => {
 
 // `npm publish` ships `exports` as committed (it ignores `publishConfig.exports`), and `verify`
 // builds before it tests, so this also fails if a build step rewrites them back to source.
-describe("published package manifests", () => {
-  it.each(["cli", "mcp"])("packages/%s does not export source files", (dir) => {
+describe("published package manifest", () => {
+  it("packages/cli does not export source files", () => {
     const manifest = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "packages", dir, "package.json"), "utf8"),
+      readFileSync(join(import.meta.dir, "../packages/cli/package.json"), "utf8"),
     ) as { name: string; exports?: unknown };
     expect(validateExportTargets(manifest, () => true)).toEqual([]);
   });
