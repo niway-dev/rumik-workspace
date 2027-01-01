@@ -43,6 +43,8 @@ const SPECIFIER =
 const REFERENCE = /^\s*\/\/\/\s*<reference\s+path=(["'])([^"'\n]+)\1/gm;
 /** A quoted string in a tsconfig that is a path or specifier (`paths`, `extends`, `references`). */
 const QUOTED = /"((?:\.{1,2}\/|ee\/|@rumik\/ee-)[^"\n]*)"/g;
+/** Any quoted string: a tsconfig `extends` can also be a bare package specifier. */
+const QUOTED_STRING = /"([^"\n]+)"/g;
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 
 /** Package names of the ee workspaces, plus the `@rumik/ee-` convention for ones not yet created. */
@@ -172,7 +174,7 @@ interface Workspace {
   dir: string;
   name: string;
   license: string | undefined;
-  deps: string[];
+  deps: [name: string, value: unknown][];
 }
 
 function coreWorkspaces(repoRoot: string): Workspace[] {
@@ -189,7 +191,9 @@ function coreWorkspaces(repoRoot: string): Workspace[] {
         dir,
         name: typeof pkg.name === "string" ? pkg.name : entry.name,
         license: typeof pkg.license === "string" ? pkg.license : undefined,
-        deps: DEP_FIELDS.flatMap((field) => Object.keys((pkg[field] as object | undefined) ?? {})),
+        deps: DEP_FIELDS.flatMap((field) =>
+          Object.entries((pkg[field] as object | undefined) ?? {}),
+        ),
       });
     }
   }
@@ -215,24 +219,45 @@ export function findLicenseViolations(repoRoot: string): string[] {
         `${shown}: is MIT but has no LICENSE file, so the root AGPL text would apply`,
       );
     const others = workspaces.filter((other) => other.license !== "MIT");
-    for (const other of others) {
-      if (workspace.deps.includes(other.name))
+    /** The non-MIT package that a path or specifier found in `file` lands in, if any. */
+    const reached = (file: string, specifier: string): Workspace | undefined => {
+      const target = specifier.startsWith(".") ? resolve(dirname(file), specifier) : undefined;
+      return others.find((other) =>
+        target === undefined
+          ? specifier === other.name || specifier.startsWith(`${other.name}/`)
+          : target === other.dir || target.startsWith(`${other.dir}${sep}`),
+      );
+    };
+    const manifest = join(workspace.dir, "package.json");
+    for (const [dep, value] of workspace.deps) {
+      const text = typeof value === "string" ? value : "";
+      const aliased =
+        /^npm:(@?[^@]+)/.exec(text)?.[1] ?? /^(?:file|link|portal|workspace):(.*)$/.exec(text)?.[1];
+      const other = reached(manifest, dep) ?? reached(manifest, aliased ?? text);
+      if (other !== undefined)
         violations.push(`${shown}/package.json: is MIT but depends on ${other.name}`);
     }
     for (const file of walk(workspace.dir)) {
-      if (!SOURCE_FILE.test(file) || lstatSync(file).isSymbolicLink()) continue;
-      for (const match of readFileSync(file, "utf8").matchAll(SPECIFIER)) {
-        const specifier = match[2] as string;
-        const target = resolve(dirname(file), specifier);
-        const reached = others.find((other) =>
-          specifier.startsWith(".")
-            ? target === other.dir || target.startsWith(`${other.dir}${sep}`)
-            : specifier === other.name || specifier.startsWith(`${other.name}/`),
-        );
-        if (reached !== undefined)
-          violations.push(
-            `${relative(repoRoot, file)}: is MIT but imports "${specifier}" (${reached.name})`,
+      const shownFile = relative(repoRoot, file);
+      if (lstatSync(file).isSymbolicLink()) {
+        const target = relative(safeRealpath(repoRoot), safeRealpath(file));
+        const other = reached(join(repoRoot, "package.json"), `./${target}`);
+        if (other !== undefined)
+          violations.push(`${shownFile}: is MIT but is a symlink into ${other.name}`);
+        continue;
+      }
+      const isTsconfig = TSCONFIG_FILE.test(file);
+      if (!isTsconfig && !SOURCE_FILE.test(file)) continue;
+      const text = readFileSync(file, "utf8");
+      const specifiers = isTsconfig
+        ? [...text.matchAll(QUOTED_STRING)].map((match) => match[1] as string)
+        : [...text.matchAll(SPECIFIER), ...text.matchAll(REFERENCE)].map(
+            (match) => match[2] as string,
           );
+      for (const specifier of specifiers) {
+        const other = reached(file, specifier);
+        if (other !== undefined)
+          violations.push(`${shownFile}: is MIT but references "${specifier}" (${other.name})`);
       }
     }
   }

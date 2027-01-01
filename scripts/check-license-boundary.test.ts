@@ -232,6 +232,30 @@ describe("findLicenseViolations", () => {
     },
   );
 
+  test.each([
+    "file:../application",
+    "link:../application",
+    "workspace:../application",
+    "npm:@rumik/application@1.0.0",
+  ])("flags an MIT package with an aliased dependency on %s", (value) => {
+    manifest("packages/domain", "MIT", { aliased: value });
+    expect(findLicenseViolations(root)).toHaveLength(1);
+  });
+
+  test.each([
+    ["a triple-slash reference", "src/a.ts", '/// <reference path="../../application/src/a.ts" />'],
+    ["a tsconfig include", "tsconfig.json", '{"include":["src","../application/src/**/*"]}'],
+    ["a tsconfig that extends a package", "tsconfig.json", '{"extends":"@rumik/application/ts"}'],
+  ])("flags %s from an MIT package", (_name, file, content) => {
+    write(`packages/domain/${file}`, `${content}\n`);
+    expect(findLicenseViolations(root)).toHaveLength(1);
+  });
+
+  test("flags a symlink from an MIT package into an AGPL one", () => {
+    symlinkSync(join(root, "packages/application"), join(root, "packages/domain/link"));
+    expect(findLicenseViolations(root)).toHaveLength(1);
+  });
+
   test("flags a package with no license and an MIT package with no LICENSE file", () => {
     manifest("packages/new");
     manifest("packages/other", "MIT");
