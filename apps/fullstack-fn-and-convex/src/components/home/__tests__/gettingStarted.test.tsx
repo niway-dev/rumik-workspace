@@ -215,6 +215,17 @@ describe("Getting started on Home", () => {
     expect(update).toHaveBeenCalledWith({ done: ["keys"] });
   });
 
+  it("opens the setup dialog with the keyboard contract", async () => {
+    state = { status: "ready", progress: seeded() };
+    render(section());
+    await expectOverlayContract({
+      source: "apps/fullstack-fn-and-convex/src/components/home/getting-started.tsx",
+      trigger: () => screen.getByRole("button", { name: /^Setup / }),
+      overlay: () => screen.queryByRole("dialog"),
+      modal: true,
+    });
+  });
+
   it("offers nothing without a list, or once a hidden list is complete", () => {
     state = { status: "absent" };
     const { rerender } = render(section());
