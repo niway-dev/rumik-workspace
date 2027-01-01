@@ -28,7 +28,8 @@ export const CHECKS: readonly Check[] = [
 
 /**
  * The suites that take nearly all the test time, each with the number of machines it is split
- * over. Every other suite runs in the `other` part, so a new one is covered without a change here.
+ * over. Every suite outside these and `CLI_SUITES` runs in the `other` part, so a new one is covered
+ * without a change here.
  */
 export const BIG_SUITES = [
   { part: "desktop", suite: "desktop-tauri", machines: 2 },
@@ -36,6 +37,15 @@ export const BIG_SUITES = [
   { part: "web-ui", suite: "@rumik/web-ui", machines: 1 },
   { part: "convex", suite: "@rumik/convex-api", machines: 1 },
 ] as const;
+
+/** Turbo filter: `rumik-cli` and the workspace packages it is built from. */
+export const CLI_SUITES = "rumik-cli...";
+
+/** The SDK bundled in `rumik-cli` against the server's real routes; the suite it lives in is not run. */
+export const CLI_CONTRACT_TEST = "tests/agentSdkContract.test.ts";
+
+/** All that a `rumik-cli` release runs; see docs/features/ci-and-release.md, Decisions. */
+export const CLI_RELEASE_PARTS = ["checks", "cli"] as const;
 
 // Test results get their own folder, so CI can save them per part without the package builds.
 const TURBO_TEST = ["bun", "run", "turbo", "run", "test", "--cache-dir=.turbo/tests"];
@@ -58,20 +68,33 @@ export function buildParts(): Record<string, Check[]> {
       ];
     }
   }
-  parts.other = [
+  const smallSuites = (name: string, filters: readonly string[]): Check => ({
+    name,
+    command: [
+      ...TURBO_TEST,
+      "--concurrency=2",
+      ...filters.map((filter) => `--filter=${filter}`),
+      "--",
+      "--maxWorkers=50%",
+    ],
+    tests: true,
+  });
+  parts.cli = [
     builds,
+    smallSuites("Tests of rumik-cli and its packages", [CLI_SUITES]),
     {
-      name: "Tests of every other suite",
-      command: [
-        ...TURBO_TEST,
-        "--concurrency=2",
-        ...BIG_SUITES.map(({ suite }) => `--filter=!${suite}`),
-        "--",
-        "--maxWorkers=50%",
-      ],
+      name: "Contract between the SDK and the server",
+      command: [...TURBO_TEST, "--filter=@rumik/convex-api", "--", CLI_CONTRACT_TEST],
       tests: true,
     },
     named("Repository script tests"),
+  ];
+  parts.other = [
+    builds,
+    smallSuites("Tests of every other suite", [
+      ...BIG_SUITES.map(({ suite }) => `!${suite}`),
+      `!${CLI_SUITES}`,
+    ]),
   ];
   return parts;
 }

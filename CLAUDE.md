@@ -87,7 +87,7 @@ here):
   touches its Rust core or the i18n catalogs), and the desktop release workflow runs the same
   checks in Linux jobs that the macOS, Windows and Linux build jobs `needs:`. The list of checks lives in
   `scripts/verify.ts`, which names and times each one; `verify:pr` is that list without the tests. `pr-validation.yml` runs `verify:pr` on every non-draft pull request
-  and the full gate on a release pull request (drafts skip it; release-please opens its release
+  and the full gate on a release pull request, or only the CLI's tests on a `rumik-cli` one (drafts skip it; release-please opens its release
   pull request as a draft, so mark it "Ready for review" before merging); `test-main.yml` runs the
   full gate after each merge to `main`, without blocking, and daily without the cache. In CI the full
   gate is `check-everything.yml`: the same checks split over several machines

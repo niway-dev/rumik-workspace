@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BIG_SUITES,
   buildParts,
   CHECKS,
   checksFor,
+  CLI_CONTRACT_TEST,
+  CLI_RELEASE_PARTS,
+  CLI_SUITES,
   markdownTable,
   runChecks,
   selectChecks,
@@ -56,12 +59,12 @@ describe("verify in parts", () => {
   const parts = buildParts();
   const commandsOf = (part: string) => parts[part]!.map(({ command }) => command.join(" "));
 
-  test("every check that is not a test is in `checks`, and the script tests are in `other`", () => {
+  test("every check that is not a test is in `checks`, and the script tests are in `cli`", () => {
     expect(parts.checks).toEqual(selectChecks(false));
-    expect(commandsOf("other")).toContain("bun run test:scripts");
+    expect(commandsOf("cli")).toContain("bun run test:scripts");
   });
 
-  test("a big suite runs whole across its machines, and `other` leaves out only those", () => {
+  test("a big suite runs whole across its machines, and `other` leaves out only those and the CLI's", () => {
     for (const { part, suite, machines } of BIG_SUITES) {
       const names = Object.keys(parts).filter((name) => name.replace(/-\d+$/, "") === part);
       expect(names).toHaveLength(machines);
@@ -73,13 +76,23 @@ describe("verify in parts", () => {
       });
     }
     const excluded = commandsOf("other").flatMap((line) => line.match(/(?<=--filter=!)\S+/g) ?? []);
-    expect(excluded).toEqual(BIG_SUITES.map(({ suite }) => suite));
+    expect(excluded).toEqual([...BIG_SUITES.map(({ suite }) => suite), CLI_SUITES]);
+    expect(commandsOf("cli").join("\n")).toContain(` --filter=${CLI_SUITES} `);
   });
 
-  test("the workflow runs exactly these parts", () => {
+  test("a CLI release checks the SDK against the server's routes", () => {
+    expect(commandsOf("cli").some((line) => line.endsWith(` -- ${CLI_CONTRACT_TEST}`))).toBe(true);
+    expect(existsSync(join(ROOT, "packages/convex-api", CLI_CONTRACT_TEST))).toBe(true);
+  });
+
+  test("the workflow runs exactly these parts, and only the CLI's for a CLI release", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/check-everything.yml"), "utf8");
-    const listed = workflow.match(/^ +part: \[(.+)\]$/m)?.[1]?.split(", ");
-    expect(listed).toEqual(Object.keys(parts));
+    const [, cliOnly, all] =
+      workflow.match(
+        /^ +part: \$\{\{ fromJSON\(inputs\.cli-only && '(\[.+?\])' \|\| '(\[.+?\])'\) \}\}$/m,
+      ) ?? [];
+    expect(JSON.parse(all!)).toEqual(Object.keys(parts));
+    expect(JSON.parse(cliOnly!)).toEqual([...CLI_RELEASE_PARTS]);
   });
 
   test("an unknown option or part is refused, never read as the full run", () => {

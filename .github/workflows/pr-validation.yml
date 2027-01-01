@@ -9,7 +9,7 @@ name: PR Validation
 #
 # A release pull request (`release-please--branches--*`) runs the full gate, split over several
 # machines (check-everything.yml), when it is marked "Ready for review": its merge cuts a tag and
-# ships, so it gets everything first. release-please opens it as a draft
+# ships, so it gets everything first (a `rumik-cli` one, only the CLI's tests). release-please opens it as a draft
 # (release-please-config.json), and drafts skip the job. A manual dispatch also runs the full gate.
 #
 # Return to the full `verify` on every pull request when a test failure reaches `main` that a
@@ -91,4 +91,5 @@ jobs:
     uses: ./.github/workflows/check-everything.yml
     with:
       web-build: true
+      cli-only: ${{ github.head_ref == 'release-please--branches--main--components--rumik-cli' }}
       use-cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use-cache }}
