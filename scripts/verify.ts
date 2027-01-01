@@ -6,7 +6,7 @@
  *
  * Add or change a check in `CHECKS`, never in a workflow.
  *
- * `--part=<name>` runs one of `PARTS`: the same checks split so that CI can run them on several
+ * `--part=<name>` runs one of `buildParts()`: the same checks split so that CI can run them on several
  * machines at once (.github/workflows/check-everything.yml). All parts together are `verify`.
  */
 import { spawnSync } from "node:child_process";
@@ -52,7 +52,6 @@ export function buildParts(): Record<string, Check[]> {
         builds,
         {
           name: machines > 1 ? `Tests of ${suite} (${index} of ${machines})` : `Tests of ${suite}`,
-          // Alone on its machine, so it takes every core.
           command: [...TURBO_TEST, `--filter=${suite}`, "--", "--maxWorkers=100%", ...shard],
           tests: true,
         },

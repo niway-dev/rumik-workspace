@@ -7,10 +7,7 @@ name: Check everything
 # Each job runs one part of scripts/verify.ts (`--part=<name>`). The parts are defined there, and
 # scripts/verify.test.ts fails when the list below differs from them.
 #
-# Two Turbo caches, both saved only by test-main.yml and readable from any branch or tag:
-#   Linux-turbo-main-<run>          the builds and types (saved by the `checks` part)
-#   Linux-turbo-tests-<part>-<run>  the test results of one part
-# They are apart because a build cache is over 100 MB: one copy per part would fill the 10 GB quota.
+# The two Turbo caches, and why they are apart: docs/features/ci-and-release.md.
 #
 # Remove when one machine runs the whole `verify` in a few minutes.
 
@@ -69,14 +66,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-
 
-      # The newest entry with the prefix wins: each run on `main` saves a new one, because Turbo's
-      # outputs change with every merge and a saved entry can never be updated.
       - name: Restore builds and types from main
         if: inputs.use-cache
         uses: actions/cache/restore@v6
         with:
           path: .turbo
-          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
+          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-turbo-main-
 
@@ -85,7 +80,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .turbo/tests
-          key: ${{ runner.os }}-turbo-tests-${{ matrix.part }}-${{ github.run_id }}
+          key: ${{ runner.os }}-turbo-tests-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-turbo-tests-${{ matrix.part }}-
 
@@ -106,28 +101,31 @@ jobs:
           VITE_CONVEX_SITE_URL: https://placeholder.convex.site
         run: bun run build
 
-      # Each run restores the last entry and adds to it, and Turbo never deletes a local entry, so
-      # entries written more than 7 days ago go (tar keeps their original time on restore). One
-      # still in use is written again by the next run that misses it.
+      # Turbo never deletes a local entry, so without this the cache only grows.
       - name: Prune old turbo outputs
         if: ${{ !cancelled() && inputs.save-cache }}
         run: find .turbo -type f -mtime +7 -delete 2>/dev/null || true
 
-      # Saved even when a check fails: Turbo stores only the tasks that passed, and those still
-      # spare the next run and every pull request their work.
+      # Without a file in the folder nothing is saved, and the results of an earlier run, possibly
+      # of the test that just failed, would stay the newest ones.
+      - name: Mark the test results as saved
+        if: ${{ !cancelled() && inputs.save-cache && matrix.part != 'checks' }}
+        run: mkdir -p .turbo/tests && date -u > .turbo/tests/saved-at
+
+      # Also when a check fails: Turbo stores only the tasks that passed.
       - name: Save builds and types
         if: ${{ !cancelled() && inputs.save-cache && matrix.part == 'checks' }}
         uses: actions/cache/save@v6
         with:
           path: .turbo
-          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
+          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save test results
         if: ${{ !cancelled() && inputs.save-cache && matrix.part != 'checks' }}
         uses: actions/cache/save@v6
         with:
           path: .turbo/tests
-          key: ${{ runner.os }}-turbo-tests-${{ matrix.part }}-${{ github.run_id }}
+          key: ${{ runner.os }}-turbo-tests-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save bun dependencies
         if: inputs.save-cache && matrix.part == 'checks' && steps.bun-cache.outputs.cache-hit != 'true'

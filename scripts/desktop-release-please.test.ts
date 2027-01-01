@@ -142,8 +142,8 @@ describe("desktop release-please configuration", () => {
     expect(workflow).toContain(`config-file: ${CONFIG_PATH}`);
     expect(workflow).toContain(`manifest-file: ${MANIFEST_PATH}`);
     expect(workflow).not.toMatch(/^\s*tags:\s*$/m);
-    expect(workflow).toContain("releaseId: ${{ needs.verify.outputs.release_id }}");
-    expect(workflow).toContain("tagName: ${{ needs.verify.outputs.release_tag }}");
+    expect(workflow).toContain("releaseId: ${{ needs.commit.outputs.release_id }}");
+    expect(workflow).toContain("tagName: ${{ needs.commit.outputs.release_tag }}");
   });
 
   describe.each(["release-mac", "release-win-linux"])("%s", (name) => {
@@ -153,6 +153,11 @@ describe("desktop release-please configuration", () => {
       expect(job).toContain(
         "if: ${{ !cancelled() && needs.verify.result == 'success' && needs.check.result == 'success' }}",
       );
+    });
+
+    test("builds the commit the gate checked, not a ref that can move", () => {
+      expect(job).toContain("ref: ${{ needs.commit.outputs.sha }}");
+      expect(jobOf(WORKFLOW_PATH, "check")).toContain("ref: ${{ needs.commit.outputs.sha }}");
     });
 
     test("builds the workspace packages before the app", () => {
