@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.2.0...rumik-cli-v0.3.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** default key-only login to Rumik Cloud ([#413](https://github.com/niway-dev/rumik-workspace/issues/413)) ([6af5c90](https://github.com/niway-dev/rumik-workspace/commit/6af5c9048355168d6aa04479f577122eef7823cc))
+* **cli:** issues start and issues next --start print the issue and its comments ([#429](https://github.com/niway-dev/rumik-workspace/issues/429)) ([ceea07d](https://github.com/niway-dev/rumik-workspace/commit/ceea07dda31ee393848b89d39595cfe2bee6f4f2))
+* **cli:** link a repository to its team and finish an issue in one command ([#430](https://github.com/niway-dev/rumik-workspace/issues/430)) ([f729a20](https://github.com/niway-dev/rumik-workspace/commit/f729a20ae1495c7bd8af73cfee49ea4cf687c930))
+* **cli:** take the next queued issue with issues next ([#428](https://github.com/niway-dev/rumik-workspace/issues/428)) ([e8735fe](https://github.com/niway-dev/rumik-workspace/commit/e8735fefc817ef57dac33b13a816e4c3279889a9))
+* **workflow:** set up a team's statuses and GitHub rules from the CLI ([#426](https://github.com/niway-dev/rumik-workspace/issues/426)) ([41c998e](https://github.com/niway-dev/rumik-workspace/commit/41c998e2821ae289ebd6e4ba676d631c9c5f82d6))
+
 ## [0.2.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.1.1...rumik-cli-v0.2.0) (2026-12-27)
 
 
