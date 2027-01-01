@@ -79,7 +79,7 @@ describe("desktop release-please configuration", () => {
   const manifest = readJson<Record<string, string>>(MANIFEST_PATH);
   const pkg = config.packages["apps/desktop-tauri"];
 
-  test("configures an isolated draft prerelease pipeline for apps/desktop-tauri", () => {
+  test("configures an isolated draft release pipeline for apps/desktop-tauri", () => {
     expect(config["separate-pull-requests"]).toBe(true);
     expect(config["include-component-in-tag"]).toBe(true);
     expect(config["include-v-in-tag"]).toBe(true);
@@ -93,7 +93,7 @@ describe("desktop release-please configuration", () => {
     expect(pkg?.["bump-minor-pre-major"]).toBe(true);
     expect(pkg?.draft).toBe(true);
     expect(pkg?.["force-tag-creation"]).toBe(true);
-    expect(pkg?.prerelease).toBe(true);
+    expect(pkg?.prerelease).toBe(false);
     expect(pkg?.["make-latest"]).toBe(false);
   });
 

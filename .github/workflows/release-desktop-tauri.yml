@@ -2,13 +2,14 @@ name: Release desktop app
 
 # Maintains an independent release-please draft PR for `apps/desktop-tauri`
 # (tag `desktop-tauri-v<version>`, keeping package.json, tauri.conf.json and
-# Cargo.toml in sync). Merging that PR cuts the tag and a draft prerelease
+# Cargo.toml in sync). Merging that PR cuts the tag and a draft
 # GitHub Release, then gates on Linux (check-everything.yml + `verify:rust`) before
 # building and attaching to that draft the macOS DMGs (signed with the Apple
 # Developer ID and notarized), the Windows installer, the Linux AppImage, .deb and
 # .rpm, and the updater artifacts of all of them (their .sig files and latest.json).
 # Publishing the draft release triggers `publish-desktop-update-feed.yml`, which
-# moves the auto-updater feed (`desktop-tauri-latest/latest.json`).
+# moves the auto-updater feed (`desktop-tauri-latest/latest.json`), marks the release as the
+# repository's latest and deletes the desktop releases older than the newest three.
 #
 # Why release-please and the build live in the same workflow (no `push: tags:`):
 # - Uses `separate-pull-requests: true` with `.github/release-please/desktop-config.json`
@@ -56,7 +57,7 @@ name: Release desktop app
 #
 # Auto-update: the app reads `plugins.updater.endpoints` in tauri.conf.json, which
 # points at latest.json on the fixed `desktop-tauri-latest` release, never at
-# `releases/latest` (that is the web product's release-please release). This
+# `releases/latest` (a person can move that label by hand in GitHub). This
 # workflow uploads latest.json to the tagged draft; publishing the draft runs
 # publish-desktop-update-feed.yml, which copies it to the feed. Updates reach
 # users only then.
@@ -377,7 +378,7 @@ jobs:
           releaseName: ${{ needs.commit.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.commit.outputs.release_tag) || '' }}
           # Draft, so a human checks the notes and assets before publishing moves the update feed.
           releaseDraft: true
-          prerelease: true
+          prerelease: false
           uploadUpdaterJson: true
           uploadWorkflowArtifacts: ${{ needs.commit.outputs.release_tag == '' }}
 
@@ -475,7 +476,7 @@ jobs:
           tagName: ${{ needs.commit.outputs.release_tag }}
           releaseName: ${{ needs.commit.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.commit.outputs.release_tag) || '' }}
           releaseDraft: true
-          prerelease: true
+          prerelease: false
           uploadUpdaterJson: true
           uploadWorkflowArtifacts: ${{ needs.commit.outputs.release_tag == '' }}
 
