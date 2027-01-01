@@ -10,7 +10,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 import appCss from "../index.css?url";
-import { keepLastSession, readLastSession } from "@/lib/auth/last-session";
+import { seedLastSession } from "@/lib/auth/last-session";
 import { getRouteSession } from "@/lib/auth/route-session";
 import { convexAuthClient } from "@/lib/auth/auth-client";
 import { ThemeDocument, ThemeEffect, ThemedToaster } from "@/components/theme/theme-document";
@@ -78,9 +78,7 @@ const styles = stylex.create({
 
 function RootDocument() {
   const { token, userId, convexQueryClient, themePreference } = Route.useRouteContext();
-  useEffect(() => {
-    if (readLastSession() === null) keepLastSession({ token, userId });
-  }, [token, userId]);
+  useEffect(() => seedLastSession({ token, userId }), [token, userId]);
   // The first value only: later choices move classes on the document, not these props.
   const [renderedTheme] = useState(themePreference);
 
