@@ -111,7 +111,9 @@ flowchart TD
 ```
 
 - `auth login` without `--profile` names the profile after the workspace slug when the name `default`
-  is taken by another workspace, so a second login never overwrites the first.
+  is taken by another workspace. If the slug is also taken by another server or workspace id, login
+  stores nothing and asks for `--profile`. A login never replaces the key of another workspace unless
+  `--profile` names that profile.
 - A profile from an older CLI, or one saved with `--no-verify`, has no workspace. The CLI asks that
   profile's own server once, when it needs to know, and saves the answer. If the server does not
   answer, the profile is never selected by workspace and the error names it.
@@ -173,9 +175,9 @@ works on that branch reads it before anything is merged.
 
 - **An invented id, or one of someone else's workspace:** no stored profile matches, so the CLI stops
   and sends nothing.
-- **The id of another workspace the same person holds a key for:** the agent's writes land there. This
-  is the worst case: content of one workspace shows up in another. An attacker gains something only if
-  they can read that second workspace.
+- **The id of another workspace the same person holds a key for:** the agent writes there, and reads
+  from there. This is the worst case: content of one workspace shows up in another, or the agent reads
+  private content and repeats it in the branch or the pull request, where an attacker can see it.
 - **The key:** it never leaves its own server, because the URL comes from the user's config.
 
 No extra protection is added. Whoever controls the branch can also change the instructions and scripts
@@ -188,10 +190,11 @@ link once per machine.
 Two stacked pull requests, released as a minor version because decisions 4 and 5 refuse commands that
 run today.
 
-1. **Destination:** the resolver, stored workspaces, `--workspace`, `RUMIK_URL=cloud`, the errors, the
-   workspace in results, and `cli.md`.
-2. **Agent surface:** the docs checkout's workspace, the skill and `guide`, the workspace list in
-   `context` and `doctor`, and the deletion of this spec.
+1. **Destination:** the resolver, stored workspaces, the docs checkout's workspace, `--workspace`,
+   `RUMIK_URL=cloud`, the errors, the workspace in results, and `cli.md`. It closes the whole gap and
+   can ship alone.
+2. **Agent surface:** the skill and `guide`, the workspace list in `context` and `doctor`, the README,
+   and the deletion of this spec.
 
 The protocol becomes permanent documentation with the code, not before it, so the docs never describe
 behavior the CLI does not have:
