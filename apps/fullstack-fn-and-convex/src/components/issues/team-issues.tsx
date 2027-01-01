@@ -270,8 +270,8 @@ function TeamIssuesView({
     open: boolean;
     statusId: string | null;
     parent: NewIssueParent | null;
-    assigneeMemberId: string | null;
-  }>({ open: false, statusId: null, parent: null, assigneeMemberId: null });
+    assignToSelf: boolean;
+  }>({ open: false, statusId: null, parent: null, assignToSelf: false });
   const [datePicker, setDatePicker] = useState<{ issueId: string } | null>(null);
   const uiLocale = useUiLocale();
   const [query, setQuery] = useState("");
@@ -402,7 +402,7 @@ function TeamIssuesView({
       open: true,
       statusId: options.statusId ?? defaultStatusId,
       parent: options.parent ?? null,
-      assigneeMemberId: options.assignToSelf === true ? data.memberId || null : null,
+      assignToSelf: options.assignToSelf === true,
     });
   };
 
@@ -698,7 +698,7 @@ function TeamIssuesView({
           open: true,
           statusId: defaultStatusId,
           parent: { id: issue.id, key: issue.key, title: issue.title },
-          assigneeMemberId: null,
+          assignToSelf: false,
         });
       },
       createSubIssueDisabled: createSubIssueReason !== null,
@@ -962,12 +962,12 @@ function TeamIssuesView({
         {...newIssueForm({
           statusId: dialog.statusId,
           parent: dialog.parent,
-          initialAssigneeMemberId: dialog.assigneeMemberId,
+          initialAssigneeMemberId: dialog.assignToSelf ? data.memberId || null : null,
           onOpenChange: (open) =>
             setDialog((prev) => ({
               ...prev,
               open,
-              ...(open ? {} : { parent: null, assigneeMemberId: null }),
+              ...(open ? {} : { parent: null, assignToSelf: false }),
             })),
           onCreated: (issueId, asDraft) => {
             // A private draft has no peek to open.

@@ -186,13 +186,17 @@ export function toSprintItems(
  * menu's line only needs this yes/no, so a change to an issue never re-renders the shell for it.
  */
 export function useRunningSprint(teamId: string): boolean {
+  const active = teamId !== "";
   const scope = `team:${teamId}`;
-  const zone = useSprintZone(teamId);
-  const { today } = useClock(zone, []);
-  const rows = useReplicaRows("sprints", { scopeKey: scope });
+  const zone = useSprintZone(teamId, active);
+  const { today } = useClock(zone, [], active);
+  const rows = useReplicaRows("sprints", { scopeKey: scope }, active);
   return useMemo(
-    () => rows !== undefined && currentSprint(toSprintItems(rows, [], today, [])) !== undefined,
-    [rows, today],
+    () =>
+      active &&
+      rows !== undefined &&
+      currentSprint(toSprintItems(rows, [], today, [])) !== undefined,
+    [active, rows, today],
   );
 }
 
@@ -205,9 +209,9 @@ export function currentSprint(sprints: readonly SprintItem[]): SprintItem | unde
 }
 
 /** The zone sprints end in: the team's, else the workspace's, else `UTC`. */
-function useSprintZone(teamId: string): string {
-  const teams = useReplicaRows("teams");
-  const workspaces = useReplicaRows("workspaces");
+function useSprintZone(teamId: string, enabled = true): string {
+  const teams = useReplicaRows("teams", undefined, enabled);
+  const workspaces = useReplicaRows("workspaces", undefined, enabled);
   return useMemo(() => {
     const team = teams?.find((row) => row.id === teamId);
     const workspace = workspaces?.[0];

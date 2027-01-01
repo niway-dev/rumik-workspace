@@ -2431,7 +2431,10 @@
       "screen": {
         "breadcrumb": "Breadcrumb",
         "filtersToolbar": "Issue filters",
-        "closePeek": "Close peek"
+        "closePeek": "Close peek",
+        "notAvailableHere": "Not available here",
+        "openInTeam": "Open in team",
+        "close": "Close"
       },
       "list": {
         "draftCount": "{count, plural, one {+{count} draft} other {+{count} draft}}",

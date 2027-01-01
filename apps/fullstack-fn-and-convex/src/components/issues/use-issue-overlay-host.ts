@@ -112,15 +112,11 @@ export type WebIssueOverlayHostOptions = {
   workspaceId?: string;
   team?: IssueTeamInfo;
   isAdmin?: boolean;
-  /** `?peek=` or the issue id for an overlay. */
   peek?: string;
   onClosePeek?: () => void;
-  /** Moves the URL from an issue id to the key the server numbered it with. */
   onReplacePeekToken?: (token: string) => void;
   onOpenTrash?: () => void;
-  /** An overlay outside the team screen starts with its own draft mode. */
   initialDraftMode?: boolean;
-  /** Copy link on the peek copies the page's current URL (the team screen's own `?peek=`). */
   copyCurrentUrl?: boolean;
 };
 
@@ -181,7 +177,9 @@ export function useIssueOverlayHost(teamId: string, options: WebIssueOverlayHost
       ),
     [options.team, teamId, teamRows],
   );
-  const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
+  const me = useQuery(
+    convexQuery(api.workspaces.getWorkspace, workspaceId === "" ? "skip" : { workspaceId }),
+  );
   const moveIssue = useMutation(api.issues.moveIssue);
   const takeIssue = useMutation(api.issues.takeIssue);
   const online = useCanReachServer();
@@ -216,7 +214,10 @@ export function useIssueOverlayHost(teamId: string, options: WebIssueOverlayHost
     };
     return {
       loading,
-      statuses: (statusRows ?? []).filter(isLive).map(toStatusRow),
+      statuses: (statusRows ?? [])
+        .filter(isLive)
+        .map(toStatusRow)
+        .sort((a, b) => a.position - b.position),
       issues,
       labels: mergeById(
         (wsLabels ?? []).filter(isLive).map(toLabelRow),
@@ -335,7 +336,9 @@ export function useLiveIssueOverlayHost(
   const labelRows = useQuery(convexQuery(api.labels.listLabels, { workspaceId }));
   const members = useQuery(convexQuery(api.members.listMembers, { workspaceId }));
   const projectRows = useQuery(convexQuery(api.projects.listProjects, { workspaceId }));
-  const workspaceInfo = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
+  const workspaceInfo = useQuery(
+    convexQuery(api.workspaces.getWorkspace, workspaceId === "" ? "skip" : { workspaceId }),
+  );
   const peeked = useQuery(
     convexQuery(
       api.issues.getIssueByKey,
@@ -347,7 +350,7 @@ export function useLiveIssueOverlayHost(
     () => ({
       loading,
       error: statuses.error ?? issues.error,
-      statuses: statuses.data ?? [],
+      statuses: [...(statuses.data ?? [])].sort((a, b) => a.position - b.position),
       issues: (issues.data ?? []) as IssueLike[],
       labels: (labelRows.data ?? []).filter(
         (row) => row.scopeKey === "ws" || row.scopeKey === scope,

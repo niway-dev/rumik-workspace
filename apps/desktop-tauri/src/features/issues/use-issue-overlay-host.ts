@@ -111,24 +111,14 @@ function scopeIsWarm(scopes: { warm: string[] } | undefined, scopeKey: string): 
 }
 
 export type IssueOverlayHostOptions = {
-  /** The workspace-wide draft mode; omitted gives the overlay its own. */
   draftState?: DraftState;
-  /** The issue the caller is showing in its peek, if one. */
   peekId?: string | null;
-  /** Closes the caller's peek when an archive, move or Escape closes it. */
   onClosePeek?: () => void;
-  /** Opens the desktop Trash from a delete or archive toast. */
   onOpenTrash?: () => void;
-  /** The web app's origin, for the peek's copy-link action. */
   webUrl?: string;
 };
 
-/**
- * What the desktop team screen and `IssueOverlays` both need for one team: the replica rows,
- * derived catalogs, private-draft wiring, issue writes, copy/move/archive/delete, uploads and the
- * opened peek's own state. The screen keeps its layout, views, selection and search; everything
- * an issue overlay does comes from here, so there is only one copy.
- */
+/** See docs/features/issues.md (issue overlays outside a team screen). */
 export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOptions = {}) {
   const scopeKey = `team:${teamId}`;
   const { engine, store } = useSyncEngine();
@@ -157,12 +147,14 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
 
   const peekId = options.peekId ?? null;
   const [writeError, setWriteError] = useState<string | null>(null);
-  // A failed edit, archive or move belongs to the issue it happened on, not to the next peek.
-  useEffect(() => setWriteError(null), [peekId]);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    setWriteError(null);
+    setNotice(null);
+  }, [peekId]);
   // The unsaved description of the last peek that unmounted, keyed by issue. It is shown (read-only)
   // only when the peeked issue then disappeared; a normal close changes `peekId` and ignores it.
   const [leftDraft, setLeftDraft] = useState<{ id: string; text: string } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<{ issueId: string } | null>(null);
   const [newIssueError, setNewIssueError] = useState<string | null>(null);
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
@@ -178,7 +170,6 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
   const ops = draft.changeset?.ops ?? EMPTY_OPS;
   const updateOps = useMemo(() => ops.filter((op) => op.opType === "update"), [ops]);
 
-  // Draft mode lives in the shell on team screens; an overlay outside one keeps its own.
   const [ownDraftMode, setOwnDraftMode] = useState(false);
   const [ownDraftBusy, setOwnDraftBusy] = useState(false);
   const [ownDraftMessage, setOwnDraftMessage] = useState<DraftState["message"]>(null);
@@ -338,8 +329,6 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
     [projectRows, peekScopeKey],
   );
 
-  // The projects and labels this host created. The peek lists them until the replica holds their
-  // rows: otherwise the peek's own fallback shows the new value as an archived one.
   const [createdHere, setCreatedHere] = useState<{
     projects: ProjectRow[];
     labels: { id: string; name: string; color: string }[];

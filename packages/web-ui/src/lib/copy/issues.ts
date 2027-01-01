@@ -239,6 +239,9 @@ export const ISSUES_COPY = {
     breadcrumb: "Breadcrumb",
     filtersToolbar: "Issue filters",
     closePeek: "Close peek",
+    notAvailableHere: "Not available here",
+    openInTeam: "Open in team",
+    close: "Close",
   },
   list: {
     draftCount: plural("+{count} draft", "+{count} draft"),

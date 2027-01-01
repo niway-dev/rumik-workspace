@@ -66,6 +66,17 @@ vi.mock("sonner", () => ({
 
 import { TeamIssues } from "../team-issues";
 
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+
+function restoreUrlProperty(
+  name: "createObjectURL" | "revokeObjectURL",
+  descriptor: PropertyDescriptor | undefined,
+) {
+  if (descriptor === undefined) delete (URL as unknown as Record<string, unknown>)[name];
+  else Object.defineProperty(URL, name, descriptor);
+}
+
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
@@ -79,7 +90,11 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => "blob:local-preview");
   URL.revokeObjectURL = vi.fn();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  restoreUrlProperty("createObjectURL", originalCreateObjectURL);
+  restoreUrlProperty("revokeObjectURL", originalRevokeObjectURL);
+});
 
 const PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
@@ -284,5 +299,40 @@ describe("the team issues screen overlays (web characterization)", () => {
       attachmentId: "att-1",
       storageId: "s1",
     });
+  });
+
+  it("keeps assign-to-self when the member id arrives after the form opens", async () => {
+    const user = userEvent.setup();
+    mocks.me = { data: { me: { memberId: "" }, branchNameTemplate: null } };
+    let bump = () => {};
+    function PageWithRefresh() {
+      const [, setTick] = useState(0);
+      bump = () => setTick((tick) => tick + 1);
+      return <Page />;
+    }
+    const store = await seedOne();
+    await store.applyBatch({
+      upserts: [
+        row("teams", TEAM_ID, "ws", { name: "Core", key: "CORE", defaultStatusId: "s1" }),
+        row("members", "m1", "ws", { displayName: "Ada Lovelace", status: "active" }),
+      ],
+      deletes: [],
+    });
+    renderInSync(<PageWithRefresh />, store);
+    await screen.findByRole("button", { name: "Issue i1" });
+    await user.click(screen.getByRole("button", { name: "New issue" }));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: "Assignee: No assignee" })).toBeVisible();
+    act(() => {
+      mocks.me = { data: { me: { memberId: "m1" }, branchNameTemplate: null } };
+      bump();
+    });
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: /New issue/ })).getByRole("combobox", {
+          name: "Assignee: Ada Lovelace",
+        }),
+      ).toBeVisible(),
+    );
   });
 });

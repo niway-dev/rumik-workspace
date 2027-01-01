@@ -1,8 +1,19 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROWS, WORKSPACE_ID, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
+
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+
+function restoreUrlProperty(
+  name: "createObjectURL" | "revokeObjectURL",
+  descriptor: PropertyDescriptor | undefined,
+) {
+  if (descriptor === undefined) delete (URL as unknown as Record<string, unknown>)[name];
+  else Object.defineProperty(URL, name, descriptor);
+}
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -12,7 +23,16 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () => new DOMRect();
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  URL.createObjectURL = vi.fn(() => "blob:local-preview");
+  URL.revokeObjectURL = vi.fn();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  restoreUrlProperty("createObjectURL", originalCreateObjectURL);
+  restoreUrlProperty("revokeObjectURL", originalRevokeObjectURL);
+});
 
 const doc = (text: string) => ({
   type: "doc",
@@ -156,8 +176,6 @@ describe("the team issues screen overlays (desktop characterization)", () => {
     );
     // The upload uses XHR for progress when it exists; jsdom's would reach the network.
     vi.stubGlobal("XMLHttpRequest", undefined);
-    URL.createObjectURL = vi.fn(() => "blob:local-preview");
-    URL.revokeObjectURL = vi.fn();
     try {
       await renderShell({ mutation, action });
       await screen.findByRole("button", { name: "Fix login redirect" });
@@ -200,5 +218,39 @@ describe("the team issues screen overlays (desktop characterization)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("ignores layout shortcuts while focus is in a dialog or menu", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.click(headerNewIssueButton());
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    within(dialog).getByRole("button", { name: "Create issue" }).focus();
+    await user.keyboard("b");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Add issue to/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps assign-to-self when the member id arrives after the form opens", async () => {
+    const user = userEvent.setup();
+    const { store, refresh } = await renderShell({
+      store: await seedStore({ scopes: ["ws", "team:t1", "team:t2"], rows: ROWS }),
+    });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.click(headerNewIssueButton());
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: "Assignee: No assignee" })).toBeVisible();
+    await store.setAccessState({
+      accessVersion: 2,
+      scopes: ["ws", "team:t1", "team:t2", USER_SCOPE],
+    });
+    await refresh();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("combobox", { name: "Assignee: Ada Lovelace" }),
+      ).toBeVisible(),
+    );
   });
 });

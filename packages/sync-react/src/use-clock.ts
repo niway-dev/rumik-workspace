@@ -16,7 +16,7 @@ type Reading = Clock & { leaseKey: string; zone: string };
  * does not exist on a DST day, or a laptop waking from sleep, is right within a minute. It re-renders
  * only when the date, or the minutes left on a lease (`leaseExpiries`), changed.
  */
-export function useClock(zone: string, leaseExpiries: readonly number[]): Clock {
+export function useClock(zone: string, leaseExpiries: readonly number[], enabled = true): Clock {
   const expiriesKey = leaseExpiries.join(",");
   const read = useCallback((): Reading => {
     const nowMs = Date.now();
@@ -43,6 +43,7 @@ export function useClock(zone: string, leaseExpiries: readonly number[]): Clock 
   }, [read]);
 
   useEffect(() => {
+    if (!enabled) return;
     tick();
     const interval = setInterval(tick, 60_000);
     const onVisibility = () => {
@@ -55,7 +56,7 @@ export function useClock(zone: string, leaseExpiries: readonly number[]): Clock 
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", tick);
     };
-  }, [tick]);
+  }, [enabled, tick]);
 
   // A new zone must not draw one render of the old zone's day before the effect re-reads.
   return reading.zone === zone ? reading : read();

@@ -1,9 +1,9 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCommandHandler, useCommandRegistry, type CommandRegistry } from "@rumik/web-ui";
-import { ROWS, renderShell, seedStore } from "./harness";
+import { ROWS, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
 import { IssueOverlays, type IssueNewIssueRequest, type IssuePeekRequest } from "../issue-overlays";
 
 beforeAll(() => {
@@ -27,21 +27,27 @@ function OverlayPage({
   initialNewIssue = null,
   onCreated,
   onOpenFull,
+  onPeekControl,
   registerCommand = false,
 }: {
   initialPeek?: IssuePeekRequest | null;
   initialNewIssue?: IssueNewIssueRequest | null;
   onCreated?: (issueId: string, asDraft: boolean) => void;
   onOpenFull?: (target: { teamId: string; issueId: string }) => void;
+  onPeekControl?: (setPeek: (peek: IssuePeekRequest | null) => void) => void;
   registerCommand?: boolean;
 }) {
   const [peek, setPeek] = useState<IssuePeekRequest | null>(initialPeek);
   const [newIssue, setNewIssue] = useState<IssueNewIssueRequest | null>(initialNewIssue);
+  onPeekControl?.(setPeek);
   useCommandHandler("new-issue", () => setNewIssue({ teamId: "t1" }), registerCommand);
   return (
     <div>
       <button type="button" data-row="i1" onClick={() => setPeek({ teamId: "t1", issueId: "i1" })}>
         Open issue
+      </button>
+      <button type="button" data-row="i2" onClick={() => setPeek({ teamId: "t1", issueId: "i2" })}>
+        Switch issue
       </button>
       <button type="button" onClick={() => setNewIssue((value) => value ?? { teamId: "t1" })}>
         Open form
@@ -183,6 +189,12 @@ describe("IssueOverlays (desktop)", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
+    await user.click(headerNewIssueButton());
+    dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: "Assignee: Ada Lovelace" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
     await user.keyboard("b");
     await user.click(await screen.findByRole("button", { name: "Add issue to Done" }));
     dialog = await screen.findByRole("dialog", { name: /New issue/ });
@@ -197,9 +209,145 @@ describe("IssueOverlays (desktop)", () => {
       store,
       ui: <OverlayPage initialPeek={{ teamId: "t2", issueId: "i5" }} onOpenFull={onOpenFull} />,
     });
-    // t2 is not warm in this access state: the overlay says so instead of guessing.
     expect(await screen.findByText("Not available here")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open in team" }));
     expect(onOpenFull).toHaveBeenCalledWith({ teamId: "t2", issueId: "i5" });
+  });
+
+  it("uses the Spanish catalog for the unavailable states", async () => {
+    const store = await seedStore({ scopes: ["ws"], rows: ROWS });
+    await renderShell({
+      locale: "es",
+      store,
+      ui: <OverlayPage initialPeek={{ teamId: "t2", issueId: "i5" }} />,
+    });
+    expect(await screen.findByText("No está disponible aquí")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
+  });
+
+  it("clears the copy notice when the peeked issue changes", async () => {
+    const user = userEvent.setup();
+    await renderShell({
+      store: await seed(),
+      ui: <OverlayPage initialPeek={{ teamId: "t1", issueId: "i1" }} />,
+    });
+    await screen.findByRole("complementary", { name: "Issue peek" });
+    fireEvent.keyDown(window, { key: ">", code: "Period", shiftKey: true, ctrlKey: true });
+    expect(await screen.findByText(/^Copied /)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Switch issue" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("textbox", {
+          name: "Title",
+        }),
+      ).toHaveValue("Write the docs"),
+    );
+    expect(screen.queryByText(/^Copied /)).not.toBeInTheDocument();
+  });
+
+  it("returns focus after switching to another issue inside the peek", async () => {
+    const user = userEvent.setup();
+    let switchPeek: ((peek: IssuePeekRequest | null) => void) | null = null;
+    await renderShell({
+      store: await seed(),
+      ui: (
+        <OverlayPage
+          initialPeek={{ teamId: "t1", issueId: "i1" }}
+          onPeekControl={(setter) => {
+            switchPeek = setter;
+          }}
+        />
+      ),
+    });
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    within(peek).getByRole("button", { name: "Close peek" }).focus();
+    act(() => switchPeek!({ teamId: "t1", issueId: "i2" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("textbox", {
+          name: "Title",
+        }),
+      ).toHaveValue("Write the docs"),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+    expect(document.querySelector('[data-row="i1"]')).toHaveFocus();
+  });
+
+  it("opens a New issue form for another team while a peek is open", async () => {
+    await renderShell({
+      store: await seed(),
+      ui: (
+        <OverlayPage
+          initialPeek={{ teamId: "t1", issueId: "i1" }}
+          initialNewIssue={{ teamId: "t2" }}
+        />
+      ),
+    });
+    expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeInTheDocument();
+  });
+
+  it("opens a sub-issue in the overlay peek without a full-page route", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t2", USER_SCOPE],
+      rows: [
+        ...ROWS,
+        row("issues", "i6", "team:t1", {
+          teamId: "t1",
+          title: "Child issue",
+          number: 11,
+          statusId: "s-todo",
+          priority: 0,
+          labelIds: [],
+          parentIssueId: "i1",
+          sortKey: "a9",
+        }),
+      ],
+    });
+    await renderShell({
+      store,
+      ui: <OverlayPage initialPeek={{ teamId: "t1", issueId: "i1" }} />,
+    });
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await user.click(within(peek).getByRole("button", { name: /Child issue/ }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("textbox", {
+          name: "Title",
+        }),
+      ).toHaveValue("Child issue"),
+    );
+  });
+
+  it("keeps an unsaved description when the team stops being warm", async () => {
+    const user = userEvent.setup();
+    const store = await seed();
+    const { refresh } = await renderShell({
+      store,
+      body: {
+        rev: 3,
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Steps" }] }],
+        },
+      },
+      ui: <OverlayPage initialPeek={{ teamId: "t1", issueId: "i1" }} />,
+    });
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const editor = await within(peek).findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.click(editor);
+    await user.keyboard("Unsaved draft");
+    await store.setAccessState({
+      accessVersion: 2,
+      scopes: ["ws", "team:t2", USER_SCOPE],
+    });
+    await refresh();
+    expect(await screen.findByText(/no longer available/i)).toBeInTheDocument();
+    expect(screen.getByText((content) => content.includes("Unsaved draft"))).toBeInTheDocument();
   });
 });

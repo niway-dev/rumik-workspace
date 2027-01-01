@@ -2431,7 +2431,10 @@
       "screen": {
         "breadcrumb": "Ruta de navegación",
         "filtersToolbar": "Filtros de incidencias",
-        "closePeek": "Cerrar panel"
+        "closePeek": "Cerrar panel",
+        "notAvailableHere": "No está disponible aquí",
+        "openInTeam": "Abrir en el equipo",
+        "close": "Cerrar"
       },
       "list": {
         "draftCount": "{count, plural, one {+{count} borrador} other {+{count} borradores}}",

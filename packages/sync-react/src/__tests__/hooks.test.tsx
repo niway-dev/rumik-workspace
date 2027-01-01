@@ -11,6 +11,7 @@ import {
   useRejected,
   useReplicaRows,
   useReplicaScopes,
+  useRunningSprint,
   useScopeReady,
   useSyncEngine,
   useSyncPendingCount,
@@ -126,6 +127,21 @@ describe("sync hooks", () => {
     });
     expect(renders).toBe(4);
     unmount();
+  });
+
+  it("useRunningSprint without a team neither reads rows nor starts a clock", async () => {
+    const { store, wrapper } = setup();
+    const listRows = vi.spyOn(store, "listRows");
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+    const { result } = renderHook(() => useRunningSprint(""), { wrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toBe(false);
+    expect(listRows).not.toHaveBeenCalled();
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+    setIntervalSpy.mockRestore();
+    listRows.mockRestore();
   });
 
   it("reads rows after the first read and follows engine events", async () => {

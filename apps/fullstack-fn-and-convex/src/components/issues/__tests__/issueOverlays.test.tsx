@@ -1,8 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { useState } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider, messages } from "@rumik/i18n";
+import { TranslatedUiCopy } from "@rumik/i18n/ui";
 import {
   CommandRegistryProvider,
   useCommandHandler,
@@ -18,18 +20,24 @@ const mocks = vi.hoisted(() => ({
   release: vi.fn(async () => ({ released: true })),
   success: vi.fn(),
   error: vi.fn(),
+  queries: [] as unknown[][],
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey: unknown[] }) => ({
-    data:
-      getFunctionName(options.queryKey[1] as never) === "workspaces:getWorkspace"
-        ? { me: { memberId: "m1" }, branchNameTemplate: null }
-        : undefined,
-    error: null,
-    isFetching: false,
-    refetch: async () => ({ data: undefined, isError: false }),
-  }),
+  useQuery: (options: { queryKey: unknown[] }) => {
+    mocks.queries.push(options.queryKey);
+    const name = getFunctionName(options.queryKey[1] as never);
+    const skipped = options.queryKey[2] === "skip";
+    return {
+      data:
+        !skipped && name === "workspaces:getWorkspace"
+          ? { me: { memberId: "m1" }, branchNameTemplate: null }
+          : undefined,
+      error: null,
+      isFetching: false,
+      refetch: async () => ({ data: undefined, isError: false }),
+    };
+  },
 }));
 vi.mock("convex/react", () => {
   const client = {
@@ -63,6 +71,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.queries.length = 0;
 });
 
 async function seed(extra: ReturnType<typeof row>[] = [], userScope = true) {
@@ -98,6 +107,7 @@ function OverlayPage({
   draftMode,
   onCreated,
   onOpenFull,
+  onPeekControl,
 }: {
   initialPeek?: IssuePeekRequest | null;
   initialNewIssue?: IssueNewIssueRequest | null;
@@ -105,9 +115,11 @@ function OverlayPage({
   draftMode?: boolean;
   onCreated?: (issueId: string, asDraft: boolean) => void;
   onOpenFull?: (target: { teamId: string; issueId: string }) => void;
+  onPeekControl?: (setPeek: (peek: IssuePeekRequest | null) => void) => void;
 }) {
   const [peek, setPeek] = useState<IssuePeekRequest | null>(initialPeek);
   const [newIssue, setNewIssue] = useState<IssueNewIssueRequest | null>(initialNewIssue);
+  onPeekControl?.(setPeek);
   useCommandHandler("new-issue", () => setNewIssue({ teamId: TEAM_ID }), registerCommand);
   return (
     <div>
@@ -117,6 +129,13 @@ function OverlayPage({
         onClick={() => setPeek({ teamId: TEAM_ID, issueId: "i1" })}
       >
         Open issue
+      </button>
+      <button
+        type="button"
+        data-row="i2"
+        onClick={() => setPeek({ teamId: TEAM_ID, issueId: "i2" })}
+      >
+        Switch issue
       </button>
       <IssueOverlays
         peek={peek}
@@ -324,5 +343,219 @@ describe("IssueOverlays (web)", () => {
     expect(await screen.findByText("Not available here")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open in team" }));
     expect(onOpenFull).toHaveBeenCalledWith({ teamId: TEAM_ID, issueId: "i1" });
+  });
+
+  it("uses the Spanish catalog for the unavailable states", async () => {
+    const store = new MemoryLocalStore();
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
+    renderInSync(
+      <I18nProvider initialLocale="es" messagesByLocale={messages}>
+        <TranslatedUiCopy>
+          <OverlayPage initialPeek={{ teamId: TEAM_ID, issueId: "i1" }} />
+        </TranslatedUiCopy>
+      </I18nProvider>,
+      store,
+    );
+    expect(await screen.findByText("No está disponible aquí")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
+  });
+
+  it("closes the peek on Escape and copies the branch with the shortcut", async () => {
+    const user = userEvent.setup();
+    renderInSync(<OverlayPage initialPeek={{ teamId: TEAM_ID, issueId: "i1" }} />, await seed());
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    fireEvent.keyDown(document, { key: ">", code: "Period", shiftKey: true, ctrlKey: true });
+    await waitFor(async () =>
+      expect(await navigator.clipboard.readText()).toBe("feat/niw-1-issue-i1"),
+    );
+    const close = within(peek).getByRole("button", { name: "Close peek" });
+    close.focus();
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+    expect(document.querySelector('[data-row="i1"]')).toHaveFocus();
+  });
+
+  it("keeps the drawer mounted while it leaves and ends it on transitionend", async () => {
+    renderInSync(<OverlayPage />, await seed());
+    await screen.findByRole("button", { name: "Open issue" });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Open issue" }));
+    });
+    await screen.findByRole("complementary", { name: "Issue peek" });
+    const aside = () => document.querySelector<HTMLElement>('aside[aria-label="Issue peek"]');
+    act(() => {
+      fireEvent.click(
+        within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("button", {
+          name: "Close peek",
+        }),
+      );
+    });
+    expect(aside()).not.toBeNull();
+    act(() => {
+      fireEvent.transitionEnd(aside()!);
+    });
+    expect(aside()).toBeNull();
+  });
+
+  it("sorts statuses by position for the form and its default status", async () => {
+    const user = userEvent.setup();
+    const store = await seed([
+      row("statuses", "s0", TEAM_SCOPE, {
+        teamId: TEAM_ID,
+        name: "Backlog",
+        category: "unstarted",
+        position: -1,
+      }),
+      row("teams", TEAM_ID, "ws", { name: "Core", key: "CORE" }),
+    ]);
+    renderInSync(<OverlayPage initialNewIssue={{ teamId: TEAM_ID }} />, store);
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    const status = within(dialog).getByRole("combobox", { name: "Status: Backlog" });
+    expect(status).toBeVisible();
+    await user.click(status);
+    const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
+    expect(options).toEqual(["Backlog", "Todo"]);
+  });
+
+  it("skips getWorkspace until the workspace id is known", async () => {
+    const store = new MemoryLocalStore();
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE] });
+    await store.applyBatch({
+      upserts: [
+        row("statuses", "s1", TEAM_SCOPE, {
+          teamId: TEAM_ID,
+          name: "Todo",
+          category: "unstarted",
+          position: 0,
+        }),
+        issueRow("i1", 1, { title: "Issue i1", sortKey: "a0" }),
+      ],
+      deletes: [],
+      cursor: { scopeKey: TEAM_SCOPE, seq: 1 },
+    });
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "ws", seq: 1 } });
+    renderInSync(<OverlayPage initialPeek={{ teamId: TEAM_ID, issueId: "i1" }} />, store);
+    await screen.findByRole("complementary", { name: "Issue peek" });
+    const workspaceQueries = mocks.queries.filter(
+      (queryKey) => getFunctionName(queryKey[1] as never) === "workspaces:getWorkspace",
+    );
+    expect(workspaceQueries.length).toBeGreaterThan(0);
+    expect(workspaceQueries.every((queryKey) => queryKey[2] === "skip")).toBe(true);
+  });
+
+  it("returns focus after switching to another issue inside the peek", async () => {
+    const user = userEvent.setup();
+    let switchPeek: ((peek: IssuePeekRequest | null) => void) | null = null;
+    const store = await seed([issueRow("i2", 2, { title: "Issue i2", sortKey: "a1" })]);
+    renderInSync(
+      <OverlayPage
+        initialPeek={{ teamId: TEAM_ID, issueId: "i1" }}
+        onPeekControl={(setter) => {
+          switchPeek = setter;
+        }}
+      />,
+      store,
+    );
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    within(peek).getByRole("button", { name: "Close peek" }).focus();
+    act(() => switchPeek!({ teamId: TEAM_ID, issueId: "i2" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("textbox", {
+          name: "Title",
+        }),
+      ).toHaveValue("Issue i2"),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+    expect(document.querySelector('[data-row="i1"]')).toHaveFocus();
+  });
+
+  it("opens a New issue form for another team while a peek is open", async () => {
+    const otherTeamId = "0190a000-0000-7000-8000-000000000002";
+    const otherScope = `team:${otherTeamId}`;
+    const store = await seed([
+      row("teams", otherTeamId, "ws", { name: "Ops", key: "OPS", defaultStatusId: "so" }),
+      row("statuses", "so", otherScope, {
+        teamId: otherTeamId,
+        name: "Open",
+        category: "unstarted",
+        position: 0,
+      }),
+    ]);
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE, otherScope] });
+    await store.applyBatch({
+      upserts: [],
+      deletes: [],
+      cursor: { scopeKey: otherScope, seq: 1 },
+    });
+    renderInSync(
+      <OverlayPage
+        initialPeek={{ teamId: TEAM_ID, issueId: "i1" }}
+        initialNewIssue={{ teamId: otherTeamId }}
+      />,
+      store,
+    );
+    expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeInTheDocument();
+  });
+
+  it("follows later changes of draft mode", async () => {
+    const user = userEvent.setup();
+    function ToggleDraftPage() {
+      const [mode, setMode] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setMode((value) => !value)}>
+            Toggle draft mode
+          </button>
+          <IssueOverlays
+            peek={{ teamId: TEAM_ID, issueId: "i1" }}
+            draftMode={mode}
+            onClose={() => {}}
+          />
+        </div>
+      );
+    }
+    const store = await seed([
+      row("changesets", "c1", "user:m1", {
+        status: "open",
+        name: "Draft",
+        ownerMemberId: "m1",
+        opCount: 0,
+        updatedAt: 10,
+      }),
+    ]);
+    const { engine } = renderInSync(<ToggleDraftPage />, store);
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await user.click(screen.getByRole("button", { name: "Toggle draft mode" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "High" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "changesets:appendChangesetOp",
+      args: { changesetId: "c1" },
+    });
+  });
+
+  it("opens a sub-issue in the overlay peek without a full-page route", async () => {
+    const user = userEvent.setup();
+    const store = await seed([
+      issueRow("i2", 2, { title: "Child issue", parentIssueId: "i1", sortKey: "a1" }),
+    ]);
+    renderInSync(<OverlayPage initialPeek={{ teamId: TEAM_ID, issueId: "i1" }} />, store);
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await user.click(within(peek).getByRole("button", { name: /Child issue/ }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("textbox", {
+          name: "Title",
+        }),
+      ).toHaveValue("Child issue"),
+    );
   });
 });

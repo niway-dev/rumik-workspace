@@ -1,8 +1,19 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, type ComponentProps, type FocusEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type FocusEvent } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { Button, NewIssueDialog, UNSYNCED_LABEL, useSheetPresence } from "@rumik/web-ui";
+import { isCopyBranchShortcut } from "@rumik/sync-react";
+import {
+  Button,
+  NewIssueDialog,
+  UNSYNCED_LABEL,
+  currentOs,
+  isDialogOpen,
+  isOverlayOpen,
+  isPlainEscape,
+  matchesShortcut,
+  useUiCopy,
+} from "@rumik/web-ui";
 import { PeekDrawer } from "./peek-drawer";
 import {
   useIssueOverlayHost,
@@ -71,10 +82,6 @@ function returnTargetOf(target: IssueOverlayReturnTarget | undefined): HTMLEleme
   return target;
 }
 
-/**
- * The web peek and New issue form for one team, wired from its host. The team screen uses the
- * same `IssuePeekPanel` inside its layout.
- */
 export function IssuePeekPanel({
   host,
   onClose,
@@ -92,7 +99,7 @@ export function IssuePeekPanel({
   onOpenIssue(token: string): void;
   onOpenFull?(): void;
 }) {
-  const sheet = useSheetPresence(host.peek.open, "panel-right");
+  const sheet = host.peek.sheet;
   const lastPeekRef = useRef<ComponentProps<typeof PeekDrawer> | null>(null);
   const issue = host.peek.issue;
   const token = host.peek.token;
@@ -162,10 +169,9 @@ export function IssuePeekPanel({
   );
 }
 
-/** Issue overlays outside a team screen: the peek for `{ teamId, issueId }` and the New issue form for `{ teamId }`. */
+/** See docs/features/issues.md (issue overlays outside a team screen). */
 export function IssueOverlays(props: IssueOverlaysProps) {
   const peekIssueId = props.peek?.issueId ?? null;
-  const teamId = props.peek?.teamId ?? props.newIssue?.teamId;
   const lastPeekId = useRef<string | null>(null);
   const peekHadFocus = useRef(false);
   const returnTo = useRef(props.returnFocusTo);
@@ -174,7 +180,6 @@ export function IssueOverlays(props: IssueOverlaysProps) {
   useEffect(() => {
     if (peekIssueId !== null) {
       lastPeekId.current = peekIssueId;
-      peekHadFocus.current = false;
       return;
     }
     const closed = lastPeekId.current;
@@ -184,18 +189,49 @@ export function IssueOverlays(props: IssueOverlaysProps) {
     returnTargetOf(returnTo.current)?.focus();
   }, [peekIssueId]);
 
-  if (teamId === undefined) return null;
+  const [lastPeekTeam, setLastPeekTeam] = useState<string | null>(() => props.peek?.teamId ?? null);
+  useEffect(() => {
+    if (props.peek !== null && props.peek !== undefined) {
+      setLastPeekTeam(props.peek.teamId);
+    }
+  }, [props.peek?.teamId]);
+  const peekTeamId = props.peek?.teamId ?? lastPeekTeam ?? undefined;
+  const newIssueTeamId = props.newIssue?.teamId;
+  const sharedTeam = peekTeamId !== undefined && newIssueTeamId === peekTeamId;
   return (
-    <IssueOverlaysInner
-      {...props}
-      teamId={teamId}
-      onPeekFocus={() => {
-        peekHadFocus.current = true;
-      }}
-      onPeekBlur={() => {
-        peekHadFocus.current = false;
-      }}
-    />
+    <>
+      {peekTeamId === undefined ? null : (
+        <IssueOverlaysInner
+          key={`peek:${peekTeamId}`}
+          {...props}
+          teamId={peekTeamId}
+          peek={props.peek?.teamId === peekTeamId ? props.peek : null}
+          newIssue={sharedTeam ? props.newIssue : null}
+          handlesPeekKeys
+          onPeekFocus={() => {
+            peekHadFocus.current = true;
+          }}
+          onPeekBlur={() => {
+            peekHadFocus.current = false;
+          }}
+          onPeekExited={() => {
+            if (props.newIssue?.teamId !== peekTeamId) setLastPeekTeam(null);
+          }}
+        />
+      )}
+      {newIssueTeamId === undefined || sharedTeam ? null : (
+        <IssueOverlaysInner
+          key={`form:${newIssueTeamId}`}
+          {...props}
+          teamId={newIssueTeamId}
+          peek={null}
+          newIssue={props.newIssue}
+          handlesPeekKeys={false}
+          onPeekFocus={noop}
+          onPeekBlur={noop}
+        />
+      )}
+    </>
   );
 }
 
@@ -208,47 +244,111 @@ function IssueOverlaysInner({
   onOpenFull,
   draftMode,
   onOpenTrash,
+  handlesPeekKeys,
   onPeekFocus,
   onPeekBlur,
+  onPeekExited,
 }: IssueOverlaysProps & {
   teamId: string;
+  handlesPeekKeys: boolean;
   onPeekFocus(): void;
   onPeekBlur(): void;
+  onPeekExited?(): void;
 }) {
-  const peekToken = peek?.teamId === teamId ? peek?.issueId : undefined;
+  const copy = useUiCopy().issues.screen;
+  const request = peek?.teamId === teamId ? peek : null;
+  const requestToken = request?.issueId ?? null;
+  const [override, setOverride] = useState<{ requestToken: string; token: string } | null>(null);
+  useEffect(() => setOverride(null), [requestToken]);
+  const activeToken =
+    requestToken === null
+      ? undefined
+      : override?.requestToken === requestToken
+        ? override.token
+        : requestToken;
   const options: WebIssueOverlayHostOptions = {
-    peek: peekToken,
+    peek: activeToken,
     onClosePeek: onClose,
     ...(onOpenTrash === undefined ? {} : { onOpenTrash }),
     ...(draftMode === undefined ? {} : { initialDraftMode: draftMode }),
   };
   const host = useIssueOverlayHost(teamId, options);
+  useEffect(() => {
+    if (draftMode !== undefined) host.setDraftMode(draftMode);
+  }, [draftMode, host.setDraftMode]);
+  const keysRef = useRef({
+    open: host.peek.open,
+    issue: host.peek.issue,
+    copyBranch: host.copyBranch,
+    onClose,
+  });
+  keysRef.current = {
+    open: host.peek.open,
+    issue: host.peek.issue,
+    copyBranch: host.copyBranch,
+    onClose,
+  };
+  useEffect(() => {
+    if (!handlesPeekKeys) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (isCopyBranchShortcut(event)) {
+        const state = keysRef.current;
+        if (!state.open || isDialogOpen(document)) return;
+        if (state.issue?.key == null) return;
+        event.preventDefault();
+        void state.copyBranch(state.issue);
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const closeKey =
+        isPlainEscape(event) && matchesShortcut("close", event, { app: "web", os: currentOs() });
+      if (!closeKey || !keysRef.current.open) return;
+      if (isOverlayOpen(document) || isDialogOpen(document)) return;
+      keysRef.current.onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [handlesPeekKeys]);
   const form = newIssue?.teamId === teamId ? newIssue : null;
-  const request = peek?.teamId === teamId ? peek : null;
   const onBoxBlur = (event: FocusEvent<HTMLElement>) => {
     const next = event.relatedTarget;
     if (!(next instanceof Element) || event.currentTarget.contains(next)) return;
     if (!next.hasAttribute("data-peek-backdrop")) onPeekBlur();
   };
+  const lastRequestRef = useRef<IssuePeekRequest | null>(null);
+  if (request !== null) lastRequestRef.current = request;
+  const shownRequest = request ?? lastRequestRef.current;
+  const currentIssueToken =
+    activeToken ??
+    (shownRequest === null
+      ? null
+      : override?.requestToken === shownRequest.issueId
+        ? override.token
+        : shownRequest.issueId);
+  const peekMounted = request !== null || host.peek.sheet.mounted;
+  useEffect(() => {
+    if (request === null && !host.peek.sheet.mounted) onPeekExited?.();
+  }, [request, host.peek.sheet.mounted, onPeekExited]);
 
   if (host.warmScope === undefined) return null;
   if (host.warmScope === false) {
     return (
       <div {...stylex.props(styles.unavailable)} role="alert">
         <header {...stylex.props(styles.unavailableHead)}>
-          <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClose}>
             ×
           </Button>
         </header>
         <div {...stylex.props(styles.unavailableBody)}>
-          <p {...stylex.props(styles.unavailableText)}>Not available here</p>
+          <p {...stylex.props(styles.unavailableText)}>{copy.notAvailableHere}</p>
           {onOpenFull === undefined || request === null ? null : (
             <Button
               size="sm"
               variant="outline"
               onClick={() => onOpenFull({ teamId, issueId: request.issueId })}
             >
-              Open in team
+              {copy.openInTeam}
             </Button>
           )}
         </div>
@@ -258,19 +358,18 @@ function IssueOverlaysInner({
 
   return (
     <>
-      {request === null || !host.peek.open ? null : (
+      {!peekMounted ? null : (
         <div onFocus={onPeekFocus} onBlur={onBoxBlur}>
           <IssuePeekPanel
             host={host}
             onClose={onClose}
             position={null}
             onOpenIssue={(token) => {
-              // The same team's issue opens in the same overlay when the caller asks.
-              if (onOpenFull !== undefined) onOpenFull({ teamId, issueId: token });
+              if (requestToken !== null) setOverride({ requestToken, token });
             }}
-            {...(onOpenFull === undefined
+            {...(onOpenFull === undefined || currentIssueToken === null
               ? {}
-              : { onOpenFull: () => onOpenFull({ teamId, issueId: request.issueId }) })}
+              : { onOpenFull: () => onOpenFull({ teamId, issueId: currentIssueToken }) })}
           />
         </div>
       )}
@@ -292,3 +391,5 @@ function IssueOverlaysInner({
     </>
   );
 }
+
+const noop = () => {};

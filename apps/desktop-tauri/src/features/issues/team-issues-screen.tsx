@@ -249,6 +249,11 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
+/** A key typed in a menu or dialog (type-ahead, for one) belongs to it, not to the screen. */
+function inOverlay(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('[role="menu"], [role="dialog"]') !== null;
+}
+
 /**
  * One team's issues from the replica: a list grouped by status or a board, a header search over
  * every warm team, and a peek that edits status and priority through the engine. It reads the
@@ -383,8 +388,8 @@ export function TeamIssuesScreen({
   const [newIssue, setNewIssue] = useState<{
     open: boolean;
     parent: NewIssueParent | null;
-    assigneeMemberId: string | null;
-  }>({ open: false, parent: null, assigneeMemberId: null });
+    assignToSelf: boolean;
+  }>({ open: false, parent: null, assignToSelf: false });
   // The status a board column or list section asked for with its `+`; `null` takes the team's default.
   const [newIssueStatusId, setNewIssueStatusId] = useState<string | null>(null);
   // The issue just created: it takes focus once the view shows it.
@@ -398,7 +403,12 @@ export function TeamIssuesScreen({
   const stepPeekRef = useRef<(offset: -1 | 1) => boolean>(() => false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTyping(event.target) || isDialogOpen(document)) {
+      if (
+        event.defaultPrevented ||
+        isTyping(event.target) ||
+        inOverlay(event.target) ||
+        isDialogOpen(document)
+      ) {
         return;
       }
       const id = matchSingleKeyShortcut(event, {
@@ -685,7 +695,7 @@ export function TeamIssuesScreen({
         setNewIssue({
           open: true,
           parent: { id: item.id, key: item.issueKey, title: item.title },
-          assigneeMemberId: null,
+          assignToSelf: false,
         });
         setNewIssueError(null);
       },
@@ -725,7 +735,7 @@ export function TeamIssuesScreen({
     setNewIssue({
       open: true,
       parent: options.parent ?? null,
-      assigneeMemberId: options.assignToSelf === true ? selfMemberId || null : null,
+      assignToSelf: options.assignToSelf === true,
     });
     setNewIssueError(null);
   };
@@ -739,7 +749,7 @@ export function TeamIssuesScreen({
       if (value === null) return;
       setNotePrefill(value);
       setNewIssueStatusId(null);
-      setNewIssue({ open: true, parent: null, assigneeMemberId: null });
+      setNewIssue({ open: true, parent: null, assignToSelf: false });
       setNewIssueError(null);
     };
     take();
@@ -1129,7 +1139,7 @@ export function TeamIssuesScreen({
         {...newIssueForm({
           statusId: newIssueStatusId,
           parent: newIssue.parent,
-          initialAssigneeMemberId: newIssue.assigneeMemberId,
+          initialAssigneeMemberId: newIssue.assignToSelf ? selfMemberId || null : null,
           initialValues:
             notePrefill === null
               ? undefined
@@ -1143,7 +1153,7 @@ export function TeamIssuesScreen({
             setNewIssue((prev) => ({
               open,
               parent: open ? prev.parent : null,
-              assigneeMemberId: open ? prev.assigneeMemberId : null,
+              assignToSelf: open ? prev.assignToSelf : false,
             }));
             setNewIssueError(null);
           },

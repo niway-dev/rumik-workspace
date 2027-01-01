@@ -365,8 +365,7 @@ function NewIssueContent({
   const [statusId, setStatusId] = useState(initialStatusId);
   const [priority, setPriority] = useState<Priority>(initialValues?.priority ?? 0);
   const [assignee, setAssignee] = useState(initialAssigneeMemberId ?? "");
-  // The member id can arrive after the dialog opens: start assigned to that member unless the
-  // person already picked someone else.
+  // See docs/features/issues.md (self-assignment is an intent resolved at render).
   const assigneeTouched = useRef(false);
   const initialAssignee = initialAssigneeMemberId ?? "";
   useEffect(() => {
