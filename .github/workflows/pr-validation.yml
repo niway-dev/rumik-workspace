@@ -7,10 +7,10 @@ name: PR Validation
 # about 2.5 minutes instead of 11. The tests run on `main` after each merge (test-main.yml)
 # and in the Lefthook pre-push.
 #
-# A release pull request (`release-please--branches--*`) runs the full `bun run verify` when it
-# is marked "Ready for review": its merge cuts a tag and ships, so it gets the whole gate first.
-# release-please opens it as a draft (release-please-config.json), and drafts skip the job.
-# A manual dispatch also runs the full `verify`.
+# A release pull request (`release-please--branches--*`) runs the full gate, split over several
+# machines (check-everything.yml), when it is marked "Ready for review": its merge cuts a tag and
+# ships, so it gets everything first. release-please opens it as a draft
+# (release-please-config.json), and drafts skip the job. A manual dispatch also runs the full gate.
 #
 # Return to the full `verify` on every pull request when a test failure reaches `main` that a
 # pull request would have caught, often enough to cost more than the minutes it saves.
@@ -19,6 +19,14 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      use-cache:
+        description: Reuse results from `main`; turn off to run every check again
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -27,12 +35,10 @@ concurrency:
 jobs:
   validate:
     name: Check pull request
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      !startsWith(github.head_ref, 'release-please--branches--')
     runs-on: ubuntu-latest
-    env:
-      # The script to run: the full gate for a release pull request or a dispatch, the light one
-      # otherwise. Both are defined in package.json, never here.
-      VERIFY_SCRIPT: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--branches--')) && 'verify' || 'verify:pr' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -66,14 +72,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Change the checks in the scripts, never here.
+      # Change the checks in scripts/verify.ts, never here.
       - name: Check lint, format, types and builds (tests run on main)
-        if: env.VERIFY_SCRIPT == 'verify:pr'
         run: bun run verify:pr
-
-      - name: Check lint, format, types, builds and all tests (release)
-        if: env.VERIFY_SCRIPT == 'verify'
-        run: bun run verify
 
       - name: Build app
         working-directory: apps/fullstack-fn-and-convex
@@ -81,3 +82,13 @@ jobs:
           VITE_CONVEX_URL: https://placeholder.convex.cloud
           VITE_CONVEX_SITE_URL: https://placeholder.convex.site
         run: bun run build
+
+  release:
+    name: Check release
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && startsWith(github.head_ref, 'release-please--branches--'))
+    uses: ./.github/workflows/check-everything.yml
+    with:
+      web-build: true
+      use-cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use-cache }}

@@ -1,24 +1,31 @@
 name: Test main
 
 # Tier: every merge to `main` (docs/features/ci-and-release.md; hub: monorepos/release-gated-verification.md).
-# Runs the full `bun run verify`, tests included, on the merged commit. It blocks nothing: a
-# normal pull request runs only `verify:pr`, so this is where a test failure that slipped past
-# the pre-push shows up, before a release pull request is marked ready. Runs one at a time and
-# never cancels a run in progress: each merge's result is kept, and while one runs GitHub keeps
-# only the newest waiting run.
+# Runs the full gate (check-everything.yml), tests included, on the merged commit. It blocks
+# nothing: a normal pull request runs only `verify:pr`, so this is where a test failure that
+# slipped past the pre-push shows up, before a release pull request is marked ready. Runs one at a
+# time and never cancels a run in progress: each merge's result is kept, and while one runs GitHub
+# keeps only the newest waiting run.
 #
-# It also saves the Turbo cache that pull requests restore (pr-validation.yml), so a pull
-# request starts from the latest `main` instead of a cache saved once per lockfile.
+# It also saves the Turbo caches that pull requests and releases restore, so they start from the
+# latest `main`.
+#
+# Once a day it runs every check again without the caches. A saved result hides a test that
+# depends on the date: on 2027-01-01 the v0.6.0 release pull request passed from the cache and the
+# deploy then failed. A test that fails here is not saved, so the next release runs it again too.
 #
 # Remove when every pull request runs the full `verify` again.
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 8 * * *"
   workflow_dispatch:
 
+# The daily run has its own group, so a merge never replaces it in the queue.
 concurrency:
-  group: test-main
+  group: test-main${{ github.event_name == 'schedule' && '-daily' || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -26,53 +33,9 @@ permissions:
 
 jobs:
   verify:
-    name: Check everything on main
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Cache bun dependencies
-        uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      # The newest entry with this prefix wins. A new entry per run is the point here: Turbo's
-      # outputs change with every merge, and an entry, once saved, can never be updated.
-      - name: Restore turbo outputs
-        uses: actions/cache/restore@v6
-        with:
-          path: .turbo
-          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
-          restore-keys: |
-            ${{ runner.os }}-turbo-main-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Check lint, format, types, builds and all tests
-        run: bun run verify
-
-      # Each run restores the last entry and adds to it, and Turbo never deletes a local entry, so
-      # entries written more than 7 days ago go (tar keeps their original time on restore). One
-      # still in use is written again by the next run that misses it.
-      - name: Prune old turbo outputs
-        if: ${{ !cancelled() }}
-        run: find .turbo -type f -mtime +7 -delete 2>/dev/null || true
-
-      # Saved even when a test fails: Turbo stores only the tasks that passed, and those still
-      # spare the next run and every pull request their work.
-      - name: Save turbo outputs
-        if: ${{ !cancelled() }}
-        uses: actions/cache/save@v6
-        with:
-          path: .turbo
-          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
+    name: Check main
+    uses: ./.github/workflows/check-everything.yml
+    with:
+      use-cache: ${{ github.event_name != 'schedule' }}
+      # A dispatch from another branch saves nothing: only that branch could read it.
+      save-cache: ${{ github.ref == 'refs/heads/main' }}

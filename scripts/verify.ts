@@ -5,6 +5,9 @@
  * same table goes to the run's summary page.
  *
  * Add or change a check in `CHECKS`, never in a workflow.
+ *
+ * `--part=<name>` runs one of `buildParts()`: the same checks split so that CI can run them on several
+ * machines at once (.github/workflows/check-everything.yml). All parts together are `verify`.
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -23,8 +26,69 @@ export const CHECKS: readonly Check[] = [
   { name: "Repository script tests", command: ["bun", "run", "test:scripts"], tests: true },
 ];
 
+/**
+ * The suites that take nearly all the test time, each with the number of machines it is split
+ * over. Every other suite runs in the `other` part, so a new one is covered without a change here.
+ */
+export const BIG_SUITES = [
+  { part: "desktop", suite: "desktop-tauri", machines: 2 },
+  { part: "web", suite: "fullstack-fn-and-convex", machines: 2 },
+  { part: "web-ui", suite: "@rumik/web-ui", machines: 1 },
+  { part: "convex", suite: "@rumik/convex-api", machines: 1 },
+] as const;
+
+// Test results get their own folder, so CI can save them per part without the package builds.
+const TURBO_TEST = ["bun", "run", "turbo", "run", "test", "--cache-dir=.turbo/tests"];
+
+/** The checks of `verify`, split by the machine that runs them in CI. */
+export function buildParts(): Record<string, Check[]> {
+  const named = (name: string) => CHECKS.find((check) => check.name === name)!;
+  const builds = named("Package builds");
+  const parts: Record<string, Check[]> = { checks: selectChecks(false) };
+  for (const { part, suite, machines } of BIG_SUITES) {
+    for (let index = 1; index <= machines; index += 1) {
+      const shard = machines > 1 ? [`--shard=${index}/${machines}`] : [];
+      parts[machines > 1 ? `${part}-${index}` : part] = [
+        builds,
+        {
+          name: machines > 1 ? `Tests of ${suite} (${index} of ${machines})` : `Tests of ${suite}`,
+          command: [...TURBO_TEST, `--filter=${suite}`, "--", "--maxWorkers=100%", ...shard],
+          tests: true,
+        },
+      ];
+    }
+  }
+  parts.other = [
+    builds,
+    {
+      name: "Tests of every other suite",
+      command: [
+        ...TURBO_TEST,
+        "--concurrency=2",
+        ...BIG_SUITES.map(({ suite }) => `--filter=!${suite}`),
+        "--",
+        "--maxWorkers=50%",
+      ],
+      tests: true,
+    },
+    named("Repository script tests"),
+  ];
+  return parts;
+}
+
 export function selectChecks(withTests: boolean): Check[] {
   return CHECKS.filter((check) => withTests || !check.tests);
+}
+
+/** The checks the command line asks for, or `undefined` when it is not valid. */
+export function checksFor(args: readonly string[]): Check[] | undefined {
+  const [option, ...rest] = args;
+  if (rest.length > 0) return undefined;
+  if (option === undefined) return selectChecks(true);
+  if (option === "--no-tests") return selectChecks(false);
+  const part = option.startsWith("--part=") ? option.slice("--part=".length) : "";
+  const parts = buildParts();
+  return Object.hasOwn(parts, part) ? parts[part] : undefined;
 }
 
 export function runChecks(
@@ -52,13 +116,14 @@ export function markdownTable(results: readonly Result[]): string {
 }
 
 if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const unknown = args.filter((arg) => arg !== "--no-tests");
-  if (unknown.length > 0) {
-    console.error(`Unknown argument: ${unknown.join(" ")}. The only option is --no-tests.`);
+  const checks = checksFor(process.argv.slice(2));
+  if (!checks) {
+    console.error(
+      `Usage: bun scripts/verify.ts [--no-tests | --part=<${Object.keys(buildParts()).join("|")}>]`,
+    );
     process.exit(2);
   }
-  const results = runChecks(selectChecks(!args.includes("--no-tests")), ([program, ...rest]) => {
+  const results = runChecks(checks, ([program, ...rest]) => {
     const child = spawnSync(program!, rest, { stdio: "inherit" });
     if (child.error) console.error(child.error.message);
     // Ctrl-C reaches the child too: stop here instead of reporting a failed check.

@@ -3,7 +3,7 @@ name: Release desktop app
 # Maintains an independent release-please draft PR for `apps/desktop-tauri`
 # (tag `desktop-tauri-v<version>`, keeping package.json, tauri.conf.json and
 # Cargo.toml in sync). Merging that PR cuts the tag and a draft prerelease
-# GitHub Release, then gates on Linux (`bun run verify` + `verify:rust`) before
+# GitHub Release, then gates on Linux (check-everything.yml + `verify:rust`) before
 # building and attaching to that draft the macOS DMGs (signed with the Apple
 # Developer ID and notarized), the Windows installer, the Linux AppImage, .deb and
 # .rpm, and the updater artifacts of all of them (their .sig files and latest.json).
@@ -61,9 +61,12 @@ name: Release desktop app
 # publish-desktop-update-feed.yml, which copies it to the feed. Updates reach
 # users only then.
 #
-# Tier: release (docs/features/ci-and-release.md). A Linux `verify` job — `bun run
-# verify` plus `verify:rust` — gates every build job with `needs:`, and checks the tag
-# against package.json, tauri.conf.json and Cargo.toml once, before any build starts.
+# Tier: release (docs/features/ci-and-release.md). `commit` turns the ref into
+# one SHA that every later job uses, then two Linux jobs gate every build job with
+# `needs:`: `check` runs the full gate (check-everything.yml), and `verify` runs
+# `verify:rust` and checks the tag against package.json, tauri.conf.json and Cargo.toml.
+# To rebuild a tag older than check-everything.yml, pick that tag in "Use workflow from" and in
+# `ref`: the old code does not know the parts of the gate.
 # ---------------------------------------------------------------------------
 
 on:
@@ -140,11 +143,11 @@ jobs:
   # in a clean Linux environment. Nothing on the macOS runner (~10x the price of Linux)
   # starts until it passes, so a red gate signs and publishes nothing. If it fails after
   # the tag exists, fix forward and cut a patch release; do not move tags.
-  verify:
-    name: Check everything before building (TypeScript + Rust)
+  commit:
+    name: Pick the commit
     needs: release-please
     if: >-
-      always() && (
+      !cancelled() && (
         github.event_name == 'workflow_dispatch' ||
         (
           needs.release-please.result == 'success' &&
@@ -155,7 +158,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
+      sha: ${{ steps.commit.outputs.sha }}
       release_tag: ${{ steps.resolve.outputs.release_tag }}
       release_id: ${{ steps.resolve.outputs.release_id }}
     steps:
@@ -184,20 +187,48 @@ jobs:
             RELEASE_TAG="$RP_TAG"
             RELEASE_ID="$RP_RELEASE_ID"
           fi
-          echo "checkout_ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
+          echo "ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ steps.resolve.outputs.checkout_ref }}
+          ref: ${{ steps.resolve.outputs.ref }}
+
+      # Every later job uses this SHA: a branch can move while the checks run.
+      - name: Read the commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Check
+    needs: commit
+    if: ${{ !cancelled() && needs.commit.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check-everything.yml
+    with:
+      ref: ${{ needs.commit.outputs.sha }}
+
+  verify:
+    name: Check the release and the Rust core before building
+    needs: commit
+    if: ${{ !cancelled() && needs.commit.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
 
       - name: Check the tag matches the app versions
         # A `desktop-tauri-v0.2.0` tag must not ship 0.1.0 artifacts and update metadata.
-        if: steps.resolve.outputs.release_tag != ''
+        if: needs.commit.outputs.release_tag != ''
         env:
-          RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
+          RELEASE_TAG: ${{ needs.commit.outputs.release_tag }}
         run: |
           set -euo pipefail
           TAG_VERSION="${RELEASE_TAG#desktop-tauri-v}"
@@ -256,30 +287,6 @@ jobs:
         with:
           bun-version-file: package.json
 
-      # Restores main's entries (a tag can read main's caches). Keyed on inputs, never on
-      # github.sha, so it never mints a per-release entry.
-      - name: Cache bun dependencies
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      - name: Cache turbo outputs
-        uses: actions/cache/restore@v6
-        with:
-          path: .turbo
-          key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}
-          restore-keys: |
-            ${{ runner.os }}-turbo-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Check lint, format, types, builds and all tests
-        run: bun run verify
-
       # fmt, clippy -D warnings, cargo test and the stale-bindings check.
       - name: Check Rust format, lints, tests and bindings
         working-directory: apps/desktop-tauri
@@ -287,9 +294,9 @@ jobs:
 
   release-mac:
     name: Build, sign & notarize (${{ matrix.target }})
-    needs: verify
+    needs: [commit, verify, check]
     # Keep this condition: docs/features/ci-and-release.md (Gotchas).
-    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.check.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 60
     environment: production # the signing secrets live in this Environment
@@ -303,7 +310,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.verify.outputs.checkout_ref }}
+          ref: ${{ needs.commit.outputs.sha }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -365,23 +372,23 @@ jobs:
           # release-please creates the draft release up front (providing releaseId + tagName) so
           # both macOS matrix jobs attach to the same release; a manual dispatch on a branch leaves
           # both empty and uploads workflow artifacts only.
-          releaseId: ${{ needs.verify.outputs.release_id }}
-          tagName: ${{ needs.verify.outputs.release_tag }}
-          releaseName: ${{ needs.verify.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.verify.outputs.release_tag) || '' }}
+          releaseId: ${{ needs.commit.outputs.release_id }}
+          tagName: ${{ needs.commit.outputs.release_tag }}
+          releaseName: ${{ needs.commit.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.commit.outputs.release_tag) || '' }}
           # Draft, so a human checks the notes and assets before publishing moves the update feed.
           releaseDraft: true
           prerelease: true
           uploadUpdaterJson: true
-          uploadWorkflowArtifacts: ${{ needs.verify.outputs.release_tag == '' }}
+          uploadWorkflowArtifacts: ${{ needs.commit.outputs.release_tag == '' }}
 
   # The Windows and Linux installers. Its own job, so a failure here never blocks macOS: the
   # draft then has no installer for that platform, and the feed check only asks for the
   # platforms the release holds (publish-desktop-update-feed.yml).
   release-win-linux:
     name: Build installers (${{ matrix.name }})
-    needs: verify
+    needs: [commit, verify, check]
     # Keep this condition: docs/features/ci-and-release.md (Gotchas).
-    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.check.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     environment: production # the updater signing key lives in this Environment
@@ -409,7 +416,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.verify.outputs.checkout_ref }}
+          ref: ${{ needs.commit.outputs.sha }}
 
       # The list of ci-desktop-tauri.yml's installers job; keep the two equal.
       - name: Install Linux build dependencies
@@ -464,31 +471,31 @@ jobs:
           # A file, not inline JSON as on macOS: quoted JSON does not survive every Windows shell.
           args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json ${{ matrix.args }}
           # The same release inputs as release-mac.
-          releaseId: ${{ needs.verify.outputs.release_id }}
-          tagName: ${{ needs.verify.outputs.release_tag }}
-          releaseName: ${{ needs.verify.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.verify.outputs.release_tag) || '' }}
+          releaseId: ${{ needs.commit.outputs.release_id }}
+          tagName: ${{ needs.commit.outputs.release_tag }}
+          releaseName: ${{ needs.commit.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.commit.outputs.release_tag) || '' }}
           releaseDraft: true
           prerelease: true
           uploadUpdaterJson: true
-          uploadWorkflowArtifacts: ${{ needs.verify.outputs.release_tag == '' }}
+          uploadWorkflowArtifacts: ${{ needs.commit.outputs.release_tag == '' }}
 
   # The build jobs write latest.json at the same time, and a lost write drops a platform without
   # failing any of them. Red here means: re-run the build of the platform it names, then this job.
   check-feed:
     name: Check the draft's update feed
-    needs: [verify, release-mac, release-win-linux]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.release_tag != '' }}
+    needs: [commit, verify, check, release-mac, release-win-linux]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.check.result == 'success' && needs.commit.outputs.release_tag != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # only a writer can read a draft release
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.verify.outputs.release_tag }}
+      TAG: ${{ needs.commit.outputs.release_tag }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.verify.outputs.checkout_ref }}
+          ref: ${{ needs.commit.outputs.sha }}
 
       - name: Check every platform is in latest.json
         run: |

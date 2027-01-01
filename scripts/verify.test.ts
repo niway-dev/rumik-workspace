@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { CHECKS, markdownTable, runChecks, selectChecks } from "./verify";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  BIG_SUITES,
+  buildParts,
+  CHECKS,
+  checksFor,
+  markdownTable,
+  runChecks,
+  selectChecks,
+} from "./verify";
+
+const ROOT = join(import.meta.dir, "..");
 
 const silent = () => {};
 
@@ -37,5 +49,45 @@ describe("verify", () => {
     expect(ran).toEqual(["a", "b"]);
     expect(results.map(({ status }) => status)).toEqual(["passed", "failed", "not run"]);
     expect(markdownTable(results)).toContain("| c | not run | - |");
+  });
+});
+
+describe("verify in parts", () => {
+  const parts = buildParts();
+  const commandsOf = (part: string) => parts[part]!.map(({ command }) => command.join(" "));
+
+  test("every check that is not a test is in `checks`, and the script tests are in `other`", () => {
+    expect(parts.checks).toEqual(selectChecks(false));
+    expect(commandsOf("other")).toContain("bun run test:scripts");
+  });
+
+  test("a big suite runs whole across its machines, and `other` leaves out only those", () => {
+    for (const { part, suite, machines } of BIG_SUITES) {
+      const names = Object.keys(parts).filter((name) => name.replace(/-\d+$/, "") === part);
+      expect(names).toHaveLength(machines);
+      names.forEach((name, index) => {
+        const command = commandsOf(name).at(-1)!;
+        expect(command).toContain(` --filter=${suite} `);
+        if (machines > 1) expect(command).toEndWith(` --shard=${index + 1}/${machines}`);
+        else expect(command).not.toContain("--shard");
+      });
+    }
+    const excluded = commandsOf("other").flatMap((line) => line.match(/(?<=--filter=!)\S+/g) ?? []);
+    expect(excluded).toEqual(BIG_SUITES.map(({ suite }) => suite));
+  });
+
+  test("the workflow runs exactly these parts", () => {
+    const workflow = readFileSync(join(ROOT, ".github/workflows/check-everything.yml"), "utf8");
+    const listed = workflow.match(/^ +part: \[(.+)\]$/m)?.[1]?.split(", ");
+    expect(listed).toEqual(Object.keys(parts));
+  });
+
+  test("an unknown option or part is refused, never read as the full run", () => {
+    expect(checksFor([])).toEqual([...CHECKS]);
+    expect(checksFor(["--part=other"])).toEqual(parts.other!);
+    for (const args of [["--part=nope"], ["--part="], ["--part=toString"], ["--part"], ["-x"]]) {
+      expect(checksFor(args)).toBeUndefined();
+    }
+    expect(checksFor(["--no-tests", "--part=web-ui"])).toBeUndefined();
   });
 });
