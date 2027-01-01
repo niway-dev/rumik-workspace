@@ -117,6 +117,7 @@ describe("doctor", () => {
       "connection",
       "scopes",
       "context",
+      "version",
     ]);
     expect(r.json.checks.every((c: { status: string }) => c.status === "ok")).toBe(true);
   });

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { homedir } from "node:os";
+import { sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { run } from "./main";
 import { VERSION } from "./version";
 
@@ -14,9 +16,10 @@ const code = await run(process.argv.slice(2), {
   cwd: process.cwd(),
   homeDir: homedir(),
   stdout: { write: (chunk) => process.stdout.write(chunk), isTTY: process.stdout.isTTY === true },
-  stderr: { write: (chunk) => process.stderr.write(chunk) },
+  stderr: { write: (chunk) => process.stderr.write(chunk), isTTY: process.stderr.isTTY === true },
   readStdin,
   now: Date.now,
   version: VERSION,
+  installed: fileURLToPath(import.meta.url).includes(`${sep}node_modules${sep}`),
 });
 process.exitCode = code;

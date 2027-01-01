@@ -29,6 +29,7 @@ export type EnvOptions = {
   env?: Record<string, string | undefined>;
   unset?: string[];
   isTTY?: boolean;
+  stderrIsTTY?: boolean;
   stdin?: string;
 };
 
@@ -59,10 +60,11 @@ export function makeEnv(options: EnvOptions = {}) {
       cwd,
       homeDir: home,
       stdout: { write: (chunk) => (out += chunk), isTTY: options.isTTY ?? false },
-      stderr: { write: (chunk) => (err += chunk) },
+      stderr: { write: (chunk) => (err += chunk), isTTY: options.stderrIsTTY ?? false },
       readStdin: async () => options.stdin ?? "",
       now: () => server.now,
       fetch: server.fetch,
+      registryFetch: async () => Response.json({ name: "rumik-cli", version: "9.9.9" }),
       retry: { maxRetries: 0 },
       sleep: async () => {},
       version: "9.9.9",
