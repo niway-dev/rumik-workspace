@@ -287,13 +287,13 @@
   "newMenu": {
     "label": "Nuevo",
     "issue": "Incidencia",
-    "issueNote": "Da seguimiento al trabajo de un equipo",
+    "issueNote": "En el equipo en el que estás",
     "doc": "Doc",
-    "docNote": "Escribe una especificación o una página",
+    "docNote": "Un borrador privado hasta que lo publiques",
     "note": "Nota",
-    "noteNote": "Una nota privada, solo para ti",
+    "noteNote": "Solo tú puedes verla",
     "record": "Grabar una reunión",
-    "recordNote": "Guárdala como nota privada",
+    "recordNote": "Una nota nueva que ya está grabando",
     "chooseTeam": "¿Qué equipo?",
     "noTeam": "Únete a un equipo para crear incidencias"
   },

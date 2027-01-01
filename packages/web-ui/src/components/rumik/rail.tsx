@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import {
   BookText,
@@ -12,14 +13,32 @@ import {
   Search,
   Settings,
 } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { useUiCopy } from "../../lib/copy/context";
 import { areasForApp, AREAS, type AppId, type AreaId } from "../../lib/navigation/areas";
+import { currentOs, shortcutKeysLabel, type ShortcutRef } from "../../lib/shortcuts/registry";
 import { DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { NewMenu, type NewMenuProps } from "./new-menu";
 
 /** The rail's width. It never changes: the panel is what resizes. */
 export const RAIL_WIDTH = 48;
+/** One rail control's height and width. */
+export const RAIL_ITEM_SIZE = 36;
+/** The gap between rail controls. */
+export const RAIL_GAP = 4;
+/** The rail's vertical padding. */
+export const RAIL_PADDING = 8;
+
+const AREA_SHORTCUTS: Record<AreaId, ShortcutRef> = {
+  home: "goHome",
+  inbox: "goInbox",
+  issues: "goIssues",
+  docs: "goDocs",
+  notes: "goNotes",
+  calendar: "goCalendar",
+  settings: "goSettings",
+};
 
 const styles = stylex.create({
   rail: {
@@ -32,12 +51,17 @@ const styles = stylex.create({
     display: "flex",
     flex: "0 0 auto",
     flexDirection: "column",
-    gap: "4px",
+    gap: `${RAIL_GAP}px`,
     minHeight: 0,
-    paddingBlock: "8px",
+    paddingBlock: `${RAIL_PADDING}px`,
     width: `${RAIL_WIDTH}px`,
   },
-  group: { alignItems: "center", display: "flex", flexDirection: "column", gap: "4px" },
+  group: {
+    alignItems: "center",
+    display: "flex",
+    flexDirection: "column",
+    gap: `${RAIL_GAP}px`,
+  },
   spacer: { flex: "1 1 auto" },
   item: {
     alignItems: "center",
@@ -48,14 +72,19 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     display: "flex",
-    height: "36px",
+    height: `${RAIL_ITEM_SIZE}px`,
     justifyContent: "center",
     padding: 0,
     position: "relative",
     textDecoration: "none",
-    width: "36px",
+    width: `${RAIL_ITEM_SIZE}px`,
   },
   selected: { backgroundColor: v5.hov, color: v5.ink },
+  newItem: {
+    backgroundColor: { ":hover": v5.cta, default: v5.cta },
+    color: v5.ctaInk,
+    opacity: { ":hover": 0.9, default: 1 },
+  },
   workspaceDivider: { backgroundColor: v5.line2, flexShrink: 0, height: "1px", width: "20px" },
   // The selected area's mark: a thin bar on the rail's leading edge, the accent of the app.
   mark: {
@@ -90,6 +119,22 @@ const styles = stylex.create({
     backgroundColor: v5.dink,
     color: v5.ctaInk,
   },
+  dot: {
+    backgroundColor: v5Accent.acc,
+    borderRadius: "50%",
+    boxShadow: `0 0 0 2px ${v5.side}`,
+    height: "6px",
+    insetBlockStart: "5px",
+    insetInlineEnd: "5px",
+    pointerEvents: "none",
+    position: "absolute",
+    width: "6px",
+  },
+  tooltipKeys: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+  },
 });
 
 const AREA_ICONS: Record<AreaId, ReactNode> = {
@@ -123,9 +168,9 @@ export type RailProps = {
   label?: string;
   /** Per-area words, for the tooltip and the accessible name; a missing one stays English. */
   areaLabels?: Partial<Record<AreaId, string>>;
-  /** Per-area unread count; an area with a positive count shows a badge. */
+  /** Per-area unread count; an area with a positive count shows a badge (Inbox a dot, Docs a number). */
   badges?: Partial<Record<AreaId, number>>;
-  /** Localized unread count wording used in the tooltip and accessible name. Default: "N unread". */
+  /** Localized unread count wording used in the accessible name. Default: "N unread". */
   badgeLabel?: (area: AreaId, count: number) => string;
   newLabel?: string;
   searchLabel?: string;
@@ -137,15 +182,67 @@ export type RailProps = {
   onSearch?: () => void;
   /** The account control, last in the foot (an avatar menu). */
   account?: ReactNode;
-  /** The workspace switcher at the very top of the rail, above the area icons. */
+  /** The workspace switcher at the very top of the rail, above the New button. */
   workspaceSwitcher?: ReactNode;
 };
 
+/** Whether an open menu or dialog is on screen, where a tooltip would take the first Escape. */
+const BLOCKING_OVERLAY =
+  '[role="dialog"]:not([data-ending-style]):not([data-closed]), ' +
+  '[role="alertdialog"]:not([data-ending-style]):not([data-closed]), ' +
+  '[role="menu"]:not([data-ending-style]):not([data-closed])';
+const hasBlockingOverlay = () => document.querySelector(BLOCKING_OVERLAY) !== null;
+
+/** The tooltip every rail control shows to the right: its name and, when it has one, its keys. */
+function RailTooltip({
+  label,
+  keys,
+  trigger,
+}: {
+  label: string;
+  keys: string | null;
+  trigger: ReactElement;
+}) {
+  const [open, setOpen] = useState(false);
+  // A tooltip that stayed open over a menu or dialog would take the first Escape for itself.
+  useEffect(() => {
+    if (!open) return;
+    if (hasBlockingOverlay()) {
+      setOpen(false);
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (hasBlockingOverlay()) setOpen(false);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [open]);
+  return (
+    <Tooltip
+      open={open}
+      onOpenChange={(next) => {
+        if (next && hasBlockingOverlay()) return;
+        setOpen(next);
+      }}
+    >
+      <TooltipTrigger render={trigger} />
+      <TooltipContent side="right" align="center" sideOffset={8}>
+        <span>{label}</span>
+        {keys === null || keys === "" ? null : (
+          <span {...stylex.props(styles.tooltipKeys)}>{keys}</span>
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function RailItem({
   label,
+  keys,
   selected,
   private: isPrivate = false,
   amberBadge = false,
+  dot = false,
   icon,
   badgeCount,
   badgeText,
@@ -155,9 +252,12 @@ function RailItem({
   testId,
 }: {
   label: string;
+  keys: string | null;
   selected?: boolean;
   private?: boolean;
   amberBadge?: boolean;
+  /** The unread indicator is a dot without a number; the count stays in the accessible name. */
+  dot?: boolean;
   icon: ReactNode;
   badgeCount?: number;
   badgeText?: string;
@@ -175,14 +275,23 @@ function RailItem({
       ) : null}
       {icon}
       {showBadge ? (
-        <span
-          aria-hidden
-          data-count={badgeCount}
-          data-testid={`${testId}-badge`}
-          {...stylex.props(styles.badge, amberBadge && styles.badgeAmber)}
-        >
-          {badgeCount > 99 ? "99+" : badgeCount}
-        </span>
+        dot ? (
+          <span
+            aria-hidden
+            data-count={badgeCount}
+            data-testid={`${testId}-dot`}
+            {...stylex.props(styles.dot)}
+          />
+        ) : (
+          <span
+            aria-hidden
+            data-count={badgeCount}
+            data-testid={`${testId}-badge`}
+            {...stylex.props(styles.badge, amberBadge && styles.badgeAmber)}
+          >
+            {badgeCount > 99 ? "99+" : badgeCount}
+          </span>
+        )
       ) : null}
     </>
   );
@@ -193,24 +302,26 @@ function RailItem({
     "aria-label": accessibleLabel,
     "aria-current": selected === true ? ("page" as const) : undefined,
     "data-testid": testId,
-    title: accessibleLabel,
     ...stylex.props(styles.item, selected === true && styles.selected),
   };
-  return href === undefined ? (
-    <button type="button" onClick={onClick} onAuxClick={onAuxClick} {...common}>
-      {inner}
-    </button>
-  ) : (
-    <a href={href} onClick={onClick} onAuxClick={onAuxClick} {...common}>
-      {inner}
-    </a>
-  );
+  const trigger =
+    href === undefined ? (
+      <button type="button" onClick={onClick} onAuxClick={onAuxClick} {...common}>
+        {inner}
+      </button>
+    ) : (
+      <a href={href} onClick={onClick} onAuxClick={onAuxClick} {...common}>
+        {inner}
+      </a>
+    );
+  return <RailTooltip label={label} keys={keys} trigger={trigger} />;
 }
 
 /**
- * The fixed 48 px rail: one button per area (Home, Issues, Docs, Notes on the desktop, Calendar),
- * then New and Search, then Settings and the account. The area on screen is marked, never
- * guessed here: the app passes it, from `areaOfWebPath` or `areaOfDesktopKind`.
+ * The fixed 48 px rail: New at the top (after the workspace switcher on the web), then one button
+ * per area (Home, Inbox, Issues, Docs, Notes and Calendar), then Search, Settings and the account in
+ * the foot. The area on screen is marked, never guessed here: the app passes it, from
+ * `areaOfWebPath` or `areaOfDesktopKind`. Tooltips show each control's name and catalog keys.
  */
 export function Rail({
   app,
@@ -232,17 +343,21 @@ export function Rail({
   const railLabel = label ?? copy.areas;
   const newText = newLabel ?? copy.new;
   const searchText = searchLabel ?? copy.search;
+  const os = currentOs();
+  const keysOf = (ref: ShortcutRef) => shortcutKeysLabel(ref, app, os);
   const labelOf = (id: AreaId) =>
     areaLabels?.[id] ?? AREAS.find((candidate) => candidate.id === id)?.label ?? id;
   const item = (id: AreaId) => (
     <RailItem
       key={id}
       label={labelOf(id)}
+      keys={keysOf(AREA_SHORTCUTS[id])}
       icon={AREA_ICONS[id]}
       badgeCount={badges?.[id]}
       badgeText={
         (badges?.[id] ?? 0) > 0 ? (badgeLabel?.(id, badges?.[id] ?? 0) ?? undefined) : undefined
       }
+      dot={id === "inbox"}
       selected={area === id}
       private={id === "notes"}
       amberBadge={id === "docs"}
@@ -258,6 +373,30 @@ export function Rail({
           <span aria-hidden="true" {...stylex.props(styles.workspaceDivider)} />
         </>
       )}
+      {newMenu === undefined ? null : (
+        <>
+          <NewMenu
+            app={app}
+            {...newMenu}
+            trigger={
+              <RailTooltip
+                label={newText}
+                keys={keysOf("newMenu")}
+                trigger={
+                  <DropdownMenuTrigger
+                    aria-label={newText}
+                    data-testid="rail-new"
+                    {...stylex.props(styles.item, styles.newItem)}
+                  >
+                    <Plus size={18} />
+                  </DropdownMenuTrigger>
+                }
+              />
+            }
+          />
+          <span aria-hidden="true" {...stylex.props(styles.workspaceDivider)} />
+        </>
+      )}
       <div {...stylex.props(styles.group)}>
         {areasForApp(app)
           .filter((entry) => areas === undefined || areas.includes(entry.id))
@@ -265,25 +404,10 @@ export function Rail({
       </div>
       <div {...stylex.props(styles.spacer)} />
       <div {...stylex.props(styles.group)}>
-        {newMenu === undefined ? null : (
-          <NewMenu
-            app={app}
-            {...newMenu}
-            trigger={
-              <DropdownMenuTrigger
-                aria-label={newText}
-                data-testid="rail-new"
-                title={newText}
-                {...stylex.props(styles.item)}
-              >
-                <Plus size={18} />
-              </DropdownMenuTrigger>
-            }
-          />
-        )}
         {onSearch === undefined ? null : (
           <RailItem
             label={searchText}
+            keys={keysOf("commandMenu")}
             icon={<Search size={18} />}
             onClick={onSearch}
             testId="rail-search"

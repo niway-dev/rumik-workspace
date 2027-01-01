@@ -10,8 +10,9 @@ import {
   resetPanelWidthCache,
 } from "../../lib/navigation/panel-width";
 import { SIDEBAR_WIDTH_STORAGE_KEY } from "../../lib/sidebar-width-preferences";
+import { currentOs, shortcutKeysLabel } from "../../lib/shortcuts/registry";
 import { NavShell } from "./nav-shell";
-import { Rail } from "./rail";
+import { RAIL_GAP, RAIL_ITEM_SIZE, RAIL_PADDING, Rail } from "./rail";
 
 const teams = [
   { id: "t1", key: "ENG", name: "Engineering" },
@@ -63,17 +64,73 @@ describe("Rail", () => {
       .getAllByRole("button")
       .map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual([
+      "New",
       "Home",
       "Inbox",
       "Issues",
       "Docs",
       "Notes",
       "Calendar",
-      "New",
       "Search",
       "Settings",
       "Account",
     ]);
+  });
+
+  it("puts New first on the desktop and after the workspace switcher on the web", () => {
+    const view = (switcher: boolean) =>
+      render(
+        <Rail
+          app={switcher ? "web" : "desktop"}
+          area="home"
+          resolve={() => ({})}
+          newMenu={{ teams: [], onIssue: vi.fn(), onDoc: vi.fn() }}
+          onSearch={vi.fn()}
+          account={<button type="button">Account</button>}
+          {...(switcher
+            ? { workspaceSwitcher: <button type="button">Acme, switch workspace</button> }
+            : {})}
+        />,
+      );
+    const namesOf = () =>
+      within(screen.getByRole("navigation", { name: "Areas" }))
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    const desktop = view(false);
+    expect(namesOf()).toEqual([
+      "New",
+      "Home",
+      "Inbox",
+      "Issues",
+      "Docs",
+      "Notes",
+      "Calendar",
+      "Search",
+      "Settings",
+      "Account",
+    ]);
+    desktop.unmount();
+    view(true);
+    expect(namesOf()).toEqual([
+      "Acme, switch workspace",
+      "New",
+      "Home",
+      "Inbox",
+      "Issues",
+      "Docs",
+      "Notes",
+      "Calendar",
+      "Search",
+      "Settings",
+      "Account",
+    ]);
+  });
+
+  it("fits ten controls at 540 px tall", () => {
+    const controls = 10;
+    // Two rail groups, a divider under New and the rail's outer gaps: the same layout the CSS draws.
+    const height = RAIL_PADDING * 2 + controls * RAIL_ITEM_SIZE + (controls + 1) * RAIL_GAP + 1;
+    expect(height).toBeLessThanOrEqual(540);
   });
 
   it("shows Notes on the desktop too", () => {
@@ -120,19 +177,70 @@ describe("Rail", () => {
     expect(screen.getByRole("link", { name: "Issues" })).toHaveAttribute("href", "/w/x/issues");
   });
 
-  it("puts a badge count in the tooltip and accessible name with a localized label", () => {
+  it("shows an Inbox dot with the count in the accessible name, and keeps the Docs amber count", () => {
     render(
       <Rail
         app="desktop"
         area="home"
         resolve={() => ({})}
-        badges={{ inbox: 3 }}
-        badgeLabel={(_, count) => `${count} sin leer`}
+        badges={{ inbox: 3, docs: 2 }}
+        badgeLabel={(area, count) => (area === "docs" ? `${count} docs` : `${count} sin leer`)}
       />,
     );
     const inbox = screen.getByRole("button", { name: "Inbox (3 sin leer)" });
-    expect(inbox).toHaveAttribute("title", "Inbox (3 sin leer)");
-    expect(screen.getByTestId("rail-inbox-badge")).toHaveTextContent("3");
+    expect(inbox).not.toHaveAttribute("title");
+    const dot = screen.getByTestId("rail-inbox-dot");
+    expect(dot).toBeEmptyDOMElement();
+    expect(dot).toHaveAttribute("data-count", "3");
+    const docs = screen.getByRole("button", { name: "Docs (2 docs)" });
+    expect(docs).not.toHaveAttribute("title");
+    expect(screen.getByTestId("rail-docs-badge")).toHaveTextContent("2");
+  });
+
+  it("shows a tooltip to the right with the name and catalog keys on hover and keyboard focus", async () => {
+    const user = userEvent.setup();
+    const props = {
+      app: "web" as const,
+      area: "home" as const,
+      resolve: () => ({}),
+      newMenu: { teams: [], onIssue: vi.fn(), onDoc: vi.fn() },
+      onSearch: vi.fn(),
+      account: <button type="button">Account</button>,
+    };
+    const first = render(<Rail {...props} />);
+    const home = screen.getByRole("button", { name: "Home" });
+    expect(home).not.toHaveAttribute("title");
+    await user.hover(home);
+    const hoverTip = await screen.findByRole("tooltip");
+    expect(hoverTip).toHaveAttribute("data-side", "right");
+    expect(hoverTip).toHaveTextContent("Home");
+    expect(hoverTip).toHaveTextContent(shortcutKeysLabel("goHome", "web", currentOs())!);
+    first.unmount();
+
+    render(<Rail {...props} />);
+    const search = screen.getByRole("button", { name: "Search" });
+    search.focus();
+    const focusTip = await screen.findByRole("tooltip");
+    expect(focusTip).toHaveAttribute("data-side", "right");
+    expect(focusTip).toHaveTextContent("Search");
+    expect(focusTip).toHaveTextContent(shortcutKeysLabel("commandMenu", "web", currentOs())!);
+  });
+
+  it("shows catalog keys for the New button and the areas", async () => {
+    const user = userEvent.setup();
+    render(
+      <Rail
+        app="desktop"
+        area="home"
+        resolve={() => ({})}
+        newMenu={{ teams: [], onIssue: vi.fn(), onDoc: vi.fn() }}
+        onSearch={vi.fn()}
+      />,
+    );
+    await user.hover(screen.getByRole("button", { name: "New" }));
+    const newTip = await screen.findByRole("tooltip");
+    expect(newTip).toHaveTextContent("New");
+    expect(newTip).toHaveTextContent(shortcutKeysLabel("newMenu", "desktop", currentOs())!);
   });
 
   it("takes translated labels", () => {
