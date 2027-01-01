@@ -214,10 +214,8 @@ function orderItems<T extends ViewGroupItem>(items: T[], orderBy: ViewDisplay["o
   }
 }
 
-/** The key prefix of a status group: `status:<statusId>`. */
 export const STATUS_GROUP_PREFIX = "status:";
 
-/** Category first, then the status's own position within it. */
 const statusRank = (status: GroupNames["statuses"][number]): number =>
   CATEGORY_ORDER.indexOf(status.category) * 1_000_000 + status.position;
 
@@ -334,7 +332,6 @@ export function withEmptyStatusGroups<Item>(
   const ranks = new Map(
     statuses.map((status) => [`${STATUS_GROUP_PREFIX}${status.id}`, statusRank(status)]),
   );
-  // A status whose row is gone has no rank and stays last.
   const rankOf = (group: ViewGroup<Item>) => ranks.get(group.key) ?? Number.MAX_SAFE_INTEGER;
   return [...groups, ...empty].sort((a, b) => rankOf(a) - rankOf(b));
 }

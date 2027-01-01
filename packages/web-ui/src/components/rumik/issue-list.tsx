@@ -50,7 +50,6 @@ const styles = stylex.create({
     paddingRight: "4px",
     textAlign: "left",
   },
-  // A status with no issue: the same header, quieter, with nothing to open.
   emptyHeader: {
     alignItems: "center",
     color: v5.ink2,

@@ -260,8 +260,7 @@ export function createRecordingBlock(view?: NodeViewRenderer) {
     group: "block",
     atom: true,
     selectable: true,
-    // A draggable block turns a mouse drag over its transcript into a block drag, so its words could
-    // not be selected. The block handle still moves it.
+    // Keep this off, or the transcript cannot be selected: docs/features/notes.md
     draggable: false,
 
     addAttributes() {

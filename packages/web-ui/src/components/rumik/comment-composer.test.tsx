@@ -9,7 +9,6 @@ const people = [
   { id: "m2", label: "Ben Diaz" },
 ];
 
-/** A composer at the end of a scrolling panel that is seen from 0 to `panelBottom`. */
 function Panel() {
   const [value, setValue] = useState("");
   return (

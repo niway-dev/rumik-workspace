@@ -105,9 +105,13 @@ search, excerpts and Note AI read them.
   **Continue recording**, **Copy transcript** and, on the device that has the audio, play with
   `Both` / `Me` / `Them`. Copy transcript puts every line on the clipboard, the folded ones too
   (`transcriptText`): a voice note is its words, a meeting is `[mm:ss] Speaker: text`.
-  The words of the transcript also select and copy with the mouse like any text: the block's view
-  (`recordingBlockView`) keeps those events from the editor, which would select the whole block.
-  A press on the rest of the card still selects the block, and the block handle moves it. The title bar shows `label MM:SS` while a recording runs, `Paused · …` with Resume
+  The words of the transcript also select and copy with the mouse like any text. The editor would
+  turn a press on them into a selection of the whole block, so the block's view
+  (`recordingBlockView`) keeps press, copy, cut, paste and the selection itself from it while they are
+  on the transcript. The transcript takes the focus and its words cannot be dragged, so neither a key,
+  a paste nor a drop over selected words changes the note. The block is not draggable, because a drag
+  over the words would move it; the block handle does. A press on the rest of the card still selects
+  the block. The title bar shows `label MM:SS` while a recording runs, `Paused · …` with Resume
   while paused, and Stop; the list row of its note says `Recording`.
 - **Which audio is whose.** The local audio catalog has no recording id. A block keeps the start time
   of each of its sessions (`startedAt`, then `resumedAt`), and a part belongs to the recording whose

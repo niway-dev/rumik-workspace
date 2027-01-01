@@ -23,7 +23,6 @@ import {
 } from "./comment-suggest";
 import { isComposingKey } from "../../hooks/use-keyboard-layer";
 
-/** The space between the box and its suggestions, as in the `popover` styles. */
 const POPOVER_GAP = 4;
 
 const styles = stylex.create({
@@ -161,11 +160,9 @@ export type CommentComposerProps = {
   labels?: Partial<CommentComposerLabels>;
 };
 
-/** The part of the window an element can be seen in: the window cut by each scrolling ancestor. */
 function visibleSpan(element: HTMLElement): { top: number; bottom: number } {
   let top = 0;
   let bottom = window.innerHeight;
-  // The page's own overflow scrolls the window, which the starting span already covers.
   const page = document.body;
   for (
     let node = element.parentElement;
@@ -268,7 +265,7 @@ export function CommentComposer({
   const open = trigger !== null && items.length > 0 && dismissed !== triggerKey;
   const current = open ? Math.min(active, items.length - 1) : 0;
 
-  // The box sits at the end of a scrolling panel, where a list under it would open out of sight.
+  // See docs/features/issues.md
   useLayoutEffect(() => {
     const anchor = anchorRef.current;
     const popover = popoverRef.current;

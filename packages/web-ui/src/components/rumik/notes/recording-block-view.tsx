@@ -355,8 +355,8 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
   );
 }
 
-/** The events the editor takes from its blocks that a transcript needs for its own text. */
-const TEXT_EVENTS = new Set(["mousedown", "copy", "cut"]);
+// Keep every event here, or the note changes under a selected transcript: docs/features/notes.md
+const TEXT_EVENTS = new Set(["mousedown", "copy", "cut", "paste"]);
 
 function inTranscript(target: EventTarget | null): boolean {
   const element =
@@ -366,11 +366,7 @@ function inTranscript(target: EventTarget | null): boolean {
 
 const renderRecordingBlock = ReactNodeViewRenderer(RecordingBlockView);
 
-/**
- * The block's view, with the transcript's text left to the browser so its words select and copy like
- * any text. The editor would otherwise turn a press into a selection of the whole block, and then
- * read a selection inside the block the same way. The rest of the card still selects the block.
- */
+// See docs/features/notes.md
 export const recordingBlockView: NodeViewRenderer = (props) => {
   const view = renderRecordingBlock(props);
   const stopEvent = view.stopEvent?.bind(view);

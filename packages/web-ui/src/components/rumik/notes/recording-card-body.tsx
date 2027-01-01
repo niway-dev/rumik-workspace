@@ -185,8 +185,7 @@ export function CardBody({
   children,
 }: CardBodyProps) {
   return (
-    // Selected words are for copying. The body takes the focus on a press, so a key typed over them
-    // never reaches the editor around it, and they cannot be dragged and dropped into the note.
+    // Keep the focus and the refused drag, or typing edits the note: docs/features/notes.md
     <div
       data-recording-transcript=""
       tabIndex={-1}

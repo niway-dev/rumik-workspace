@@ -709,12 +709,10 @@ describe("selecting a transcript", () => {
       fireEvent(target, new Event(type, { bubbles: true }));
       return stopped;
     };
-    expect(["mousedown", "copy", "cut"].map((type) => stops(type, words))).toEqual([
-      true,
-      true,
-      true,
-    ]);
-    expect(["mousedown", "copy"].map((type) => stops(type, block))).toEqual([false, false]);
+    expect(
+      ["mousedown", "copy", "cut", "paste"].filter((type) => stops(type, words) !== true),
+    ).toEqual([]);
+    expect(["mousedown", "copy", "paste"].filter((type) => stops(type, block))).toEqual([]);
   });
 
   it("keeps the editor from reading a selection of the words as its own", async () => {
