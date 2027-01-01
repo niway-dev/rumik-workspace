@@ -217,6 +217,16 @@ describe("findLicenseViolations", () => {
     expect(findLicenseViolations(root)).toEqual([]);
   });
 
+  test("covers the workspaces under tools/", () => {
+    manifest("tools/e2e");
+    manifest("tools/harness", "AGPL-3.0-only");
+    manifest("packages/domain", "MIT", { "@rumik/harness": "workspace:*" });
+    expect(findLicenseViolations(root).toSorted()).toEqual([
+      "packages/domain/package.json: is MIT but depends on @rumik/harness",
+      "tools/e2e/package.json: declares no license",
+    ]);
+  });
+
   test("flags an MIT package that depends on an AGPL one", () => {
     manifest("packages/domain", "MIT", { "@rumik/application": "workspace:*" });
     expect(findLicenseViolations(root)).toEqual([

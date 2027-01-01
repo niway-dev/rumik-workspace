@@ -16,6 +16,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSyn
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 const CORE_ROOTS = ["packages", "apps"] as const;
+/** Folders whose workspaces must declare a license. `tools/*` is AGPL too, but may drive `ee/`. */
+const LICENSED_ROOTS = [...CORE_ROOTS, "tools"] as const;
 const EE_ROOT = "ee";
 /** Never source, at any depth. */
 const ALWAYS_SKIP = new Set(["node_modules", ".git"]);
@@ -177,10 +179,10 @@ interface Workspace {
   deps: [name: string, value: unknown][];
 }
 
-function coreWorkspaces(repoRoot: string): Workspace[] {
+function licensedWorkspaces(repoRoot: string): Workspace[] {
   const found: Workspace[] = [];
-  for (const coreRoot of CORE_ROOTS) {
-    const rootDir = join(repoRoot, coreRoot);
+  for (const licensedRoot of LICENSED_ROOTS) {
+    const rootDir = join(repoRoot, licensedRoot);
     if (!existsSync(rootDir)) continue;
     for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
       const dir = join(rootDir, entry.name);
@@ -201,11 +203,11 @@ function coreWorkspaces(repoRoot: string): Workspace[] {
 }
 
 /**
- * Every core package declares a license, and an MIT package ships its own `LICENSE` and reaches no
- * core package under another license. Returns one message per violation.
+ * Every package in `packages/`, `apps/` and `tools/` declares a license, and an MIT package ships its
+ * own `LICENSE` and reaches none of them under another license. Returns one message per violation.
  */
 export function findLicenseViolations(repoRoot: string): string[] {
-  const workspaces = coreWorkspaces(repoRoot);
+  const workspaces = licensedWorkspaces(repoRoot);
   const violations: string[] = [];
   for (const workspace of workspaces) {
     const shown = relative(repoRoot, workspace.dir);
