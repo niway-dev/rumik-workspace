@@ -263,17 +263,15 @@ export function MarkdownImportDialog({
     for (const extra of picked.slice(room)) notes.push(copy.skippedMany({ name: extra.name }));
     setEntries((current) => [
       ...current,
-      ...accepted.map(
-        (file): Entry => ({
-          entryId: nextEntryId(),
-          inspection:
-            "text" in file
-              ? inspectMarkdownFile(file.name, file.text)
-              : tooLargeInspection(file.name, file.sizeBytes),
-          clash: "skip",
-          state: "idle",
-        }),
-      ),
+      ...accepted.map((file): Entry => ({
+        entryId: nextEntryId(),
+        inspection:
+          "text" in file
+            ? inspectMarkdownFile(file.name, file.text)
+            : tooLargeInspection(file.name, file.sizeBytes),
+        clash: "skip",
+        state: "idle",
+      })),
     ]);
     setNotes(notes);
   }, []);

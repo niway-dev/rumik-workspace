@@ -338,16 +338,14 @@ function Peek({ description }: { description?: ReactNode }) {
           {description ?? <p style={{ margin: 0 }}>{issue.desc}</p>}
         </IssuePeekDescription>
         <IssueSubIssues
-          issues={PEEK_SUBS.map(
-            (sub): SubIssue => ({
-              id: sub.id,
-              token: sub.key,
-              key: sub.key,
-              title: sub.title,
-              statusName: sub.done ? "Done" : "Todo",
-              statusCategory: sub.done ? "completed" : "unstarted",
-            }),
-          )}
+          issues={PEEK_SUBS.map((sub): SubIssue => ({
+            id: sub.id,
+            token: sub.key,
+            key: sub.key,
+            title: sub.title,
+            statusName: sub.done ? "Done" : "Todo",
+            statusCategory: sub.done ? "completed" : "unstarted",
+          }))}
           onOpen={noop}
         />
         <IssuePeekActivity rows={PEEK_ACTIVITY.map((row) => ({ ...row, time: row.time }))} />

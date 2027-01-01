@@ -296,12 +296,11 @@ describe("join requests", () => {
       displayName: "Zed",
       firstTeam: { name: "Z", key: "ZZ" },
     });
-    const foreignTeam = await t.run(
-      async (ctx) => (await ctx.db.query("teams").collect()).find((team) => team.key === "ZZ")!,
+    const foreignTeam = await t.run(async (ctx) =>
+      (await ctx.db.query("teams").collect()).find((team) => team.key === "ZZ")!,
     );
-    const zedMember = await t.run(
-      async (ctx) =>
-        (await ctx.db.query("members").collect()).find((m) => m.workspaceId === otherWs)!,
+    const zedMember = await t.run(async (ctx) =>
+      (await ctx.db.query("members").collect()).find((m) => m.workspaceId === otherWs)!,
     );
     const foreignRequestId = await t.run(async (ctx) => {
       await ctx.db.insert("teamJoinRequests", {

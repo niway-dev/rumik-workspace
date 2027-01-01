@@ -37,37 +37,37 @@ const makeColumns = (extra: Partial<Record<string, BoardCardItem[]>> = {}): Boar
 
 // jsdom has no layout: three 200px columns side by side, 40px cards stacked from y = 40.
 function mockLayout() {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      const rect = (left: number, top: number, width: number, height: number) =>
-        ({
-          left,
-          top,
-          width,
-          height,
-          right: left + width,
-          bottom: top + height,
-          x: left,
-          y: top,
-        }) as DOMRect;
-      if (this.getAttribute("aria-label") === "Issue board") return rect(0, 0, 640, 600);
-      const column = this.dataset.boardColumn;
-      if (column !== undefined) {
-        return rect(["backlog", "todo", "done"].indexOf(column) * 212, 0, 200, 400);
-      }
-      if (this.dataset.boardCard !== undefined) {
-        const col = this.closest<HTMLElement>("[data-board-column]")!.dataset.boardColumn!;
-        const all = [...this.closest("[data-board-column]")!.querySelectorAll("[data-board-card]")];
-        return rect(
-          ["backlog", "todo", "done"].indexOf(col) * 212,
-          40 + all.indexOf(this) * 50,
-          200,
-          40,
-        );
-      }
-      return rect(0, 0, 0, 0);
-    },
-  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+      }) as DOMRect;
+    if (this.getAttribute("aria-label") === "Issue board") return rect(0, 0, 640, 600);
+    const column = this.dataset.boardColumn;
+    if (column !== undefined) {
+      return rect(["backlog", "todo", "done"].indexOf(column) * 212, 0, 200, 400);
+    }
+    if (this.dataset.boardCard !== undefined) {
+      const col = this.closest<HTMLElement>("[data-board-column]")!.dataset.boardColumn!;
+      const all = [...this.closest("[data-board-column]")!.querySelectorAll("[data-board-card]")];
+      return rect(
+        ["backlog", "todo", "done"].indexOf(col) * 212,
+        40 + all.indexOf(this) * 50,
+        200,
+        40,
+      );
+    }
+    return rect(0, 0, 0, 0);
+  });
 }
 
 function setup(props: Partial<IssueBoardProps> = {}, columns = makeColumns()) {

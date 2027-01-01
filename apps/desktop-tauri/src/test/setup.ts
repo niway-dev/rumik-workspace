@@ -1,11 +1,18 @@
 import "@testing-library/jest-dom/vitest";
 import { configure } from "@testing-library/react";
-import { afterAll } from "vitest";
+import { toast } from "sonner";
+import { afterAll, afterEach } from "vitest";
 
 // `findBy*` and `waitFor` give up after 1 s by default, which a starved CI runner can exceed
 // while rendering a screen. They resolve as soon as the element appears, so this costs a passing
 // test nothing.
 configure({ asyncUtilTimeout: 5_000 });
+
+// sonner keeps toasts in a module-wide store and replays the active ones into a newly mounted
+// Toaster, so without this a toast from one test appears in the next.
+afterEach(() => {
+  toast.dismiss();
+});
 
 // Tiptap's React binding destroys an unmounted editor on a 1 ms timer. When a file's last test
 // unmounts an editor, that timer could fire after Vitest tears jsdom down and throw

@@ -733,10 +733,14 @@ describe("web SQLite coordinator", () => {
       const b = await world.tab("B");
       const reads: string[] = [];
       const reader = new ReplicaReader(b.coordinator.store, b.engine as never);
-      reader.acquire("snapshot|views", async () => {
-        reads.push("views");
-        return b.coordinator.store.listRows("views");
-      }, ["$access", "$cursors", "workspaces", "memberPrefs", "views"]);
+      reader.acquire(
+        "snapshot|views",
+        async () => {
+          reads.push("views");
+          return b.coordinator.store.listRows("views");
+        },
+        ["$access", "$cursors", "workspaces", "memberPrefs", "views"],
+      );
       reader.acquire(rowsKey("statuses"), async () => {
         reads.push("statuses");
         return b.coordinator.store.listRows("statuses");

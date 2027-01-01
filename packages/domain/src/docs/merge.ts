@@ -380,7 +380,7 @@ export function mergeBlocks(base: Block[], mine: Block[], theirs: Block[]): Merg
     });
     return groups;
   };
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     const groups = [...membersOf().entries()];
     for (let a = 0; a < groups.length; a += 1) {

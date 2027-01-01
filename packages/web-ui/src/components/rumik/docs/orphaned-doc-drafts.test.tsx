@@ -70,11 +70,11 @@ describe("OrphanedDocDrafts", () => {
     });
 
     const downloads: string[] = [];
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        downloads.push(this.download);
-      });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
 
     exportOrphanedDocDraft({ docId: "doc-42", draftContent: sampleContent });
 

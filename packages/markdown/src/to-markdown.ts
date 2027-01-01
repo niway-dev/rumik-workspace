@@ -225,7 +225,7 @@ function wrap(mark: Mark, children: PhrasingContent[]): PhrasingContent {
 /** Groups consecutive items that share their outermost mark, then recurses on what is left. */
 function group(items: Inline[]): PhrasingContent[] {
   const out: PhrasingContent[] = [];
-  for (let i = 0; i < items.length; ) {
+  for (let i = 0; i < items.length;) {
     const item = items[i]!;
     const [outer] = item.marks;
     if (!outer) {
@@ -325,12 +325,10 @@ function listItem(node: JSONContent, checked?: boolean): ListItem {
 function table(node: JSONContent): Table {
   const rows: TableRow[] = (node.content ?? []).map((row) => ({
     type: "tableRow",
-    children: (row.content ?? []).map(
-      (cell): TableCell => ({
-        type: "tableCell",
-        children: (cell.content ?? []).flatMap((paragraph) => inline(paragraph.content)),
-      }),
-    ),
+    children: (row.content ?? []).map((cell): TableCell => ({
+      type: "tableCell",
+      children: (cell.content ?? []).flatMap((paragraph) => inline(paragraph.content)),
+    })),
   }));
   const columns = Math.max(0, ...rows.map((row) => row.children.length));
   return { type: "table", align: Array.from({ length: columns }, () => null), children: rows };

@@ -24,24 +24,24 @@ const table = (...rows: string[][]): JSONContent => ({
 
 /** jsdom has no layout: tables are 200 wide, rows 40 tall, from y = 100. */
 function layoutTables(): void {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      if (this.tagName === "TABLE" || this.classList.contains("tableWrapper")) {
-        const rows = this.querySelectorAll("tr").length;
-        return new DOMRect(0, TABLE_TOP, WIDTH, rows * ROW);
-      }
-      const row = this.closest("tr");
-      const owner = this.closest("table");
-      if (row && owner) {
-        const top = TABLE_TOP + Array.from(owner.querySelectorAll("tr")).indexOf(row) * ROW;
-        if (this === row) return new DOMRect(0, top, WIDTH, ROW);
-        const width = WIDTH / row.children.length;
-        const left = Array.from(row.children).indexOf(this) * width;
-        return new DOMRect(left, top, width, ROW);
-      }
-      return new DOMRect(0, 0, 0, 0);
-    },
-  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.tagName === "TABLE" || this.classList.contains("tableWrapper")) {
+      const rows = this.querySelectorAll("tr").length;
+      return new DOMRect(0, TABLE_TOP, WIDTH, rows * ROW);
+    }
+    const row = this.closest("tr");
+    const owner = this.closest("table");
+    if (row && owner) {
+      const top = TABLE_TOP + Array.from(owner.querySelectorAll("tr")).indexOf(row) * ROW;
+      if (this === row) return new DOMRect(0, top, WIDTH, ROW);
+      const width = WIDTH / row.children.length;
+      const left = Array.from(row.children).indexOf(this) * width;
+      return new DOMRect(left, top, width, ROW);
+    }
+    return new DOMRect(0, 0, 0, 0);
+  });
 }
 
 /** The animation frames asked for and not run yet. */

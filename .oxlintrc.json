@@ -125,7 +125,8 @@
     "jsx-a11y/no-access-key": "error",
     "jsx-a11y/no-aria-hidden-on-focusable": "error",
     "jsx-a11y/no-distracting-elements": "error",
-    "jsx-a11y/no-noninteractive-tabindex": "error",
+    // `separator`: a focusable separator is ARIA's resize widget (the sidebar and panel handles).
+    "jsx-a11y/no-noninteractive-tabindex": ["error", { "roles": ["tabpanel", "separator"] }],
     "jsx-a11y/no-redundant-roles": "error",
     "jsx-a11y/no-static-element-interactions": "error",
     "jsx-a11y/role-has-required-aria-props": "error",
@@ -147,6 +148,14 @@
     // Off: product screens draw their own controls (no native form controls) with the right role.
     "jsx-a11y/prefer-tag-over-role": "off"
   },
+  "overrides": [
+    {
+      // The settings table turns into blocks on phones, and `display: block`/`flex` drops the
+      // native table semantics; the explicit roles keep them.
+      "files": ["packages/web-ui/src/components/rumik/settings/settings-page.tsx"],
+      "rules": { "jsx-a11y/no-redundant-roles": "off" }
+    }
+  ],
   "settings": {
     "jsx-a11y": {
       "polymorphicPropName": null,

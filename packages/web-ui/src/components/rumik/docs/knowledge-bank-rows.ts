@@ -55,20 +55,18 @@ export function buildKnowledgeBankRows({
     .filter((entry) => scopes.has(entry.scopeKey))
     .filter((entry) => tagged === null || tagged.has(entry.id))
     .filter((entry) => matching === null || matching.has(entry.id))
-    .map(
-      (entry): KnowledgeBankRow => ({
-        id: entry.id,
-        key: docKey(entry.number),
-        title: entry.title,
-        status: entry.status,
-        scopeLabel: docScopeLabel(entry.scopeKey, explorer, copy),
-        ownerName: names.get(entry.ownerMemberId) ?? "",
-        tags: mergeDocTags(entry.tags, entry.inlineTags ?? []).map((item) =>
-          !item.manual && item.inline ? `#${item.tag}` : item.tag,
-        ),
-        ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }),
-      }),
-    );
+    .map((entry): KnowledgeBankRow => ({
+      id: entry.id,
+      key: docKey(entry.number),
+      title: entry.title,
+      status: entry.status,
+      scopeLabel: docScopeLabel(entry.scopeKey, explorer, copy),
+      ownerName: names.get(entry.ownerMemberId) ?? "",
+      tags: mergeDocTags(entry.tags, entry.inlineTags ?? []).map((item) =>
+        !item.manual && item.inline ? `#${item.tag}` : item.tag,
+      ),
+      ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }),
+    }));
   const needle = query.trim().toLowerCase();
   // The grants to the teams shown here, once per doc: a doc granted to two of the member's teams
   // (or also owned by one of them) is one row, and `key={row.id}` must stay unique.
@@ -89,19 +87,17 @@ export function buildKnowledgeBankRows({
         (matching?.has(grant.docId) ?? false),
     )
     .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
-    .map(
-      (grant): KnowledgeBankRow => ({
-        id: grant.docId,
-        key: docKey(grant.docNumber),
-        title: grant.docTitle,
-        status: grant.docStatus,
-        scopeLabel: docScopeLabel(`team:${grant.granteeTeamId}`, explorer, copy),
-        ownerName: "",
-        tags:
-          tagFilter !== null && grant.docId === tagFilter.docId ? [tagFilterLabel(tagFilter)] : [],
-        sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? copy.share.team,
-      }),
-    );
+    .map((grant): KnowledgeBankRow => ({
+      id: grant.docId,
+      key: docKey(grant.docNumber),
+      title: grant.docTitle,
+      status: grant.docStatus,
+      scopeLabel: docScopeLabel(`team:${grant.granteeTeamId}`, explorer, copy),
+      ownerName: "",
+      tags:
+        tagFilter !== null && grant.docId === tagFilter.docId ? [tagFilterLabel(tagFilter)] : [],
+      sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? copy.share.team,
+    }));
   return [...own, ...shared]
     .filter((row) => status === "" || row.status === status)
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));

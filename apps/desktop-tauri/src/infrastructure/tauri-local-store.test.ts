@@ -255,14 +255,12 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
         );
         return null;
       case "replica_list_rejected":
-        return (await store.listRejected()).map(
-          (item): RejectedItemDto => ({
-            ...itemToDto(item),
-            code: item.code,
-            message: item.message,
-            rejectedAt: item.rejectedAt,
-          }),
-        );
+        return (await store.listRejected()).map((item): RejectedItemDto => ({
+          ...itemToDto(item),
+          code: item.code,
+          message: item.message,
+          rejectedAt: item.rejectedAt,
+        }));
       case "replica_dismiss_rejected":
         await store.dismissRejected(args.operationId as string);
         return null;

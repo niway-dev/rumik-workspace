@@ -376,7 +376,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByTitle("Body revision")).toHaveTextContent("r3");
 
     await user.click(
-      await (await explorer()).findByRole("button", {
+      await (
+        await explorer()
+      ).findByRole("button", {
         name: /^(?!Actions for ).*Engineering runbook/,
       }),
     );
@@ -1384,7 +1386,9 @@ describe("desktop share popover audience", () => {
     await renderShell({ store, live: liveWithGrants });
     await user.click(await railButton("docs"));
     await user.click(
-      await (await explorer()).findByRole("button", {
+      await (
+        await explorer()
+      ).findByRole("button", {
         name: /^(?!Actions for ).*Engineering runbook/,
       }),
     );
@@ -1403,7 +1407,9 @@ describe("desktop share popover audience", () => {
     await renderShell({ store, live, status: { state: "offline" } });
     await user.click(await railButton("docs"));
     await user.click(
-      await (await explorer()).findByRole("button", {
+      await (
+        await explorer()
+      ).findByRole("button", {
         name: /^(?!Actions for ).*Engineering runbook/,
       }),
     );

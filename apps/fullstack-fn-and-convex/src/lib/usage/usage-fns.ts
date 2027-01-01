@@ -20,17 +20,16 @@ export const getWorkspaceUsage = createServerFn({ method: "GET" })
   .validator((input: { workspaceId: string }) => ({
     workspaceId: String(input?.workspaceId ?? ""),
   }))
-  .handler(
-    ({ data }): Promise<UsageResult> =>
-      loadWorkspaceUsage(
-        {
-          config: usageConfig(),
-          fetchImpl: fetch,
-          findRole: async (workspaceId) => {
-            const mine = await fetchAuthQuery(api.workspaces.listMyWorkspaces, {});
-            return mine.find((workspace) => workspace.workspaceId === workspaceId)?.role ?? null;
-          },
+  .handler(({ data }): Promise<UsageResult> =>
+    loadWorkspaceUsage(
+      {
+        config: usageConfig(),
+        fetchImpl: fetch,
+        findRole: async (workspaceId) => {
+          const mine = await fetchAuthQuery(api.workspaces.listMyWorkspaces, {});
+          return mine.find((workspace) => workspace.workspaceId === workspaceId)?.role ?? null;
         },
-        data.workspaceId,
-      ),
+      },
+      data.workspaceId,
+    ),
   );
