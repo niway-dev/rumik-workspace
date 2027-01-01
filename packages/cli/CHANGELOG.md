@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.4.0...rumik-cli-v0.5.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** send only to a named workspace ([#486](https://github.com/niway-dev/rumik-workspace/issues/486)) ([90970f8](https://github.com/niway-dev/rumik-workspace/commit/90970f8621561efae3cbf98058e75d2749f9485f))
+* **cli:** teach agents to name the workspace ([#488](https://github.com/niway-dev/rumik-workspace/issues/488)) ([df15071](https://github.com/niway-dev/rumik-workspace/commit/df150712518b38b389ec80ac714706d95b10a93f))
+
 ## [0.4.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.3.1...rumik-cli-v0.4.0) (2027-01-01)
 
 
