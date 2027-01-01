@@ -219,7 +219,6 @@ export function readInputs(rootDir: string): Inputs {
   const root = JSON.parse(read("package.json")) as PackageJson;
   const workspaces: Workspace[] = [{ dir: ".", pkg: root }];
   const patterns = root.workspaces?.packages ?? [];
-  // A "!packages/x" pattern takes that folder out of the workspace, so Bun never installs it.
   const excluded = new Set(patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1)));
   for (const pattern of patterns) {
     if (pattern.startsWith("!")) continue;
