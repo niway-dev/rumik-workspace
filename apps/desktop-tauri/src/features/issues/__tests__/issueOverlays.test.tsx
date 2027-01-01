@@ -380,4 +380,13 @@ describe("IssueOverlays (desktop)", () => {
     expect(await screen.findByText(/no longer available/i)).toBeInTheDocument();
     expect(screen.getByText((content) => content.includes("Unsaved draft"))).toBeInTheDocument();
   });
+
+  it("closes an unavailable New issue form that has no peek", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({ scopes: ["ws", "team:t1"], rows: ROWS });
+    await renderShell({ store, ui: <OverlayPage initialNewIssue={{ teamId: "t2" }} /> });
+    await screen.findByText("Not available here");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("Not available here")).not.toBeInTheDocument();
+  });
 });

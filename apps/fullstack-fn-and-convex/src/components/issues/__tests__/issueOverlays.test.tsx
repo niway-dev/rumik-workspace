@@ -590,4 +590,14 @@ describe("IssueOverlays (web)", () => {
       ).toHaveValue("Child issue"),
     );
   });
+
+  it("closes an unavailable New issue form that has no peek", async () => {
+    const user = userEvent.setup();
+    const store = new MemoryLocalStore();
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
+    renderInSync(<OverlayPage initialNewIssue={{ teamId: TEAM_ID }} />, store);
+    await screen.findByText("Not available here");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("Not available here")).not.toBeInTheDocument();
+  });
 });

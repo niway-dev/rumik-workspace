@@ -332,12 +332,13 @@ function IssueOverlaysInner({
     if (request === null && !host.peek.sheet.mounted) onPeekExited?.();
   }, [request, host.peek.sheet.mounted, onPeekExited]);
 
+  const closeUnavailable = request === null ? onCloseNewIssue : onClosePeek;
   if (host.warmScope === undefined) return null;
   if (host.warmScope === false) {
     return (
       <div {...stylex.props(styles.unavailable)} role="alert">
         <header {...stylex.props(styles.unavailableHead)}>
-          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClosePeek}>
+          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={closeUnavailable}>
             ×
           </Button>
         </header>

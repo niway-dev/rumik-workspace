@@ -245,12 +245,13 @@ function IssueOverlaysInner({
   const form = newIssue?.teamId === teamId ? newIssue : null;
   const peekVisible = request !== null && host.peek.shown;
 
+  const closeUnavailable = request === null ? onCloseNewIssue : onClosePeek;
   if (host.warm === undefined) return null;
   if (host.warm === false && !peekVisible) {
     return (
       <div {...stylex.props(styles.unavailable)} role="alert">
         <header {...stylex.props(styles.unavailableHead)}>
-          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClosePeek}>
+          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={closeUnavailable}>
             ×
           </Button>
         </header>
