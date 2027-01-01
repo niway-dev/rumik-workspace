@@ -372,9 +372,6 @@ const styles = stylex.create({
     fontSize: typeScale.label,
   },
   accentAction: { color: v5Accent.acc },
-  chipHead: { display: "flex", alignItems: "center", gap: 8, width: "100%" },
-  chipTitle: { fontWeight: 500, fontSize: typeScale.label },
-  chipAction: { fontSize: typeScale.small, color: v5.ink3 },
   coach: {
     position: "absolute",
     zIndex: layers.sticky,
