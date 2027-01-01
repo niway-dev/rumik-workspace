@@ -4,7 +4,7 @@
 
 ## Dirección definida por el usuario
 
-- Open source con licencia MIT; núcleo 100% independiente de Niway (sin BD central obligatoria). Los servicios comerciales (managed cloud, managed BYOC, pack enterprise opcional) quedan fuera del núcleo.
+- Open source con licencia AGPL-3.0 (CLI, MCP y SDK en MIT); núcleo 100% independiente de Niway (sin BD central obligatoria). Los servicios comerciales (managed cloud, managed BYOC, pack enterprise opcional) quedan fuera del núcleo.
 - Convex como backend inicial; onboarding BYOC sencillo, self-hosted real, cloud opcional y administración de instancias.
 - Evitar pricing por seats (usuarios y agentes ilimitados; cobro por consumo / servicios).
 - Local-first por UX instantánea, control de costos y versionado; web/desktop/mobile.

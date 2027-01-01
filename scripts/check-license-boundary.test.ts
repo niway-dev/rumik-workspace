@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { findBoundaryViolations } from "./check-mit-boundary";
+import { findBoundaryViolations, findLicenseViolations } from "./check-license-boundary";
 
 let root: string;
 
@@ -14,7 +14,7 @@ function write(path: string, content: string) {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "mit-boundary-"));
+  root = mkdtempSync(join(tmpdir(), "license-boundary-"));
   write("ee/metering-worker/package.json", JSON.stringify({ name: "@rumik/ee-metering-worker" }));
   write("ee/metering-worker/src/index.ts", "export const x = 1;\n");
 });
@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe("findBoundaryViolations", () => {
-  test("passes when MIT code only imports MIT code", () => {
+  test("passes when core code only imports core code", () => {
     write("packages/domain/src/a.ts", 'import { b } from "./b";\nimport zod from "zod";\n');
     write("apps/web/src/main.tsx", 'import { a } from "@rumik/domain";\n');
     expect(findBoundaryViolations(root)).toEqual([]);
@@ -149,7 +149,7 @@ describe("findBoundaryViolations", () => {
     expect(findBoundaryViolations(root)).toHaveLength(1);
   });
 
-  test("ignores a symlink to MIT code and a dependency on a sibling package", () => {
+  test("ignores a symlink to core code and a dependency on a sibling package", () => {
     write("packages/other/src/a.ts", "export const a = 1;\n");
     symlinkSync(join(root, "packages/other"), join(root, "packages/domain-link"));
     write(
@@ -183,7 +183,7 @@ describe("findBoundaryViolations", () => {
     },
   );
 
-  test("lets ee code import MIT code (the allowed direction)", () => {
+  test("lets ee code import core code (the allowed direction)", () => {
     write(
       "ee/metering-worker/src/uses.ts",
       'import { a } from "../../../packages/domain/src/a";\n',
@@ -193,5 +193,86 @@ describe("findBoundaryViolations", () => {
 
   test("the real repository is clean", () => {
     expect(findBoundaryViolations(join(import.meta.dir, ".."))).toEqual([]);
+  });
+});
+
+describe("findLicenseViolations", () => {
+  const manifest = (dir: string, license?: string, deps: Record<string, string> = {}) =>
+    write(
+      `${dir}/package.json`,
+      JSON.stringify({ name: `@rumik/${dir.split("/")[1]}`, license, devDependencies: deps }),
+    );
+
+  beforeEach(() => {
+    manifest("packages/application", "AGPL-3.0-only");
+    manifest("packages/domain", "MIT");
+    write("packages/domain/LICENSE", "MIT License\n");
+  });
+
+  test("lets an MIT package use MIT code and an AGPL package use anything", () => {
+    manifest("packages/cli", "MIT", { "@rumik/domain": "workspace:*" });
+    write("packages/cli/LICENSE", "MIT License\n");
+    write("packages/cli/src/a.ts", 'import { a } from "@rumik/domain";\n');
+    manifest("apps/web", "AGPL-3.0-only", { "@rumik/domain": "workspace:*" });
+    expect(findLicenseViolations(root)).toEqual([]);
+  });
+
+  test("covers the workspaces under tools/", () => {
+    manifest("tools/e2e");
+    manifest("tools/harness", "AGPL-3.0-only");
+    manifest("packages/domain", "MIT", { "@rumik/harness": "workspace:*" });
+    expect(findLicenseViolations(root).toSorted()).toEqual([
+      "packages/domain/package.json: is MIT but depends on @rumik/harness",
+      "tools/e2e/package.json: declares no license",
+    ]);
+  });
+
+  test("flags an MIT package that depends on an AGPL one", () => {
+    manifest("packages/domain", "MIT", { "@rumik/application": "workspace:*" });
+    expect(findLicenseViolations(root)).toEqual([
+      "packages/domain/package.json: is MIT but depends on @rumik/application",
+    ]);
+  });
+
+  test.each(["@rumik/application", "@rumik/application/sub", "../../application/src/index"])(
+    "flags an MIT source file that imports %s",
+    (specifier) => {
+      write("packages/domain/src/a.ts", `import { x } from "${specifier}";\n`);
+      expect(findLicenseViolations(root)).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    "file:../application",
+    "link:../application",
+    "workspace:../application",
+    "npm:@rumik/application@1.0.0",
+  ])("flags an MIT package with an aliased dependency on %s", (value) => {
+    manifest("packages/domain", "MIT", { aliased: value });
+    expect(findLicenseViolations(root)).toHaveLength(1);
+  });
+
+  test.each([
+    ["a triple-slash reference", "src/a.ts", '/// <reference path="../../application/src/a.ts" />'],
+    ["a tsconfig include", "tsconfig.json", '{"include":["src","../application/src/**/*"]}'],
+    ["a tsconfig that extends a package", "tsconfig.json", '{"extends":"@rumik/application/ts"}'],
+  ])("flags %s from an MIT package", (_name, file, content) => {
+    write(`packages/domain/${file}`, `${content}\n`);
+    expect(findLicenseViolations(root)).toHaveLength(1);
+  });
+
+  test("flags a symlink from an MIT package into an AGPL one", () => {
+    symlinkSync(join(root, "packages/application"), join(root, "packages/domain/link"));
+    expect(findLicenseViolations(root)).toHaveLength(1);
+  });
+
+  test("flags a package with no license and an MIT package with no LICENSE file", () => {
+    manifest("packages/new");
+    manifest("packages/other", "MIT");
+    expect(findLicenseViolations(root)).toHaveLength(2);
+  });
+
+  test("the real repository is clean", () => {
+    expect(findLicenseViolations(join(import.meta.dir, ".."))).toEqual([]);
   });
 });

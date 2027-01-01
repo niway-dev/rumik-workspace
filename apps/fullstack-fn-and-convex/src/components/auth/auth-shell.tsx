@@ -357,7 +357,7 @@ export function AuthShell({
         </div>
 
         <div {...stylex.props(styles.leftFooter)}>
-          <span>MIT Core</span>
+          <span>Open source · AGPL-3.0</span>
         </div>
       </section>
 

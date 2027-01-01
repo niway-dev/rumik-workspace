@@ -2,7 +2,7 @@
   "name": "@rumik/ee-metering-worker",
   "version": "0.0.0",
   "private": true,
-  "description": "Commercial control plane: Convex Log Streams ingestion Worker (D1 usage buckets + R2 archive). Outside the MIT core.",
+  "description": "Commercial control plane: Convex Log Streams ingestion Worker (D1 usage buckets + R2 archive). Outside the open-source core.",
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {

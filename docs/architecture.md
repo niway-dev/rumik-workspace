@@ -20,14 +20,22 @@ Rules that hold on this branch today.
   (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_
   letting `infra-*` call use cases. _Reopen when:_ never (it keeps the sync engine and use cases
   shared by the web app, the desktop app and any future adapter).
-- **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
-  `apps/*` and the Convex functions; the `@rumik/agent-sdk` client is part of it; the `rumik` CLI and the `@rumik/mcp` server are part of it) is MIT. Commercial services (managed cloud, managed
-  BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
-  MIT code never imports commercial code. Convex's self-hosted backend has its own license
-  (FSL-1.1-Apache-2.0), which the core does not change. _Enforced by:_ `LICENSE` and the `license`
-  field of `package.json`, and `scripts/check-mit-boundary.ts` (run by `bun run verify` through `test:scripts`), which fails when a source file or `package.json` under `packages/` or `apps/` reaches `ee/`. The first commercial service is `ee/metering-worker` (the Convex Log Streams ingestion Worker).
-  _Rejected:_ a source-available or copyleft core, which would block forks and sponsors. _Reopen
-  when:_ never for the core; the commercial pack's license is open.
+- **An AGPL-3.0 core with MIT clients, and commercial services outside it:** the apps, the Convex
+  functions and the packages behind them are `AGPL-3.0-only`, so whoever sells a modified Rumik
+  must give its users the source. The clients other tools integrate (`packages/cli`,
+  `packages/mcp`, `packages/agent-sdk`) and the packages they use (`packages/domain`,
+  `packages/markdown`, `packages/linear-importer`) are MIT, and never depend on AGPL code: the
+  published bundles inline what they import. Commercial services (managed cloud, managed BYOC, an
+  optional enterprise pack in `ee/` or a separate repository) stay outside the core, which never
+  imports them. The first one is `ee/metering-worker` (the Convex Log Streams ingestion Worker).
+  Convex's self-hosted backend has its own license (FSL-1.1-Apache-2.0), which the core does not
+  change. Versions published before this change stay MIT. _Enforced by:_ the `LICENSE` files, the
+  `license` field of every `package.json`, and `scripts/check-license-boundary.ts` (run by
+  `bun run verify` through `test:scripts`), which fails when `packages/` or `apps/` reaches `ee/`,
+  when an MIT package reaches an AGPL one, or when a package declares no license. _Rejected:_ MIT
+  for the whole core (anyone can sell a closed copy) and FSL (it blocks a competing resale, but is
+  not open source). _Reopen when:_ teams decline Rumik because of the AGPL and a commercial license
+  does not solve it, or a closed resale shows the AGPL is not enough.
 - **No mandatory Niway service:** the core runs on a self-hosted or customer-owned Convex
   deployment without calling a Niway service or a central user database; the sync engine, the CLI
   and the MCP server must keep that property when they are built. _Enforced by:_ auth runs in the

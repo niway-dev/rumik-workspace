@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "One-shot, re-runnable import of a Linear workspace into a Rumik workspace (a dev tool, not a product feature)",
+  "license": "MIT",
   "type": "module",
   "exports": {
     "./linear": "./src/linear.ts",

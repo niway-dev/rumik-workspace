@@ -1,8 +1,8 @@
-# Metering Worker (commercial, outside the MIT core)
+# Metering Worker (commercial, outside the open-source core)
 
 Standalone Cloudflare Worker that ingests Convex Log Streams webhooks and turns them into live
 usage telemetry per workspace. Design: `docs/specs/2026-12-16-convex-log-streams-metering-design.md`
-(sections 4.3 and 4.4). It lives in `ee/` on purpose: `packages/*` and `apps/*` are MIT and never
+(sections 4.3 and 4.4). It lives in `ee/` on purpose: `packages/*` and `apps/*` are open source and never
 import it (`bun run boundary:check`, also part of `bun run verify`). The license of `ee/` is still
 the owner's decision, so the package is `UNLICENSED` and private.
 

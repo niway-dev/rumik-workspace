@@ -1,19 +1,23 @@
 /**
- * `bun run boundary:check`: the MIT core never imports commercial code.
+ * `bun run boundary:check`: the open-source core never imports commercial code, and its MIT packages
+ * never depend on its AGPL ones.
  *
- * `packages/*` and `apps/*` are MIT; `ee/*` holds the commercial control plane (the metering Worker
- * today). The dependency may only point one way, ee -> core (`docs/architecture.md`, "An MIT core,
- * with commercial services outside it"). This scans every source file under `packages/` and `apps/`
+ * `packages/*` and `apps/*` are open source; `ee/*` holds the commercial control plane (the metering
+ * Worker today). The dependency may only point one way, ee -> core (`docs/architecture.md`, "An
+ * AGPL-3.0 core with MIT clients, and commercial services outside it"). This scans every source file under `packages/` and `apps/`
  * for an import, export-from, dynamic import or require whose specifier reaches `ee/` (by relative
  * path, by a bare `ee/...` specifier, or by an ee workspace's package name), and every
  * `package.json` there for a dependency on an ee workspace (by name, or by a `file:` / `link:` /
  * `portal:` / `npm:` value), every `tsconfig*.json` path that reaches `ee/`, and every symlink
- * that resolves into it. Static analysis only: it needs no build.
+ * that resolves into it. `findLicenseViolations` then checks the MIT packages: what they import is
+ * inlined into the published bundles, so it must be MIT too. Static analysis only: it needs no build.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
-const MIT_ROOTS = ["packages", "apps"] as const;
+const CORE_ROOTS = ["packages", "apps"] as const;
+/** Folders whose workspaces must declare a license. `tools/*` is AGPL too, but may drive `ee/`. */
+const LICENSED_ROOTS = [...CORE_ROOTS, "tools"] as const;
 const EE_ROOT = "ee";
 /** Never source, at any depth. */
 const ALWAYS_SKIP = new Set(["node_modules", ".git"]);
@@ -41,6 +45,8 @@ const SPECIFIER =
 const REFERENCE = /^\s*\/\/\/\s*<reference\s+path=(["'])([^"'\n]+)\1/gm;
 /** A quoted string in a tsconfig that is a path or specifier (`paths`, `extends`, `references`). */
 const QUOTED = /"((?:\.{1,2}\/|ee\/|@rumik\/ee-)[^"\n]*)"/g;
+/** Any quoted string: a tsconfig `extends` can also be a bare package specifier. */
+const QUOTED_STRING = /"([^"\n]+)"/g;
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 
 /** Package names of the ee workspaces, plus the `@rumik/ee-` convention for ones not yet created. */
@@ -123,8 +129,8 @@ export function findBoundaryViolations(repoRoot: string): string[] {
   // (and any checkout reached through a link) has a different real path.
   const realRoot = safeRealpath(repoRoot);
   const violations: string[] = [];
-  for (const mitRoot of MIT_ROOTS) {
-    const dir = join(repoRoot, mitRoot);
+  for (const coreRoot of CORE_ROOTS) {
+    const dir = join(repoRoot, coreRoot);
     if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
     for (const file of walk(dir)) {
       const shown = relative(repoRoot, file);
@@ -166,12 +172,110 @@ export function findBoundaryViolations(repoRoot: string): string[] {
   return violations;
 }
 
+interface Workspace {
+  dir: string;
+  name: string;
+  license: string | undefined;
+  deps: [name: string, value: unknown][];
+}
+
+function licensedWorkspaces(repoRoot: string): Workspace[] {
+  const found: Workspace[] = [];
+  for (const licensedRoot of LICENSED_ROOTS) {
+    const rootDir = join(repoRoot, licensedRoot);
+    if (!existsSync(rootDir)) continue;
+    for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+      const dir = join(rootDir, entry.name);
+      const manifest = join(dir, "package.json");
+      if (!entry.isDirectory() || !existsSync(manifest)) continue;
+      const pkg = JSON.parse(readFileSync(manifest, "utf8")) as Record<string, unknown>;
+      found.push({
+        dir,
+        name: typeof pkg.name === "string" ? pkg.name : entry.name,
+        license: typeof pkg.license === "string" ? pkg.license : undefined,
+        deps: DEP_FIELDS.flatMap((field) =>
+          Object.entries((pkg[field] as object | undefined) ?? {}),
+        ),
+      });
+    }
+  }
+  return found;
+}
+
+/**
+ * Every package in `packages/`, `apps/` and `tools/` declares a license, and an MIT package ships its
+ * own `LICENSE` and reaches none of them under another license. Returns one message per violation.
+ */
+export function findLicenseViolations(repoRoot: string): string[] {
+  const workspaces = licensedWorkspaces(repoRoot);
+  const violations: string[] = [];
+  for (const workspace of workspaces) {
+    const shown = relative(repoRoot, workspace.dir);
+    if (workspace.license === undefined) {
+      violations.push(`${shown}/package.json: declares no license`);
+      continue;
+    }
+    if (workspace.license !== "MIT") continue;
+    if (!existsSync(join(workspace.dir, "LICENSE")))
+      violations.push(
+        `${shown}: is MIT but has no LICENSE file, so the root AGPL text would apply`,
+      );
+    const others = workspaces.filter((other) => other.license !== "MIT");
+    const reached = (file: string, specifier: string): Workspace | undefined => {
+      const target = specifier.startsWith(".") ? resolve(dirname(file), specifier) : undefined;
+      return others.find((other) =>
+        target === undefined
+          ? specifier === other.name || specifier.startsWith(`${other.name}/`)
+          : target === other.dir || target.startsWith(`${other.dir}${sep}`),
+      );
+    };
+    const manifest = join(workspace.dir, "package.json");
+    for (const [dep, value] of workspace.deps) {
+      const text = typeof value === "string" ? value : "";
+      const aliased =
+        /^npm:(@?[^@]+)/.exec(text)?.[1] ?? /^(?:file|link|portal|workspace):(.*)$/.exec(text)?.[1];
+      const other = reached(manifest, dep) ?? reached(manifest, aliased ?? text);
+      if (other !== undefined)
+        violations.push(`${shown}/package.json: is MIT but depends on ${other.name}`);
+    }
+    for (const file of walk(workspace.dir)) {
+      const shownFile = relative(repoRoot, file);
+      if (lstatSync(file).isSymbolicLink()) {
+        const target = relative(safeRealpath(repoRoot), safeRealpath(file));
+        const other = reached(join(repoRoot, "package.json"), `./${target}`);
+        if (other !== undefined)
+          violations.push(`${shownFile}: is MIT but is a symlink into ${other.name}`);
+        continue;
+      }
+      const isTsconfig = TSCONFIG_FILE.test(file);
+      if (!isTsconfig && !SOURCE_FILE.test(file)) continue;
+      const text = readFileSync(file, "utf8");
+      const specifiers = isTsconfig
+        ? [...text.matchAll(QUOTED_STRING)].map((match) => match[1] as string)
+        : [...text.matchAll(SPECIFIER), ...text.matchAll(REFERENCE)].map(
+            (match) => match[2] as string,
+          );
+      for (const specifier of specifiers) {
+        const other = reached(file, specifier);
+        if (other !== undefined)
+          violations.push(`${shownFile}: is MIT but references "${specifier}" (${other.name})`);
+      }
+    }
+  }
+  return violations;
+}
+
 if (import.meta.main) {
-  const violations = findBoundaryViolations(join(import.meta.dir, ".."));
+  const repoRoot = join(import.meta.dir, "..");
+  const violations = [...findBoundaryViolations(repoRoot), ...findLicenseViolations(repoRoot)];
   if (violations.length > 0) {
-    console.error("MIT boundary violated: packages/* and apps/* must never import ee/*:");
+    console.error(
+      "License boundary violated: the core never imports ee/*, and MIT packages never depend on AGPL ones:",
+    );
     for (const violation of violations) console.error(`  - ${violation}`);
     process.exit(1);
   }
-  console.log("MIT boundary OK: no file under packages/ or apps/ imports ee/.");
+  console.log(
+    "License boundary OK: the core never imports ee/, and MIT packages only use MIT ones.",
+  );
 }

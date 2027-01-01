@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "End-to-end tests: the production web build in Chromium against a throwaway local Convex backend",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "check-types": "tsc --noEmit",

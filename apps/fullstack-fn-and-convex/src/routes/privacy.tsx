@@ -8,7 +8,7 @@ export const Route = createFileRoute("/privacy")({
       {
         name: "description",
         content:
-          "How Rumik Cloud (rumik.dev) handles account, workspace, and Google OAuth data, and how self-hosted MIT deployments differ.",
+          "How Rumik Cloud (rumik.dev) handles account, workspace, and Google OAuth data, and how self-hosted deployments differ.",
       },
     ],
   }),

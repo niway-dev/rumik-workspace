@@ -8,12 +8,12 @@ export function TermsOfServiceContent() {
   return (
     <LegalPageShell
       title="Terms of Service"
-      lead="Terms governing your use of the hosted Rumik Cloud service (rumik.dev), alongside the MIT License for the open-source core."
+      lead="Terms governing your use of the hosted Rumik Cloud service (rumik.dev), alongside the AGPL-3.0 license for the open-source core."
       lastUpdated="December 2026"
       current="terms"
     >
       <section {...stylex.props(legalStyles.section)}>
-        <h2 {...stylex.props(legalStyles.h2)}>1. Hosted Service vs. MIT Open-Source Software</h2>
+        <h2 {...stylex.props(legalStyles.h2)}>1. Hosted Service vs. Open-Source Software</h2>
         <p {...stylex.props(legalStyles.p)}>
           These Terms of Service govern your access to and use of{" "}
           <strong {...stylex.props(legalStyles.strong)}>Rumik Cloud</strong>, the managed web
@@ -32,11 +32,11 @@ export function TermsOfServiceContent() {
             rel="noopener noreferrer"
             {...stylex.props(legalStyles.link)}
           >
-            MIT License
+            GNU Affero General Public License v3.0
           </a>
-          . If you self-host Rumik or deploy it into your own Convex account, your use of the
-          software is governed solely by the MIT License and your own infrastructure providers&apos;
-          terms.
+          , except for the parts its README lists under another license. If you self-host Rumik or
+          deploy it into your own Convex account, your use of the software is governed solely by
+          those licenses and your own infrastructure providers&apos; terms.
         </p>
       </section>
 
@@ -105,9 +105,9 @@ export function TermsOfServiceContent() {
       <section {...stylex.props(legalStyles.section)}>
         <h2 {...stylex.props(legalStyles.h2)}>6. Suspension, Termination, and Portability</h2>
         <p {...stylex.props(legalStyles.p)}>
-          You may stop using Rumik Cloud or migrate to a self-hosted MIT deployment at any time. We
-          may suspend or terminate access to Rumik Cloud if an account violates these terms,
-          threatens service stability, or abuses invitation or API quotas.
+          You may stop using Rumik Cloud or migrate to a self-hosted deployment at any time. We may
+          suspend or terminate access to Rumik Cloud if an account violates these terms, threatens
+          service stability, or abuses invitation or API quotas.
         </p>
       </section>
 

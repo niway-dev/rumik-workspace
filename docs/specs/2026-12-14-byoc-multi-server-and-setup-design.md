@@ -46,7 +46,7 @@ owner: Cristian Sotomayor
   tools) follow the same env-var management pattern inside the customer's Convex deployment.
 - **Opt-in cross-device profile sync only:** Moving a local list of saved servers to a second device
   starts as manual URL entry or an encrypted local export file; any cloud sync of the server list
-  must remain strictly opt-in and out of the MIT core's mandatory path.
+  must remain strictly opt-in and out of the open-source core's mandatory path.
 
 ### 1.2 Validated facts in the codebase today (`main` + `feat/google-oauth`)
 

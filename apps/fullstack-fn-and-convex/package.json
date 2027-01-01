@@ -1,6 +1,7 @@
 {
   "name": "fullstack-fn-and-convex",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "build": "vite build",
