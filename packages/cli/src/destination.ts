@@ -122,13 +122,21 @@ function destinationError(
   });
 }
 
-function mismatchWorkspaceError(dest: DestinationSource, workspace: WorkspaceRef): RumikApiError {
+function mismatchWorkspaceError(
+  dest: DestinationSource,
+  workspace: WorkspaceRef,
+  source: "profile" | "environment" = "profile",
+): RumikApiError {
+  const envNote =
+    source === "environment" && dest.source !== "checkout"
+      ? " Unset RUMIK_URL and RUMIK_API_KEY to use a stored profile."
+      : "";
   if (dest.source === "link") {
     return new RumikApiError({
       code: "FORBIDDEN",
       status: 0,
       reason: "link_workspace",
-      message: `${dest.path} links this repository to workspace "${dest.slug}", but the key belongs to workspace "${workspace.slug}".`,
+      message: `${dest.path} links this repository to workspace "${dest.slug}", but the key belongs to workspace "${workspace.slug}".${envNote}`,
     });
   }
   if (dest.source === "checkout") {
@@ -140,7 +148,7 @@ function mismatchWorkspaceError(dest: DestinationSource, workspace: WorkspaceRef
     code: "FORBIDDEN",
     status: 0,
     reason: "key_workspace",
-    message: `The key belongs to workspace "${workspace.slug}", not "${dest.input}".`,
+    message: `The key belongs to workspace "${workspace.slug}", not "${dest.input}".${envNote}`,
   });
 }
 
@@ -751,7 +759,7 @@ async function resolveDestinationFor(
       if (matchesDest(dest, workspace)) {
         return resultOk(creds, destinationWorkspace(dest, workspace));
       }
-      const error = mismatchWorkspaceError(dest, workspace);
+      const error = mismatchWorkspaceError(dest, workspace, "environment");
       return mode === "required" ? resultError(error) : resultMismatch(error, creds, workspace);
     }
     return resultOk(creds, null);

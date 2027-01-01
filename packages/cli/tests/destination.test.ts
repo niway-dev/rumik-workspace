@@ -224,6 +224,57 @@ describe("destination and key", () => {
     }
   });
 
+  it("tells the user to unset the environment variables when an environment key is refused", async () => {
+    for (const { args, reason } of [
+      {
+        args: ["issues", "list", "--team", "CORE", "--json"],
+        reason: "link_workspace",
+      },
+      {
+        args: ["issues", "list", "--workspace", "server-b", "--team", "CORE", "--json"],
+        reason: "key_workspace",
+      },
+    ]) {
+      const { env, serverB } = servers();
+      env.env.RUMIK_URL = URL_A;
+      env.env.RUMIK_API_KEY = KEY_A;
+      const r = await env.rumik(args);
+      expect(r.code).toBe(3);
+      expect(r.json.error.reason).toBe(reason);
+      expect(r.json.error.message).toMatch(/unset RUMIK_URL and RUMIK_API_KEY/i);
+      expect(r.json.error.message).toContain("stored profile");
+      expect(JSON.stringify(r.json.error)).not.toContain(KEY_A);
+      expect(JSON.stringify(r.json.error)).not.toContain(URL_A);
+      expect(r.json.error.hint).not.toContain("--workspace");
+      expect(serverB.calls).toHaveLength(0);
+    }
+
+    {
+      const { env } = servers();
+      const r = await env.rumik([
+        "issues",
+        "list",
+        "--workspace",
+        "server-b",
+        "--profile",
+        "a",
+        "--team",
+        "CORE",
+        "--json",
+      ]);
+      expect(r.code).toBe(3);
+      expect(r.json.error.reason).toBe("key_workspace");
+      expect(r.json.error.message).not.toMatch(/unset RUMIK_URL/i);
+    }
+    {
+      const { env } = servers();
+      const r = await env.rumik(["issues", "list", "--profile", "a", "--team", "CORE", "--json"]);
+      expect(r.code).toBe(3);
+      expect(r.json.error.reason).toBe("link_workspace");
+      expect(r.json.error.message).not.toMatch(/unset RUMIK_URL/i);
+    }
+  });
+
   it("acceptance 2: --workspace server-a reaches A", async () => {
     const { env, serverA, serverB } = servers();
     const list = await env.rumik([
