@@ -50,7 +50,7 @@ jobs:
         run: git config --global core.autocrlf false
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # WebKitGTK and friends: Tauri links against the system webview even to
       # compile tests. https://v2.tauri.app/start/prerequisites/#linux
@@ -141,7 +141,7 @@ jobs:
         run: git config --global core.autocrlf false
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # gstreamer: the AppImage carries it to play saved recordings (bundleMediaFramework).
       - name: Install Linux build dependencies

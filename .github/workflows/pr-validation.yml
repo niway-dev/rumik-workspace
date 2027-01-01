@@ -35,7 +35,7 @@ jobs:
       VERIFY_SCRIPT: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--branches--')) && 'verify' || 'verify:pr' }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
