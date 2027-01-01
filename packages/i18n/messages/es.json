@@ -287,7 +287,9 @@
   "newMenu": {
     "label": "Nuevo",
     "issue": "Incidencia",
-    "issueNote": "En el equipo en el que estás",
+    "issueNote": "Tuya",
+    "issueNoteSelf": "Tuya",
+    "issueNoteSprint": "Tuya, en este sprint",
     "doc": "Doc",
     "docNote": "Un borrador privado hasta que lo publiques",
     "note": "Nota",
@@ -2545,6 +2547,7 @@
         "nextKey": "Incidencia siguiente (J)",
         "copyLink": "Copiar enlace",
         "close": "Cerrar panel",
+        "openFull": "Abrir a pantalla completa",
         "fullPage": "Página completa",
         "exitFullPage": "Salir de página completa",
         "openAs": "Abrir como",

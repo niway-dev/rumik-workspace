@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import {
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Link2,
   Maximize2,
   Minimize2,
@@ -35,6 +36,22 @@ const styles = stylex.create({
     fontFamily: v5.fontMono,
     fontSize: typeScale.caption,
     fontVariantNumeric: "tabular-nums",
+  },
+  openFull: {
+    alignItems: "center",
+    borderColor: v5.line2,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    color: v5.ink,
+    cursor: "pointer",
+    display: "inline-flex",
+    height: "28px",
+    justifyContent: "center",
+    padding: 0,
+    width: "28px",
   },
   fullPage: {
     alignItems: "center",
@@ -95,6 +112,8 @@ export type IssuePeekHeaderProps = {
    * (`usePeekLayout`), which `IssuesScreenLayout.Content` reads to place the peek.
    */
   hideLayoutControls?: boolean;
+  /** Opens the issue on its full team page; absent when the peek already is on that page. */
+  onOpenFull?(): void;
   onCopyLink?(): void;
   onClose(): void;
   /** Extra controls before Close (the "…" menu). */
@@ -111,6 +130,7 @@ export function IssuePeekHeader({
   onPrevious,
   onNext,
   hideLayoutControls = false,
+  onOpenFull,
   onCopyLink,
   onClose,
   children,
@@ -119,6 +139,17 @@ export function IssuePeekHeader({
   return (
     <div {...stylex.props(styles.head)}>
       {hideLayoutControls ? null : <LayoutControls />}
+      {onOpenFull === undefined ? null : (
+        <button
+          type="button"
+          aria-label={copy.openFull}
+          title={copy.openFull}
+          onClick={onOpenFull}
+          {...stylex.props(styles.openFull)}
+        >
+          <ExternalLink size={14} aria-hidden />
+        </button>
+      )}
       <span {...stylex.props(styles.grow)} />
       {position === null ? null : (
         <span aria-label={copy.position} {...stylex.props(styles.position)}>

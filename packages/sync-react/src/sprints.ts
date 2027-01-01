@@ -182,6 +182,21 @@ export function toSprintItems(
 }
 
 /**
+ * Whether the team has a sprint running today, without reading its issues or statuses: the New
+ * menu's line only needs this yes/no, so a change to an issue never re-renders the shell for it.
+ */
+export function useRunningSprint(teamId: string): boolean {
+  const scope = `team:${teamId}`;
+  const zone = useSprintZone(teamId);
+  const { today } = useClock(zone, []);
+  const rows = useReplicaRows("sprints", { scopeKey: scope });
+  return useMemo(
+    () => rows !== undefined && currentSprint(toSprintItems(rows, [], today, [])) !== undefined,
+    [rows, today],
+  );
+}
+
+/**
  * The team's current sprint: the open one whose dates include today (`active`). The New menu starts
  * an issue in it. None when the team has no sprint running; an upcoming or ended one is not current.
  */

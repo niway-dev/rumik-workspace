@@ -1,26 +1,13 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useQuery } from "@tanstack/react-query";
-import { useMutation } from "convex/react";
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { newLogicalId, scopeKey } from "@rumik/domain/scope";
-import { compareSortKeys } from "@rumik/domain/sync";
+import { scopeKey } from "@rumik/domain/scope";
 import {
   AGENT_LEASES_EMPTY,
   ISSUE_WRITE_REASON_COPY,
-  firstTrashFailure,
-  copyIssueBranch,
-  createIssueWrites,
   viewCountsOf,
   isCopyBranchShortcut,
-  leasesByIssue,
-  useAutoStartOnBranchCopy,
-  useReplicaRows,
-  useReplicaScopes,
-  useScopeReady,
   useStableItems,
-  useSyncEngine,
   useTeamViews,
   useQueuedMoves,
   useWarmScope,
@@ -29,23 +16,13 @@ import {
   calendarMoveBlock,
   useIssueCalendar,
   type IssueWriteNotQueuedReason,
-  type IssueWriteResult,
-  type IssueWrites,
   type TeamViewsState,
   type ViewRows,
-  useTeamSprints,
-  currentSprint,
 } from "@rumik/sync-react";
-import {
-  civilDateInZone,
-  isTeamOnlyFilter,
-  type CalendarSprint,
-  type ViewGroup,
-} from "@rumik/domain/views";
+import { civilDateInZone, isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { layers } from "@rumik/tokens/layers.stylex";
-import type { IssueLeaseView, ProjectRow } from "@rumik/sync-react";
 import {
   ActiveFilterChips,
   Button,
@@ -69,19 +46,11 @@ import {
   matchesShortcut,
   patchOf,
   shortcutKeysLabel,
-  useSheetPresence,
-  type SubIssue,
   type BoardMove,
-  type IssueMoveTarget,
-  type NewIssueValues,
   type NewIssueParent,
   useCommandHandler,
-  type PeekSprintRow,
   isOverlayOpen,
   isPlainEscape,
-  UNSYNCED_LABEL,
-  toastRemoved,
-  toastUndoFailed,
   type IssueActionsMenuProps,
   peekAssigneeOptions,
   peekLabelChange,
@@ -96,50 +65,29 @@ import {
   useUiCopy,
   useUiLocale,
 } from "@rumik/web-ui";
-import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { Board } from "@/components/issues/board";
 import { IssueList } from "@/components/issues/list";
 import { SearchResults, useIssueSearch, type SearchResult } from "@/components/issues/issue-search";
-import { PeekDrawer } from "@/components/issues/peek-drawer";
 import { useBoardTips } from "@/components/home/getting-started";
-import { useWebCreatableProjectAndLabel } from "@/components/issues/use-creatable-project-label";
 import { Notice } from "@/components/page";
-import { useOpenDraft, type OpenDraft } from "@/hooks/use-draft";
-import { useImageUpload } from "@/hooks/use-issue-images";
-import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
-import {
-  issueActionsDisabledReason,
-  issueDeleteDisabledReason,
-  issuePropertiesDisabledReason,
-  moveTargetsOf,
-} from "@/lib/issue-actions";
+import { issuePropertiesDisabledReason } from "@/lib/issue-actions";
 import {
   buildBoard,
-  draftSummary,
-  openTokenOf,
   mergeOps,
-  draftErrorMessage,
+  openTokenOf,
   publishErrorMessage,
   type BoardColumn,
   type BoardItem,
-  type DraftOp,
   type IssueLike,
-  type LabelRow,
-  type MemberRow,
-  type StatusRow,
 } from "@/lib/issue-board";
 import {
-  isLive,
-  toIssueLike,
-  toLabelRow,
-  toMemberRow,
-  toProjectRow,
-  toStatusRow,
-} from "@/lib/replica-issues";
-
-type PeekProps = ComponentProps<typeof PeekDrawer>;
+  useIssueOverlayHost,
+  useLiveIssueOverlayHost,
+  type IssueTeamInfo,
+} from "./use-issue-overlay-host";
+import { IssuePeekPanel, type IssueOverlayHost } from "./issue-overlays";
 
 export type Layout = "board" | "list" | "calendar";
 
@@ -149,19 +97,9 @@ export type SearchChange = {
   view?: string | undefined;
 };
 
-/** Stable empty draft ops: a screen without a draft must not re-run its board memo on every render. */
-const EMPTY_OPS: DraftOp[] = [];
-
 export type TeamIssuesProps = {
   workspaceId: string;
-  team: {
-    teamId: string;
-    name: string;
-    key: string;
-    defaultStatusId: string | null;
-    /** The caller's role in the team (`listTeams`); a lead may force-release a lease. */
-    myRole?: "lead" | "member" | null;
-  };
+  team: IssueTeamInfo;
   /** `owner` or `admin`: may read a team they have not joined, through the live queries. */
   isAdmin: boolean;
   layout: Layout;
@@ -179,44 +117,6 @@ export type TeamIssuesProps = {
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
 };
-
-type TeamData = {
-  /** The scope has not finished its first bootstrap: show skeletons, never an empty board. */
-  loading: boolean;
-  error?: unknown;
-  statuses: StatusRow[];
-  issues: IssueLike[];
-  labels: LabelRow[];
-  members: MemberRow[];
-  projects: ProjectRow[];
-  /**
-   * The team's sprints for the peek's Sprint property: open ones first, closed ones after. `null`
-   * when they are not readable (an admin outside the team has no replica), which hides the row.
-   */
-  sprints: PeekSprintRow[] | null;
-  /** The sprint running today, which a new issue starts in; `null` when there is none or it is unreadable. */
-  currentSprint: { id: string; label: string } | null;
-  /** The team's non-archived sprints for the month calendar's bands. */
-  calendarSprints: readonly CalendarSprint[];
-  /** The workspace's `branchNameTemplate`; `null` or absent means the default. */
-  branchTemplate: string | null;
-  /** `undefined` while loading, `null` when `peek` names no readable issue. */
-  peeked: IssueLike | null | undefined;
-  /** The other teams the member is in (warm), where an issue can move to. */
-  moveTargets: IssueMoveTarget[];
-  /** Live leases by issue id, from the replica's `issueLease` rows (empty on the live path). */
-  leases: Map<string, IssueLeaseView>;
-  /** The caller's member id; `""` until `getWorkspace` answers. */
-  memberId: string;
-};
-
-/** The sprint a new issue starts in, as the dialog's Sprint chip takes it. */
-function currentSprintChip(
-  sprints: Parameters<typeof currentSprint>[0],
-): { id: string; label: string } | null {
-  const current = currentSprint(sprints);
-  return current === undefined ? null : { id: current.id, label: current.label };
-}
 
 const styles = stylex.create({
   scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto" },
@@ -261,212 +161,46 @@ export function TeamIssues(props: TeamIssuesProps) {
 
 function ReplicaTeam(props: TeamIssuesProps) {
   const { workspaceId, team, peek } = props;
-  const { engine, store } = useSyncEngine();
-  const scope = scopeKey.team(team.teamId);
-  const ready = useScopeReady(scope);
-  const wsReady = useScopeReady("ws");
-  const workspaceRows = useReplicaRows("workspaces", { scopeKey: "ws" });
-  const statusRows = useReplicaRows("statuses", { scopeKey: scope });
-  const issueRows = useReplicaRows("issues", { scopeKey: scope });
-  const wsLabels = useReplicaRows("labels", { scopeKey: "ws" });
-  const teamLabels = useReplicaRows("labels", { scopeKey: scope });
-  const wsProjects = useReplicaRows("projects", { scopeKey: "ws" });
-  const teamProjects = useReplicaRows("projects", { scopeKey: scope });
-  const memberRows = useReplicaRows("members", { scopeKey: "ws" });
-  const teamRows = useReplicaRows("teams");
-  const scopes = useReplicaScopes();
-  const leaseRows = useReplicaRows("issueLeases", { scopeKey: scope });
-  const teamSprints = useTeamSprints(team.teamId);
-  const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
-  const moveIssue = useMutation(api.issues.moveIssue);
-  const takeIssue = useMutation(api.issues.takeIssue);
-  const online = useCanReachServer();
-  const isOnline = useCallback(() => online, [online]);
-  const draft = useOpenDraft(workspaceId);
-
-  const loading =
-    ready !== true ||
-    wsReady !== true ||
-    [
-      workspaceRows,
-      statusRows,
-      issueRows,
-      wsLabels,
-      teamLabels,
-      wsProjects,
-      teamProjects,
-      memberRows,
-      leaseRows,
-    ].some((rows) => rows === undefined);
-
-  const data = useMemo<TeamData>(() => {
-    const workspace = workspaceRows?.[0];
-    const liveRows = (issueRows ?? []).filter(isLive);
-    const issues = liveRows.map((row) => toIssueLike(row, workspace));
-    const byToken = (token: string) =>
-      issues.find((issue) => issue.key === token || issue.id === token) ?? null;
-    const mergeById = <T extends { id: string }>(...lists: (T[] | undefined)[]): T[] => {
-      const seen = new Map<string, T>();
-      for (const list of lists) for (const item of list ?? []) seen.set(item.id, item);
-      return [...seen.values()];
-    };
-    return {
-      loading,
-      statuses: (statusRows ?? []).filter(isLive).map(toStatusRow),
-      issues,
-      labels: mergeById(
-        (wsLabels ?? []).filter(isLive).map(toLabelRow),
-        (teamLabels ?? []).filter(isLive).map(toLabelRow),
-      ),
-      members: (memberRows ?? []).map(toMemberRow),
-      projects: mergeById(
-        (wsProjects ?? []).filter(isLive).map(toProjectRow),
-        (teamProjects ?? []).filter(isLive).map(toProjectRow),
-      ),
-      sprints: teamSprints.sprints.map(({ id, label, open }) => ({ id, label, open })),
-      currentSprint: currentSprintChip(teamSprints.sprints),
-      calendarSprints: teamSprints.calendarSprints,
-      branchTemplate:
-        typeof workspace?.data.branchNameTemplate === "string"
-          ? workspace.data.branchNameTemplate
-          : null,
-      peeked: peek === undefined || loading ? undefined : byToken(peek),
-      moveTargets: moveTargetsOf(teamRows, scopes?.warm, team.teamId),
-      leases: leasesByIssue(leaseRows, Date.now()),
-      memberId: me.data?.me.memberId ?? "",
-    };
-  }, [
-    loading,
-    peek,
-    workspaceRows,
-    statusRows,
-    issueRows,
-    wsLabels,
-    teamLabels,
-    wsProjects,
-    teamProjects,
-    memberRows,
-    teamRows,
-    scopes,
-    team.teamId,
-    leaseRows,
-    teamSprints.sprints,
-    teamSprints.calendarSprints,
-    me.data,
-  ]);
-
-  const memberId = me.data?.me.memberId ?? "";
-
-  const writes = createIssueWrites({
-    engine,
-    store,
-    draft,
-    server: { moveIssue: (args) => moveIssue(args), takeIssue: (args) => takeIssue(args) },
+  const host = useIssueOverlayHost(team.teamId, {
     workspaceId,
-    teamId: team.teamId,
-    scopeKey: scope,
-    defaultStatusId: team.defaultStatusId,
-    statusRows: statusRows ?? [],
-    memberId,
-    requireMemberId: true,
-    isOnline,
-    newId: newLogicalId,
+    team,
+    isAdmin: props.isAdmin,
+    peek,
+    onClosePeek: () => props.onSearchChange({ peek: undefined }),
+    onReplacePeekToken: (token) => props.onSearchChange({ peek: token }),
+    ...(props.onOpenTrash === undefined ? {} : { onOpenTrash: props.onOpenTrash }),
+    copyCurrentUrl: true,
   });
-
   const views = useTeamViews({
     team,
-    statuses: data.statuses,
-    labels: data.labels,
-    members: data.members,
-    projects: data.projects,
+    statuses: host.data.statuses,
+    labels: host.data.labels,
+    members: host.data.members,
+    projects: host.data.projects,
     view: props.view,
     layout: props.layout,
     onSelect: (view, layout) =>
       props.onSearchChange(layout === undefined ? { view } : { view, layout }),
   });
-
   const tips = useBoardTips();
-
-  return (
-    <TeamIssuesView
-      {...props}
-      data={data}
-      draft={draft}
-      writes={writes}
-      readOnly={false}
-      warm
-      views={views}
-      tips={tips}
-    />
-  );
+  return <TeamIssuesView {...props} host={host} views={views} tips={tips} />;
 }
 
 // ---- the live source (an admin outside the team) --------------------------------------------
 
-const NO_LEASES = new Map<string, IssueLeaseView>();
-
 function LiveTeam(props: TeamIssuesProps) {
   const { workspaceId, team, peek } = props;
-  const { teamId } = team;
-  const scope = scopeKey.team(teamId);
-  const statuses = useQuery(convexQuery(api.statuses.listStatuses, { workspaceId, teamId }));
-  const issues = useQuery(convexQuery(api.issues.listTeamIssues, { workspaceId, teamId }));
-  const labelRows = useQuery(convexQuery(api.labels.listLabels, { workspaceId }));
-  const members = useQuery(convexQuery(api.members.listMembers, { workspaceId }));
-  const projectRows = useQuery(convexQuery(api.projects.listProjects, { workspaceId }));
-  const workspaceInfo = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
-  const peeked = useQuery(
-    convexQuery(api.issues.getIssueByKey, peek === undefined ? "skip" : { workspaceId, key: peek }),
-  );
-
-  const data = useMemo<TeamData>(
-    () => ({
-      loading: statuses.data === undefined || issues.data === undefined,
-      error: statuses.error ?? issues.error,
-      statuses: statuses.data ?? [],
-      issues: (issues.data ?? []) as IssueLike[],
-      // Labels and projects of the team's own scope and of the workspace.
-      labels: (labelRows.data ?? []).filter(
-        (row) => row.scopeKey === "ws" || row.scopeKey === scope,
-      ),
-      members: members.data ?? [],
-      projects: (projectRows.data ?? []).filter(
-        (row) => row.scopeKey === "ws" || row.scopeKey === scope,
-      ),
-      // An admin outside the team reads no replica, so the Sprint property is not offered.
-      sprints: null,
-      currentSprint: null,
-      calendarSprints: [],
-      branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
-      peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
-      moveTargets: [],
-      // The live path (an admin outside the team) reads no replica, so it shows no lease chip.
-      leases: NO_LEASES,
-      memberId: workspaceInfo.data?.me.memberId ?? "",
-    }),
-    [
-      statuses,
-      issues,
-      labelRows.data,
-      members.data,
-      projectRows.data,
-      workspaceInfo.data,
-      peeked.data,
-      peek,
-      scope,
-    ],
-  );
-  return (
-    <TeamIssuesView
-      {...props}
-      data={data}
-      draft={null}
-      writes={null}
-      readOnly
-      warm={false}
-      views={null}
-    />
-  );
+  const host = useLiveIssueOverlayHost(team.teamId, {
+    workspaceId,
+    team,
+    isAdmin: props.isAdmin,
+    peek,
+    onClosePeek: () => props.onSearchChange({ peek: undefined }),
+    onReplacePeekToken: (token) => props.onSearchChange({ peek: token }),
+    ...(props.onOpenTrash === undefined ? {} : { onOpenTrash: props.onOpenTrash }),
+    copyCurrentUrl: true,
+  });
+  return <TeamIssuesView {...props} host={host} views={null} />;
 }
 
 // ---- the screen -----------------------------------------------------------------------------
@@ -483,60 +217,68 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-/** The ops of a private draft that edit an existing issue. */
-function updateOpsOf<T extends { opType: string }>(ops: T[]): T[] {
-  return ops.filter((op) => op.opType === "update");
-}
-
 function TeamIssuesView({
-  workspaceId,
   team,
-  isAdmin,
   layout,
   peek,
   onSearchChange,
   onOpenIssue,
   onOpenSprint,
   onOpenTrash,
-  data,
-  draft,
-  writes,
-  readOnly,
-  warm,
   views,
   tips,
+  host,
 }: TeamIssuesProps & {
-  data: TeamData;
-  draft: OpenDraft | null;
-  writes: IssueWrites | null;
-  readOnly: boolean;
-  warm: boolean;
+  host: IssueOverlayHost;
   /** `null` for the admin's read-only live view: no switcher, no filter bar. */
   views: TeamViewsState | null;
   /** The first-run board tips; only the member's own replica view shows them. */
   tips?: { active: boolean; dismiss: () => void };
 }) {
   const { teamId } = team;
+  const {
+    data,
+    draft,
+    writes,
+    readOnly,
+    draftMode,
+    setDraftMode,
+    ops,
+    updateOps,
+    busy,
+    run,
+    saveEdit,
+    copyBranch,
+    copyIssueLink,
+    copyId,
+    actionsReasonOf,
+    deleteReasonOf,
+    removeIssue,
+    moveIssueToTeam,
+    closePeekOf,
+    canReleaseLeaseOf,
+    releaseIssueLease,
+    summary,
+    newIssueForm,
+    peek: hostPeek,
+  } = host;
+  const peekIssue = hostPeek.issue;
 
-  const [draftMode, setDraftMode] = useState(false);
   // The issue just created: it takes focus once the view shows it.
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{
     open: boolean;
     statusId: string | null;
     parent: NewIssueParent | null;
-  }>({ open: false, statusId: null, parent: null });
+    assigneeMemberId: string | null;
+  }>({ open: false, statusId: null, parent: null, assigneeMemberId: null });
   const [datePicker, setDatePicker] = useState<{ issueId: string } | null>(null);
   const uiLocale = useUiLocale();
-  const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const searching = query.trim() !== "";
   const [tipStep, setTipStep] = useState<1 | 2>(1);
   const results = useIssueSearch(query);
-
-  const ops = draft?.changeset?.ops ?? EMPTY_OPS;
-  const updateOps = useMemo(() => updateOpsOf(ops), [ops]);
   const statuses = useMemo(
     () => [...data.statuses].sort((a, b) => a.position - b.position),
     [data.statuses],
@@ -646,26 +388,30 @@ function TeamIssuesView({
 
   const defaultStatusId = team.defaultStatusId ?? columns[0]?.status.id ?? null;
 
-  const openNewIssue = (statusId?: string) => {
+  const openNewIssue = (
+    options: {
+      statusId?: string | null;
+      parent?: NewIssueParent | null;
+      assignToSelf?: boolean;
+    } = {},
+  ) => {
     // Before the statuses load there is no column to put the issue in: the dialog would start
     // with a blank status that the server rejects.
     if (readOnly || data.loading) return;
     setDialog({
       open: true,
-      statusId: statusId ?? defaultStatusId,
-      parent: null,
+      statusId: options.statusId ?? defaultStatusId,
+      parent: options.parent ?? null,
+      assigneeMemberId: options.assignToSelf === true ? data.memberId || null : null,
     });
   };
 
   // The command menu, the sidebar compose button and a request made before this screen mounted.
-  useCommandHandler("new-issue", () => openNewIssue(), !readOnly && !data.loading);
-
-  const peekIssue = peek === undefined ? undefined : data.peeked;
-
-  // The drawer slides its whole width in from the right edge and back out; on the way out it keeps
-  // showing the issue it had, because `?peek=` is already gone.
-  const sheet = useSheetPresence(peek !== undefined, "panel-right");
-  const lastPeekRef = useRef<PeekProps | null>(null);
+  useCommandHandler(
+    "new-issue",
+    () => openNewIssue({ assignToSelf: true }),
+    !readOnly && !data.loading,
+  );
 
   // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
   const visibleTokens: { id: string; token: string }[] = (
@@ -687,126 +433,6 @@ function TeamIssuesView({
   };
   const hasPrevious = peekIndex > 0;
   const hasNext = peekIndex !== -1 && peekIndex < visibleTokens.length - 1;
-
-  // The children of the open issue, joined with their statuses. A child in another team is not
-  // among the rows this screen reads, so it is not listed. Memoized so a search keystroke or a
-  // sync tick does not rebuild the peek's list; the drafted overlay runs before the filter/sort,
-  // so a drafted reparent or reorder is part of the result.
-  const subIssues = useMemo<SubIssue[]>(
-    () =>
-      peekIssue == null
-        ? []
-        : data.issues
-            // A private draft's `update` ops lay over the rows, as everywhere else on this screen.
-            .map((issue) => ({ ...issue, ...mergeOps(updateOps, issue.id) }) as IssueLike)
-            .filter((issue) => issue.parentIssueId === peekIssue.id)
-            .sort((a, b) => compareSortKeys(a.sortKey, b.sortKey))
-            .map((issue) => {
-              const status = data.statuses.find((row) => row.id === issue.statusId);
-              return {
-                id: issue.id,
-                token: openTokenOf({
-                  id: issue.id,
-                  issueKey: issue.key,
-                  unsynced: issue.unsynced === true,
-                }),
-                key: issue.unsynced === true || issue.key === null ? UNSYNCED_LABEL : issue.key,
-                title: issue.title,
-                statusName: status?.name ?? "",
-                statusCategory: status?.category ?? "unstarted",
-                specReview: status?.name === "Spec Review",
-              };
-            }),
-    [peekIssue, data.issues, data.statuses, updateOps],
-  );
-  const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
-
-  // The chip hides itself at expiry; the Release action must not outlive it either.
-  const peekLease = peekIssue == null ? null : (data.leases.get(peekIssue.id) ?? null);
-  // The server decides (admin, the team's lead or the delegating member); this only hides a button
-  // that would be refused.
-  const canReleaseLeaseOf = (lease: IssueLeaseView | undefined | null) =>
-    lease != null &&
-    lease.expiresAt > Date.now() &&
-    (isAdmin ||
-      team.myRole === "lead" ||
-      // An empty id is "not loaded yet" or "no delegator on the row": it never matches.
-      (data.memberId !== "" && lease.onBehalfOfMemberId === data.memberId));
-  const canRelease = canReleaseLeaseOf(peekLease);
-  const releaseLeaseMutation = useMutation(api.issues.releaseLease);
-  /** Throws on failure: the board's "Release lease and move" must not move after a refused release. */
-  const releaseIssueLease = async (issueId: string) => {
-    await releaseLeaseMutation({ workspaceId, issueId, operationId: newLogicalId() });
-  };
-  const releaseLease = async () => {
-    if (peekIssue == null) return;
-    try {
-      await releaseIssueLease(peekIssue.id);
-      toast.success("Lease released");
-    } catch (error) {
-      toast.error(errorMessage(error));
-    }
-  };
-
-  // The same `formatBranchName` as desktop, CLI and MCP. A draft issue has no key, so no branch yet.
-  const copyBranch = async (issue: IssueLike | null | undefined) => {
-    if (issue == null || issue.key === null) return;
-    const status = data.statuses.find((row) => row.id === issue.statusId);
-    try {
-      const result = await copyIssueBranch({
-        key: issue.key,
-        title: issue.title,
-        labelNames: issue.labelIds.flatMap((id) => {
-          const label = data.labels.find((row) => row.id === id);
-          return label === undefined ? [] : [label.name];
-        }),
-        teamKey: team.key,
-        template: data.branchTemplate,
-        // An unknown status never auto-starts: `started` is neither a source nor a target.
-        statusCategory: status?.category ?? "started",
-        statuses: data.statuses,
-        autoStart,
-        // A read-only admin copies without error; edits into a private draft are not live moves.
-        canWrite: writes !== null && !readOnly && !draftMode,
-        start: async (statusId) => {
-          if (writes === null) return;
-          const result = await writes.update(issue, { statusId });
-          if (!result.ok) {
-            throw result.reason === "failed"
-              ? result.error
-              : new Error(ISSUE_WRITE_REASON_COPY[result.reason]);
-          }
-        },
-      });
-      if (result.startError !== undefined) {
-        toast.error(`Copied ${result.name}, but could not start the issue`);
-      } else {
-        toast.success(
-          result.started ? `Copied ${result.name} and started` : `Copied ${result.name}`,
-        );
-      }
-    } catch (error) {
-      toast.error(errorMessage(error));
-    }
-  };
-
-  const copyText = async (text: string, done: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(done);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    }
-  };
-  const copyLink = () => void copyText(window.location.href, "Link copied");
-  const copyId = (issue: IssueLike | null | undefined) => {
-    if (issue?.key != null) void copyText(issue.key, `Copied ${issue.key}`);
-  };
-  const copyIssueLink = (token: string) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("peek", token);
-    void copyText(url.toString(), "Link copied");
-  };
 
   const openResult = (result: SearchResult) => {
     setQuery("");
@@ -857,62 +483,6 @@ function TeamIssuesView({
     return () => document.removeEventListener("keydown", listener);
   }, []);
 
-  // The server numbered an issue that was open by its id: the URL follows to its key.
-  const peekKey = peekIssue?.key ?? null;
-  useEffect(() => {
-    if (peek !== undefined && peekKey !== null && peek !== peekKey) setSearch({ peek: peekKey });
-    // `setSearch` only forwards to the page's navigation.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [peek, peekKey]);
-
-  const online = useCanReachServer();
-  const uploadImage = useImageUpload(workspaceId, team.teamId);
-  const creatable = useWebCreatableProjectAndLabel({
-    workspaceId,
-    teamId: team.teamId,
-    labelCount: data.labels.length,
-  });
-  const imageUploads = useMemo(
-    () => ({ upload: uploadImage, offline: !online }),
-    [uploadImage, online],
-  );
-
-  const runWriteOrThrow = async (
-    runWrite: () => Promise<IssueWriteResult>,
-    formatError: (error: unknown) => string = draftErrorMessage,
-  ) => {
-    const result = await runWrite();
-    if (!result.ok) {
-      const message =
-        result.reason === "failed"
-          ? formatError(result.error)
-          : ISSUE_WRITE_REASON_COPY[result.reason];
-      toast.error(message);
-      throw result.reason === "failed" ? result.error : new Error(message);
-    }
-  };
-
-  const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
-    if (writes === null) {
-      const message = "This team is read-only for you.";
-      toast.error(message);
-      throw new Error(message);
-    }
-    await runWriteOrThrow(() => (asDraft ? writes.createDraft(values) : writes.create(values)));
-    toast.success(asDraft ? "Added to your private draft" : "Issue created");
-  };
-
-  const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
-    if (writes === null) {
-      const message = "This team is read-only for you.";
-      toast.error(message);
-      throw new Error(message);
-    }
-    await runWriteOrThrow(() =>
-      draftMode ? writes.updateDraft(issue, patch) : writes.update(issue, patch),
-    );
-  };
-
   // A board move is one `updateIssue` patch: `{ statusId, sortKey }` in manual order, `{ statusId }`
   // in a sorted view. It takes the same path as any other edit: live through the outbox (queued
   // when offline) or a private `update` op in Draft mode.
@@ -956,86 +526,6 @@ function TeamIssuesView({
       markQueued(issue.id);
     },
   });
-
-  const actionsReasonOf = (unsynced: boolean) =>
-    issueActionsDisabledReason({
-      readOnly: readOnly || writes === null,
-      draftMode,
-      unsynced,
-      online,
-    });
-  const deleteReasonOf = (unsynced: boolean) =>
-    issueDeleteDisabledReason({
-      readOnly: readOnly || writes === null,
-      draftMode,
-      unsynced,
-    });
-  const actionsDisabledReason = actionsReasonOf(peekIssue?.unsynced === true);
-  const deleteDisabledReason = deleteReasonOf(peekIssue?.unsynced === true);
-
-  const writeFailureCopy = (result: Exclude<IssueWriteResult, { ok: true }>) =>
-    result.reason === "failed"
-      ? errorMessage(result.error)
-      : ISSUE_WRITE_REASON_COPY[result.reason];
-
-  // Close only the peek the action came from: docs/features/issues.md (Delete and Undo).
-  const currentPeekRef = useRef(peek);
-  currentPeekRef.current = peek;
-  const closePeekFrom = (startedOn: string | undefined) => {
-    if (currentPeekRef.current === startedOn) setSearch({ peek: undefined });
-  };
-  const closePeekOfIssue = (issueId: string) => {
-    const startedOn = peekIssue?.id === issueId ? peek : undefined;
-    return () => {
-      if (startedOn !== undefined) closePeekFrom(startedOn);
-    };
-  };
-
-  // Archive and Delete are both reversible, so neither asks first: the toast offers Undo.
-  const removeIssue = async (issue: IssueLike, action: "archive" | "delete") => {
-    const unsynced = issue.unsynced === true;
-    const reason = action === "archive" ? actionsReasonOf(unsynced) : deleteReasonOf(unsynced);
-    if (writes === null || reason !== null) return;
-    const closePeek = closePeekOfIssue(issue.id);
-    const { id } = issue;
-    const title = issue.title || "Untitled";
-    const result =
-      action === "archive"
-        ? await writes.archive(issue)
-        : firstTrashFailure(await writes.deleteIssues([id]));
-    if (!result.ok) {
-      toast.error(writeFailureCopy(result));
-      return;
-    }
-    closePeek();
-    const undo = async () => {
-      const restored = firstTrashFailure(await writes.restoreIssues([id]));
-      if (restored.ok) return;
-      toastUndoFailed({
-        message: `Could not restore “${title}”: ${writeFailureCopy(restored)} Restore it from Trash.`,
-        onOpenTrash,
-      });
-    };
-    toastRemoved({
-      message: action === "archive" ? `“${title}” archived` : `“${title}” moved to Trash`,
-      onUndo: () => void undo(),
-      onOpenTrash,
-    });
-  };
-
-  // Move is a live change: the toast says what happened and the peek closes with it.
-  const moveIssueToTeam = async (issue: IssueLike, toTeamId: string) => {
-    if (writes === null || actionsReasonOf(issue.unsynced === true) !== null) return;
-    const closePeek = closePeekOfIssue(issue.id);
-    const target = data.moveTargets.find((row) => row.id === toTeamId);
-    const result = await writes.move(issue, toTeamId);
-    if (!result.ok) {
-      toast.error(writeFailureCopy(result));
-      return;
-    }
-    toast.success(`Moved to ${target?.name ?? "another team"}`);
-    closePeek();
-  };
 
   const uiCopy = useUiCopy();
   const today = views?.evalState.ctx.today ?? civilDateInZone(Date.now(), "UTC");
@@ -1091,7 +581,7 @@ function TeamIssuesView({
         ? errorMessage(failure.error)
         : ISSUE_WRITE_REASON_COPY[failure.reason as IssueWriteNotQueuedReason],
     onRemoved: (issueIds) => {
-      if (peekIssue != null && issueIds.includes(peekIssue.id)) closePeekFrom(peek);
+      for (const id of issueIds) closePeekOf(id);
     },
     onOpenTrash,
   });
@@ -1208,6 +698,7 @@ function TeamIssuesView({
           open: true,
           statusId: defaultStatusId,
           parent: { id: issue.id, key: issue.key, title: issue.title },
+          assigneeMemberId: null,
         });
       },
       createSubIssueDisabled: createSubIssueReason !== null,
@@ -1233,22 +724,6 @@ function TeamIssuesView({
     focusedKinds: ["row"],
   });
 
-  const run = async (
-    action: () => Promise<unknown>,
-    success: string,
-    onError = draftErrorMessage,
-  ) => {
-    setBusy(true);
-    try {
-      await action();
-      toast.success(success);
-    } catch (error) {
-      toast.error(onError(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (data.error) {
     return (
       <Notice>
@@ -1256,61 +731,6 @@ function TeamIssuesView({
       </Notice>
     );
   }
-
-  const summary = ops.length > 0 ? draftSummary(ops) : null;
-  const peekEdited = peekIssue != null && updateOps.some((op) => op.targetId === peekIssue.id);
-  const drafted = peekIssue != null && peekEdited ? mergeOps(updateOps, peekIssue.id) : {};
-
-  const peekProps: PeekProps | null =
-    peek === undefined
-      ? null
-      : {
-          workspaceId,
-          peekKey: peekIssue?.unsynced === true ? UNSYNCED_LABEL : (peekKey ?? peek),
-          issue: peekIssue,
-          drafted,
-          edited: peekEdited,
-          draftMode,
-          readOnly,
-          warm,
-          canCreate: online,
-          lease: peekLease,
-          canRelease,
-          onRelease: releaseLease,
-          statuses: data.statuses,
-          labels: data.labels,
-          members: data.members,
-          projects: data.projects,
-          sprints: data.sprints,
-          onSave: saveEdit,
-          position: peekPosition,
-          onPrevious: hasPrevious ? () => stepPeek(-1) : undefined,
-          onNext: hasNext ? () => stepPeek(1) : undefined,
-          subIssues,
-          onOpenIssue: (token) => setSearch({ peek: token }),
-          onCopyLink: copyLink,
-          onCopyId: () => copyId(peekIssue),
-          onCopyBranch: () => void copyBranch(peekIssue),
-          moveTargets: data.moveTargets,
-          actionsDisabledReason,
-          deleteDisabledReason,
-          onArchive: () => {
-            if (peekIssue != null) void removeIssue(peekIssue, "archive");
-          },
-          onDelete: () => {
-            if (peekIssue != null) void removeIssue(peekIssue, "delete");
-          },
-          onMove: (toTeamId) => {
-            if (peekIssue != null) void moveIssueToTeam(peekIssue, toTeamId);
-          },
-          autoStart,
-          onAutoStartChange: setAutoStart,
-          onClose: () => setSearch({ peek: undefined }),
-        };
-  // Only an issue that resolved is worth keeping for the exit slide: an archived or unknown one
-  // would flash "Issue not found" while the drawer leaves.
-  if (peekProps !== null && peekProps.issue != null) lastPeekRef.current = peekProps;
-  const peekToShow = peekProps ?? lastPeekRef.current;
 
   // Tip 1 points at New issue while the board is empty; tip 2 sits on the first column once there
   // is an issue (or after Next). Either button that ends them writes `boardTipsDone`.
@@ -1352,7 +772,7 @@ function TeamIssuesView({
                   size="sm"
                   disabled={readOnly || data.loading}
                   title={readOnly ? "Join the team to create issues." : undefined}
-                  onClick={() => openNewIssue()}
+                  onClick={() => openNewIssue({ assignToSelf: true })}
                 >
                   New issue
                 </Button>
@@ -1431,12 +851,14 @@ function TeamIssuesView({
           focusIssueId={createdId}
           onIssueFocused={() => setCreatedId(null)}
           peek={
-            sheet.mounted && peekToShow !== null ? (
-              <PeekDrawer
-                {...peekToShow}
-                motion={sheet.motion}
-                leaving={peek === undefined}
-                onTransitionEnd={sheet.onTransitionEnd}
+            hostPeek.sheet.mounted ? (
+              <IssuePeekPanel
+                host={host}
+                onClose={() => setSearch({ peek: undefined })}
+                position={peekPosition}
+                onPrevious={hasPrevious ? () => stepPeek(-1) : undefined}
+                onNext={hasNext ? () => stepPeek(1) : undefined}
+                onOpenIssue={(token) => setSearch({ peek: token })}
               />
             ) : undefined
           }
@@ -1496,7 +918,7 @@ function TeamIssuesView({
                 emptyText={emptyText}
                 selectedKey={peek}
                 onOpen={(key) => setSearch({ peek: key })}
-                onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+                onAdd={readOnly ? undefined : (statusId) => openNewIssue({ statusId })}
                 actionsOf={rowActionsOf}
                 selection={canWrite ? selection : undefined}
               />
@@ -1506,7 +928,7 @@ function TeamIssuesView({
                 leases={data.leases}
                 selectedKey={peek}
                 onOpen={(key) => setSearch({ peek: key })}
-                onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+                onAdd={readOnly ? undefined : (statusId) => openNewIssue({ statusId })}
                 ordering={boardOrdering}
                 onMove={canWrite ? moveCard : undefined}
                 moveBlock={(item) => boardMoveBlock({ canWrite, draftMode }, item)}
@@ -1537,31 +959,24 @@ function TeamIssuesView({
       {propertyShortcutMenu}
 
       <NewIssueDialog
+        {...newIssueForm({
+          statusId: dialog.statusId,
+          parent: dialog.parent,
+          initialAssigneeMemberId: dialog.assigneeMemberId,
+          onOpenChange: (open) =>
+            setDialog((prev) => ({
+              ...prev,
+              open,
+              ...(open ? {} : { parent: null, assigneeMemberId: null }),
+            })),
+          onCreated: (issueId, asDraft) => {
+            // A private draft has no peek to open.
+            if (asDraft) return;
+            setSearch({ peek: issueId });
+            setCreatedId(issueId);
+          },
+        })}
         open={dialog.open}
-        onOpenChange={(open) =>
-          setDialog((prev) => ({ ...prev, open, ...(open ? {} : { parent: null }) }))
-        }
-        teamName={team.name}
-        teamKey={team.key}
-        statuses={data.statuses}
-        initialStatusId={dialog.statusId ?? defaultStatusId ?? ""}
-        labels={data.labels}
-        members={data.members}
-        projects={data.projects}
-        {...(dialog.parent === null ? {} : { parent: dialog.parent })}
-        {...(data.currentSprint === null ? {} : { sprint: data.currentSprint })}
-        onCreateProject={online ? creatable.onCreateProject : undefined}
-        onCreateLabel={online ? creatable.onCreateLabel : undefined}
-        draftMode={draftMode}
-        newId={newLogicalId}
-        imageUploads={imageUploads}
-        onSubmit={submitNewIssue}
-        onCreated={(issueId, asDraft) => {
-          // A private draft has no peek to open.
-          if (asDraft) return;
-          setSearch({ peek: issueId });
-          setCreatedId(issueId);
-        }}
       />
       {(() => {
         if (datePicker === null) return null;

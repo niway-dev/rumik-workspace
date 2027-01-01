@@ -176,8 +176,8 @@ describe("the team issues screen overlays (desktop characterization)", () => {
         ([ref]) => getFunctionName(ref as never) === "attachments:generateUploadUrl",
       );
       expect(generate).toBeDefined();
-      const [, generateArgs] = generate as [unknown, Record<string, unknown>];
-      const [finalizeRef, finalizeArgs] = action.mock.calls[0] as [
+      const [, generateArgs] = generate as unknown as [unknown, Record<string, unknown>];
+      const [finalizeRef, finalizeArgs] = action.mock.calls[0] as unknown as [
         unknown,
         Record<string, unknown>,
       ];

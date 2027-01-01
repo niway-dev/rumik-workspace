@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
 import { TranslatedUiCopy } from "@rumik/i18n/ui";
@@ -8,7 +9,7 @@ import { vi } from "vitest";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import { Toaster } from "@rumik/web-ui";
+import { CommandRegistryProvider, Toaster } from "@rumik/web-ui";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
 import {
@@ -372,6 +373,8 @@ export async function renderShell(
     switchWorkspace?: (workspaceId: string) => void;
     /** The gate's close action the account menu and switcher call to sign out. */
     closeProfile?: () => Promise<void>;
+    /** Render this inside the providers instead of the desktop shell (surface tests). */
+    ui?: ReactNode;
   } = {},
 ) {
   if (options.landing !== "home" && localStorage.getItem(tabsStorageKey(PROFILE)) === null) {
@@ -444,7 +447,11 @@ export async function renderShell(
                 value={{ email: "ada@acme.test", name: "Ada Lovelace" }}
               >
                 <DesktopTabsProvider>
-                  <DesktopShell />
+                  {options.ui === undefined ? (
+                    <DesktopShell />
+                  ) : (
+                    <CommandRegistryProvider>{options.ui}</CommandRegistryProvider>
+                  )}
                   <CaptureTabs onTabs={(api) => (tabsApi = api)} />
                 </DesktopTabsProvider>
               </AccountIdentityContext.Provider>

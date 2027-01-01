@@ -287,7 +287,9 @@
   "newMenu": {
     "label": "New",
     "issue": "Issue",
-    "issueNote": "In the team you are in",
+    "issueNote": "Yours",
+    "issueNoteSelf": "Yours",
+    "issueNoteSprint": "Yours, in this sprint",
     "doc": "Doc",
     "docNote": "A private draft until you publish it",
     "note": "Note",
@@ -2545,6 +2547,7 @@
         "nextKey": "Next issue (J)",
         "copyLink": "Copy link",
         "close": "Close peek",
+        "openFull": "Open in full",
         "fullPage": "Full page",
         "exitFullPage": "Exit full page",
         "openAs": "Open as",

@@ -356,6 +356,7 @@ export const ISSUES_COPY = {
     nextKey: "Next issue (J)",
     copyLink: "Copy link",
     close: "Close peek",
+    openFull: "Open in full",
     fullPage: "Full page",
     exitFullPage: "Exit full page",
     openAs: "Open as",
