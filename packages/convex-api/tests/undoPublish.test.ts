@@ -194,6 +194,30 @@ describe("undo publish", () => {
     }
     expect(await x.available(x.bob, docId)).toBeNull();
     await expect(x.undo(x.bob, docId)).rejects.toMatchObject(unavailable);
+
+    const [{ id: undoId }] = (await x.all("docPublishUndos")) as unknown as [{ id: string }];
+    for (const table of ["docRevisions", "docRevisionBodies", "comments", "docPublishUndos"]) {
+      const first = { workspaceId: x.s.workspaceId, table, cursor: null };
+      const exports = {
+        workspace: await x.t.query(internal.workspaceExport.exportPage, first),
+        teammate: await x.t.query(internal.accountExport.exportPage, {
+          ...first,
+          memberId: x.s.bob.memberId,
+        }),
+      };
+      for (const [name, page] of Object.entries(exports)) {
+        expect(page.isDone, `${name} ${table}`).toBe(true);
+        expect(page.lines.join("\n"), `${name} ${table}`).not.toMatch(
+          new RegExp(`${undoId}|private note|first secret`),
+        );
+      }
+    }
+    const exported = await x.t.query(internal.workspaceExport.exportPage, {
+      workspaceId: x.s.workspaceId,
+      table: "docRevisions",
+      cursor: null,
+    });
+    expect(exported.lines).toHaveLength(1);
   });
 
   it("is a replay by operationId, also after the doc was published again", async () => {
