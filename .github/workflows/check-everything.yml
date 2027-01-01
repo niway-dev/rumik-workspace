@@ -26,6 +26,10 @@ on:
         description: Reuse results from `main`; false runs every check again
         type: boolean
         default: true
+      cli-only:
+        description: Run only the parts a `rumik-cli` release needs
+        type: boolean
+        default: false
       save-cache:
         description: Save the results for later runs (only on `main`)
         type: boolean
@@ -43,7 +47,7 @@ jobs:
       # One failure must not hide the others.
       fail-fast: false
       matrix:
-        part: [checks, desktop-1, desktop-2, web-1, web-2, web-ui, convex, other]
+        part: ${{ fromJSON(inputs.cli-only && '["checks", "cli"]' || '["checks", "desktop-1", "desktop-2", "web-1", "web-2", "web-ui", "convex", "cli", "other"]') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
