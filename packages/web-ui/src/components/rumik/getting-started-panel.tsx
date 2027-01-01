@@ -22,7 +22,6 @@ import {
 } from "../ui/dialog";
 import {
   GettingStartedCard,
-  GettingStartedChip,
   GettingStartedHidden,
   type GettingStartedRow,
 } from "./getting-started";
@@ -205,27 +204,5 @@ function PracticeDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The sidebar chip: shown while the card is hidden and the stored list has items left. */
-export function GettingStartedReminder({
-  progress,
-  update,
-  onShow,
-  onFailed,
-}: Pick<GettingStartedPanelProps, "progress" | "update" | "onFailed"> & { onShow: () => void }) {
-  const copy = useUiCopy().gettingStarted;
-  const view = checklistView(progress);
-  if (!progress.hidden || view.complete) return null;
-  return (
-    <GettingStartedChip
-      title={copy.title}
-      action={copy.showOnHome}
-      stones={stonesOf(view)}
-      doneCount={view.doneCount}
-      total={view.total}
-      onShow={() => void update({ hidden: false }).then(onShow).catch(onFailed)}
-    />
   );
 }

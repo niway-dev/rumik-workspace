@@ -42,14 +42,15 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), succe
 vi.mock("@/lib/usage/usage-fns", () => ({ getUsageAvailability: vi.fn() }));
 vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock("@/components/sync/sync-footer", () => ({
+  rejectedReasonOf: () => "",
+  copyToClipboard: async () => {},
   SyncFooter: () => {
     h.shellRenders += 1;
     return <div>Sync footer</div>;
   },
 }));
 vi.mock("@/components/home/getting-started", () => ({
-  GettingStartedSidebarChip: () => null,
-  GettingStartedSection: () => null,
+  useWebSetup: () => ({ dialog: null, listAbsent: false }),
 }));
 vi.mock("@/components/docs/docs-panel", () => ({ DocsPanel: () => <div>Docs panel</div> }));
 vi.mock("@/lib/docs/use-online", () => ({ useOnline: () => h.online }));
@@ -148,8 +149,8 @@ afterEach(() => {
   clearUnpublishedReview();
 });
 
-describe("Web unpublished reminder (badge, strip, Home and shell render isolation)", () => {
-  it("shows badge and strip on Issues, hides strip on Home and in the sole doc, and hides for today while keeping badge", async () => {
+describe("Web unpublished reminder (badge, strip and shell render isolation)", () => {
+  it("shows badge and strip on Issues, keeps it on Home, hides it in the sole doc, and hides for today while keeping badge", async () => {
     const user = userEvent.setup();
     const { router } = await mountWebShell("/w/acme/team/CORE/issues", [
       row("docs", "d1", "ws", {
@@ -194,10 +195,11 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     await act(() =>
       router.navigate({ to: "/w/$slug" as never, params: { slug: "acme" } as never }),
     );
+    await screen.findByRole("heading", { level: 1, name: /Good/ });
     expect(
-      await screen.findByRole("region", { name: "Don't forget to publish" }),
+      await screen.findByRole("complementary", { name: "Unpublished changes" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Don't forget to publish" })).toBeNull();
 
     await act(() =>
       router.navigate({
@@ -221,7 +223,7 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     expect(screen.getByTestId("rail-docs-badge")).toHaveTextContent("1");
   });
 
-  it("publishes cleanly from Home and opens merge screen on conflict without saving", async () => {
+  it("publishes cleanly from the strip on Home and opens merge screen on conflict without saving", async () => {
     const user = userEvent.setup();
     h.liveBodies = {
       d1: { rev: 1, content: docBody("Base") },
@@ -284,20 +286,16 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
       }),
     ]);
 
-    const section = await screen.findByRole("region", { name: "Don't forget to publish" });
-    const publishButtons = within(section).getAllByRole("button", { name: "Publish" });
-    expect(publishButtons).toHaveLength(2);
-
-    await user.click(publishButtons[0]!);
+    const strip = await screen.findByRole("complementary", { name: "Unpublished changes" });
+    await user.click(within(strip).getByRole("button", { name: /^Review/ }));
+    await user.click(within(strip).getAllByRole("button", { name: "Publish" })[0]!);
     await waitFor(() => expect(h.saveBody).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(h.discardChangeset).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(within(section).getAllByRole("button", { name: "Publish" })).toHaveLength(1),
-    );
+    await waitFor(() => expect(within(strip).getByText(/Conflict doc/)).toBeInTheDocument());
 
     h.saveBody.mockClear();
     h.discardChangeset.mockClear();
-    await user.click(within(section).getByRole("button", { name: "Publish" }));
+    await user.click(within(strip).getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/docs"));
     expect(router.state.location.search).toMatchObject({ doc: "d2", tab: "editor" });
     expect(h.saveBody).not.toHaveBeenCalled();

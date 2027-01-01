@@ -198,13 +198,12 @@ export function unpublishedActionState(
 
 export function shouldShowUnpublishedStrip(input: {
   items: readonly Pick<UnpublishedReminderItem, "docId">[];
-  onHome: boolean;
   inMergeScreen: boolean;
   activeDocId: string | null;
   hiddenForToday: boolean;
 }): boolean {
   if (input.items.length === 0) return false;
-  if (input.onHome || input.inMergeScreen || input.hiddenForToday) {
+  if (input.inMergeScreen || input.hiddenForToday) {
     return false;
   }
   if (

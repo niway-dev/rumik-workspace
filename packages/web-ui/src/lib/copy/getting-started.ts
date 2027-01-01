@@ -14,7 +14,6 @@ export const GETTING_STARTED_COPY = {
   mark: msg("{done} of {total} done"),
   hidden: "Getting started is hidden. It stays in the sidebar until every item is done.",
   showAgain: "Show it again",
-  showOnHome: "Show on Home",
   then: " then ",
   items: {
     workspace: { label: "Create your workspace", where: "Workspace settings", cta: "Open" },

@@ -1,31 +1,41 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import type { ReactNode } from "react";
+import { Toaster } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { LocalRow } from "@rumik/domain/repositories";
+import { api } from "@rumik/convex-api/convex/_generated/api";
 import { renderInSync, row } from "../../issues/__tests__/replicaFixtures";
 
+const h = vi.hoisted(() => ({ online: true, createDoc: vi.fn() }));
 const navigate = vi.fn();
-const openNewIssue = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   Link: ({ children }: { children: ReactNode }) => <a href="#link">{children}</a>,
 }));
-vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { name: "Rumik Core" } }),
-}));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
 const convexClient = vi.hoisted(() => ({
   connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
   query: vi.fn(async (): Promise<unknown> => null),
-  mutation: vi.fn(async (): Promise<unknown> => ({ rev: 1 })),
+  mutation: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ taken: true })),
 }));
-vi.mock("convex/react", () => ({ useConvex: () => convexClient }));
-vi.mock("@/components/command-menu/workspace-commands", () => ({
-  useOpenNewIssue: () => openNewIssue,
+vi.mock("convex/react", () => ({
+  useConvex: () => convexClient,
+  useMutation: () => vi.fn(async () => ({})),
+}));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => h.online }));
+vi.mock("@/components/command-menu/use-create-private-doc", () => ({
+  useCreatePrivateDoc: () => h.createDoc,
+}));
+vi.mock("@/components/directory/directory-support", () => ({
+  useWorkspaceAgents: () => [],
+}));
+vi.mock("@/components/issues/issue-overlays", () => ({
+  IssueOverlays: ({ peek }: { peek?: { issueId: string } }) => <div>Peek of {peek?.issueId}</div>,
 }));
 
-import { HomeScreen, greetingFor, summaryOf } from "../home-screen";
+import { HomeScreen } from "../home-screen";
 
 // Wednesday 2026-12-16 09:00 UTC. Only `Date` is faked so the replica reads keep real timers.
 const NOW = Date.UTC(2026, 11, 16, 9, 0, 0);
@@ -65,131 +75,117 @@ const issue = (id: string, number: number, data: Record<string, unknown> = {}) =
     ...data,
   });
 
-beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ["Date"] }));
+const TEAMMATE = row("members", "B", "ws", { displayName: "Grace Hopper", status: "active" });
+const MY_TEAM = row("teamMembers", "tm1", "ws", { teamId: "T", memberId: "M" });
+const TODO = row("statuses", "s-todo", "team:T", {
+  name: "Todo",
+  category: "unstarted",
+  position: 0,
+});
+const free = issue("u", 9, {
+  title: "Nobody has this",
+  assigneeMemberId: undefined,
+  statusId: "s-todo",
+});
+
+let box = { width: 1280, height: 800 };
+class SizedResizeObserver {
+  constructor(private readonly callback: ResizeObserverCallback) {}
+  observe() {
+    this.callback(
+      [{ contentRect: box } as unknown as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => {
+  box = { width: 1280, height: 800 };
+  h.online = true;
+  vi.stubGlobal("ResizeObserver", SizedResizeObserver);
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+});
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
+const home = async (extra: LocalRow[] = [], filter?: "assigned" | "created") => {
+  const store = new MemoryLocalStore();
+  await seed(store, { extra });
+  return renderInSync(
+    <>
+      <HomeScreen slug="acme" workspaceId="w1" filter={filter} />
+      <Toaster />
+    </>,
+    store,
+  );
+};
+const tabNamed = (name: RegExp) => screen.findByRole("tab", { name });
+const writes = (view: Awaited<ReturnType<typeof home>>) =>
+  view.engine.write.mock.calls.map(([input]) => input as { fn: string; args: unknown });
+
 describe("Home", () => {
   it("has no axe violations", async () => {
-    const store = new MemoryLocalStore();
-    await seed(store);
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    await home();
     await screen.findAllByRole("heading");
     await expectNoAxeViolations(document.body);
   });
 
-  it("shows skeletons, never empty states, before the scopes are ready", async () => {
+  it("shows no empty state before the scopes are ready", async () => {
     const store = new MemoryLocalStore();
     await seed(store, { ready: ["ws"] });
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    expect(
-      await screen.findByLabelText("My issues in current sprints (loading)"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/None of your issues/)).toBeNull();
+    await screen.findAllByRole("heading");
+    expect(screen.queryByRole("group", { name: "Start here" })).toBeNull();
   });
 
-  it("explains the empty list and Private, and hides the sprint card", async () => {
-    const store = new MemoryLocalStore();
-    await seed(store);
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    expect(await screen.findByText(/None of your issues is in a running sprint/)).toBeVisible();
-    expect(screen.getByText(/No private drafts or notes yet/)).toBeInTheDocument();
-    expect(screen.queryByText("Current sprint")).toBeNull();
-    // The removed blocks never come back: no recent feed, leases block or teams grid.
-    expect(screen.queryByRole("region", { name: "Agent leases" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Your teams" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Recent docs" })).toBeNull();
-  });
-
-  it("lists my issues in running sprints by default and opens one in the peek", async () => {
-    const store = new MemoryLocalStore();
-    await seed(store, {
-      extra: [
-        row("sprints", "sp1", "team:T", {
-          teamId: "T",
-          number: 4,
-          startsOn: "2026-12-14",
-          endsOn: "2026-12-27",
-        }),
-        issue("a", 1, { sprintId: "sp1" }),
-        issue("b", 2, { title: "Not in a sprint" }),
-        issue("c", 3, { assigneeMemberId: "someone-else", sprintId: "sp1", title: "Not mine" }),
-        row("docs", "d1", "user:M", {
-          number: 11,
-          title: "Tiered local-first sync",
-          status: "draft",
-          ownerMemberId: "M",
-          tags: [],
-          updatedAt: NOW - 1000,
-        }),
-      ],
-    });
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-
+  it("greets the member and opens Today by default", async () => {
+    await home([issue("a", 1, { dueDate: "2026-12-16" })]);
     expect(
       await screen.findByRole("heading", { level: 1, name: "Good morning, Cris" }),
     ).toBeVisible();
+    expect(await tabNamed(/Today/)).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("button", { name: "Issue a" })).toBeVisible();
-    expect(screen.queryByText("Not in a sprint")).toBeNull();
-    expect(screen.queryByText("Not mine")).toBeNull();
-    // The running sprint of the team shows as a card.
-    expect(screen.getByText("Current sprint")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Issue a" }));
-    expect(navigate).toHaveBeenCalledWith({
-      to: "/w/$slug/team/$teamKey/issues",
-      params: { slug: "acme", teamKey: "WEB" },
-      search: { layout: "board", peek: "RMK-1" },
-    });
   });
 
-  it("switches the list with the panel's filter", async () => {
-    const store = new MemoryLocalStore();
-    await seed(store, {
-      extra: [
-        issue("a", 1, { title: "Mine, assigned" }),
-        issue("b", 2, {
-          title: "Made by me",
-          assigneeMemberId: "other",
-          createdBy: { kind: "member", id: "M" },
-        }),
-      ],
-    });
-    const first = renderInSync(
-      <HomeScreen slug="acme" workspaceId="w1" filter="assigned" />,
-      store,
-    );
-    expect(await screen.findByText("Mine, assigned")).toBeVisible();
-    expect(screen.getByText("Assigned to me")).toBeVisible();
-    expect(screen.queryByText("Made by me")).toBeNull();
-    first.unmount();
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" filter="created" />, store);
-    expect(await screen.findByText("Made by me")).toBeVisible();
-    expect(screen.getByText("Created by me")).toBeVisible();
-    expect(screen.queryByText("Mine, assigned")).toBeNull();
+  it.each([
+    ["assigned", /Assigned/],
+    ["created", /Created/],
+  ] as const)(
+    "opens the %s tab from the URL and keeps the URL on a tab change",
+    async (filter, name) => {
+      await home([issue("a", 1)], filter);
+      expect(await tabNamed(name)).toHaveAttribute("aria-selected", "true");
+      fireEvent.click(await tabNamed(/Today/));
+      expect(await tabNamed(/Today/)).toHaveAttribute("aria-selected", "true");
+      expect(navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens an issue over Home and closes it with Escape", async () => {
+    await home([issue("a", 1)], "assigned");
+    fireEvent.click(await screen.findByRole("button", { name: "Issue a" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue" });
+    expect(within(peek).getByText("Peek of a")).toBeInTheDocument();
+    expect(peek.style.width).not.toBe("100%");
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Issue" })).toBeNull());
   });
 
-  it("offers Search only: C creates an issue directly", async () => {
-    const store = new MemoryLocalStore();
-    await seed(store, { extra: [issue("a", 1)] });
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    const actions = await screen.findByRole("group", { name: "Quick actions" });
-    expect(
-      within(actions)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual([expect.stringMatching(/^Search/)]);
-
-    const pressed: KeyboardEvent[] = [];
-    window.addEventListener("keydown", (event) => pressed.push(event), { once: true });
-    fireEvent.click(screen.getByRole("button", { name: /^Search/ }));
-    expect(pressed[0]).toMatchObject({ key: "k", ctrlKey: true });
+  it("gives the peek the full width on a phone", async () => {
+    box = { width: 390, height: 800 };
+    await home([issue("a", 1)], "assigned");
+    fireEvent.click(await screen.findByRole("button", { name: "Issue a" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue" });
+    expect(peek.style.width).toBe("100%");
   });
 
   it("lists the 5 newest private notes and opens one on the Notes screen", async () => {
-    const store = new MemoryLocalStore();
     const notes = Array.from({ length: 6 }, (_, index) =>
       row("notes", `n${index + 1}`, "user:M", {
         title: `Note ${index + 1}`,
@@ -199,12 +195,9 @@ describe("Home", () => {
         createdAt: NOW - (index + 1) * 1000,
       }),
     );
-    await seed(store, { extra: notes });
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    expect(await screen.findByText("Note 1")).toBeVisible();
-    expect(screen.getByText("Note 5")).toBeVisible();
+    await home(notes);
+    fireEvent.click(await screen.findByRole("button", { name: /Note 1/ }));
     expect(screen.queryByText("Note 6")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Note 1/ }));
     expect(navigate).toHaveBeenCalledWith({
       to: "/w/$slug/notes",
       params: { slug: "acme" },
@@ -212,83 +205,60 @@ describe("Home", () => {
     });
   });
 
-  it("shows the Quick note card and creates a private note from it", async () => {
-    const store = new MemoryLocalStore();
-    await seed(store);
-    const view = renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    const card = await screen.findByRole("region", { name: "Quick note" });
-    expect(within(card).getByText(/Capture a thought/)).toBeVisible();
-    fireEvent.click(within(card).getByRole("button", { name: "New note" }));
+  it("creates a quick note and stays on Home", async () => {
+    const view = await home();
+    const field = await screen.findByRole("textbox", { name: "Quick note, only you can see it" });
+    fireEvent.change(field, { target: { value: "Remember this" } });
+    fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() =>
-      expect(view.engine.write).toHaveBeenCalledWith(
-        expect.objectContaining({ fn: "notes:createNote" }),
-      ),
+      expect(writes(view)).toContainEqual(expect.objectContaining({ fn: "notes:createNote" })),
     );
-    await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith({
-        to: "/w/$slug/notes",
-        params: { slug: "acme" },
-        search: { note: expect.any(String) },
-      }),
-    );
-  });
-
-  it("shows unread Waiting on you and Subscribed blocks and opens the issue or Inbox", async () => {
-    const store = new MemoryLocalStore();
-    await seed(store, {
-      extra: [
-        row("notifications", "n1", "user:M", {
-          recipientMemberId: "M",
-          actorMemberId: "B",
-          kind: "assigned",
-          bucket: "waiting",
-          issueId: "issue-1",
-          teamId: "T",
-          issueKey: "RMK-7",
-          issueTitle: "Fix login",
-          createdAt: NOW - 60_000,
-          updatedAt: NOW - 60_000,
-        }),
-        row("notifications", "n2", "user:M", {
-          recipientMemberId: "M",
-          actorMemberId: "B",
-          kind: "commented",
-          bucket: "subscribed",
-          issueId: "issue-2",
-          teamId: "T",
-          issueKey: "RMK-8",
-          issueTitle: "Write docs",
-          preview: "Looks good",
-          createdAt: NOW - 120_000,
-          updatedAt: NOW - 120_000,
-        }),
-      ],
-    });
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    expect(await screen.findByText("Fix login")).toBeVisible();
-    expect(screen.getByRole("region", { name: "Waiting on you" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Subscribed" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Fix login/ }));
-    expect(navigate).toHaveBeenCalledWith({
-      to: "/w/$slug/team/$teamKey/issues",
-      params: { slug: "acme", teamKey: "WEB" },
-      search: { layout: "board", peek: "RMK-7" },
-    });
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
 
-describe("Home copy", () => {
-  it("greets by the hour in the member's zone", () => {
-    expect(greetingFor(Date.UTC(2026, 11, 16, 9), "UTC")).toBe("Good morning");
-    expect(greetingFor(Date.UTC(2026, 11, 16, 15), "UTC")).toBe("Good afternoon");
-    expect(greetingFor(Date.UTC(2026, 11, 16, 21), "UTC")).toBe("Good evening");
-    expect(greetingFor(Date.UTC(2026, 11, 16, 9), "America/Lima")).toBe("Good morning");
-    expect(greetingFor(Date.UTC(2026, 11, 16, 2), "America/Lima")).toBe("Good evening");
+describe("Take on the web Home", () => {
+  const rows = [MY_TEAM, TEAMMATE, TODO, free];
+  const take = () => screen.findByRole("button", { name: "Take RMK-9" });
+
+  it("is disabled offline with the reason", async () => {
+    h.online = false;
+    await home(rows);
+    expect(await take()).toBeDisabled();
+    expect(await take()).toHaveAttribute("title", "This needs a connection.");
+    expect(convexClient.mutation).not.toHaveBeenCalled();
   });
 
-  it("summarises the plate in one sentence", () => {
-    expect(summaryOf(0, 0)).toBe("No issues assigned to you.");
-    expect(summaryOf(5, 1)).toBe("5 issues assigned to you, 1 agent lease running.");
-    expect(summaryOf(1, 2)).toBe("1 issue assigned to you, 2 agent leases running.");
+  it("moves the issue to Today at once and Undo gives it back", async () => {
+    const view = await home(rows);
+    fireEvent.click(await take());
+    const today = await screen.findByRole("tabpanel", { name: /Today/ });
+    expect(await within(today).findByRole("button", { name: "Nobody has this" })).toBeVisible();
+    expect(convexClient.mutation).toHaveBeenCalledWith(
+      api.issues.takeIssue,
+      expect.objectContaining({ issueId: "u" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(writes(view)).toContainEqual(
+        expect.objectContaining({
+          fn: "issues:updateIssue",
+          args: expect.objectContaining({
+            patch: { assigneeMemberId: null, sprintId: null },
+          }),
+        }),
+      ),
+    );
+    expect(await take()).toBeVisible();
+  });
+
+  it("shows who has the issue when the Take is lost", async () => {
+    convexClient.mutation.mockResolvedValueOnce({ taken: false, assigneeMemberId: "B" });
+    await home(rows);
+    fireEvent.click(await take());
+    expect(await screen.findByText("Grace Hopper has it")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Take RMK-9" })).toBeNull();
+    const today = screen.getByRole("tabpanel", { name: /Today/ });
+    expect(within(today).queryByRole("button", { name: "Nobody has this" })).toBeNull();
   });
 });

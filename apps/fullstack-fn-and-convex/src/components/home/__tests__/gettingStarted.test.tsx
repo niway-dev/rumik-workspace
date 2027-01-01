@@ -35,7 +35,7 @@ vi.mock("@/components/directory/directory-support", () => ({
   useWorkspaceAgents: (_workspaceId: string, enabled: boolean) => (enabled ? agents : undefined),
 }));
 
-import { GettingStartedSection, GettingStartedSidebarChip } from "../getting-started";
+import { useWebSetup } from "../getting-started";
 
 const seeded = (patch: Partial<GettingStarted> = {}): GettingStarted => ({
   role: "engineering",
@@ -48,15 +48,26 @@ const seeded = (patch: Partial<GettingStarted> = {}): GettingStarted => ({
 });
 
 const onNewIssue = vi.fn();
+function Setup({ isAdmin, hasIssues }: { isAdmin: boolean; hasIssues: boolean }) {
+  const { setup, dialog, listAbsent } = useWebSetup({
+    slug: "acme",
+    workspaceId: "w1",
+    isAdmin,
+    hasIssues,
+    onNewIssue,
+  });
+  return (
+    <>
+      {setup === undefined ? null : <button onClick={setup.onClick}>{setup.label}</button>}
+      {listAbsent ? <span>No list</span> : null}
+      {dialog}
+    </>
+  );
+}
 const section = (props: { isAdmin?: boolean; hasIssues?: boolean } = {}) => (
-  <GettingStartedSection
-    slug="acme"
-    workspaceId="w1"
-    isAdmin={props.isAdmin ?? true}
-    hasIssues={props.hasIssues ?? false}
-    onNewIssue={onNewIssue}
-  />
+  <Setup isAdmin={props.isAdmin ?? true} hasIssues={props.hasIssues ?? false} />
 );
+const openSetup = () => fireEvent.click(screen.getByRole("button", { name: /^Setup / }));
 
 beforeEach(() => {
   navigate.mockReset();
@@ -69,9 +80,19 @@ beforeEach(() => {
 });
 
 describe("Getting started on Home", () => {
+  it("offers the list behind the header's Setup count", () => {
+    state = { status: "ready", progress: seeded() };
+    render(section());
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Setup 2/7" })).toBeVisible();
+    openSetup();
+    expect(screen.getByRole("region", { name: "Getting started" })).toBeVisible();
+  });
+
   it("lists the seven items, marks the skipped ones and opens each item where it lives", () => {
     state = { status: "ready", progress: seeded() };
     render(section());
+    openSetup();
     const card = screen.getByRole("region", { name: "Getting started" });
     const rows = within(card)
       .getAllByRole("button")
@@ -96,12 +117,13 @@ describe("Getting started on Home", () => {
       to: "/w/$slug/settings/agents",
       params: { slug: "acme" },
     });
+    openSetup();
     fireEvent.click(screen.getByRole("button", { name: /Create your first issue/ }));
     expect(onNewIssue).toHaveBeenCalledOnce();
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("latches what live data shows as done, once", async () => {
+  it("latches what live data shows as done once the list is open", async () => {
     state = { status: "ready", progress: seeded() };
     queryData = {
       "members:listMembers": [{ memberId: "m1" }],
@@ -110,6 +132,7 @@ describe("Getting started on Home", () => {
     };
     agents = [{ agentId: "a1" }];
     const { rerender } = render(section({ hasIssues: true }));
+    openSetup();
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith({ done: ["invite", "issue", "agent", "github"] }),
     );
@@ -124,6 +147,7 @@ describe("Getting started on Home", () => {
     });
     freshUpdate = true;
     const { rerender } = render(section({ hasIssues: true }));
+    openSetup();
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     for (let i = 0; i < 4; i += 1) {
       rerender(section({ hasIssues: true }));
@@ -145,26 +169,29 @@ describe("Getting started on Home", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("hides the card and offers it back", () => {
+  it("hides the list and drops the header button", () => {
     state = { status: "ready", progress: seeded() };
     const { rerender } = render(section());
+    openSetup();
     fireEvent.click(screen.getByRole("button", { name: "Hide Getting started" }));
     expect(update).toHaveBeenCalledWith({ hidden: true });
 
     state = { status: "ready", progress: seeded({ hidden: true }) };
     rerender(section());
+    expect(screen.queryByRole("button", { name: /^Setup / })).toBeNull();
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show it again" }));
-    expect(update).toHaveBeenLastCalledWith({ hidden: false });
   });
 
   it("practices the four shortcuts in a dialog with the keyboard contract", async () => {
     state = { status: "ready", progress: seeded() };
     render(section());
+    openSetup();
+    const setupDialog = screen.getByRole("dialog");
+    await waitFor(() => expect(setupDialog.contains(document.activeElement)).toBe(true));
     await expectOverlayContract({
       source: "packages/web-ui/src/components/rumik/getting-started-panel.tsx",
       trigger: () => screen.getByRole("button", { name: /Learn four keys/ }),
-      overlay: () => screen.queryByRole("dialog"),
+      overlay: () => screen.queryByRole("dialog", { name: "Learn four keys" }),
       modal: true,
     });
     expect(update).not.toHaveBeenCalled();
@@ -173,6 +200,7 @@ describe("Getting started on Home", () => {
   it("marks keys done once the four shortcuts are practiced", () => {
     state = { status: "ready", progress: seeded() };
     render(section());
+    openSetup();
     fireEvent.click(screen.getByRole("button", { name: /Learn four keys/ }));
     const dialog = screen.getByRole("dialog", { name: "Learn four keys" });
     for (const label of [
@@ -187,10 +215,11 @@ describe("Getting started on Home", () => {
     expect(update).toHaveBeenCalledWith({ done: ["keys"] });
   });
 
-  it("renders nothing for a member who never ran the flow, or once a hidden list is complete", () => {
+  it("offers nothing without a list, or once a hidden list is complete", () => {
     state = { status: "absent" };
-    const { container, rerender } = render(section());
-    expect(container.textContent).toBe("");
+    const { rerender } = render(section());
+    expect(screen.getByText("No list")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
     state = {
       status: "ready",
       progress: seeded({
@@ -199,26 +228,7 @@ describe("Getting started on Home", () => {
       }),
     };
     rerender(section());
-    expect(container.textContent).toBe("");
-  });
-});
-
-describe("Getting started in the sidebar", () => {
-  it("shows while the card is hidden and items are left, and brings it back on Home", async () => {
-    state = { status: "ready", progress: seeded({ hidden: true }) };
-    render(<GettingStartedSidebarChip slug="acme" />);
-    const chip = screen.getByRole("button", { name: /Getting started/ });
-    expect(chip.textContent).toContain("2/7");
-    fireEvent.click(chip);
-    expect(update).toHaveBeenCalledWith({ hidden: false });
-    await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith({ to: "/w/$slug", params: { slug: "acme" } }),
-    );
-  });
-
-  it("stays away while the card shows", () => {
-    state = { status: "ready", progress: seeded() };
-    const { container } = render(<GettingStartedSidebarChip slug="acme" />);
-    expect(container.textContent).toBe("");
+    expect(screen.queryByText("No list")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

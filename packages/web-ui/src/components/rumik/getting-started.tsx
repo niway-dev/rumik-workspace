@@ -176,39 +176,6 @@ export function GettingStartedHidden({
   );
 }
 
-/**
- * The sidebar chip while the card is hidden and items are left: brings the card back. It sits at
- * the bottom of a flex column (the sidebar body) by its own top margin.
- */
-export function GettingStartedChip({
-  title,
-  action,
-  stones,
-  doneCount,
-  total,
-  onShow,
-}: {
-  title: string;
-  action: string;
-  stones: GettingStartedCardProps["stones"];
-  doneCount: number;
-  total: number;
-  onShow: () => void;
-}) {
-  return (
-    <button type="button" onClick={onShow} {...stylex.props(styles.chip)}>
-      <span {...stylex.props(styles.chipHead)}>
-        <span {...stylex.props(styles.chipTitle)}>{title}</span>
-        <span {...stylex.props(styles.chipCount)}>
-          {doneCount}/{total}
-        </span>
-      </span>
-      <Segments stones={stones} size="sm" />
-      <span {...stylex.props(styles.chipAction)}>{action}</span>
-    </button>
-  );
-}
-
 export type CoachMarkProps = {
   /** "Tip 1 of 2": the caption and the group's accessible name. */
   step: string;
@@ -405,35 +372,8 @@ const styles = stylex.create({
     fontSize: typeScale.label,
   },
   accentAction: { color: v5Accent.acc },
-  chip: {
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    gap: 7,
-    marginTop: "auto",
-    width: "100%",
-    padding: 10,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: v5.line2, ":hover": v5.ink3 },
-    borderRadius: radii.control,
-    backgroundColor: v5.surf,
-    textAlign: "left",
-    color: v5.ink,
-    font: "inherit",
-    cursor: "pointer",
-    boxSizing: "border-box",
-    outline: { default: "none", ":focus-visible": `2px solid ${v5Accent.acc}` },
-    outlineOffset: 2,
-  },
   chipHead: { display: "flex", alignItems: "center", gap: 8, width: "100%" },
   chipTitle: { fontWeight: 500, fontSize: typeScale.label },
-  chipCount: {
-    marginLeft: "auto",
-    fontFamily: v5.fontMono,
-    fontSize: typeScale.caption,
-    color: v5.ink2,
-  },
   chipAction: { fontSize: typeScale.small, color: v5.ink3 },
   coach: {
     position: "absolute",

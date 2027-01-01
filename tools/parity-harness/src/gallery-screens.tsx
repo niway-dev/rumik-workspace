@@ -19,7 +19,6 @@ import {
   DocBlocksView,
   DraftBar,
   EmptyNoteStart,
-  HomeView,
   InboxView,
   IssueCard,
   IssueRow,
@@ -45,7 +44,6 @@ import {
   localizeCopy,
   type DocsExplorerSectionView,
   type DocsRowActions,
-  type HomeCopy,
   type StepId,
 } from "@rumik/web-ui";
 import { useState, type ComponentProps, type ReactNode } from "react";
@@ -193,124 +191,6 @@ function Parts() {
         />
       </Column>
     </Page>
-  );
-}
-
-const HOME_COPY: HomeCopy = {
-  welcomeBack: "Welcome back",
-  quickActions: "Quick actions",
-  search: "Search",
-  listTitle: {
-    sprints: "My issues in current sprints",
-    assigned: "Assigned to me",
-    created: "Created by me",
-  },
-  listEmpty: {
-    sprints: "Nothing of yours is in a running sprint. Press {key} to create an issue.",
-    assigned: "Nothing assigned to you. Press {key} to create an issue.",
-    created: "You have not created an open issue.",
-  },
-  privateTitle: "Private",
-  privateEmpty: "No private drafts or notes yet.",
-  sprintTitle: "Current sprint",
-  myDay: "My day",
-  docs: "Docs",
-  quickNoteTitle: "Quick note",
-  quickNoteBody: "Jot something down.",
-  quickNoteAction: "New note",
-  unpublishedTitle: "Don't forget to publish",
-  draftKey: "DRAFT",
-  untitledDoc: "Untitled",
-  untitledNote: "Untitled note",
-  docOrigin: { workspace: "workspace", draft: "private" },
-  sprintProgress: (done, total) => `${done} of ${total} done`,
-  sprintDaysLeft: (days) => (days === 1 ? "Last day" : `${days} days left`),
-  loading: (title) => `${title} (loading)`,
-  waitingTitle: "Waiting on you",
-  waitingEmpty: "Nothing is waiting on you.",
-  subscribedTitle: "Subscribed",
-  subscribedEmpty: "You are not subscribed to anything yet.",
-  inbox: "Inbox",
-  unknownActor: "Someone",
-  notificationKinds: {
-    assigned: "assigned you",
-    mentioned: "mentioned you",
-    commented: "commented",
-    status_changed: "changed the status",
-    agent_lease: "updated an agent lease",
-  },
-};
-
-const homeIssue = (id: number, title: string) => ({
-  id: String(id),
-  key: `RMK-${id}`,
-  unsynced: false,
-  title,
-  priority: 2 as const,
-  statusName: "In Progress",
-  statusCategory: "started" as const,
-  labels: [{ name: "sync", color: "#7C9BEA" }],
-  assigneeName: "Cris Sot",
-  updatedAt: NOW,
-  lease: null,
-});
-
-const notification = (id: string, title: string) => ({
-  id,
-  actorName: "Bob Lee",
-  kind: "assigned" as const,
-  bucket: "waiting" as const,
-  issueId: `issue-${id}`,
-  issueKey: "RMK-7",
-  issueTitle: title,
-  preview: "Can you take the retry path?",
-  readAt: null,
-  createdAt: NOW,
-});
-
-function Home() {
-  return (
-    <HomeView
-      title="Rumik Core"
-      loading={false}
-      intro={{ dateLabel: "Friday 18 December", greeting: "Good morning, Cris", summary: "2 open" }}
-      nowMs={NOW}
-      formatAgo={() => "6m"}
-      filter="sprints"
-      issues={[
-        {
-          id: "started",
-          name: "In Progress",
-          category: "started",
-          items: [homeIssue(11, "Tiered local-first sync"), homeIssue(12, "Lease heartbeat")],
-        },
-      ]}
-      issueCount={2}
-      drafts={[]}
-      waitingOnYou={[notification("a", "Retry the publish")]}
-      subscribed={[notification("b", "Docs bank export")]}
-      sprints={[
-        {
-          id: "sp1",
-          teamKey: "WEB",
-          teamName: "Web",
-          label: "Sprint 4: Hardening",
-          startsOn: "2026-12-14",
-          endsOn: "2026-12-27",
-          daysLeft: 9,
-          total: 8,
-          done: 3,
-        },
-      ]}
-      copy={HOME_COPY}
-      keys={{ createIssue: ["C"], search: ["Ctrl", "K"] }}
-      runUrlMode="text"
-      onSearch={noop}
-      onOpenIssue={noop}
-      onOpenDoc={noop}
-      onOpenSprint={noop}
-      onOpenNote={noop}
-    />
   );
 }
 
@@ -1111,7 +991,6 @@ export const GALLERY = {
   "gallery-home-screen-busy": () => <NewHome state="busy" />,
   "gallery-home-screen-empty": () => <NewHome state="empty" />,
   "gallery-home-screen-new": () => <NewHome state="new" />,
-  "gallery-home": Home,
   "gallery-inbox": Inbox,
   "gallery-auth": Auth,
   "gallery-members": Members,

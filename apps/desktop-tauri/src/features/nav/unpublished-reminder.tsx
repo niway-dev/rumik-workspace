@@ -62,7 +62,6 @@ export function DesktopUnpublishedStrip({
   });
   const show = shouldShowUnpublishedStrip({
     items: summary.docs,
-    onHome: false,
     inMergeScreen,
     activeDocId,
     hiddenForToday,

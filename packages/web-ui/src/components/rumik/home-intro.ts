@@ -17,18 +17,6 @@ export function greetingPeriod(nowMs: number, zone: string): GreetingPeriod {
   return "evening";
 }
 
-/** "Wednesday 16 December" in the member's zone; `locale` picks the language (default English). */
-export function longDateLabel(nowMs: number, zone: string, locale = "en-GB"): string {
-  return new Intl.DateTimeFormat(locale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: zone,
-  })
-    .format(new Date(nowMs))
-    .replace(",", "");
-}
-
 /** `", Cris"` for "Cris Sot", and nothing when the member has no name yet. */
 export function firstNameSuffix(displayName: string): string {
   const first = displayName.trim().split(/\s+/)[0] ?? "";

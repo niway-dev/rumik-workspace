@@ -94,15 +94,3 @@ describe("shortcuts.actions global parity", () => {
     }
   });
 });
-
-describe("home empty-state placeholders", () => {
-  it("keeps the {key} placeholder in both languages instead of a hardcoded key", () => {
-    for (const catalog of [enMessages, esMessages]) {
-      for (const key of ["emptySprints", "emptyAssigned", "emptyCreated"]) {
-        const text = at(catalog, `home.${key}`);
-        expect(text, `home.${key}`).toBeTypeOf("string");
-        expect(text).toContain("{key}");
-      }
-    }
-  });
-});

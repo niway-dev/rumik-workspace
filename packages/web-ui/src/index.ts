@@ -662,7 +662,6 @@ export {
   CoachCode,
   CoachMark,
   GettingStartedCard,
-  GettingStartedChip,
   GettingStartedHidden,
 } from "./components/rumik/getting-started";
 export type {
@@ -673,7 +672,6 @@ export type {
 } from "./components/rumik/getting-started";
 export {
   GettingStartedPanel,
-  GettingStartedReminder,
   useGettingStartedLatch,
 } from "./components/rumik/getting-started-panel";
 export type {
@@ -681,25 +679,7 @@ export type {
   GettingStartedPanelProps,
   GettingStartedPlace,
 } from "./components/rumik/getting-started-panel";
-export { HomeView } from "./components/rumik/home-view";
-export type {
-  HomeActionKeys,
-  HomeCopy,
-  HomeIntro,
-  HomeLinks,
-  HomeLinkSlot,
-  HomeListFilter,
-  HomeViewProps,
-} from "./components/rumik/home-view";
-export type {
-  FormatAgo,
-  HomeViewDoc,
-  HomeViewGroup,
-  HomeViewIssue,
-  HomeViewNote,
-  HomeViewNotification,
-  HomeViewSprint,
-} from "./components/rumik/home-blocks";
+export type { FormatAgo } from "./components/rumik/format-ago";
 export { DEFAULT_INBOX_COPY, InboxView } from "./components/rumik/inbox-view";
 export type {
   InboxCopy,
@@ -708,7 +688,6 @@ export type {
   InboxViewItem,
   InboxViewProps,
 } from "./components/rumik/inbox-view";
-export { firstNameSuffix, greetingPeriod, longDateLabel } from "./components/rumik/home-intro";
 export type { GreetingPeriod } from "./components/rumik/home-intro";
 export { fitHome, fitOwnList } from "./components/rumik/home/fit-home";
 export type { HomeFit, HomeFitCounts, HomeFitInput } from "./components/rumik/home/fit-home";

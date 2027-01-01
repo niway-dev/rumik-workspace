@@ -12,7 +12,6 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DocDraftBanner,
-  HomeView,
   NavShell,
   UnpublishedStrip,
   hideUnpublishedReminderForToday,
@@ -21,7 +20,6 @@ import {
   shouldShowUnpublishedStrip,
   syncHiddenUnpublishedReminder,
   useHiddenUnpublishedReminder,
-  type HomeCopy,
 } from "../../index";
 import { buildAreaPanel } from "../../lib/navigation/area-panel";
 import {
@@ -48,51 +46,6 @@ const item = (
   discardConfirmLabel: "Discard draft",
   ...over,
 });
-
-const HOME_COPY: HomeCopy = {
-  welcomeBack: "Welcome back",
-  quickActions: "Quick actions",
-  search: "Search",
-  listTitle: {
-    sprints: "My issues in current sprints",
-    assigned: "Assigned to me",
-    created: "Created by me",
-  },
-  listEmpty: {
-    sprints: "Nothing in sprint. Press {key}.",
-    assigned: "Nothing assigned.",
-    created: "Nothing created.",
-  },
-  privateTitle: "Private",
-  privateEmpty: "No private drafts.",
-  sprintTitle: "Current sprint",
-  myDay: "My day",
-  docs: "Docs",
-  quickNoteTitle: "Quick note",
-  quickNoteBody: "Jot something down.",
-  quickNoteAction: "New note",
-  unpublishedTitle: "Don't forget to publish",
-  draftKey: "DRAFT",
-  untitledDoc: "Untitled",
-  untitledNote: "Untitled note",
-  docOrigin: { workspace: "workspace", draft: "private" },
-  sprintProgress: (done, total) => `${done} of ${total} done`,
-  sprintDaysLeft: (days) => (days === 1 ? "Last day" : `${days} days left`),
-  loading: (title) => `${title} (loading)`,
-  waitingTitle: "Waiting on you",
-  waitingEmpty: "Nothing waiting.",
-  subscribedTitle: "Subscribed",
-  subscribedEmpty: "Nothing subscribed.",
-  inbox: "Inbox",
-  unknownActor: "Someone",
-  notificationKinds: {
-    assigned: "assigned you",
-    mentioned: "mentioned you",
-    commented: "commented",
-    status_changed: "changed the status",
-    agent_lease: "updated an agent lease",
-  },
-};
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -300,14 +253,13 @@ describe("useHiddenUnpublishedReminder", () => {
 });
 
 describe("Strip hiding rules", () => {
-  it("hides when empty, on Home, in merge screen, hidden for today, and in the sole document it is about", () => {
+  it("hides when empty, in merge screen, hidden for today, and in the sole document it is about", () => {
     const one = [item("d1")];
     const two = [item("d1"), item("d2")];
 
     expect(
       shouldShowUnpublishedStrip({
         items: [],
-        onHome: false,
         inMergeScreen: false,
         activeDocId: null,
         hiddenForToday: false,
@@ -316,16 +268,6 @@ describe("Strip hiding rules", () => {
     expect(
       shouldShowUnpublishedStrip({
         items: one,
-        onHome: true,
-        inMergeScreen: false,
-        activeDocId: null,
-        hiddenForToday: false,
-      }),
-    ).toBe(false);
-    expect(
-      shouldShowUnpublishedStrip({
-        items: one,
-        onHome: false,
         inMergeScreen: true,
         activeDocId: null,
         hiddenForToday: false,
@@ -334,7 +276,6 @@ describe("Strip hiding rules", () => {
     expect(
       shouldShowUnpublishedStrip({
         items: one,
-        onHome: false,
         inMergeScreen: false,
         activeDocId: "d1",
         hiddenForToday: false,
@@ -343,7 +284,6 @@ describe("Strip hiding rules", () => {
     expect(
       shouldShowUnpublishedStrip({
         items: one,
-        onHome: false,
         inMergeScreen: false,
         activeDocId: null,
         hiddenForToday: true,
@@ -353,7 +293,6 @@ describe("Strip hiding rules", () => {
     expect(
       shouldShowUnpublishedStrip({
         items: one,
-        onHome: false,
         inMergeScreen: false,
         activeDocId: "d99",
         hiddenForToday: false,
@@ -362,7 +301,6 @@ describe("Strip hiding rules", () => {
     expect(
       shouldShowUnpublishedStrip({
         items: two,
-        onHome: false,
         inMergeScreen: false,
         activeDocId: "d1",
         hiddenForToday: false,
@@ -714,7 +652,7 @@ describe("UnpublishedStrip", () => {
   });
 });
 
-describe("NavShell footer, Rail badge, HomeView section and unified DocDraftBanner", () => {
+describe("NavShell footer, Rail badge and unified DocDraftBanner", () => {
   it("renders NavShell footer after <main>, not inside it", () => {
     render(
       <NavShell
@@ -743,55 +681,6 @@ describe("NavShell footer, Rail badge, HomeView section and unified DocDraftBann
     expect(
       screen.getByRole("button", { name: "Docs (3 documents with unpublished changes)" }),
     ).toBeInTheDocument();
-  });
-
-  it("renders HomeView 'Don't forget to publish' only when non-empty", () => {
-    const baseProps = {
-      title: "Acme",
-      loading: false,
-      intro: { dateLabel: "Wednesday", greeting: "Good morning", summary: "0 issues." },
-      nowMs: 120_000,
-      formatAgo: () => "2m",
-      filter: "sprints" as const,
-      issues: [],
-      issueCount: 0,
-      drafts: [],
-      sprints: [],
-      copy: HOME_COPY,
-      keys: { createIssue: ["C"], search: ["Ctrl", "K"] },
-      runUrlMode: "link" as const,
-      onSearch: vi.fn(),
-      onOpenIssue: vi.fn(),
-      onOpenDoc: vi.fn(),
-      onOpenSprint: vi.fn(),
-    };
-    const { rerender } = render(<HomeView {...baseProps} />);
-    expect(screen.queryByRole("region", { name: "Don't forget to publish" })).toBeNull();
-
-    rerender(
-      <HomeView
-        {...baseProps}
-        unpublished={{
-          items: [
-            item("d1", { title: "Plan Q1", origin: "file", originLabel: "Edited in a file" }),
-            item("d2", { title: "Contract", origin: "offline", originLabel: "Edited offline" }),
-          ],
-          online: true,
-          onOpen: vi.fn(),
-          onReview: vi.fn(),
-          onPublish: vi.fn(),
-          onDiscard: vi.fn(),
-          onConfirmDiscard: vi.fn(),
-          onCancelDiscard: vi.fn(),
-          onCopyText: vi.fn(),
-        }}
-      />,
-    );
-    const region = screen.getByRole("region", { name: "Don't forget to publish" });
-    expect(within(region).getByText("Plan Q1")).toBeInTheDocument();
-    expect(within(region).getByText(/Edited in a file/)).toBeInTheDocument();
-    expect(within(region).getByText("Contract")).toBeInTheDocument();
-    expect(within(region).getByText(/Edited offline/)).toBeInTheDocument();
   });
 
   it("extends DocDraftBanner to offline and agent origins with See changes and retry", async () => {
