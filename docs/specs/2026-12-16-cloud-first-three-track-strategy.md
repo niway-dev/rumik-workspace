@@ -17,7 +17,7 @@ related: 2026-12-14-byoc-multi-server-and-setup-design.md
 
 Rumik ships one codebase in three distribution lanes. Rumik Cloud is the primary entry point, a
 managed multi-tenant deployment on `rumik.dev`. BYOC (bring your own Convex) through a CLI is the
-second lane and is deferred to Phase 2. Fork and own, under the MIT license, is the third lane and
+second lane and is deferred to Phase 2. Fork and own, under the AGPL-3.0, is the third lane and
 is available from day one. BYOC and the fork are the guarantees that a user can leave Rumik Cloud
 with their data and their code. They are not a reason to delay the cloud.
 
@@ -31,7 +31,7 @@ an owner call or an external answer before they can be closed.
 | #   | Decision                                                                                                                                  | Why                                                                                                                                                                              | Reopen when                                                                                                                 | Lands in                                                                  |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | 1   | Rumik Cloud is the primary entry point; the BYOC CLI is Phase 2                                                                           | The backend is already multi-tenant, so one managed deployment gives zero-friction onboarding and immediate dogfooding. A CLI needs a versioning contract that is not built yet. | A BYOC customer must pay Convex directly before Phase 2, or Convex's platform answers make a zero-terminal BYOC path cheap. | `docs/architecture.md` (Invariants) once Phase 1 ships                    |
-| 2   | One codebase, three lanes (Cloud, BYOC, Fork), with an MIT core                                                                           | One code path avoids a second product to maintain. The MIT core keeps forks legal and keeps commercial services separate.                                                        | A commercial-only feature cannot live outside the core without breaking the dependency rule.                                | `docs/architecture.md` (Invariants)                                       |
+| 2   | One codebase, three lanes (Cloud, BYOC, Fork), with an open-source core                                                                   | One code path avoids a second product to maintain. The AGPL core keeps forks legal and keeps commercial services separate.                                                       | A commercial-only feature cannot live outside the core without breaking the dependency rule.                                | `docs/architecture.md` (Invariants)                                       |
 | 3   | No compatibility promise for forks that modify the core                                                                                   | A fork owner owns their merge conflicts. Respecting the core boundaries keeps upstream pulls predictable.                                                                        | The owner decides to sell fork support, which would be a commercial service.                                                | `docs/fork-and-self-host.md`                                              |
 | 4   | Hard quotas exist only on the Rumik Cloud trial (`TRIAL_SANDBOX_MODE=true`); BYOC and self-hosted have no artificial caps                 | Caps protect Rumik's margin on its own infrastructure without taxing customers who pay their own Convex bill.                                                                    | Metering shows trial abuse that quotas cannot stop, or a paid Cloud tier needs its own caps.                                | `docs/architecture.md` (Invariants)                                       |
 | 5   | No per-seat pricing, in any lane                                                                                                          | Owner direction. A seat price penalizes collaboration, and unlimited humans and agents are part of the product.                                                                  | Only by a new owner decision recorded in `docs/11-decisions-and-open-questions.md`.                                         | `docs/architecture.md` (Invariants)                                       |
@@ -158,13 +158,13 @@ Desktop, which pushes the backend and sets variables through the Convex Manageme
 
 Until those answers arrive, Track 2 uses the CLI. Section 6 has the outreach.
 
-### 1.5 Track 3: Fork and own (MIT), available day one
+### 1.5 Track 3: Fork and own (AGPL-3.0), available day one
 
 Dev teams and AI-native teams can clone or fork Rumik, deploy to their own Convex and Cloudflare
 account, customize the UI and workflows (including with coding agents), and pull upstream changes.
 
-**Verified repo facts.** The repository is MIT (`LICENSE`, and `"license": "MIT"` in the root
-`package.json`). The core has no mandatory Niway call (invariant in [architecture](../architecture.md)).
+**Verified repo facts.** The repository is AGPL-3.0 (`LICENSE`), and the CLI, the MCP
+server, the SDK and the packages they use are MIT. The core has no mandatory Niway call (invariant in [architecture](../architecture.md)).
 The fork guide is [fork-and-self-host](../fork-and-self-host.md).
 
 **Owner's compatibility stance, recorded as direction:**
@@ -188,7 +188,7 @@ status.
 | C4  | On a budget or quota limit: throttle non-essential webhooks and agents, never lose data, never block reads or a full export.        | **Design** in `docs/09` (the "Descartado" section). Not built.                                                                                                             |
 | C5  | Scope discipline: Cloud infrastructure first, then the BYOC CLI and the Desktop wizard.                                             | **Owner direction**; Section 5 sequences it.                                                                                                                               |
 | C6  | Zero Niway secrets in BYOC mode. Customer secrets (`BETTER_AUTH_SECRET`, email keys, OAuth secrets, deploy keys) never reach Niway. | **Design** from the 2026-12-14 spec (its Section 6, threat model). Partly verified: Better Auth runs inside each Convex deployment (`packages/convex-api/convex/auth.ts`). |
-| C7  | Zero mandatory Niway services in the MIT core.                                                                                      | **Built** as an invariant; a reviewer enforces the boundary.                                                                                                               |
+| C7  | Zero mandatory Niway services in the open-source core.                                                                              | **Built** as an invariant; a reviewer enforces the boundary.                                                                                                               |
 
 Two notes on C4 and C1:
 
@@ -391,7 +391,7 @@ Not sent. The owner sends it.
 >
 > Hello,
 >
-> We are building Rumik, an open-source (MIT) workspace for docs, specs and issues, on Convex. Its
+> We are building Rumik, an open-source (AGPL-3.0) workspace for docs, specs and issues, on Convex. Its
 > Desktop app can connect a user's own Convex team and deploy the backend for them. We want to
 > confirm five platform behaviors before we commit to that design:
 >

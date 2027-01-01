@@ -12,14 +12,14 @@ export function PrivacyPolicyContent() {
       current="privacy"
     >
       <section {...stylex.props(legalStyles.section)}>
-        <h2 {...stylex.props(legalStyles.h2)}>1. Scope: Rumik Cloud vs. MIT Open-Source Core</h2>
+        <h2 {...stylex.props(legalStyles.h2)}>1. Scope: Rumik Cloud vs. Open-Source Core</h2>
         <p {...stylex.props(legalStyles.p)}>
           This Privacy Policy applies to the hosted{" "}
           <strong {...stylex.props(legalStyles.strong)}>Rumik Cloud</strong> service available at{" "}
           <code {...stylex.props(legalStyles.inlineCode)}>rumik.dev</code>, operated by Niway.
         </p>
         <p {...stylex.props(legalStyles.p)}>
-          The Rumik workspace software is also published as open source under the MIT License at{" "}
+          The Rumik workspace software is also published as open source under the AGPL-3.0 at{" "}
           <a
             href={GITHUB_URL}
             target="_blank"

@@ -2,6 +2,7 @@
   "name": "@rumik/tokens",
   "version": "1.0.0",
   "description": "Design tokens: Niway StyleX tokens (stylex/tokens.stylex.ts) and the shadcn CSS variables (css/theme.css) that web-ui components read, light and dark",
+  "license": "AGPL-3.0-only",
   "files": [
     "css",
     "dist",

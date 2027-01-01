@@ -46,7 +46,7 @@ Everything an agent sends or reads is Markdown and readable keys (`CORE-11`, `DO
 
 - **Tool names are `rumik_` plus a snake-case task**, ten of them, each with a description long enough to say when to call it. A test fails when the list changes without the docs.
 - **No tool returns ProseMirror JSON or an internal id.**
-- **Enforced by:** `packages/mcp/tests/tools.test.ts` (the list and its annotations, the header, the Markdown output of reads, create and update with names resolved, the revision rules, the proposal path through `drafts.create`, errors as results) and `tests/env.test.ts`, both over an in-memory MCP transport and a fake `/agent/v1` (these two do not run while frozen); `packages/web-ui/src/components/rumik/settings/agents/agents-view.test.tsx` (the setup blocks and that a stored key never appears); `scripts/check-mit-boundary.ts`.
+- **Enforced by:** `packages/mcp/tests/tools.test.ts` (the list and its annotations, the header, the Markdown output of reads, create and update with names resolved, the revision rules, the proposal path through `drafts.create`, errors as results) and `tests/env.test.ts`, both over an in-memory MCP transport and a fake `/agent/v1` (these two do not run while frozen); `packages/web-ui/src/components/rumik/settings/agents/agents-view.test.tsx` (the setup blocks and that a stored key never appears); `scripts/check-license-boundary.ts`.
 
 ## Decisions
 

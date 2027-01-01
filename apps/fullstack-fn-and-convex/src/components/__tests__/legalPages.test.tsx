@@ -20,13 +20,13 @@ beforeEach(() => {
 });
 
 describe("Legal pages", () => {
-  it("renders the Privacy Policy covering Rumik Cloud, Google OAuth data use, and MIT self-hosting", () => {
+  it("renders the Privacy Policy covering Rumik Cloud, Google OAuth data use, and AGPL self-hosting", () => {
     render(<PrivacyPolicyContent />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeInTheDocument();
     expect(screen.getAllByText(/rumik\.dev/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Google OAuth/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/MIT/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/AGPL-3\.0/).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
       "href",
       "/terms",
@@ -34,12 +34,12 @@ describe("Legal pages", () => {
     expect(screen.getByRole("link", { name: /Rumik home/i })).toHaveAttribute("href", "/");
   });
 
-  it("renders the Terms of Service covering Rumik Cloud and MIT open-source core", () => {
+  it("renders the Terms of Service covering Rumik Cloud and the AGPL open-source core", () => {
     render(<TermsOfServiceContent />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Terms of Service" })).toBeInTheDocument();
     expect(screen.getAllByText(/rumik\.dev/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/MIT/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/AGPL-3\.0/).length).toBeGreaterThan(0);
     const privacyLinks = screen.getAllByRole("link", { name: "Privacy Policy" });
     expect(privacyLinks.length).toBeGreaterThan(0);
     for (const link of privacyLinks) {

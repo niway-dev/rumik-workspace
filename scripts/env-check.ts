@@ -26,7 +26,7 @@ export type CheckOptions = {
   log: (line: string) => void;
 };
 
-/** Folders whose children may declare a schema: the MIT apps and the commercial workers. */
+/** Folders whose children may declare a schema: the open-source apps and the commercial workers. */
 export const SCHEMA_GROUPS = ["apps", "ee"] as const;
 
 /** The `apps/<name>` and `ee/<name>` folders that declare a schema, as relative paths, sorted. */

@@ -8,7 +8,7 @@ export const Route = createFileRoute("/terms")({
       {
         name: "description",
         content:
-          "Terms of Service for Rumik Cloud (rumik.dev) alongside the MIT License for the Rumik open-source core.",
+          "Terms of Service for Rumik Cloud (rumik.dev) alongside the AGPL-3.0 license for the Rumik open-source core.",
       },
     ],
   }),

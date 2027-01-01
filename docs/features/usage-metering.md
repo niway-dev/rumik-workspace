@@ -4,7 +4,7 @@ description: Where usage per workspace is measured and stored, the commercial in
 lastVerified: 2026-12-23
 paths:
   - ee/metering-worker
-  - scripts/check-mit-boundary.ts
+  - scripts/check-license-boundary.ts
   - docs/specs/2026-12-16-convex-log-streams-metering-design.md
 ---
 
@@ -29,7 +29,7 @@ and its surviving decisions land here.
   `request_id`, and upserts hourly and daily buckets in D1. A gzipped copy of each batch goes to R2.
 - A Cron (`*/5 * * * *`) pairs the calls whose tag arrived late and moves the rest to
   `__unattributed__`.
-- The MIT core only emits the tag and exposes read-only queries. It never imports the Worker:
+- The open-source core only emits the tag and exposes read-only queries. It never imports the Worker:
   `bun run boundary:check` (part of `bun run verify`) fails when a file under `packages/` or
   `apps/` reaches `ee/`.
 - Details of the Worker (tables, size caps, retries, deploy steps) are in
@@ -57,11 +57,11 @@ and its surviving decisions land here.
   review together with the license. If reopened, take the hybrid: keep the tag, the egress bench and
   the read-only census query in the core, move the Worker and the reconciliation to the private
   repository, and copy a tag fixture into it so its tests fail when the shape changes.
-- **Public provider list prices live in the MIT web app; internal margins and customer pricing stay
+- **Public provider list prices live in the open-source web app; internal margins and customer pricing stay
   out of the public repository:** Settings → Usage & Quotas estimates cost from measured quantities
   at public Convex Professional and Cloudflare R2 list rates (checked 2026-12-23 in
   `apps/fullstack-fn-and-convex/src/lib/usage/usage-prices.ts`; `ee/metering-worker/src/constants.ts`
-  uses the same public Convex rates as relative invoice-splitting weights, and MIT code never
+  uses the same public Convex rates as relative invoice-splitting weights, and the core never
   imports `ee/`). Self-hosters need to do their own math, and the provider prices are public.
   _Rejected:_ quantities only. _Reopen when:_ Rumik sells a hosted plan whose price differs from
   the provider's.

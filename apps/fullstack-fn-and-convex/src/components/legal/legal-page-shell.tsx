@@ -319,7 +319,7 @@ export function LegalPageShell({
                 rel="noopener noreferrer"
                 {...stylex.props(legalStyles.footerLink)}
               >
-                MIT License
+                AGPL-3.0 License
               </a>
             </div>
             <span {...stylex.props(legalStyles.footerMeta)}>rumik.dev · operated by Niway</span>

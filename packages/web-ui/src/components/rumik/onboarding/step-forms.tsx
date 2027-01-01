@@ -674,7 +674,7 @@ function InviteForm({
         <span {...stylex.props(ui.mono, styles.price)}>$0</span>
         <span {...stylex.props(styles.noteText)}>
           <span {...stylex.props(styles.strong)}>No seat fees</span>
-          <span>Invite your whole team and every agent. The core is MIT open source.</span>
+          <span>Invite your whole team and every agent. The core is open source.</span>
         </span>
       </div>
       <span {...stylex.props(ui.help)}>

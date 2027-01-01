@@ -1,7 +1,7 @@
 # Rumik (`rumik-workspace`)
 
 A local-first, keyboard-first workspace for docs, specs and issues, built for human and AI agent
-teams on Convex. Open-source core under the [MIT License](LICENSE).
+teams on Convex. Open source under the [AGPL-3.0](LICENSE); see [License](#license).
 
 > **Status:** active implementation (Layers 0–4, 7 and 8a shipped on `main`). Auth inside Convex,
 > workspaces/teams, issues with workspace-wide keys, private drafts, the scoped sync engine, the
@@ -83,3 +83,27 @@ bun run dev:desktop-tauri  # needs the Rust toolchain and Tauri's system librari
   types, tests); the Lefthook pre-push runs it. `bun run verify:pr` is the same without the tests,
   the check every pull request runs
 - `bun run bundle:desktop-tauri`: build the desktop bundle
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open an issue or a pull request, and follow the
+[code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately, as
+[SECURITY.md](SECURITY.md) describes.
+
+## License
+
+Copyright (c) 2026 Cristian Sotomayor / Niway.
+
+| Code                                                                                                                                                | License                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Everything not listed below: the apps, the Convex backend, the sync engine, the interface                                                           | [AGPL-3.0](LICENSE) (`AGPL-3.0-only`)                                        |
+| `packages/cli`, `packages/mcp`, `packages/agent-sdk` and the packages they use (`packages/domain`, `packages/markdown`, `packages/linear-importer`) | MIT, in the `LICENSE` file of each package                                   |
+| `packages/web-ui/src/components/ui`                                                                                                                 | [MIT](packages/web-ui/src/components/ui/LICENSE), from its upstream registry |
+| `ee/`                                                                                                                                               | Commercial, all rights reserved. No license is granted                       |
+
+You can use, modify and sell Rumik. If you distribute a version, or let people use a modified
+version over a network, the AGPL requires you to offer those users its complete source code under
+the same license. This summary does not replace the license text.
+
+Versions published before the change to the AGPL stay available under the MIT License they shipped
+with.

@@ -2,6 +2,7 @@
   "name": "@rumik/i18n",
   "version": "1.0.0",
   "description": "Shared i18n (use-intl v4): en/es messages, provider, config for web + native",
+  "license": "AGPL-3.0-only",
   "files": [
     "dist",
     "messages",

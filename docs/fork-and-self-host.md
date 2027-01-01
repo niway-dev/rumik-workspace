@@ -1,6 +1,6 @@
 ---
 title: Fork and self-host
-description: How a team forks Rumik under the MIT license, deploys it to its own Convex and Cloudflare account, customizes it safely and pulls upstream changes
+description: How a team forks Rumik under the AGPL-3.0 license, deploys it to its own Convex and Cloudflare account, customizes it safely and pulls upstream changes
 lastVerified: 2026-12-16
 paths:
   - LICENSE
@@ -19,8 +19,11 @@ paths:
 
 # Fork and self-host
 
-Rumik is MIT-licensed (`LICENSE`). You can fork it, deploy the fork to your own Convex deployment
-and Cloudflare account, and customize it, including with coding agents. Nothing in the core calls a
+Rumik is licensed under the AGPL-3.0 (`LICENSE`); the CLI, the MCP server, the SDK and the packages
+they use are MIT. You can fork it, deploy the fork to your own Convex deployment and Cloudflare
+account, and customize it, including with coding agents. If people use your modified version over a
+network, the AGPL requires the fork to offer them its source code: for an internal fork, those users
+are your own team, and you do not have to publish it. Nothing in the core calls a
 Niway service or a central user database, so a fork has no runtime dependency on Niway.
 
 This guide is the practical companion to the [cloud-first strategy](specs/2026-12-16-cloud-first-three-track-strategy.md),
