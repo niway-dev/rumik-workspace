@@ -2,7 +2,6 @@ import { MEMBER_SCHEME } from "@rumik/domain/people";
 
 import { normalizeTitle } from "./docs/editor-document-links";
 
-/** One thing a trigger can insert: a person (who may have a username), a document or a tag. */
 export type CommentSuggestion = { id: string; label: string; username?: string };
 
 export type SuggestKind = "person" | "document" | "tag";
@@ -35,7 +34,6 @@ export function findTrigger(value: string, caret: number): SuggestTrigger | null
   return null;
 }
 
-/** The people a comment can mention: active members. */
 export function mentionablePeople(
   members: readonly {
     memberId: string;
@@ -53,7 +51,6 @@ export function mentionablePeople(
     }));
 }
 
-/** Names and usernames containing the query, prefix matches first, at most six. */
 export function filterSuggestions(
   items: readonly CommentSuggestion[],
   query: string,

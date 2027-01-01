@@ -14,7 +14,6 @@ export const DEFAULT_USERNAME_COPY: UsernameSettingCopy = {
 
 export type UsernameSettingProps = {
   ready: boolean;
-  /** `null` for a member who has none yet; `suggested` is then shown as an example. */
   username: string | null;
   suggested: string;
   onSave(username: string): Promise<FieldSaveResult>;

@@ -71,12 +71,35 @@ describe("commentMentions", () => {
   });
 
   it.each([
+    "```\ncode\n```\n@ana",
+    "~~~\ncode\n~~~\n\n@ana",
+    "`x` @ana `y`",
+    "```x``` @ana",
+    "a ` alone\n\n@ana and ` again",
+    "ask @ana...",
+    "@ana- and more",
+  ])("finds ana in %j", (body) => {
+    expect(typed(body)).toEqual(["ana"]);
+  });
+
+  it.each([
     "mail ana@example.com",
     "https://medium.com/@ana/post",
     "install @types/node",
     "`@ana`",
     "```\n@ana\n```",
+    "~~~\n@ana\n~~~",
+    "````\n```\n@ana\n```\n````",
+    "- ```\n  @ana\n  ```",
+    "```\n@ana",
+    "``@ana`x``",
+    "`line one\n@ana`",
     "@@ana",
+    "install @radix-ui/react-dialog",
+    "see @ana.ruiz/post",
+    "mail @ana-foo@example.com",
+    "@ana.josé",
+    "@\u212Aim",
     "@josé",
   ])("finds nobody in %j", (body) => {
     expect(typed(body)).toEqual([]);

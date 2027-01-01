@@ -25,7 +25,7 @@ export const fillUsername = internalMutation({
 
     const username = await freeUsername(ctx.db, member.workspaceId, member.displayName);
     const rev = member.rev + 1;
-    await ctx.db.patch(member._id, { username, rev });
+    await ctx.db.patch(member._id, { username, rev, updatedAt: Date.now() });
     await appendOperationWith(
       ctx.db,
       member.workspaceId,

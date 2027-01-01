@@ -127,7 +127,7 @@ const styles = stylex.create({
     color: v5.ink3,
     fontFamily: v5.fontMono,
     fontSize: typeScale.small,
-    marginInlineStart: "8px",
+    marginInlineStart: "4px",
   },
 });
 
@@ -437,7 +437,10 @@ export function CommentComposer({
             >
               {item.label}
               {item.username === undefined ? null : (
-                <span {...stylex.props(styles.username)}>@{item.username}</span>
+                <>
+                  {" "}
+                  <span {...stylex.props(styles.username)}>@{item.username}</span>
+                </>
               )}
             </li>
           ))}

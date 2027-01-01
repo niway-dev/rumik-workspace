@@ -14,7 +14,6 @@ export function isUsername(value: string): boolean {
   return value.length <= USERNAME_MAX && USERNAME.test(value);
 }
 
-/** The default handle of a name: `José Núñez` is `jose.nunez`. */
 export function suggestUsername(displayName: string): string {
   const handle = displayName
     .normalize("NFKD")
@@ -34,25 +33,25 @@ export function numberedUsername(base: string, attempt: number): string {
   return `${base.slice(0, USERNAME_MAX - suffix.length)}${suffix}`;
 }
 
-/** The marker a picked mention carries in a comment's Markdown: `[@Ana](rumik-member:<id>)`. */
 export const MEMBER_SCHEME = "rumik-member:";
 
 const PICKED = /\[[^[\]\n]*\]\(rumik-member:([^\s)]+)\)/g;
-const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
+const CODE_FENCE =
+  /^(?:[ \t>]|[-*+] |\d+[.)] )*(`{3,}(?!.*`)|~{3,}).*(?:\n(?![ \t>]*\1[`~]*[ \t]*$).*)*(?:\n.*)?/gm;
+const CODE_SPAN = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g;
 
 // Group 1 is what comes before the `@`, group 2 the username. See docs/features/inbox.md
 export const TYPED_MENTION =
-  /(^|[^\p{L}\p{N}_@/.-])@([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)(?![\p{L}\p{N}_/@])/giu;
+  /(^|[^\p{L}\p{N}_@/.-])@([a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?)(?![._-]*[\p{L}\p{N}_/@])/gu;
 
 export type CommentMentions = {
   memberIds: string[];
   usernames: string[];
-  /** The body without code and without picked mentions, for a match on a name. */
   text: string;
 };
 
 export function commentMentions(body: string): CommentMentions {
-  const prose = body.replace(CODE, " ");
+  const prose = body.replace(CODE_FENCE, " ").replace(CODE_SPAN, " ");
   const memberIds = new Set<string>();
   const text = prose.replace(PICKED, (_link, id: string) => {
     memberIds.add(id);

@@ -94,10 +94,7 @@ function splitUsernames(value: string, people: readonly CommentSuggestion[]): No
   return out;
 }
 
-/**
- * Turns `[[Title]]`, `#tag` and the `@username` of a known person into marker links, outside code
- * and existing links.
- */
+// See docs/features/issues.md
 function remarkInlineMentions({ people }: { people: readonly CommentSuggestion[] }) {
   const walk = (node: Node) => {
     if (node.children === undefined || node.type === "link" || node.type === "linkReference")

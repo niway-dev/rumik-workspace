@@ -417,7 +417,6 @@ export type Sys = RawLookups & {
     externalUserId: string;
     login: string;
   }): Promise<{ id: string; created: boolean }>;
-  /** Stores the caller's own username (never another member's) and returns the row's new `rev`. */
   setOwnUsername(username: string): Promise<number>;
   /** Archives the caller's own GitHub identity (never another member's); `true` when one was linked. */
   archiveOwnExternalIdentity(): Promise<boolean>;

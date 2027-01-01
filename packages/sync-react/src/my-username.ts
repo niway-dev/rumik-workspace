@@ -4,7 +4,7 @@ import { useReplicaSnapshot } from "./hooks";
 import { readRoster, ROSTER_TABLES } from "./roster";
 
 export type MyUsername = {
-  /** `username: null` means "has none" only once this is true. */
+  // Keep `ready` in front of `username: null`: docs/features/workspace-and-teams.md
   ready: boolean;
   username: string | null;
   suggested: string;
