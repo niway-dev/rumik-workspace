@@ -16,6 +16,9 @@ const KEY_C = `rmk_${"c".repeat(43)}`;
 const KEY_D = `rmk_${"d".repeat(43)}`;
 const KEY_CLOUD = `rmk_${"g".repeat(43)}`;
 
+const sameOrigin = (url: string, base: string): boolean =>
+  new URL(url).origin === new URL(base).origin;
+
 const configFile = (home: string) => join(home, ".config", "rumik", "config.json");
 const linkFile = (cwd: string) => join(cwd, "rumik.json");
 
@@ -372,7 +375,7 @@ describe("login names", () => {
     let changed = false;
     const fetch = async (url: string, init: RequestInit) => {
       const auth = new Headers(init.headers as Record<string, string>).get("authorization");
-      if (!changed && url.startsWith(URL_A) && auth === `Bearer ${KEY_A}`) {
+      if (!changed && sameOrigin(url, URL_A) && auth === `Bearer ${KEY_A}`) {
         changed = true;
         writeConfig(env, {
           default: "work",
@@ -383,7 +386,7 @@ describe("login names", () => {
           },
         });
       }
-      return url.startsWith(URL_A) ? serverA.fetch(url, init) : serverB.fetch(url, init);
+      return sameOrigin(url, URL_A) ? serverA.fetch(url, init) : serverB.fetch(url, init);
     };
     const r = await env.rumik(["auth", "login", "--url", URL_A, "--key", KEY_A2], { fetch });
     expect(r.code).toBe(0);
@@ -432,7 +435,7 @@ describe("login names", () => {
     let changed = false;
     const fetch = async (url: string, init: RequestInit) => {
       const auth = new Headers(init.headers as Record<string, string>).get("authorization");
-      if (!changed && url.startsWith(URL_B) && auth === `Bearer ${KEY_B}`) {
+      if (!changed && sameOrigin(url, URL_B) && auth === `Bearer ${KEY_B}`) {
         changed = true;
         writeConfig(env, {
           default: "default",
@@ -443,8 +446,8 @@ describe("login names", () => {
           },
         });
       }
-      if (url.startsWith(URL_A)) return serverA.fetch(url, init);
-      if (url.startsWith(URL_B)) return serverB.fetch(url, init);
+      if (sameOrigin(url, URL_A)) return serverA.fetch(url, init);
+      if (sameOrigin(url, URL_B)) return serverB.fetch(url, init);
       return serverC.fetch(url, init);
     };
     const r = await env.rumik(["auth", "login", "--url", URL_B, "--key", KEY_B2], { fetch });

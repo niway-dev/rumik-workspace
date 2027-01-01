@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import {
   RumikApiError,
   RumikClient,
@@ -8,7 +7,7 @@ import {
   type WhoAmI,
   type WorkspaceCandidate,
 } from "@rumik/agent-sdk";
-import { fileContextStore } from "./cache";
+import { cachePath, fileContextStore } from "./cache";
 import { readManifest } from "./checkout/manifest";
 import {
   cacheDir,
@@ -344,11 +343,7 @@ export async function findTeamElsewhere(
 }
 
 function identityCachePath(rt: Runtime, creds: Pick<Credentials, "url" | "apiKey">): string {
-  const digest = createHash("sha256")
-    .update(`${creds.url}\n${creds.apiKey}`)
-    .digest("hex")
-    .slice(0, 16);
-  return join(cacheDir(rt), `identity-${digest}.json`);
+  return cachePath(rt, creds, "identity");
 }
 
 function readIdentityCache(

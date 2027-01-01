@@ -59,12 +59,9 @@ export function makeEnv(options: EnvOptions = {}) {
   const server = options.server ?? servers[0] ?? new FakeServer();
   if (!servers.includes(server)) servers.unshift(server);
   const routeFetch: FetchLike = async (url, init) => {
-    const match = servers.find((candidate) => {
-      const base = candidate.baseUrl.endsWith("/")
-        ? candidate.baseUrl.slice(0, -1)
-        : candidate.baseUrl;
-      return url === base || url.startsWith(`${base}/`);
-    });
+    const match = servers.find(
+      (candidate) => new URL(url).origin === new URL(candidate.baseUrl).origin,
+    );
     if (match === undefined) throw new TypeError(`No fake server for ${url}`);
     return await match.fetch(url, init);
   };

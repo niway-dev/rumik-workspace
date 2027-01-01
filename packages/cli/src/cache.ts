@@ -6,19 +6,25 @@ import { cacheDir, type Credentials } from "./config";
 import { writePrivateFile } from "./private";
 import type { Runtime } from "./runtime";
 
-/**
- * The SDK's short-lived name cache, kept in a file so the next `rumik` process reuses it. One file
- * per URL and key (named by a hash of both, never the key itself), so two profiles never share names.
- */
-export function fileContextStore(
+/** One cache file per URL and key, named by a hash of both, never the key itself. */
+export function cachePath(
   rt: Runtime,
   creds: Pick<Credentials, "url" | "apiKey">,
-): ContextStore {
+  prefix: "context" | "identity",
+): string {
   const digest = createHash("sha256")
     .update(`${creds.url}\n${creds.apiKey}`)
     .digest("hex")
     .slice(0, 16);
-  const path = join(cacheDir(rt), `context-${digest}.json`);
+  return join(cacheDir(rt), `${prefix}-${digest}.json`);
+}
+
+/** The SDK's short-lived name cache, kept in a file so the next `rumik` process reuses it. */
+export function fileContextStore(
+  rt: Runtime,
+  creds: Pick<Credentials, "url" | "apiKey">,
+): ContextStore {
+  const path = cachePath(rt, creds, "context");
   return {
     get() {
       try {
