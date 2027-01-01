@@ -3,17 +3,17 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { addDays, civilDateInZone } from "@rumik/domain/views";
 import { ROWS, panelOf, renderShell, row, seedStore } from "./harness";
-
-vi.mock("@/features/settings/settings-page", () => ({
-  SettingsPage: () => <p>device settings</p>,
-}));
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
 });
 beforeEach(() => localStorage.clear());
+
+// Real sprint lengths around today: the calendar draws every week of an open sprint.
+const today = civilDateInZone(Date.now(), "UTC");
 
 const SCOPES = ["ws", "team:t1", "team:t2", "user:m1"];
 
@@ -34,14 +34,14 @@ const seed = (role: "lead" | "member") =>
       row("sprints", "sp1", "team:t1", {
         teamId: "t1",
         number: 1,
-        startsOn: "2000-01-01",
-        endsOn: "2099-01-14",
+        startsOn: addDays(today, -7),
+        endsOn: addDays(today, 6),
       }),
       row("sprints", "sp2", "team:t1", {
         teamId: "t1",
         number: 2,
-        startsOn: "2099-01-15",
-        endsOn: "2099-01-28",
+        startsOn: addDays(today, 7),
+        endsOn: addDays(today, 20),
       }),
     ],
   });

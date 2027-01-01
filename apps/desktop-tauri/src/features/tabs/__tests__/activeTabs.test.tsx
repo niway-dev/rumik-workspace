@@ -17,10 +17,6 @@ import {
 import type { DesktopLocation } from "../desktop-location";
 import { clearTabsForProfile, openTabsProfile, tabsStorageKey } from "../tabs-storage";
 
-vi.mock("@/features/settings/settings-page", () => ({
-  SettingsPage: () => <p>settings page</p>,
-}));
-
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
@@ -92,7 +88,9 @@ describe("only the active tab mounts", () => {
     await screen.findByRole("heading", { name: "Engineering" });
     await send(shell, { type: "new-tab", location: { kind: "settings" }, id: "s" });
 
-    expect(await screen.findByText("settings page")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Preferences" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Engineering" })).not.toBeInTheDocument();
     expect(screen.queryByRole("searchbox", { name: "Search issues" })).not.toBeInTheDocument();
     // The rail and panel belong to the shell, so they stay, now on the Settings area.

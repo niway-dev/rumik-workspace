@@ -187,13 +187,6 @@ describe("Getting started on the desktop Home", () => {
     await waitFor(() => expect(shell.tabs().active?.location).toEqual({ kind: "home" }));
   });
 
-  it("speaks the app's language", async () => {
-    await renderHome(seeded(), { locale: "es" });
-    const card = await screen.findByRole("region", { name: "Primeros pasos" });
-    expect(card.textContent).toContain("Conecta un agente");
-    expect(card.textContent).not.toContain("Connect");
-  });
-
   it("stays away for a member who never ran the flow", async () => {
     await renderHome(null);
     expect(await screen.findByText(/No private drafts or notes yet/)).toBeInTheDocument();

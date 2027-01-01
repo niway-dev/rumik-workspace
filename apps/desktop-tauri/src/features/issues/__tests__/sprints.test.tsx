@@ -6,10 +6,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { ROWS, renderShell, row, seedStore } from "./harness";
 
-vi.mock("@/features/settings/settings-page", () => ({
-  SettingsPage: () => <p>device settings</p>,
-}));
-
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};

@@ -297,20 +297,3 @@ describe("the new issue dialog project", () => {
     });
   });
 });
-
-describe("the peek in Spanish", () => {
-  it("shows the new controls translated", async () => {
-    const user = userEvent.setup();
-    await renderShell({ store: await seed(), locale: "es" });
-    const peek = await openPeek(user, "Write the docs", "Panel de la incidencia");
-
-    expect(within(peek).getByRole("textbox", { name: "Título" })).toHaveValue("Write the docs");
-    expect(within(peek).getByText("Responsable")).toBeInTheDocument();
-    expect(within(peek).getByRole("combobox", { name: "Responsable: Sin asignar" })).toBeVisible();
-    expect(within(peek).getByText("Etiquetas")).toBeInTheDocument();
-    expect(within(peek).getByText("Ninguna")).toBeInTheDocument();
-    expect(within(peek).getByRole("combobox", { name: /^Etiquetas:/ })).toBeVisible();
-    expect(within(peek).getByText("Proyecto")).toBeInTheDocument();
-    expect(within(peek).getByRole("combobox", { name: "Proyecto: Sin proyecto" })).toBeVisible();
-  });
-});

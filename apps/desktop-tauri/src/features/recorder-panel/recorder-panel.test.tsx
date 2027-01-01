@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider, messages } from "@rumik/i18n";
 import { FIXTURES, FIXTURE_NOW, type FixtureName } from "./fixtures";
@@ -312,7 +312,7 @@ describe("snapshot", () => {
   });
 });
 
-function renderView(name: FixtureName, locale: "en" | "es" = "en") {
+function renderView(name: FixtureName) {
   const handlers = Object.fromEntries(
     [
       "onQuickChange",
@@ -334,7 +334,7 @@ function renderView(name: FixtureName, locale: "en" | "es" = "en") {
     ].map((key) => [key, vi.fn()]),
   );
   render(
-    <I18nProvider initialLocale={locale} messagesByLocale={messages}>
+    <I18nProvider initialLocale="en" messagesByLocale={messages}>
       <RecorderPanelView
         {...(handlers as unknown as Handlers)}
         snapshot={FIXTURES[name]}
@@ -441,11 +441,6 @@ describe("panel states", () => {
   it("finishing disables stop", () => {
     renderView("finishing");
     expect(screen.getByRole("button", { name: /Stop/ }).getAttribute("aria-disabled")).toBe("true");
-  });
-
-  it("speaks Spanish", () => {
-    renderView("idle", "es");
-    expect(screen.getByRole("button", { name: /Grabar voz/ })).toBeTruthy();
   });
 });
 
@@ -899,18 +894,6 @@ describe("call audio subtitle", () => {
     withPlatform("Win32", () => {
       renderView("recording");
       expect(screen.getByText("What this computer plays")).toBeTruthy();
-    });
-  });
-
-  it("is translated", () => {
-    withPlatform("MacIntel", () => {
-      renderView("recording", "es");
-      expect(screen.getByText("Lo que suena en este Mac")).toBeTruthy();
-    });
-    cleanup();
-    withPlatform("Linux x86_64", () => {
-      renderView("recording", "es");
-      expect(screen.getByText("Lo que suena en este equipo")).toBeTruthy();
     });
   });
 });

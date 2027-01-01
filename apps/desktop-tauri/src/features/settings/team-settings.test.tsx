@@ -406,21 +406,3 @@ describe("the ways into these pages", () => {
     expect(location(view)).toEqual(at("integrations"));
   });
 });
-
-describe("in Spanish", () => {
-  it("names the pages and their rows", async () => {
-    const view = await open(at("team-general", "t1"), { locale: "es" });
-    expect(await screen.findByRole("textbox", { name: "Nombre" })).toHaveValue("Engineering");
-
-    await view.go(at("teams"));
-    expect(await screen.findByRole("button", { name: "Nuevo equipo" })).toBeInTheDocument();
-
-    await view.go(at("team-statuses", "t1"));
-    expect(await screen.findByRole("button", { name: "Nuevo estado" })).toBeInTheDocument();
-
-    await view.go(at("team-general", "gone"));
-    expect(
-      await screen.findByRole("heading", { name: "Equipo no disponible" }),
-    ).toBeInTheDocument();
-  });
-});

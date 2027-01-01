@@ -1,4 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { defineConfig } from "vitest/config";
@@ -8,6 +10,19 @@ const require = createRequire(import.meta.url);
 const { stylexOptions } = require("./stylex.options.cjs") as {
   stylexOptions: Record<string, unknown>;
 };
+
+/**
+ * The tests that replace no module or global, which can therefore share a process: it loads
+ * the app once instead of once per file. Any other file gets a process of its own, so a new test
+ * that calls `vi.mock` needs no change here (docs/features/ci-and-release.md, Decisions).
+ */
+const REPLACES_SHARED_CODE = /\bvi\.(mock|doMock|hoisted|resetModules|stubEnv|stubGlobal)\(/;
+const sharedProcessTests = readdirSync(join(import.meta.dirname, "src"), { recursive: true })
+  .map((file) => `src/${String(file).replaceAll("\\", "/")}`)
+  .filter((file) => /\.(test|spec)\.tsx?$/.test(file))
+  .filter(
+    (file) => !REPLACES_SHARED_CODE.test(readFileSync(join(import.meta.dirname, file), "utf8")),
+  );
 
 /**
  * Renderer tests only — the Rust core has its own suite (`bun run test:rust`).
@@ -43,7 +58,28 @@ export default defineConfig({
     deps: {
       optimizer: { client: { enabled: true, include: ["@rumik/web-ui > react-day-picker"] } },
     },
-    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "own-process",
+          include: ["src/**/*.{test,spec}.{ts,tsx}"],
+          exclude: sharedProcessTests,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "shared-process",
+          include: sharedProcessTests,
+          isolate: false,
+          // These processes live for dozens of files and hold about 650 MB. Without a limit Node
+          // lets garbage pile up to twice that in each one.
+          execArgv: ["--max-old-space-size=1024"],
+          setupFiles: ["./src/test/shared-process-setup.ts"],
+        },
+      },
+    ],
     server: {
       deps: {
         // Vitest externalizes node_modules, so `use-intl` (a dependency of

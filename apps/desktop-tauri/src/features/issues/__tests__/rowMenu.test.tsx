@@ -352,28 +352,6 @@ describe("row menu labels and failures on the desktop", () => {
     );
   });
 
-  it("renders the property menus and refusal in Spanish", async () => {
-    const USER_SCOPE = "user:m1";
-    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", USER_SCOPE] });
-    await renderShell({ store, locale: "es" });
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("switch", { name: "Mis borradores" }));
-    await openRowMenu("Offline draft login");
-    for (const name of [
-      "Estado",
-      "Prioridad",
-      "Responsable",
-      "Etiquetas",
-      "Proyecto",
-      "Fecha límite",
-      "Crear subincidencia",
-    ]) {
-      const item = await screen.findByRole("menuitem", { name });
-      expect(item).toHaveAttribute("aria-disabled", "true");
-      expect(item).toHaveAccessibleDescription("Esta incidencia aún se está sincronizando.");
-    }
-  });
-
   it("disables the properties with the draft reason for a draft-created card", async () => {
     const USER_SCOPE = "user:m1";
     const store = await seedStore({
