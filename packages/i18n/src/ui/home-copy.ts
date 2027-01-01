@@ -1,12 +1,12 @@
 import { useMemo } from "react";
 import { useTranslations } from "use-intl";
-import type { HomeCopy } from "@rumik/web-ui";
+import type { HomeCopy, HomeScreenCopy } from "@rumik/web-ui";
 
 /** The words of Home, in the language of the surrounding provider. */
-export function useHomeCopy(): HomeCopy {
+export function useHomeCopy(): HomeCopy & HomeScreenCopy {
   const t = useTranslations("home");
   const tInbox = useTranslations("inbox");
-  return useMemo<HomeCopy>(
+  return useMemo<HomeCopy & HomeScreenCopy>(
     () => ({
       welcomeBack: t("welcomeBack"),
       quickActions: t("quickActions"),
@@ -51,6 +51,59 @@ export function useHomeCopy(): HomeCopy {
       sprintProgress: (done, total) => t("sprintProgress", { done, total }),
       sprintDaysLeft: (days) => t("sprintDaysLeft", { days }),
       loading: (title) => t("loading", { title }),
+      greeting: (period, name) => {
+        const key =
+          period === "morning"
+            ? "greetingMorning"
+            : period === "afternoon"
+              ? "greetingAfternoon"
+              : "greetingEvening";
+        return t(key, { hasName: name === "" ? "no" : "yes", name });
+      },
+      newDoc: t("newDoc"),
+      newIssue: t("newIssue"),
+      myIssues: t("myIssues"),
+      tabs: { today: t("tabToday"), assigned: t("tabAssigned"), created: t("tabCreated") },
+      emptyToday: (key) => t("emptyTodayList", { key }),
+      emptyAssigned: (key) => t("emptyAssignedList", { key }),
+      emptyCreated: t("emptyCreatedList"),
+      more: (count) => t("moreRows", { count }),
+      showLess: t("showLess"),
+      thisWeek: t("thisWeek"),
+      unassignedTitle: t("unassignedTitle"),
+      updatedTitle: t("updatedTitle"),
+      devIssues: t("devIssues"),
+      allIssues: t("allIssues"),
+      take: t("take"),
+      taking: t("taking"),
+      takeIssue: (key) => t("takeIssue", { key }),
+      hasIt: (name) => t("hasIt", { name }),
+      startHere: t("startHere"),
+      startHereEmpty: t("startHereEmpty"),
+      sprintEnds: (ends) => t("sprintEnds", { ends }),
+      sprintBar: (done, inProgress, rest) => t("sprintBar", { done, inProgress, rest }),
+      otherSprints: (count) => t("otherSprints", { count }),
+      otherSprintsTitle: (count) => t("otherSprintsTitle", { count }),
+      calendar: t("calendar"),
+      noSprint: t("noSprint"),
+      planSprint: t("planSprint"),
+      inboxEmpty: t("inboxEmpty"),
+      seeAll: t("seeAll"),
+      open: t("open"),
+      agentsTitle: t("agentsTitle"),
+      privateTab: t("privateTab"),
+      pinnedTab: t("pinnedTab"),
+      notesAndDocs: t("notesAndDocs"),
+      privateEmptyLine: t("privateEmptyLine"),
+      pinnedEmpty: t("pinnedEmpty"),
+      notes: t("notes"),
+      unpin: (title) => t("unpin", { title }),
+      recentDocs: t("recentDocs"),
+      quickNoteLabel: t("quickNoteLabel"),
+      quickNotePlaceholder: t("quickNotePlaceholder"),
+      quickNotePlaceholderBig: t("quickNotePlaceholderBig"),
+      recordNote: t("recordNote"),
+      peekLabel: t("peekLabel"),
     }),
     [t, tInbox],
   );
