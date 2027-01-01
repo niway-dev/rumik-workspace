@@ -36,6 +36,8 @@ export function baselineOf(read: IssueRead, comments: CommentView[], now: number
 export type SnapshotInput = {
   read: IssueRead;
   comments: CommentView[];
+  workspaceId: string;
+  url: string;
   agentId: string | null;
   now: number;
   branchName: string | null;
@@ -56,6 +58,8 @@ export function newSnapshot(input: SnapshotInput): Snapshot {
   return {
     version: 1,
     key: input.read.issue.key,
+    workspaceId: input.workspaceId,
+    url: input.url,
     issueId: input.read.issue.id,
     agentId: input.agentId,
     startedAt: input.now,

@@ -222,6 +222,7 @@ const push: Command = {
         field: "on-conflict",
       });
     }
+    const workspace = await ctx.workspace();
     const outcome = await pushCheckout(
       { client: ctx.client(), note: ctx.note, workspace: () => ctx.workspace() },
       root,
@@ -247,6 +248,7 @@ const push: Command = {
             `${outcome.deleted.length} file(s) deleted locally (${outcome.deleted.join(", ")}); their documents stay on the server, push never deletes.`,
           ]),
       outcome.results.length === 0 ? "Nothing to push." : `${dryRun ? "Dry run: " : ""}${summary}.`,
+      `Workspace: ${workspace.slug}.`,
     ];
     ctx.print(
       {
@@ -255,6 +257,7 @@ const push: Command = {
         counts,
         results: outcome.results,
         deleted: outcome.deleted,
+        workspace: { id: workspace.id, slug: workspace.slug },
       },
       lines.join("\n"),
     );

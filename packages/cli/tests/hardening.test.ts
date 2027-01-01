@@ -12,14 +12,14 @@ import { describe, expect, it } from "vitest";
 import { makeEnv, type Env } from "./harness";
 
 const sessions = (env: Env) => join(env.cwd, ".rumik", "sessions");
-const snapshotPath = (env: Env) => join(sessions(env), "CORE-11.json");
+const snapshotPath = (env: Env) => join(sessions(env), "ws-1", "CORE-11.json");
 
 describe("snapshot files", () => {
   it("replaces a symlink at the snapshot path instead of writing through it", async () => {
     const env = makeEnv();
     const victim = join(env.root, "victim.txt");
     writeFileSync(victim, "keep me");
-    mkdirSync(sessions(env), { recursive: true });
+    mkdirSync(join(sessions(env), "ws-1"), { recursive: true });
     symlinkSync(victim, snapshotPath(env));
     const r = await env.rumik(["issues", "start", "CORE-11"]);
     expect(r.code).toBe(0);

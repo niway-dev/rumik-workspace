@@ -130,6 +130,7 @@ const apply: Command = {
     const document = await readDocument(ctx, preset);
     const dryRun = ctx.opts.bool("dry-run");
     const meta = await resolveMeta(ctx, teamInput);
+    await ctx.workspace();
     const result = await ctx.client().workflow.apply({
       teamKey: teamInput,
       document,

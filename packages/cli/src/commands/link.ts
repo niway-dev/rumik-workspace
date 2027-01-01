@@ -109,10 +109,11 @@ const link: Command = {
       }
       next.queue = status.name;
     }
+    const workspace = await ctx.workspace();
     writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
     const written: FoundLink = { path, link: next };
     ctx.print(
-      written,
+      { ...written, workspace: { id: workspace.id, slug: workspace.slug } },
       `${describe(written)}\nCommit ${LINK_FILE}: it holds no secret, and everyone in this repository then skips --team.`,
     );
   },
