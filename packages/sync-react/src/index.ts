@@ -38,6 +38,8 @@ export type {
   IssueWriteNotQueuedReason,
   IssueWriteResult,
   IssueWriteServer,
+  TakeIssueResult,
+  TakeIssueServerResult,
   IssueTrashFailure,
   IssueTrashResult,
   IssueTrashWrites,
@@ -127,12 +129,20 @@ export type { Clock } from "./use-clock";
 export {
   HOME_RECENT_DOCS,
   HOME_RECENT_ISSUES,
+  HOME_SECTION_ROWS,
   formatAgo,
   readHomeSnapshot,
   useHome,
   useMinuteNow,
 } from "./home";
-export type { Home, HomeDoc, HomeIssue, HomeSprintCard, HomeStatusGroup } from "./home";
+export type {
+  Home,
+  HomeDoc,
+  HomeIssue,
+  HomeSprintCard,
+  HomeSprintStrip,
+  HomeStatusGroup,
+} from "./home";
 export {
   useInbox,
   useNotificationActions,

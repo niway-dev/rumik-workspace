@@ -14,6 +14,9 @@ type Seed = {
   docs?: { scope: string; data: Record<string, unknown> }[];
   sprints?: Record<string, unknown>[];
   teamTimezone?: string;
+  /** Extra rows in any table (a second team, its statuses, projects, memberships). */
+  extraRows?: LocalRow[];
+  projects?: Record<string, unknown>[];
 };
 
 function harness(seed: Seed = {}) {
@@ -55,6 +58,7 @@ function harness(seed: Seed = {}) {
       name: "Web",
       ...(seed.teamTimezone === undefined ? {} : { timezone: seed.teamTimezone }),
     }),
+    row("teamMembers", "tm-M-T", "ws", { teamId: "T", memberId: "M", role: "member" }),
     row("members", "M", "ws", { displayName: "Cris Sot", status: "active" }),
     row("members", "N", "ws", { displayName: "Nora Lee", status: "active" }),
     row("statuses", "s-todo", "team:T", { name: "Todo", category: "unstarted", position: 1 }),
@@ -68,6 +72,7 @@ function harness(seed: Seed = {}) {
         priority: 0,
         labelIds: [],
         title: "An issue",
+        createdAt: NOW,
         updatedAt: NOW,
         ...data,
       }),
@@ -79,6 +84,14 @@ function harness(seed: Seed = {}) {
       row("sprints", String(data.id), "team:T", { teamId: "T", ...data }),
     ),
     ...(seed.docs ?? []).map(({ scope, data }) => row("docs", String(data.id), scope, data)),
+    ...(seed.projects ?? []).map((data) =>
+      row("projects", String(data.id), String(data.scopeKey ?? "ws"), {
+        ...(data.teamId === undefined ? {} : { teamId: data.teamId }),
+        state: "started",
+        ...data,
+      }),
+    ),
+    ...(seed.extraRows ?? []),
   ];
   const seedStore = async () => {
     await store.setAccessState({ accessVersion: 1, scopes });
@@ -394,6 +407,325 @@ describe("useHome sprints, created and drafts", () => {
       ["d2", "draft"],
       ["d1", "draft"],
     ]);
+  });
+});
+
+describe("useHome Today, Assigned, Created, Unassigned and Updated", () => {
+  const SPRINT = {
+    id: "sp1",
+    number: 4,
+    name: "Hardening",
+    startsOn: "2026-12-14",
+    endsOn: "2026-12-27",
+  };
+
+  it("lists Today as a flat ordered list and Assigned/Created with their real counts", async () => {
+    const { wrapper, seedStore } = harness({
+      sprints: [SPRINT],
+      issues: [
+        { id: "i1", number: 1, assigneeMemberId: "M", sprintId: "sp1", priority: 0 },
+        { id: "i2", number: 2, assigneeMemberId: "M", dueDate: "2026-12-16", priority: 2 },
+        { id: "i3", number: 3, assigneeMemberId: "M", dueDate: "2026-12-15", priority: 1 },
+        { id: "i4", number: 4, assigneeMemberId: "M", takenAt: NOW, priority: 0 },
+        { id: "i5", number: 5, assigneeMemberId: "M", priority: 0 },
+        { id: "i6", number: 6, assigneeMemberId: "N", dueDate: "2026-12-16", priority: 1 },
+        {
+          id: "i7",
+          number: 7,
+          assigneeMemberId: "M",
+          dueDate: "2026-12-16",
+          statusId: "s-done",
+        },
+        { id: "i8", number: 8, createdBy: { kind: "member", id: "M" }, assigneeMemberId: "N" },
+      ],
+      projects: [
+        { id: "p-ws", scopeKey: "ws", name: "Workspace project" },
+        { id: "p-team", scopeKey: "team:T", teamId: "T", name: "Core Sync" },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    const home = ready(result);
+    expect(home.todayIssues.map((issue) => issue.id)).toEqual(["i3", "i2", "i1", "i4"]);
+    expect(home.todayCount).toBe(4);
+    expect(home.assignedIssues.map((issue) => issue.id)).toEqual(["i3", "i2", "i1", "i4", "i5"]);
+    expect(home.assignedCount).toBe(5);
+    expect(home.createdIssues.map((issue) => issue.id)).toEqual(["i8"]);
+    expect(home.createdCount).toBe(1);
+    expect(home.todayIssues[0]).toMatchObject({
+      teamId: "T",
+      teamKey: "WEB",
+      dueDate: "2026-12-15",
+      createdAt: NOW,
+      projectName: null,
+    });
+  });
+
+  it("resolves project names from workspace and team rows and keeps an unsynced issue key null", async () => {
+    const { wrapper, seedStore } = harness({
+      projects: [
+        { id: "p-ws", scopeKey: "ws", name: "Workspace project" },
+        { id: "p-team", scopeKey: "team:T", teamId: "T", name: "Core Sync" },
+      ],
+      issues: [
+        { id: "i1", number: 1, assigneeMemberId: "M", projectId: "p-ws", dueDate: "2026-12-16" },
+        { id: "i2", number: 2, assigneeMemberId: "M", projectId: "p-team", dueDate: "2026-12-15" },
+        { id: "i3", number: undefined, assigneeMemberId: "M", dueDate: "2026-12-14" },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    const home = ready(result);
+    expect(home.todayIssues.map((issue) => [issue.id, issue.key, issue.projectName])).toEqual([
+      ["i3", null, null],
+      ["i2", "RMK-2", "Core Sync"],
+      ["i1", "RMK-1", "Workspace project"],
+    ]);
+  });
+
+  it("bounds Unassigned and Updated to 12 rows with real totals, and filters by team membership", async () => {
+    const unassigned = Array.from({ length: 15 }, (_, index) => ({
+      id: `u${index}`,
+      number: index + 1,
+      assigneeMemberId: undefined,
+      updatedBy: { kind: "member", id: "M" },
+      createdAt: 1000 + index,
+      priority: index === 14 ? 1 : 0,
+    }));
+    const updated = Array.from({ length: 15 }, (_, index) => ({
+      id: `r${index}`,
+      number: 100 + index,
+      assigneeMemberId: "N",
+      updatedBy: { kind: "member", id: "N" },
+      updatedAt: NOW - (30 + index) * 60_000,
+    }));
+    const extraRows: LocalRow[] = [
+      {
+        table: "teams",
+        id: "T2",
+        scopeKey: "ws",
+        rev: 1,
+        data: { id: "T2", key: "APP", name: "App" },
+      },
+      {
+        table: "statuses",
+        id: "s-t2-todo",
+        scopeKey: "team:T2",
+        rev: 1,
+        data: { id: "s-t2-todo", teamId: "T2", name: "Todo", category: "unstarted", position: 1 },
+      },
+      {
+        table: "issues",
+        id: "other-team",
+        scopeKey: "team:T2",
+        rev: 1,
+        data: {
+          id: "other-team",
+          teamId: "T2",
+          number: 500,
+          statusId: "s-t2-todo",
+          priority: 1,
+          labelIds: [],
+          title: "Not my team",
+          assigneeMemberId: undefined,
+          createdBy: { kind: "member", id: "N" },
+          updatedBy: { kind: "member", id: "N" },
+          createdAt: 1,
+          updatedAt: NOW,
+        },
+      },
+    ];
+    const { wrapper, seedStore } = harness({
+      scopes: ["ws", "user:M", "team:T", "team:T2"],
+      issues: [
+        ...unassigned,
+        ...updated,
+        // Excluded from Unassigned: started, assigned, archived or backlog.
+        {
+          id: "started",
+          number: 300,
+          statusId: "s-doing",
+          assigneeMemberId: undefined,
+          updatedBy: { kind: "member", id: "M" },
+        },
+        {
+          id: "assigned",
+          number: 301,
+          assigneeMemberId: "N",
+          updatedBy: { kind: "member", id: "M" },
+        },
+        { id: "archived", number: 302, assigneeMemberId: undefined, archivedAt: 5 },
+        // Excluded from Updated: changed by me; kept without an actor; agent actor kept.
+        {
+          id: "by-me",
+          number: 303,
+          assigneeMemberId: "M",
+          updatedBy: { kind: "member", id: "M" },
+          updatedAt: NOW,
+        },
+        { id: "no-actor", number: 304, assigneeMemberId: "N", updatedAt: NOW - 20 * 60_000 },
+        {
+          id: "by-agent",
+          number: 305,
+          assigneeMemberId: "N",
+          updatedBy: { kind: "agent", id: "agent-1" },
+          updatedAt: NOW - 30 * 60_000,
+        },
+      ],
+      extraRows,
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    const home = ready(result);
+    expect(home.unassigned).toHaveLength(12);
+    // 15 unassigned + the two updated rows without a member actor; the excluded ones and team T2 do not count.
+    expect(home.unassignedCount).toBe(15);
+    expect(home.unassigned[0]?.id).toBe("u14");
+    expect(home.unassigned[0]?.createdAt).toBe(1014);
+    expect(home.unassigned.map((issue) => issue.id)).not.toContain("other-team");
+    expect(home.updated).toHaveLength(12);
+    // 15 by Nora + no-actor + by-agent.
+    expect(home.updatedCount).toBe(17);
+    expect(home.updated[0]).toMatchObject({ id: "no-actor", updatedByName: null });
+    expect(home.updated.find((issue) => issue.id === "by-agent")).toMatchObject({
+      updatedByName: null,
+    });
+    expect(home.updated.find((issue) => issue.id === "r0")).toMatchObject({
+      updatedAt: NOW - 30 * 60_000,
+      updatedByName: "Nora Lee",
+    });
+    expect(home.updated.map((issue) => issue.id)).not.toContain("by-me");
+    expect(home.updated.map((issue) => issue.id)).not.toContain("other-team");
+  });
+
+  it("builds the primary sprint strip with progress and other running sprints", async () => {
+    const extraRows: LocalRow[] = [
+      {
+        table: "teams",
+        id: "T2",
+        scopeKey: "ws",
+        rev: 1,
+        data: { id: "T2", key: "APP", name: "App" },
+      },
+      {
+        table: "teamMembers",
+        id: "tm-M-T2",
+        scopeKey: "ws",
+        rev: 1,
+        data: { id: "tm-M-T2", teamId: "T2", memberId: "M", role: "member" },
+      },
+      {
+        table: "statuses",
+        id: "s-t2-todo",
+        scopeKey: "team:T2",
+        rev: 1,
+        data: { id: "s-t2-todo", teamId: "T2", name: "Todo", category: "unstarted", position: 1 },
+      },
+      {
+        table: "sprints",
+        id: "sp-t2",
+        scopeKey: "team:T2",
+        rev: 1,
+        data: {
+          id: "sp-t2",
+          teamId: "T2",
+          number: 1,
+          startsOn: "2026-12-14",
+          endsOn: "2026-12-20",
+        },
+      },
+      {
+        table: "issues",
+        id: "t2-done",
+        scopeKey: "team:T2",
+        rev: 1,
+        data: {
+          id: "t2-done",
+          teamId: "T2",
+          number: 600,
+          statusId: "s-t2-todo",
+          priority: 0,
+          labelIds: [],
+          title: "T2 item",
+          assigneeMemberId: "M",
+          createdBy: { kind: "member", id: "M" },
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      },
+    ];
+    const { wrapper, seedStore } = harness({
+      scopes: ["ws", "user:M", "team:T", "team:T2"],
+      sprints: [SPRINT],
+      extraRows,
+      issues: [
+        { id: "i1", number: 1, sprintId: "sp1", statusId: "s-done", assigneeMemberId: "M" },
+        { id: "i2", number: 2, sprintId: "sp1", statusId: "s-doing", assigneeMemberId: "M" },
+        { id: "i3", number: 3, sprintId: "sp1", statusId: "s-todo", assigneeMemberId: "M" },
+        { id: "i4", number: 4, sprintId: "sp1", statusId: "s-done", archivedAt: 1 },
+        {
+          id: "i5",
+          number: 5,
+          sprintId: "sp1",
+          statusId: "s-todo",
+          assigneeMemberId: "N",
+        },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    const home = ready(result);
+    expect(home.sprint).toMatchObject({
+      id: "sp1",
+      teamId: "T",
+      teamKey: "WEB",
+      teamName: "Web",
+      label: "Sprint 4: Hardening",
+      endsOn: "2026-12-27",
+      done: 1,
+      inProgress: 1,
+      total: 4,
+      otherRunning: 1,
+    });
+    expect(home.sprint?.daysLeft).toBe(12);
+  });
+
+  it("has no sprint strip when no sprint is running", async () => {
+    const { wrapper, seedStore } = harness();
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    expect(ready(result).sprint).toBeNull();
+  });
+
+  it("bounds a large replica to the same rows and real totals", async () => {
+    const many = Array.from({ length: 500 }, (_, index) => ({
+      id: `b${String(index).padStart(4, "0")}`,
+      number: index + 1,
+      statusId: "s-todo",
+      assigneeMemberId: index % 5 === 0 ? "M" : undefined,
+      createdBy: { kind: "member", id: "N" },
+      updatedBy: { kind: "member", id: "N" },
+      createdAt: 1000 + index,
+      updatedAt: NOW - index * 1000,
+      dueDate: index % 10 === 0 ? "2026-12-16" : undefined,
+      priority: index % 4,
+    }));
+    const { wrapper, seedStore } = harness({ issues: many });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    const home = ready(result);
+    expect(home.unassigned).toHaveLength(12);
+    expect(home.updated).toHaveLength(12);
+    expect(home.unassignedCount).toBe(400);
+    expect(home.updatedCount).toBe(500);
+    expect(home.assignedCount).toBe(100);
+    expect(home.todayCount).toBe(50);
   });
 });
 

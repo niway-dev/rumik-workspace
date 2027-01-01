@@ -112,6 +112,7 @@ export async function applyIssueMove(
     teamId: toTeam.id,
     rev,
     updatedAt: now,
+    updatedBy: meta.actor,
   };
   const cleared: string[] = [];
   const clear = (field: string) => {
@@ -166,6 +167,7 @@ export async function applyIssueMove(
     );
     if (!keep) {
       clear("assigneeMemberId");
+      if (issue.takenAt !== undefined) clear("takenAt");
       summary.assignee = { dropped: { id: issue.assigneeMemberId, name } };
     }
   }

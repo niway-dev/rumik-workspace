@@ -57,6 +57,16 @@ export const updateIssue = guardedMutation({
   handler: (ctx, args) => model.updateIssue(ctx, ctx.access, args),
 });
 
+/** Takes an unassigned issue online, at the server's time; it is never queued in the outbox. */
+export const takeIssue = guardedMutation({
+  args: {
+    operationId: v.string(),
+    issueId: v.string(),
+    sprintId: v.optional(v.string()),
+  },
+  handler: (ctx, args) => model.takeIssue(ctx, ctx.access, args),
+});
+
 export const archiveIssue = guardedMutation({
   args: { operationId: v.string(), issueId: v.string() },
   handler: (ctx, args) => model.archiveIssue(ctx, ctx.access, args),

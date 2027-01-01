@@ -908,7 +908,12 @@ async function clearUnreadableSpecDocLinks(
   for (const issue of linked) {
     if (doc !== null && (await teamCanReadDoc(db, doc, issue.teamId))) continue;
     const rev = issue.rev + 1;
-    await db.patch(issue._id, { specDocId: undefined, rev, updatedAt: Date.now() });
+    await db.patch(issue._id, {
+      specDocId: undefined,
+      rev,
+      updatedAt: Date.now(),
+      updatedBy: access.actor,
+    });
     await appendOperationWith(sysDb, access.workspaceId, access.actor, {
       ...(access.onBehalfOf === undefined ? {} : { onBehalfOf: access.onBehalfOf }),
       ...(access.source === undefined ? {} : { source: access.source }),
@@ -919,7 +924,7 @@ async function clearUnreadableSpecDocLinks(
       rootRev: rev,
       entityKind: "issue",
       entityId: issue.id,
-      patch: { specDocId: null },
+      patch: { specDocId: null, updatedBy: access.actor },
     });
     cleared += 1;
   }

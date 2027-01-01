@@ -802,6 +802,7 @@ export function TeamIssuesScreen({
     draft,
     server: {
       moveIssue: (args) => client.mutation(api.issues.moveIssue, args),
+      takeIssue: (args) => client.mutation(api.issues.takeIssue, args),
     },
     workspaceId: workspace?.id ?? null,
     teamId,

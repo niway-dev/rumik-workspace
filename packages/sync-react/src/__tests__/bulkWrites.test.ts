@@ -39,7 +39,10 @@ function writesOver(store: MemoryLocalStore, engine: CreateIssueWritesInput["eng
     engine,
     store,
     draft: { appendCreate: vi.fn(), appendUpdate: vi.fn() },
-    server: { moveIssue: vi.fn() },
+    server: {
+      moveIssue: vi.fn(),
+      takeIssue: vi.fn(async () => ({ taken: true as const })),
+    },
     workspaceId: "w1",
     teamId: "a",
     scopeKey: "team:a",

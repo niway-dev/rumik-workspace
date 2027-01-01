@@ -648,6 +648,7 @@ describe("what a restore drops", () => {
       archivedAt: null,
       deletedAt: null,
       sprintId: null,
+      updatedBy: { kind: "member", id: x.s.alice.memberId },
     });
   });
 

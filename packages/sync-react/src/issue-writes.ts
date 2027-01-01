@@ -1,4 +1,5 @@
 import type { SyncEngine } from "@rumik/application/sync";
+import { TransportError } from "@rumik/domain/repositories";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
 import { MAX_TRASH_BATCH, newLogicalId } from "@rumik/domain/scope";
 import { STATUS_CATEGORIES, type StatusCategory } from "@rumik/domain/views";
@@ -45,6 +46,15 @@ export type IssueWriteTarget = {
   unsynced?: boolean;
 };
 
+export type TakeIssueServerResult = { taken: true } | { taken: false; assigneeMemberId: string };
+
+/** What a Take call answers: it took it, someone else has it, offline, or the call failed. */
+export type TakeIssueResult =
+  | { kind: "taken" }
+  | { kind: "lost"; assigneeMemberId: string }
+  | { kind: "offline" }
+  | { kind: "failed"; error: unknown };
+
 export type IssueWriteServer = {
   moveIssue(args: {
     workspaceId: string;
@@ -52,6 +62,13 @@ export type IssueWriteServer = {
     issueId: string;
     toTeamId: string;
   }): Promise<unknown>;
+  /** Online only, never the outbox: the server decides the race and the Take moment. */
+  takeIssue(args: {
+    workspaceId: string;
+    operationId: string;
+    issueId: string;
+    sprintId?: string;
+  }): Promise<TakeIssueServerResult>;
 };
 
 export type IssueDraftWriter = Pick<ReplicaDraft, "appendCreate" | "appendUpdate">;
@@ -68,6 +85,8 @@ export type CreateIssueWritesInput = {
   statusRows: readonly LocalRow[];
   memberId?: string;
   requireMemberId?: boolean;
+  /** A live mutation waits for the connection, so Take asks first and reports `offline`. */
+  isOnline?: () => boolean;
   newId?: () => string;
   now?: () => number;
 };
@@ -79,6 +98,7 @@ export type IssueWrites = {
   updateDraft(issue: IssueWriteTarget, patch: Record<string, unknown>): Promise<IssueWriteResult>;
   archive(issue: IssueWriteTarget): Promise<IssueWriteResult>;
   move(issue: IssueWriteTarget, toTeamId: string): Promise<IssueWriteResult>;
+  takeIssue(issue: IssueWriteTarget, sprintId?: string | null): Promise<TakeIssueResult>;
 } & IssueTrashWrites &
   IssueBulkWrites;
 
@@ -363,6 +383,7 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
     statusRows,
     memberId = "",
     requireMemberId = false,
+    isOnline,
     newId = newLogicalId,
     now = Date.now,
   } = deps;
@@ -483,6 +504,29 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
         return { ok: true };
       } catch (error) {
         return { ok: false, reason: "failed", error };
+      }
+    },
+
+    async takeIssue(issue, sprintId) {
+      if (workspaceId === null) {
+        return { kind: "failed", error: new Error("No workspace on this device") };
+      }
+      if (isOnline !== undefined && !isOnline()) return { kind: "offline" };
+      try {
+        const result = await server.takeIssue({
+          workspaceId,
+          operationId: newId(),
+          issueId: issue.id,
+          ...(sprintId == null ? {} : { sprintId }),
+        });
+        return result.taken
+          ? { kind: "taken" }
+          : { kind: "lost", assigneeMemberId: result.assigneeMemberId };
+      } catch (error) {
+        if (error instanceof TransportError && error.code === "OFFLINE") {
+          return { kind: "offline" };
+        }
+        return { kind: "failed", error };
       }
     },
   };

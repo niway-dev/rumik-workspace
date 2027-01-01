@@ -9,3 +9,4 @@ export * from "./day-groups";
 export * from "./view-display";
 export * from "./filter-groups";
 export * from "./calendar";
+export * from "./home";

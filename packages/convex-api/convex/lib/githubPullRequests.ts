@@ -260,8 +260,9 @@ async function evaluateIssue(
   const target = statuses.find((row) => row.id === result.nextStatusId)!;
   const completion = completionFor(target.category, now);
   const rev = issue.rev + 1;
-  const patch: Record<string, unknown> = { statusId: target.id };
-  const set: Record<string, unknown> = { statusId: target.id };
+  const githubActor = { kind: "integration", id: "github" } as const;
+  const patch: Record<string, unknown> = { statusId: target.id, updatedBy: githubActor };
+  const set: Record<string, unknown> = { statusId: target.id, updatedBy: githubActor };
   // A forward move keeps the first timestamp of the same kind, as a manual move does.
   const completedAt =
     completion.completedAt === undefined
@@ -278,6 +279,7 @@ async function evaluateIssue(
     patch.canceledAt = canceledAt ?? null;
   }
   await db.patch(issue._id, { ...set, rev, updatedAt: now });
+  // `updatedBy` rides both the row and the operation patch, as every member-visible change does.
   // The delegator is recorded only when that person can read the issue's team: a pull request in
   // any connected repository can name an issue of a team its author does not belong to.
   const onBehalfOf =

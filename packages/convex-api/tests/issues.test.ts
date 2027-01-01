@@ -331,6 +331,7 @@ describe("issues", () => {
     expect(upd.op.patch).toEqual({
       priority: 1,
       projectId: (project.result as { projectId: string }).projectId,
+      updatedBy: { kind: "member", id: s.olivia.memberId },
     });
     // A later update raises the issue to rev 3; the first update's replay still says rev 2.
     await update(olivia, issueId, { priority: 3 });
@@ -582,7 +583,10 @@ describe("issues", () => {
     });
     expect(activity.map((a) => a.kind)).toEqual(["update", "update", "create"]);
     expect(activity[0]!.actor).toEqual({ kind: "member", id: s.bob.memberId, name: "Bob" });
-    expect(activity[0]!.patch).toEqual({ title: "first!" });
+    expect(activity[0]!.patch).toEqual({
+      title: "first!",
+      updatedBy: { kind: "member", id: s.bob.memberId },
+    });
     await olivia.mutation(api.members.removeMember, { ...w, memberId: s.bob.memberId });
     const later = await olivia.query(api.issues.listIssueActivity, {
       ...w,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { LocalRow } from "@rumik/domain/repositories";
+import { TransportError, type LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
   ISSUE_WRITE_REASON_COPY,
@@ -46,6 +46,9 @@ function makeHarness(overrides: Partial<CreateIssueWritesInput> = {}) {
   };
   const server = {
     moveIssue: vi.fn<CreateIssueWritesInput["server"]["moveIssue"]>(async () => ({})),
+    takeIssue: vi.fn<CreateIssueWritesInput["server"]["takeIssue"]>(async () => ({
+      taken: true as const,
+    })),
   };
   const statusRows: LocalRow[] = [
     row("statuses", "s-todo", TEAM_SCOPE, { name: "Todo", category: "unstarted", position: 0 }),
@@ -560,6 +563,70 @@ describe("createIssueWrites", () => {
 
       expect(result).toEqual({ ok: false, reason: "failed", error: boom });
       expect(result.ok === false && result.reason === "failed" && result.error).toBe(boom);
+    });
+  });
+
+  describe("takeIssue", () => {
+    it("calls server.takeIssue with a minted operationId and the sprint, never the outbox", async () => {
+      const h = makeHarness();
+      const writes = h.build();
+
+      const result = await writes.takeIssue({ id: "i1", teamId: TEAM_ID }, "sp1");
+
+      expect(result).toEqual({ kind: "taken" });
+      expect(h.engine.write).not.toHaveBeenCalled();
+      expect(h.server.takeIssue).toHaveBeenCalledWith({
+        workspaceId: WORKSPACE_ID,
+        operationId: "id-1",
+        issueId: "i1",
+        sprintId: "sp1",
+      });
+      expect(await h.store.listRows("issues")).toEqual([]);
+    });
+
+    it("omits sprintId when none is given and reports who has the issue when lost", async () => {
+      const h = makeHarness();
+      h.server.takeIssue.mockResolvedValueOnce({ taken: false, assigneeMemberId: "m2" });
+      const writes = h.build();
+
+      const result = await writes.takeIssue({ id: "i1", teamId: TEAM_ID });
+
+      expect(result).toEqual({ kind: "lost", assigneeMemberId: "m2" });
+      expect(h.server.takeIssue).toHaveBeenCalledWith({
+        workspaceId: WORKSPACE_ID,
+        operationId: "id-1",
+        issueId: "i1",
+      });
+    });
+
+    it("asks before calling the server and reports offline", async () => {
+      const h = makeHarness({ isOnline: () => false });
+      const writes = h.build();
+
+      expect(await writes.takeIssue({ id: "i1", teamId: TEAM_ID }, null)).toEqual({
+        kind: "offline",
+      });
+      expect(h.server.takeIssue).not.toHaveBeenCalled();
+    });
+
+    it("maps an OFFLINE transport error to offline and other failures to failed", async () => {
+      const h = makeHarness();
+      h.server.takeIssue.mockRejectedValueOnce(new TransportError("OFFLINE", "offline"));
+      const offline = await h.build().takeIssue({ id: "i1", teamId: TEAM_ID });
+      expect(offline).toEqual({ kind: "offline" });
+
+      const boom = new Error("refused");
+      h.server.takeIssue.mockRejectedValueOnce(boom);
+      expect(await h.build().takeIssue({ id: "i1", teamId: TEAM_ID })).toEqual({
+        kind: "failed",
+        error: boom,
+      });
+
+      const noWorkspace = makeHarness({ workspaceId: null });
+      expect(await noWorkspace.build().takeIssue({ id: "i1", teamId: TEAM_ID })).toMatchObject({
+        kind: "failed",
+      });
+      expect(noWorkspace.server.takeIssue).not.toHaveBeenCalled();
     });
   });
 

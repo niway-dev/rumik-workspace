@@ -243,6 +243,10 @@ export default defineSchema({
     startDate: v.optional(v.string()),
     dueDate: v.optional(v.string()),
     sortKey: v.string(),
+    /** The actor of the last change to this row; absent on rows never changed since it shipped. */
+    updatedBy: v.optional(actorValidator),
+    /** Server time of the last Take that assigned the issue; cleared by any other assignee change. */
+    takenAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     canceledAt: v.optional(v.number()),
     /** The document that specifies this issue; the doc outlives the issue (`docs/features/docs-bank.md`). */

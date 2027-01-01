@@ -279,6 +279,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
   const teamSprints = useTeamSprints(team.teamId);
   const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const moveIssue = useMutation(api.issues.moveIssue);
+  const takeIssue = useMutation(api.issues.takeIssue);
   const draft = useOpenDraft(workspaceId);
 
   const loading =
@@ -358,7 +359,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
     engine,
     store,
     draft,
-    server: { moveIssue: (args) => moveIssue(args) },
+    server: { moveIssue: (args) => moveIssue(args), takeIssue: (args) => takeIssue(args) },
     workspaceId,
     teamId: team.teamId,
     scopeKey: scope,
