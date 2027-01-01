@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -7,6 +8,9 @@ const CONFIG_PATH = ".github/release-please/desktop-config.json";
 const MANIFEST_PATH = ".github/release-please/desktop-manifest.json";
 const WORKFLOW_PATH = ".github/workflows/release-desktop-tauri.yml";
 const CI_PATH = ".github/workflows/ci-desktop-tauri.yml";
+const APP_PATH = "apps/desktop-tauri";
+// Server code; see docs/features/ci-and-release.md, Decisions.
+const SERVER_PACKAGE = "packages/convex-api";
 
 type ExtraFile =
   | string
@@ -26,6 +30,7 @@ type DesktopPackageConfig = {
   prerelease: boolean;
   "make-latest": boolean;
   "changelog-path": string;
+  "exclude-paths": string[];
   "extra-files": ExtraFile[];
 };
 
@@ -74,21 +79,90 @@ function jobOf(workflowPath: string, name: string): string {
   return next === -1 ? rest : rest.slice(0, next + 1);
 }
 
+type PackageJson = {
+  name: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+};
+
+function trackedFolders(): string[] {
+  const files = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n");
+  const folders = new Set<string>();
+  for (const file of files) {
+    const [top, second, ...rest] = file.split("/");
+    if (top === undefined || second === undefined) continue;
+    const isWorkspaceGroup = (top === "apps" || top === "packages") && rest.length > 0;
+    folders.add(isWorkspaceGroup ? `${top}/${second}` : top);
+  }
+  return [...folders].sort();
+}
+
+function desktopWorkspaceFolders(): string[] {
+  const folderOf = new Map<string, string>();
+  for (const folder of trackedFolders()) {
+    if (!existsSync(join(ROOT, folder, "package.json"))) continue;
+    folderOf.set(readJson<PackageJson>(`${folder}/package.json`).name, folder);
+  }
+  const found = new Set<string>();
+  const visit = (folder: string, withDev: boolean) => {
+    if (found.has(folder)) return;
+    found.add(folder);
+    const pkg = readJson<PackageJson>(`${folder}/package.json`);
+    const names = Object.keys({ ...pkg.dependencies, ...(withDev ? pkg.devDependencies : {}) });
+    for (const name of names) {
+      const next = folderOf.get(name);
+      if (next !== undefined) visit(next, false);
+    }
+  };
+  visit(APP_PATH, true);
+  return [...found].filter((folder) => folder !== SERVER_PACKAGE).sort();
+}
+
 describe("desktop release-please configuration", () => {
   const config = readJson<DesktopReleasePleaseConfig>(CONFIG_PATH);
   const manifest = readJson<Record<string, string>>(MANIFEST_PATH);
-  const pkg = config.packages["apps/desktop-tauri"];
+  const pkg = config.packages["."];
+
+  test("the release sees every folder the app is built from, and no other", () => {
+    const shipped = desktopWorkspaceFolders();
+    expect(shipped).toContain("packages/web-ui");
+    expect(shipped).toContain("packages/i18n");
+    expect(pkg?.["exclude-paths"]).toEqual(
+      trackedFolders().filter((folder) => !shipped.includes(folder)),
+    );
+  });
+
+  test("the workflow runs on a push to every folder the app is built from", () => {
+    const workflow = readFileSync(join(ROOT, WORKFLOW_PATH), "utf8");
+    const paths = workflow.match(/^ {4}paths:\n((?: {6}- .+\n)+)/m)?.[1] ?? "";
+    const watched = [...paths.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+    expect(watched).toEqual([
+      ...desktopWorkspaceFolders().map((folder) => `${folder}/**`),
+      CONFIG_PATH,
+      MANIFEST_PATH,
+      WORKFLOW_PATH,
+    ]);
+  });
+
+  test("the workflow reads the outputs of a package at the repository root", () => {
+    const job = jobOf(WORKFLOW_PATH, "release-please");
+    expect(job).toContain("release_created: ${{ steps.release.outputs.release_created }}");
+    expect(job).toContain("tag_name: ${{ steps.release.outputs.tag_name }}");
+    expect(job).toContain("release_id: ${{ steps.release.outputs.id }}");
+  });
 
   test("configures an isolated draft release pipeline for apps/desktop-tauri", () => {
     expect(config["separate-pull-requests"]).toBe(true);
     expect(config["include-component-in-tag"]).toBe(true);
     expect(config["include-v-in-tag"]).toBe(true);
     expect(config["draft-pull-request"]).toBe(true);
-    expect(manifest).toHaveProperty("apps/desktop-tauri");
+    expect(Object.keys(config.packages)).toEqual(["."]);
+    expect(Object.keys(manifest)).toEqual(["."]);
 
     expect(pkg).toBeDefined();
     expect(pkg?.component).toBe("desktop-tauri");
-    expect(pkg?.["release-type"]).toBe("node");
+    expect(pkg?.["release-type"]).toBe("simple");
+    expect(pkg?.["changelog-path"]).toBe(`${APP_PATH}/CHANGELOG.md`);
     expect(pkg?.["initial-version"]).toBe("0.1.0");
     expect(pkg?.["bump-minor-pre-major"]).toBe(true);
     expect(pkg?.draft).toBe(true);
@@ -109,15 +183,9 @@ describe("desktop release-please configuration", () => {
 
   test("keeps package.json, tauri.conf.json and Cargo.toml versions wired and in sync", () => {
     expect(pkg?.["extra-files"]).toEqual([
-      {
-        type: "json",
-        path: "src-tauri/tauri.conf.json",
-        jsonpath: "$.version",
-      },
-      {
-        type: "generic",
-        path: "src-tauri/Cargo.toml",
-      },
+      { type: "json", path: `${APP_PATH}/package.json`, jsonpath: "$.version" },
+      { type: "json", path: `${APP_PATH}/src-tauri/tauri.conf.json`, jsonpath: "$.version" },
+      { type: "generic", path: `${APP_PATH}/src-tauri/Cargo.toml` },
     ]);
 
     const pkgJson = readJson<{ version: string }>("apps/desktop-tauri/package.json");
@@ -130,6 +198,7 @@ describe("desktop release-please configuration", () => {
     expect(cargoVersionMatch).not.toBeNull();
     expect(tauriConf.version).toBe(pkgJson.version);
     expect(cargoVersionMatch?.[1]).toBe(pkgJson.version);
+    expect(manifest["."]).toBe(pkgJson.version);
   });
 
   test("ignores tauri.conf.json in .oxfmtrc.json so GenericJson bumps pass oxfmt --check", () => {

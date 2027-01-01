@@ -14,25 +14,46 @@
     { "type": "docs", "section": "Documentation" }
   ],
   "packages": {
-    "apps/desktop-tauri": {
+    ".": {
       "component": "desktop-tauri",
-      "release-type": "node",
+      "release-type": "simple",
       "initial-version": "0.1.0",
       "bump-minor-pre-major": true,
       "draft": true,
       "force-tag-creation": true,
       "prerelease": false,
       "make-latest": false,
-      "changelog-path": "CHANGELOG.md",
+      "changelog-path": "apps/desktop-tauri/CHANGELOG.md",
+      "exclude-paths": [
+        ".claude",
+        ".github",
+        "apps/fullstack-fn-and-convex",
+        "docs",
+        "ee",
+        "notes",
+        "packages/agent-sdk",
+        "packages/cli",
+        "packages/config",
+        "packages/convex-api",
+        "packages/linear-importer",
+        "packages/mcp",
+        "scripts",
+        "tools"
+      ],
       "extra-files": [
         {
           "type": "json",
-          "path": "src-tauri/tauri.conf.json",
+          "path": "apps/desktop-tauri/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "apps/desktop-tauri/src-tauri/tauri.conf.json",
           "jsonpath": "$.version"
         },
         {
           "type": "generic",
-          "path": "src-tauri/Cargo.toml"
+          "path": "apps/desktop-tauri/src-tauri/Cargo.toml"
         }
       ]
     }

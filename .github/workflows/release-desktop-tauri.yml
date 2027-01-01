@@ -1,6 +1,6 @@
 name: Release desktop app
 
-# Maintains an independent release-please draft PR for `apps/desktop-tauri`
+# Maintains an independent release-please draft PR for the desktop app
 # (tag `desktop-tauri-v<version>`, keeping package.json, tauri.conf.json and
 # Cargo.toml in sync). Merging that PR cuts the tag and a draft
 # GitHub Release, then gates on Linux (check-everything.yml + `verify:rust`) before
@@ -24,8 +24,10 @@ name: Release desktop app
 #   `push: tags:` prevents a PAT-created tag from triggering a duplicate build.
 #
 # Trigger:
-# - `push` to `main` (paths scoped to `apps/desktop-tauri/**` and release config):
-#   updates the draft Release PR; builds only when that PR is merged.
+# - `push` to `main` (paths scoped to the app, the shared packages it is built from and
+#   the release config): updates the draft Release PR; builds only when that PR is merged.
+#   `paths` below and `exclude-paths` in desktop-config.json are one decision;
+#   scripts/desktop-release-please.test.ts keeps them in step with package.json.
 # - `workflow_dispatch`: empty `ref` builds the selected branch and uploads workflow
 #   artifacts only. Signing secrets are available from `main` and release tags only.
 #   The `production` environment policy in the repository settings enforces that.
@@ -76,6 +78,14 @@ on:
       - main
     paths:
       - "apps/desktop-tauri/**"
+      - "packages/application/**"
+      - "packages/domain/**"
+      - "packages/i18n/**"
+      - "packages/infra-sync/**"
+      - "packages/markdown/**"
+      - "packages/sync-react/**"
+      - "packages/tokens/**"
+      - "packages/web-ui/**"
       - ".github/release-please/desktop-config.json"
       - ".github/release-please/desktop-manifest.json"
       - ".github/workflows/release-desktop-tauri.yml"
@@ -102,11 +112,11 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs['apps/desktop-tauri--release_created'] }}
-      tag_name: ${{ steps.release.outputs['apps/desktop-tauri--tag_name'] }}
-      release_id: ${{ steps.release.outputs['apps/desktop-tauri--id'] }}
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      release_id: ${{ steps.release.outputs.id }}
     steps:
-      - name: Run release-please for apps/desktop-tauri
+      - name: Run release-please for the desktop app
         id: release
         uses: googleapis/release-please-action@v5.0.4
         with:
