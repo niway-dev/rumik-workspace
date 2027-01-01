@@ -35,7 +35,7 @@ jobs:
     steps:
       - name: Run release-please
         id: release
-        uses: googleapis/release-please-action@v4.4.1
+        uses: googleapis/release-please-action@v5.0.4
         with:
           # The organization forbids GITHUB_TOKEN from creating pull requests, so the
           # release pull request needs a personal access token (repository secret
