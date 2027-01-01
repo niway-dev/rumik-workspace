@@ -10,6 +10,7 @@ import {
   type DocDeleteControl,
   type DocEditModeControl,
   type DocSplitControl,
+  type DocUndoPublishControl,
 } from "./doc-edit-mode-menu";
 import { useUiCopy } from "../../../lib/copy/context";
 
@@ -133,6 +134,8 @@ export type DocsHeaderBarProps = {
   editMode?: DocEditModeControl;
   /** "Split into documents" for the open doc. */
   split?: DocSplitControl;
+  /** Takes the publish of the open doc back, while it can be. */
+  undoPublish?: DocUndoPublishControl;
   /** Delete, last in the document options. */
   remove?: DocDeleteControl;
   /** In publish mode, where the member's typed text is. */
@@ -167,6 +170,7 @@ export function DocsHeaderBar({
   privateDraft = false,
   editMode,
   split,
+  undoPublish,
   remove,
   draftStatus,
   onShare,
@@ -246,10 +250,14 @@ export function DocsHeaderBar({
             </Button>
           )}
           {sharePanel}
-          {editMode === undefined && split === undefined && remove === undefined ? null : (
+          {editMode === undefined &&
+          split === undefined &&
+          undoPublish === undefined &&
+          remove === undefined ? null : (
             <DocEditModeMenu
               {...(editMode === undefined ? {} : { editMode })}
               {...(split === undefined ? {} : { split })}
+              {...(undoPublish === undefined ? {} : { undoPublish })}
               {...(remove === undefined ? {} : { remove })}
             />
           )}

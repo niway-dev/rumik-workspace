@@ -84,6 +84,7 @@ import type * as lib_personManifest from "../lib/personManifest.js";
 import type * as lib_personRedaction from "../lib/personRedaction.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
+import type * as lib_publishUndo from "../lib/publishUndo.js";
 import type * as lib_quotaOverrides from "../lib/quotaOverrides.js";
 import type * as lib_r2FileStorage from "../lib/r2FileStorage.js";
 import type * as lib_rateLimits from "../lib/rateLimits.js";
@@ -256,6 +257,7 @@ declare const fullApi: ApiFromModules<{
   "lib/personRedaction": typeof lib_personRedaction;
   "lib/policy": typeof lib_policy;
   "lib/publicAllowlist": typeof lib_publicAllowlist;
+  "lib/publishUndo": typeof lib_publishUndo;
   "lib/quotaOverrides": typeof lib_quotaOverrides;
   "lib/r2FileStorage": typeof lib_r2FileStorage;
   "lib/rateLimits": typeof lib_rateLimits;

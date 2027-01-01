@@ -16,6 +16,7 @@ import { newBudget, type Budget } from "./lib/batchBudget";
 import { presenceRoomId } from "./lib/docOt";
 import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 import { appendOperationWith } from "./lib/guard";
+import { publishUndoOf } from "./lib/publishUndo";
 import { markPurging, scrubbedPatch, type PurgeableRow } from "./lib/trashPurge";
 
 // See docs/features/issues.md, "Purge".
@@ -58,6 +59,7 @@ export const START: Position = { phase: "drafts", after: 0 };
 
 type RootKind = "issue" | "doc";
 type Root = { row: PurgeableRow; kind: RootKind };
+type ChildrenOf = { row: Pick<PurgeableRow, "id" | "workspaceId">; kind: RootKind };
 
 /**
  * One batch of one item's purge, scheduling the next while there is more. The row is read again each
@@ -460,7 +462,7 @@ async function removeLinks(ctx: MutationCtx, { row, kind }: Root, budget: Budget
  * Keep the workspace filter on every read: ids are client-minted and these indexes carry no
  * workspace, so another workspace's rows would be deleted. See docs/features/issues.md
  */
-async function removeChildren(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
+async function removeChildren(ctx: MutationCtx, { row, kind }: ChildrenOf, budget: Budget) {
   const { workspaceId, id } = row;
   const remove = (child: { _id: Parameters<MutationCtx["db"]["delete"]>[0] }) =>
     ctx.db.delete(child._id);
@@ -517,6 +519,8 @@ async function removeChildren(ctx: MutationCtx, { row, kind }: Root, budget: Bud
   }
   if (kind !== "doc") return true;
 
+  const undo = await publishUndoOf(ctx.db, workspaceId, id);
+  if (undo !== null) await dropUndo(ctx, undo);
   return drain(
     budget,
     () =>
@@ -540,7 +544,7 @@ async function removeChildren(ctx: MutationCtx, { row, kind }: Root, budget: Bud
 }
 
 /** Deletes the files' rows, releasing bytes and quota, and hands the R2 keys to the action. */
-async function removeAttachments(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
+async function removeAttachments(ctx: MutationCtx, { row, kind }: ChildrenOf, budget: Budget) {
   const keys: string[] = [];
   const drained = await drain(
     budget,
@@ -562,6 +566,39 @@ async function removeAttachments(ctx: MutationCtx, { row, kind }: Root, budget: 
   }
   return drained;
 }
+
+export async function dropUndo(ctx: MutationCtx, undo: Doc<"docPublishUndos">): Promise<void> {
+  await ctx.db.delete(undo._id);
+  await ctx.scheduler.runAfter(0, internal.trashRetention.dropPublishUndo, {
+    workspaceId: undo.workspaceId,
+    undoId: undo.id,
+  });
+}
+
+/** Ends a publish's undo window and deletes the draft's history and comments it kept. */
+export const dropPublishUndo = internalMutation({
+  args: { workspaceId: v.string(), undoId: v.string() },
+  handler: async (ctx, { workspaceId, undoId }): Promise<"done" | "more"> => {
+    const undo = await ctx.db
+      .query("docPublishUndos")
+      .withIndex("by_logical_id", (q) => q.eq("id", undoId))
+      .first();
+    if (undo !== null) await ctx.db.delete(undo._id);
+    const parked = { row: { id: undoId, workspaceId }, kind: "doc" } as const;
+    const budget = newBudget();
+    if (
+      (await removeChildren(ctx, parked, budget)) &&
+      (await removeAttachments(ctx, parked, budget))
+    ) {
+      return "done";
+    }
+    await ctx.scheduler.runAfter(0, internal.trashRetention.dropPublishUndo, {
+      workspaceId,
+      undoId,
+    });
+    return "more";
+  },
+});
 
 // ---- The daily sweep and its dry run.
 

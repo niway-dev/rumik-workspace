@@ -107,6 +107,11 @@ export const rows = {
     });
     return docId;
   },
+  async publishedDoc(w: World) {
+    const docId = await rows.doc(w, `user:${w.members.alice}`);
+    await w.as.alice.mutation(api.docs.publishDoc, { ...op(w), docId, toScopeKey: w.scopeA });
+    return docId;
+  },
   async folder(w: World) {
     const folderId = newLogicalId();
     await w.as.olivia.mutation(api.docFolders.createDocFolder, {
@@ -673,6 +678,7 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
       }),
     ),
   },
+  "docs:undoPublish": { as: "alice", args: onRow("docId", (w) => rows.publishedDoc(w)) },
 
   "docsCollab:enterOt": {
     as: "alice",

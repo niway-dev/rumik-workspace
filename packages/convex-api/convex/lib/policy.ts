@@ -619,6 +619,7 @@ export const policy: Policy = {
   teamJoinRequests: { mode: "serverOnly" },
   invitations: { mode: "serverOnly" },
   operations: { mode: "serverOnly" },
+  docPublishUndos: { mode: "serverOnly" },
   agentKeys: { mode: "serverOnly" },
   rateLimits: { mode: "serverOnly" },
   workspaceQuotas: { mode: "serverOnly" },

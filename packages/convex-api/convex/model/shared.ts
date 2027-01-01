@@ -9,6 +9,8 @@ export type ReadCtx = {
   sys: { db: GenericDatabaseReader<DataModel> };
 };
 
+export type PublishUndoCtx = ReadCtx & { sys: Pick<RawLookups, "publishUndo"> };
+
 export type WriteCtx = {
   db: GenericDatabaseWriter<DataModel>;
   /** The mutation's scheduler: a lease's expiry job is scheduled and cancelled through it. */
@@ -27,6 +29,9 @@ export type WriteCtx = {
     ) => Promise<void>;
     refreshDocGrantSnapshots: (docId: string) => Promise<number>;
     revokeDocGrants: (docId: string, granteeTeamId?: string) => Promise<number>;
+    publishUndo: RawLookups["publishUndo"];
+    parkDraftEra: (undo: { id: string; docId: string }) => Promise<void>;
+    unparkDraftEra: (undo: Doc<"docPublishUndos">) => Promise<void>;
     docIdUsed: (
       rootKind: "doc" | "docFolder" | "docGrant" | "changeset",
       id: string,

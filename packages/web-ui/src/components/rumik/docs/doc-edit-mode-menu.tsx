@@ -25,7 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
-import { useUiCopy } from "../../../lib/copy/context";
+import { useUiCopy, useUiLocale } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   menu: { maxWidth: "min(320px, calc(100vw - 24px))" },
@@ -51,6 +51,14 @@ export type DocSplitControl = {
   disabledReason?: string;
 };
 
+export type DocUndoPublishControl = {
+  onUndo(): void;
+  /** When the option goes away. */
+  until: number;
+  /** Why it cannot run now; the action is then disabled. */
+  disabledReason?: string;
+};
+
 export type DocDeleteControl = {
   /** Moves the doc to the Trash (the screen asks first when other teams share it). */
   onDelete(): void;
@@ -73,20 +81,30 @@ const DELETE_LABELS: DocDeleteLabels = {
   hint: "Trash for 30 days",
 };
 
+const undoTime = (until: number, locale: string | undefined) =>
+  new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(until);
+
 /**
- * The "Document options" menu: how edits are shared (a shared doc), splitting the doc and, last,
- * deleting it.
+ * The "Document options" menu: how edits are shared (a shared doc), splitting the doc, undoing its
+ * publish and, last, deleting it.
  */
 export function DocEditModeMenu({
   editMode,
   split,
+  undoPublish,
   remove,
 }: {
   editMode?: DocEditModeControl;
   split?: DocSplitControl;
+  undoPublish?: DocUndoPublishControl;
   remove?: DocDeleteControl;
 }) {
   const copy = useUiCopy().docs.editMode;
+  const locale = useUiLocale();
   const hintId = useId();
   const deleteLabels = remove?.labels ?? DELETE_LABELS;
   const [pending, setPending] = useState<DocEditMode | null>(null);
@@ -149,12 +167,28 @@ export function DocEditModeMenu({
               </span>
             </DropdownMenuItem>
           )}
+          {undoPublish === undefined ? null : (
+            <DropdownMenuItem
+              disabled={undoPublish.disabledReason !== undefined}
+              onClick={() => undoPublish.onUndo()}
+            >
+              <span {...stylex.props(styles.option)}>
+                <span>{copy.undoPublish}</span>
+                <span {...stylex.props(styles.hint)}>
+                  {undoPublish.disabledReason ??
+                    copy.undoPublishHint({ time: undoTime(undoPublish.until, locale) })}
+                </span>
+              </span>
+            </DropdownMenuItem>
+          )}
           {editMode?.disabledReason === undefined ? null : (
             <p {...stylex.props(styles.reason)}>{editMode.disabledReason}</p>
           )}
           {remove === undefined ? null : (
             <>
-              {editMode === undefined && split === undefined ? null : <DropdownMenuSeparator />}
+              {editMode === undefined && split === undefined && undoPublish === undefined ? null : (
+                <DropdownMenuSeparator />
+              )}
               <DropdownMenuItem
                 variant="destructive"
                 aria-label={deleteLabels.name}

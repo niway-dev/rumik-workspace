@@ -40,6 +40,7 @@ const PRIVATE_TABLES = [
   "notifications",
   "changesets",
   "changesetOps",
+  "docPublishUndos",
   "docDraftVersions",
   "docDraftVersionBodies",
 ] as const;

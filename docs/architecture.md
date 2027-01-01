@@ -155,7 +155,7 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   syncs across their devices and agents, and is visible to nobody else until an explicit publish
   passes server revalidation. _Enforced by:_ `convex/lib/policy.ts` (user scope) and
   `convex/model/changesets.ts` (publish re-check) for issue changesets, and `publishDoc` for a doc
-  draft (it deletes the draft-era revisions and comments). _Also enforced:_ a changeset that holds a doc `update` op
+  draft (it takes the draft-era revisions and comments off the doc, and deletes them after the 24-hour undo). _Also enforced:_ a changeset that holds a doc `update` op
   publishes through the same merge as `docs.update` (`applyDocOp`). _Rejected:_ device-local drafts, and auto-publishing agent changes.
   _Reopen when:_ shared draft rooms are needed (`reviewerIds` stays deferred).
 - **Metering without write amplification:** usage per tenant and actor comes from Convex Log

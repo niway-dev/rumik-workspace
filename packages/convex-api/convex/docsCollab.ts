@@ -26,6 +26,7 @@ import {
 } from "./lib/docOt";
 import { appError } from "./lib/errors";
 import { emitMeterTag } from "./lib/metering";
+import { touchPublishUndo } from "./lib/publishUndo";
 import {
   appendOperationWith,
   buildGuardedCtx,
@@ -358,6 +359,7 @@ export const submitSteps = guardedMutation({
       steps,
     });
     if (result.status === "synced") {
+      await touchPublishUndo(ctx.sys.db, doc.workspaceId, doc.id, ctx.access.member.id);
       await ensureOtSessionRunning(ctx, live, { extend: true, writer: true });
     }
     return result;
@@ -535,6 +537,7 @@ export async function mergeIntoOtSession(
       content: mergedText,
       pruneSnapshots: true,
     });
+    await touchPublishUndo(ctx.sys.db, doc.workspaceId, doc.id, ctx.access.member.id);
   }
   await ensureOtSessionRunning(
     ctx,

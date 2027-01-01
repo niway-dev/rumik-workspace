@@ -4,7 +4,7 @@ import type { PaginationOptions, PaginationResult } from "convex/server";
 import { components, internal } from "../_generated/api";
 import type { Doc, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { positionValidator, purgeBatch, START, type Position } from "../trashRetention";
+import { dropUndo, positionValidator, purgeBatch, START, type Position } from "../trashRetention";
 import { deleteAttachmentRow, deleteExportFile, type ExportFile } from "./attachmentGc";
 import type { Budget } from "./batchBudget";
 import { presenceRoomId } from "./docOt";
@@ -110,6 +110,7 @@ const deleted = async (ctx: MutationCtx, row: object) => {
 type ScopedTable =
   | "changesets"
   | "changesetOps"
+  | "docPublishUndos"
   | "docDraftVersions"
   | "docDraftVersionBodies"
   | "docFolders"
@@ -121,7 +122,10 @@ type ScopedTable =
   | "memberPrefs"
   | "scopeSequences";
 
-const privateRows = (table: ScopedTable) =>
+const privateRows = (
+  table: ScopedTable,
+  erase: (ctx: MutationCtx, row: Row) => Promise<void> = deleted,
+) =>
   each<"member", Row>("member", {
     rows: (ctx, on) =>
       ctx.db
@@ -129,7 +133,7 @@ const privateRows = (table: ScopedTable) =>
         .withIndex("by_ws_scope", (q) =>
           q.eq("workspaceId", on.workspaceId).eq("scopeKey", on.userScope),
         ) as unknown as Rows<Row>,
-    erase: deleted,
+    erase,
   });
 
 export type AuthModel = "user" | "session" | "account" | "twoFactor" | "verification";
@@ -520,6 +524,11 @@ export const PERSON_MANIFEST = {
 
   changesets: erased(privateRows("changesets")),
   changesetOps: erased(privateRows("changesetOps")),
+  docPublishUndos: erased(
+    privateRows("docPublishUndos", (ctx, row) =>
+      dropUndo(ctx, row as unknown as Doc<"docPublishUndos">),
+    ),
+  ),
   docDraftVersions: erased(privateRows("docDraftVersions")),
   docDraftVersionBodies: erased(privateRows("docDraftVersionBodies")),
   docFolders: erased(privateRows("docFolders")),

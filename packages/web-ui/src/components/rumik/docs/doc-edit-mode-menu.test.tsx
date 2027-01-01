@@ -86,6 +86,31 @@ describe("How edits are shared", () => {
   });
 });
 
+describe("Undo publish", () => {
+  const until = new Date(2027, 0, 1, 15, 40).getTime();
+
+  it("says until when it is offered, and runs it", async () => {
+    const onUndo = vi.fn();
+    const user = userEvent.setup();
+    header({ undoPublish: { onUndo, until }, remove: { onDelete: vi.fn() } });
+    await open(user);
+    const item = screen.getByRole("menuitem", { name: /^Undo publish/ });
+    expect(item).toHaveTextContent(/Back to your private drafts. Available until Fri.* 3:40/);
+    await user.click(item);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it("is disabled with its reason", async () => {
+    const user = userEvent.setup();
+    const disabledReason = "Undoing a publish needs a connection.";
+    header({ undoPublish: { onUndo: vi.fn(), until, disabledReason } });
+    await open(user);
+    const item = screen.getByRole("menuitem", { name: /^Undo publish/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent(disabledReason);
+  });
+});
+
 describe("Delete document", () => {
   it("comes last, says where the doc goes and runs without a second question", async () => {
     const onDelete = vi.fn();

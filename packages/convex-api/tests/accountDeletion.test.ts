@@ -190,6 +190,7 @@ describe("deleting an account", () => {
         "notifications",
         "changesets",
         "changesetOps",
+        "docPublishUndos",
         "docDraftVersions",
         "docDraftVersionBodies",
         "operations",
@@ -200,6 +201,7 @@ describe("deleting an account", () => {
         );
         expect(left, `${own.slug}.${table}`).toEqual([]);
       }
+      expect(after.comments.some((c) => c["body"] === `parked-note-${own.slug}`)).toBe(false);
       expect(after.issues.some((i) => i["id"] === own.ownRows["privateIssue"])).toBe(false);
       expect(after.comments.some((c) => c["rootId"] === own.ownRows["privateIssue"])).toBe(false);
       expect(after.teamJoinRequests.filter((r) => r["memberId"] === own.member)).toEqual([]);

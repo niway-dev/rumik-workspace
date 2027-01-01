@@ -82,6 +82,9 @@ export const WORKSPACE_MANIFEST = {
   changesets: indexed("none", (db, ws) =>
     db.query("changesets").withIndex("by_ws_owner_status", (q) => q.eq("workspaceId", ws)),
   ),
+  docPublishUndos: indexed("none", (db, ws) =>
+    db.query("docPublishUndos").withIndex("by_ws_doc", (q) => q.eq("workspaceId", ws)),
+  ),
   docDraftVersions: child("none", (db, ws) =>
     db.query("docDraftVersions").withIndex("by_workspace", (q) => q.eq("workspaceId", ws)),
   ),

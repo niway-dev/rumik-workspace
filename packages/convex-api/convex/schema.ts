@@ -393,6 +393,26 @@ export default defineSchema({
     .index("by_root", ["rootId"])
     .index("by_workspace", ["workspaceId"]),
 
+  // A publish that can still be undone: docs/features/docs-bank.md. The draft's revisions, comments
+  // and removed images wait under this row's `id` as their `rootId`. Server-only, never synced.
+  docPublishUndos: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    /** The publisher's own scope. */
+    scopeKey: v.string(),
+    docId: v.string(),
+    /** The draft's `bodies.rev` when it was published; 0 without a body. */
+    draftBodyRev: v.number(),
+    draftFolderId: v.optional(v.string()),
+    draftPublishedAt: v.optional(v.number()),
+    /** Set once someone else changed the published doc. */
+    touchedAt: v.optional(v.number()),
+    expiresAt: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_doc", ["workspaceId", "docId"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
   // Safety copies of a member's own draft of a doc, in their `user:` scope; never synced. A
   // `checkpoint` is an earlier text (its payload in `docDraftVersionBodies`); a `discarded` row marks
   // a draft the owner threw away and points at its `changesetOps` row instead of copying it.

@@ -41,6 +41,8 @@ import {
   usePrivateDraftEditor,
   useDocSearch,
   useDocSplit,
+  usePublishUndo,
+  type PublishUndoDoc,
   useDocOwnerNames,
   useDocUnpublishedBanner,
   useDocsExplorer,
@@ -64,6 +66,8 @@ import { useDocDeleteCopy } from "./use-doc-delete-copy";
 import {
   Button,
   DocDeleteDialog,
+  toastDone,
+  toastFailed,
   toastRemoved,
   toastUndoFailed,
   DocsPageEditor,
@@ -127,6 +131,7 @@ import { useLinkedIssues } from "./use-linked-issues";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
+import { usePublishUndoCopy } from "./use-publish-undo-copy";
 import { useTranslations } from "@rumik/i18n";
 import { useErrorMessage } from "@rumik/i18n/ui";
 
@@ -463,6 +468,28 @@ export function DesktopDocsScreen({
     onUndoFailed: (message) =>
       toastUndoFailed({ message, onOpenTrash, trashLabel: deleteCopy.openTrash }),
   });
+  const undoDoc =
+    headerDoc != null && !headerDoc.scopeKey.startsWith("user:") && location.tab === "editor"
+      ? headerDoc
+      : null;
+  const undoAvailable = useLiveQuery(
+    api.docs.getPublishUndo,
+    undoDoc === null ? "skip" : { workspaceId, docId: undoDoc.id },
+  );
+  const undoCopy = usePublishUndoCopy();
+  const publishUndo = usePublishUndo({
+    client,
+    workspaceId,
+    doc: undoDoc,
+    available: undoAvailable,
+    online,
+    editor: editorHandle,
+    flushDevice: privateDraft.flushDevice,
+    messages: undoCopy.messages,
+    describeError: errorMessage,
+    onUndone: ({ title }) => toastDone(undoCopy.undone(title)),
+    onFailed: toastFailed,
+  });
   const canShare =
     location.tab === "editor" &&
     headerDoc !== undefined &&
@@ -578,6 +605,7 @@ export function DesktopDocsScreen({
             }
           : {}),
         ...(location.tab === "editor" && headerDoc ? { split: split.action } : {}),
+        ...(publishUndo.action === undefined ? {} : { undoPublish: publishUndo.action }),
         ...(docDelete.action === undefined
           ? {}
           : { remove: { ...docDelete.action, labels: deleteCopy.control } }),
@@ -762,6 +790,13 @@ export function DesktopDocsScreen({
           mergePending={merge.hasDraft && online && !privateDraft.active}
           hasOfflineDraft={merge.hasDraft && !privateDraft.active}
           split={split.action}
+          onPublished={(published, destination) =>
+            toastRemoved({
+              message: undoCopy.published(destination),
+              onUndo: () => publishUndo.undo(published),
+              undoLabel: undoCopy.undo,
+            })
+          }
           unpublishedBanner={
             draftBannerProps === null ? null : <DocDraftBanner {...draftBannerProps} />
           }
@@ -967,6 +1002,7 @@ function DocEditor({
   hasOfflineDraft,
   unpublishedBanner,
   split,
+  onPublished,
 }: {
   workspaceId: string;
   doc: DocViewData;
@@ -1001,6 +1037,7 @@ function DocEditor({
   hasOfflineDraft: boolean;
   unpublishedBanner?: ReactNode;
   split: DocSplitControl;
+  onPublished(doc: PublishUndoDoc, destination: string): void;
 }) {
   const errorMessage = useErrorMessage();
   const actions = useDocsActions(workspaceId);
@@ -1350,7 +1387,9 @@ function DocEditor({
             scopeLabel={scopeLabel}
             scopeKey={doc.scopeKey}
             scopeOptions={scopeOptions}
-            onScopeChange={(toScopeKey) =>
+            onScopeChange={(toScopeKey) => {
+              const publishes = docScopeMove(doc.scopeKey, toScopeKey) === "publish";
+              const destination = scopeOptions.find((option) => option.scopeKey === toScopeKey);
               void run(
                 async () => {
                   // A move restarts or re-keys the editor: typed text must be saved first.
@@ -1358,10 +1397,16 @@ function DocEditor({
                     throw new Error(t("saveBeforeMove"));
                   }
                   await actions.moveDocScope(doc.id, doc.scopeKey, toScopeKey);
+                  if (publishes) {
+                    onPublished(
+                      { id: doc.id, title: doc.title },
+                      destination?.label ?? copy.docs.scope.workspace,
+                    );
+                  }
                 },
-                docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? t("published") : t("moved"),
-              )
-            }
+                publishes ? undefined : t("moved"),
+              );
+            }}
             tags={docTags.tags}
             onTagsChange={(tags) => {
               setMessage(null);

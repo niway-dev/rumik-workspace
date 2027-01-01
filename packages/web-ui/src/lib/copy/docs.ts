@@ -16,7 +16,7 @@ export const DOCS_COPY = {
     workspace: "Workspace",
     publishTitle: msg("Publish to {destination}?"),
     publishBody: msg(
-      "Everyone in {destination} will be able to read this doc. Its private revision history and comments are deleted when it is published.",
+      "Everyone in {destination} will be able to read this doc. Its private revision history and comments stay hidden and are deleted after 24 hours. Until then you can undo the publish, unless someone else edits or comments on it, or an issue links to it.",
     ),
     publish: "Publish",
   },
@@ -37,6 +37,8 @@ export const DOCS_COPY = {
     howShared: "How edits are shared",
     split: "Split into documents",
     splitHint: "One document per main heading",
+    undoPublish: "Undo publish",
+    undoPublishHint: msg("Back to your private drafts. Available until {time}"),
     cancel: "Cancel",
   },
   properties: {

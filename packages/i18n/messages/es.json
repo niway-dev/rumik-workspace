@@ -1141,6 +1141,15 @@
     "cancel": "Cancelar",
     "confirm": "Mover a la papelera"
   },
+  "publishUndo": {
+    "published": "Publicado en {destination}",
+    "undo": "Deshacer",
+    "undone": "“{title}” volvió a tus borradores privados. Quien lo haya abierto ya lo vio.",
+    "offline": "Deshacer una publicación necesita conexión.",
+    "unsaved": "Guarda o recarga tus cambios antes de deshacer la publicación.",
+    "unpublished": "Publica o descarta primero tus cambios sin publicar.",
+    "unavailable": "Esta publicación ya no se puede deshacer."
+  },
   "docTimeline": {
     "title": "Historial",
     "close": "Cerrar el historial",
@@ -2592,7 +2601,7 @@
         "move": "Mover",
         "workspace": "Espacio de trabajo",
         "publishTitle": "¿Publicar en {destination}?",
-        "publishBody": "Todos en {destination} podrán leer este documento. Su historial privado y sus comentarios se eliminan al publicarlo.",
+        "publishBody": "Todos en {destination} podrán leer este documento. Su historial privado y sus comentarios quedan ocultos y se eliminan a las 24 horas. Hasta entonces puedes deshacer la publicación, salvo que otra persona lo edite o lo comente, o que una incidencia lo enlace.",
         "publish": "Publicar"
       },
       "editMode": {
@@ -2610,6 +2619,8 @@
         "howShared": "Cómo se comparten los cambios",
         "split": "Dividir en documentos",
         "splitHint": "Un documento por cada encabezado principal",
+        "undoPublish": "Deshacer publicación",
+        "undoPublishHint": "Vuelve a tus borradores privados. Disponible hasta {time}",
         "cancel": "Cancelar"
       },
       "properties": {
@@ -3828,7 +3839,6 @@
     "someone": "Alguien",
     "titleLabel": "Título del doc",
     "saveBeforeMove": "Guarda o recarga tus cambios antes de mover este doc.",
-    "published": "Publicado",
     "moved": "Movido",
     "draftNote": "Borrador privado: solo tú puedes ver este doc.",
     "publishFromScope": "Publícalo desde el menú Ámbito cuando esté listo.",
