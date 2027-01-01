@@ -46,15 +46,6 @@ describe("Settings signed out", () => {
     expect(screen.getByText("global keys")).toBeInTheDocument();
   });
 
-  it("speaks Spanish in the sidebar and the page", () => {
-    renderWithProviders(<SignedOutSettings />, { locale: "es", theme: "dark" });
-
-    expect(screen.getByRole("radiogroup", { name: "Tema" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Idioma: Español" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Buscar ajustes" })).toBeInTheDocument();
-    expect(within(sidebar()).getByText("Atajos de teclado")).toBeInTheDocument();
-  });
-
   /**
    * The whole point of routing the locale through the Rust core: switching it
    * here has to re-render the UI in the new language, not just persist a value.

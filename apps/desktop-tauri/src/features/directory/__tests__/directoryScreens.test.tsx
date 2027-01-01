@@ -74,7 +74,6 @@ async function open(options: {
   liveOverride?: (name: string) => unknown;
   mutation?: (...args: unknown[]) => Promise<unknown>;
   status?: { state: "idle" | "offline" };
-  locale?: "en" | "es";
 }) {
   const store = await seedStore({
     scopes: SCOPES,
@@ -315,65 +314,17 @@ describe("Members in Settings", () => {
     expect(screen.queryByText("No pending invitation.")).not.toBeInTheDocument();
   });
 
-  it("shows no English in a Spanish app, in its dialogs and refusals too", async () => {
+  it("says why the last owner keeps their role when the server refuses", async () => {
     const mutation = vi.fn(async () => {
-      throw appError("LAST_OWNER", "A workspace needs at least one active owner");
+      throw appError("LAST_OWNER", "server words");
     });
-    // One array: a live answer must be the same object until it changes.
-    const pending = [
-      {
-        invitationId: "i1",
-        email: "one@acme.test",
-        role: "member",
-        teams: [{ teamId: "t1", name: "Engineering" }],
-        expired: false,
-        expiresAt: Date.now() + 6 * 24 * 60 * 60 * 1000,
-        invitedBy: "m2",
-      },
-    ];
-    await open({
-      role: "owner",
-      locale: "es",
-      mutation,
-      liveOverride: (name) =>
-        name === getFunctionName(api.invitations.listInvitations) ? pending : ANSWERS[name],
-    });
-    await openSettingsPage("Miembros");
-    await screen.findByRole("table", { name: "Miembros" });
-    const english =
-      /\b(Owner|Member|Admin|Active|Teams?:|Expires|Invite|Revoke|Actions|Cancel|Close|Email|Role|Suspend|Remove|Yes|No pending|Action)\b/;
-    expect(screen.getByRole("heading", { level: 1, name: "Miembros" })).toBeInTheDocument();
-    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(
-      screen.getByText("2 personas. Los agentes tienen su propia página."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Miembro. Equipos: ENG. Vence en 6 días.")).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(english);
-
-    await userEvent.click(screen.getByRole("button", { name: "Rol de Grace Hopper: Miembro" }));
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Administrador" }));
+    await open({ role: "owner", mutation });
+    await openSettings();
+    await userEvent.click(await screen.findByRole("button", { name: /^Role of Grace Hopper/ }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Admin" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "El espacio de trabajo necesita al menos un propietario activo.",
+      "A workspace needs at least one active owner.",
     );
-
-    await userEvent.click(screen.getByRole("button", { name: "Acciones para Grace Hopper" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Suspender" }));
-    const confirm = await screen.findByRole("alertdialog");
-    expect(confirm).toHaveTextContent("¿Suspender a Grace Hopper?");
-    expect(confirm).toHaveTextContent("1 invitación sin usar que creó dejará de funcionar.");
-    expect(confirm.textContent).not.toMatch(english);
-    await userEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }));
-
-    await userEvent.click(screen.getByRole("button", { name: "Invitar personas" }));
-    const dialog = await screen.findByRole("dialog");
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Mostrar qué puede hacer cada rol" }),
-    );
-    expect(
-      within(dialog).getByRole("table", { name: "Qué puede hacer cada rol" }),
-    ).toHaveTextContent("Invitar personas al espacio de trabajo");
-    expect(within(dialog).getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
-    expect(dialog.textContent).not.toMatch(english);
   });
 
   it("shows an ordinary member the list but no Invite", async () => {

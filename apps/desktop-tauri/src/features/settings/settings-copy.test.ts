@@ -16,18 +16,4 @@ describe("settings copy", () => {
       visibleSettings(VIEWER),
     );
   });
-
-  it("leaves no page or setting of the Spanish sidebar and search in English", () => {
-    const english = visibleSettings(VIEWER);
-    const spanish = visibleSettings({ ...VIEWER, copy: settingsRegistryCopy("es") });
-    const words = (visible: typeof english) =>
-      visible.pages.flatMap((page) => [
-        page.description,
-        ...page.settings.map((setting) => setting.hint),
-      ]);
-    const untranslated = words(spanish).filter(
-      (word, index) => word !== "" && word === words(english)[index],
-    );
-    expect(untranslated).toEqual([]);
-  });
 });

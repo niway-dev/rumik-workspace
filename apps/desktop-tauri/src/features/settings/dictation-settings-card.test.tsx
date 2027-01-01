@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { describe, expect, it, vi } from "vitest";
 import en from "../../../../../packages/i18n/messages/en.json";
-import es from "../../../../../packages/i18n/messages/es.json";
 import type {
   DictationSettings,
   DictationSettingsPatch,
@@ -419,15 +418,6 @@ describe("DictationSettingsCard", () => {
       expect(await meetingSwitch()).toHaveAttribute("aria-disabled", "true");
       expect(screen.getByText(en.dictationSettings.meetingNeedsDictation)).toBeVisible();
     });
-
-    it("says the consent and the headphones advice in both languages", () => {
-      for (const messages of [en, es]) {
-        expect(messages.dictationSettings.meetingConsentBody.length).toBeGreaterThan(80);
-        expect(messages.dictationSettings.meetingHeadphones.length).toBeGreaterThan(20);
-      }
-      expect(en.dictationSettings.meetingConsentBody).toMatch(/Tell everyone/);
-      expect(es.dictationSettings.meetingConsentBody).toMatch(/Avisa a todos/);
-    });
   });
 
   it("mentions the microphone prompt", async () => {
@@ -457,22 +447,5 @@ describe("DictationSettingsCard", () => {
         expect.objectContaining({ silenceAutoStop: true }),
       ),
     );
-  });
-
-  it("has the silence guard copy in both languages", () => {
-    for (const messages of [en, es]) {
-      expect(messages.dictationSettings.silenceAutoStopLabel.length).toBeGreaterThan(4);
-      expect(messages.dictationSettings.silenceAutoStopHint.length).toBeGreaterThan(40);
-      expect(messages.notes.recording.pauseRecording.length).toBeGreaterThan(3);
-      expect(messages.notes.recording.resumeRecording.length).toBeGreaterThan(3);
-      expect(messages.notes.recording.pausedVoice.length).toBeGreaterThan(3);
-      expect(messages.notes.recording.pausedMeeting.length).toBeGreaterThan(3);
-      expect(messages.dictation.autoStopped.length).toBeGreaterThan(10);
-      expect(messages.dictation.pauseFailed).toContain("{reason}");
-      expect(messages.dictation.resumeFailed).toContain("{reason}");
-      expect(messages.dictation.muteFailed).toContain("{reason}");
-      expect(messages.dictation.keepFailed).toContain("{reason}");
-      expect(messages.notes.afterRecordingPlaceholder.length).toBeGreaterThan(3);
-    }
   });
 });

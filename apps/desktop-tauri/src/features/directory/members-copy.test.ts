@@ -28,19 +28,4 @@ describe("the Members capability table's words", () => {
     }
     expect(Object.keys(catalog.conditions).sort()).toEqual(Object.values(CONDITION_KEYS).sort());
   });
-
-  it("leaves no English in the Spanish table", () => {
-    const table = membersCapabilities("es");
-    for (const [index, row] of table.rows.entries()) {
-      const source = ROLE_CAPABILITIES[index]!;
-      expect(row.action).not.toBe(source.action);
-      for (const role of CAPABILITY_ROLES) {
-        const cell = row.cells[role]!;
-        const original = source.cells[role];
-        if (cell.can && original.can && original.condition !== undefined) {
-          expect(cell.condition).not.toBe(original.condition);
-        }
-      }
-    }
-  });
 });

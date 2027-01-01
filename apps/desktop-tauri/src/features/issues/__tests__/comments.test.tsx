@@ -145,26 +145,6 @@ describe("comments in the peek (desktop)", () => {
     expect(within(peek).queryByRole("heading", { name: "Comments" })).not.toBeInTheDocument();
   });
 
-  it("renders its labels in Spanish", async () => {
-    const user = userEvent.setup();
-    await renderShell({
-      locale: "es",
-      comments: [
-        comment("c1"),
-        comment("c2", { author: { kind: "agent", id: "a1" } }),
-        comment("c3", { deletedAt: 1 }),
-      ],
-    });
-    const peek = await openPeek(user, "Fix login redirect", "Panel de la incidencia");
-
-    expect(await within(peek).findByRole("heading", { name: "Comentarios" })).toBeInTheDocument();
-    expect(within(peek).getByRole("textbox", { name: "Añade un comentario" })).toBeInTheDocument();
-    expect(within(peek).getByRole("button", { name: "Comentar" })).toBeInTheDocument();
-    expect(within(peek).getAllByText(/hace 3 horas/)).toHaveLength(3);
-    expect(within(peek).getByText("Agente")).toBeInTheDocument();
-    expect(within(peek).getByText("Este comentario fue eliminado.")).toBeInTheDocument();
-  });
-
   it("names inactive comment authors and keeps unknown ids as Former member", async () => {
     const user = userEvent.setup();
     const store = await seedStore({

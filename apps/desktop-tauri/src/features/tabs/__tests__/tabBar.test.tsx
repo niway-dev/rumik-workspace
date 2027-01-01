@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectOverlayContract } from "@rumik/web-ui/testing";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   PROFILE,
   ROWS,
@@ -13,10 +13,6 @@ import {
 import { installFakeApi } from "@/test/fake-api";
 import type { DesktopLocation } from "../desktop-location";
 import { openTabsProfile } from "../tabs-storage";
-
-vi.mock("@/features/settings/settings-page", () => ({
-  SettingsPage: () => <p>settings page</p>,
-}));
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -498,7 +494,9 @@ describe("Settings as a tab", () => {
     const user = userEvent.setup();
     const shell = await open();
     await user.click(within(nav()).getByRole("button", { name: "Settings" }));
-    expect(await screen.findByText("settings page")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Preferences" }),
+    ).toBeInTheDocument();
     expect(locationOf(shell)).toEqual({ kind: "settings" });
     expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
     expect(within(nav()).getByRole("button", { name: "Settings" })).toHaveAttribute(

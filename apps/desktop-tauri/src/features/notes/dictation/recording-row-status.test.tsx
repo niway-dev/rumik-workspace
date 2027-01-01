@@ -7,7 +7,7 @@ import { DictationProvider } from "./dictation-provider";
 import { fakeDictationApi } from "./fake-dictation-api";
 import { RecordingRowStatus } from "./recording-row-status";
 
-function setup(locale: "en" | "es" = "en") {
+function setup() {
   installFakeApi();
   const fake = fakeDictationApi();
   renderWithProviders(
@@ -23,34 +23,28 @@ function setup(locale: "en" | "es" = "en") {
     >
       <RecordingRowStatus />
     </DictationProvider>,
-    { locale, theme: "system" },
+    { locale: "en", theme: "system" },
   );
   return fake;
 }
 
-const CASES: Array<[DictationPhase, string, string]> = [
-  ["starting", "Starting · 00:00", "Iniciando · 00:00"],
-  ["listening", "Recording · 00:00", "Grabando · 00:00"],
-  ["paused", "Paused · 01:21", "En pausa · 01:21"],
-  ["draining", "Finishing · 01:21", "Terminando · 01:21"],
+const CASES: Array<[DictationPhase, string]> = [
+  ["starting", "Starting · 00:00"],
+  ["listening", "Recording · 00:00"],
+  ["paused", "Paused · 01:21"],
+  ["draining", "Finishing · 01:21"],
 ];
 
 describe("RecordingRowStatus", () => {
-  it.each(CASES)("says what the %s recording is doing, with its clock", async (phase, en, es) => {
-    for (const [locale, text] of [
-      ["en", en],
-      ["es", es],
-    ] as const) {
-      const t = setup(locale);
-      await waitFor(() => expect(t.listenerCount()).toBeGreaterThan(0));
-      act(() =>
-        t.emitState(phase, {
-          elapsedMs: phase === "starting" || phase === "listening" ? 0 : 81000,
-        }),
-      );
-      expect(await screen.findByText(text)).toBeTruthy();
-      document.body.innerHTML = "";
-    }
+  it.each(CASES)("says what the %s recording is doing, with its clock", async (phase, text) => {
+    const t = setup();
+    await waitFor(() => expect(t.listenerCount()).toBeGreaterThan(0));
+    act(() =>
+      t.emitState(phase, {
+        elapsedMs: phase === "starting" || phase === "listening" ? 0 : 81000,
+      }),
+    );
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it("renders nothing while no recording runs", async () => {

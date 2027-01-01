@@ -8,10 +8,6 @@ import { commands, type DictationSettings } from "@/bindings";
 import { noteActionBus, type OpenNoteRequest } from "@/features/notes/note-action-bus";
 import { ROWS, chooseNew, renderShell, row, seedStore } from "./harness";
 
-vi.mock("@/features/settings/settings-page", () => ({
-  SettingsPage: () => <p>device settings</p>,
-}));
-
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};

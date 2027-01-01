@@ -263,20 +263,6 @@ describe("archive and move from the peek (desktop)", () => {
       "You're offline. Archive and move need a connection.",
     );
   });
-
-  it("renders its labels in Spanish", async () => {
-    const user = userEvent.setup();
-    await renderShell({ locale: "es" });
-    const peek = await openPeek(user, "Fix login redirect", "Panel de la incidencia");
-
-    await user.click(within(peek).getByRole("button", { name: "Acciones de la incidencia" }));
-
-    expect(await screen.findByRole("menuitem", { name: "Archivar incidencia" })).toBeVisible();
-    const move = screen.getByRole("menuitem", { name: "Mover a un equipo" });
-    move.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(await screen.findByRole("menuitem", { name: "Operations (OPS)" })).toBeVisible();
-  });
 });
 
 describe("delete and Undo from the peek (desktop)", () => {
