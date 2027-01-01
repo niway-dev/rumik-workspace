@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-mcp-v0.1.1...rumik-mcp-v0.2.0) (2027-01-01)
+
+
+### Features
+
+* **docs:** publish mode on the server and for agents ([#347](https://github.com/niway-dev/rumik-workspace/issues/347)) ([e8667fa](https://github.com/niway-dev/rumik-workspace/commit/e8667fa58210a81e064b9a530f25a554a18eb493))
+
+
+### Bug Fixes
+
+* **cli,mcp,importer,metering:** harden pagination, timeouts, bundle guard and dry_run validation ([#308](https://github.com/niway-dev/rumik-workspace/issues/308)) ([8731edb](https://github.com/niway-dev/rumik-workspace/commit/8731edbb09290a57c3e3fad6feffa93308b7324b))
+* **deps:** restore the versions that build and bump the minor-and-patch group ([#462](https://github.com/niway-dev/rumik-workspace/issues/462)) ([b465291](https://github.com/niway-dev/rumik-workspace/commit/b4652914e55912f53320f5ade10baf68c6a9d25f))
+* **npm:** ship built exports in rumik-cli and rumik-mcp and harden publishing ([#309](https://github.com/niway-dev/rumik-workspace/issues/309)) ([38e3a1f](https://github.com/niway-dev/rumik-workspace/commit/38e3a1f7cf9051457674add494ee78aeece36fe5))
+
 ## [0.1.1](https://github.com/niway-dev/rumik-workspace/compare/rumik-mcp-v0.1.0...rumik-mcp-v0.1.1) (2026-12-17)
 
 
