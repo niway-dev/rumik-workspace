@@ -24,14 +24,14 @@ tauri-plugin-updater = "2.12.0"
 tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-opener = "2.7.3"
 # SQLite is compiled in (`bundled`): no system library to match per platform.
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 # Strict parsing of the URLs the deep-link relay and the system-browser opener accept.
 url = "2"
 # The replica: a profile's file name is a hash of who it belongs to, and titles are folded for search.
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 unicode-normalization = "0.1.24"
 # Model downloads. Same reqwest 0.13 and the same rustls + ring stack that tauri-plugin-updater already enables (default features off, no second TLS library); only `blocking` is added.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
@@ -60,7 +60,7 @@ libc = "0.2"
 
 # Free disk space before a download (`GetDiskFreeSpaceExW`), and the sidecar's Job Object and process queries (`stt/process/windows.rs`); only `ci-desktop-tauri.yml` compiles this branch before a release.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 # Meeting mode: ALSA lists no PipeWire/PulseAudio monitor sources, so the system audio on Linux is read
 # through the pure-Rust PulseAudio host (it works over pipewire-pulse too, with no libpipewire).
