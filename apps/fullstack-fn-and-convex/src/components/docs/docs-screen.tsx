@@ -88,6 +88,8 @@ import {
   useDocSearch,
   useDocDelete,
   useDocSplit,
+  usePublishUndo,
+  type PublishUndoDoc,
   useDocAudience,
   useDocOwnerNames,
   useDocUnpublishedBanner,
@@ -351,6 +353,31 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
     onFailed: (message) => toast.error(message),
     onUndoFailed: (message) => toastUndoFailed({ message, onOpenTrash: openTrash }),
   });
+  const undoDoc =
+    headerDoc != null && !headerDoc.scopeKey.startsWith("user:") && search.tab === "editor"
+      ? headerDoc
+      : null;
+  const undoAvailable = useQuery(
+    convexQuery(
+      api.docs.getPublishUndo,
+      undoDoc === null ? "skip" : { workspaceId, docId: undoDoc.id },
+    ),
+  );
+  const publishUndo = usePublishUndo({
+    client: convex,
+    workspaceId,
+    doc: undoDoc,
+    available: undoAvailable.data,
+    online,
+    editor: editorHandle,
+    flushDevice: privateDraft.flushDevice,
+    describeError: errorMessage,
+    onUndone: ({ title }) =>
+      toast.success(
+        `“${title || "Untitled"}” is back in your private drafts. Anyone who opened it has already seen it.`,
+      ),
+    onFailed: (message) => toast.error(message),
+  });
   const canShare =
     search.tab === "editor" &&
     headerDoc !== undefined &&
@@ -416,6 +443,7 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
             }
           : {}),
         ...(search.tab === "editor" && headerDoc ? { split: split.action } : {}),
+        ...(publishUndo.action === undefined ? {} : { undoPublish: publishUndo.action }),
         ...(docDelete.action === undefined ? {} : { remove: docDelete.action }),
         ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
         ...(search.tab === "editor" && headerDoc
@@ -543,6 +571,12 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
           mergePending={merge.hasDraft && online && !privateDraft.active}
           hasOfflineDraft={merge.hasDraft && !privateDraft.active}
           split={split.action}
+          onPublished={(published, destination) =>
+            toastRemoved({
+              message: `Published to ${destination}`,
+              onUndo: () => publishUndo.undo(published),
+            })
+          }
           unpublishedBanner={
             draftBannerProps === null ? null : <DocDraftBanner {...draftBannerProps} />
           }
@@ -753,6 +787,7 @@ function DocEditor({
   hasOfflineDraft,
   unpublishedBanner,
   split,
+  onPublished,
 }: {
   slug: string;
   workspaceId: string;
@@ -787,6 +822,7 @@ function DocEditor({
   hasOfflineDraft: boolean;
   unpublishedBanner?: ReactNode;
   split: DocSplitControl;
+  onPublished(doc: PublishUndoDoc, destination: string): void;
 }) {
   const navigate = useNavigate();
   const actions = useDocsActions(workspaceId);
@@ -1106,7 +1142,9 @@ function DocEditor({
             scopeLabel={scopeLabel}
             scopeKey={doc.scopeKey}
             scopeOptions={scopeOptions}
-            onScopeChange={(toScopeKey) =>
+            onScopeChange={(toScopeKey) => {
+              const publishes = docScopeMove(doc.scopeKey, toScopeKey) === "publish";
+              const destination = scopeOptions.find((option) => option.scopeKey === toScopeKey);
               void run(
                 async () => {
                   // A move restarts or re-keys the editor: typed text must be saved first.
@@ -1114,10 +1152,16 @@ function DocEditor({
                     throw new Error("Save or reload your edits before moving this doc.");
                   }
                   await actions.moveDocScope(doc.id, doc.scopeKey, toScopeKey);
+                  if (publishes) {
+                    onPublished(
+                      { id: doc.id, title: doc.title },
+                      destination?.label ?? "Workspace",
+                    );
+                  }
                 },
-                docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
-              )
-            }
+                publishes ? undefined : "Moved",
+              );
+            }}
             tags={docTags.tags}
             onTagsChange={docTags.change}
             inlineTags={liveInlineTags ?? doc.inlineTags}

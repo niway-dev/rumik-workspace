@@ -150,6 +150,20 @@ export const publishDoc = guardedMutation({
   },
 });
 
+// See docs/features/docs-bank.md, "Undo publish".
+export const undoPublish = guardedMutation({
+  args: { operationId: v.string(), docId: v.string() },
+  handler: (ctx, args) =>
+    model.undoPublish(ctx, ctx.access, args, {
+      endLiveSession: () => flushOtSession(ctx, args.docId),
+    }),
+});
+
+export const getPublishUndo = guardedQuery({
+  args: { docId: v.string() },
+  handler: (ctx, args) => model.getPublishUndo(ctx, ctx.access, args),
+});
+
 export const getDoc = guardedQuery({
   args: { docId: v.string() },
   handler: (ctx, args) => model.getDoc(ctx, ctx.access, args),

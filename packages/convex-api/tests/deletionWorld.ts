@@ -278,6 +278,24 @@ export async function fillWorkspace(
       patch: {},
       createdAt: now,
     });
+    const undoId = newLogicalId();
+    await db.insert("docPublishUndos", {
+      id: undoId,
+      workspaceId: ws,
+      scopeKey: userScope,
+      docId: ids.doc,
+      draftBodyRev: 1,
+      expiresAt: now + FAR,
+    });
+    await db.insert("comments", {
+      id: newLogicalId(),
+      workspaceId: ws,
+      rootKind: "doc",
+      rootId: undoId,
+      body: `parked-note-${slug}`,
+      author: { kind: "member", id: ids.member },
+      createdAt: now,
+    });
     await db.insert("docDraftVersions", {
       id: ids.docVersion,
       workspaceId: ws,

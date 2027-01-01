@@ -880,6 +880,34 @@ describe("DocsScreen: the Scope chip", () => {
       expect.objectContaining({ docId: "d1", toScopeKey: TEAM_SCOPE }),
     );
     expect(moveDoc).not.toHaveBeenCalled();
+
+    const undoPublish = vi.spyOn(convexClient, "mutation");
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(`Published to ${team.name}`, expect.anything()),
+    );
+    const [, options] = vi.mocked(toast.success).mock.calls.at(-1)!;
+    (options!.action as unknown as { onClick(): void }).onClick();
+    await waitFor(() => expect(undoPublish).toHaveBeenCalledTimes(1));
+    expect(getFunctionName(undoPublish.mock.calls[0]![0])).toBe("docs:undoPublish");
+    expect(undoPublish.mock.calls[0]![1]).toMatchObject({ workspaceId: "w1", docId: "d1" });
+    undoPublish.mockRestore();
+  });
+
+  it("keeps Undo publish in the document options while the server allows it", async () => {
+    h.queries["docs:getPublishUndo"] = { until: Date.now() + 60_000 };
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+    await user.click(await screen.findByRole("button", { name: "Document options" }));
+    expect(await screen.findByRole("menuitem", { name: /^Undo publish/ })).toBeInTheDocument();
+  });
+
+  it("has no Undo publish once the server refuses it", async () => {
+    h.queries["docs:getPublishUndo"] = null;
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+    await user.click(await screen.findByRole("button", { name: "Document options" }));
+    await screen.findByRole("menuitem", { name: "Delete document" });
+    expect(screen.queryByRole("menuitem", { name: /^Undo publish/ })).not.toBeInTheDocument();
   });
 
   it("leaves the chip read-only for a reader", async () => {

@@ -589,10 +589,11 @@ describe("publish (AC5)", () => {
       await x.bob.query(api.comments.listComments, { ...x.w, rootKind: "doc", rootId: id }),
     ).toHaveLength(0);
 
+    const ofDoc = (rows: { rootId: string }[]) => rows.filter((row) => row.rootId === id);
     const raw = await x.t.run(async (ctx) => ({
-      revisions: await ctx.db.query("docRevisions").collect(),
-      payloads: await ctx.db.query("docRevisionBodies").collect(),
-      comments: await ctx.db.query("comments").collect(),
+      revisions: ofDoc(await ctx.db.query("docRevisions").collect()),
+      payloads: ofDoc(await ctx.db.query("docRevisionBodies").collect()),
+      comments: ofDoc(await ctx.db.query("comments").collect()),
     }));
     expect(raw.revisions).toHaveLength(1);
     expect(raw.payloads).toHaveLength(1);

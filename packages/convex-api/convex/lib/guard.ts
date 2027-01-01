@@ -26,6 +26,12 @@ import {
   upsertExternalIdentity,
 } from "./externalIdentities";
 import { emitMeterTag } from "./metering";
+import {
+  availablePublishUndo,
+  parkDraftEra,
+  touchPublishUndo,
+  unparkDraftEra,
+} from "./publishUndo";
 import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
 import { requireActiveWorkspace } from "./workspaceState";
@@ -321,6 +327,8 @@ export type RawLookups = {
    * sprint must not be archived behind a reader's back.
    */
   sprintHasIssues(sprintId: string): Promise<boolean>;
+  // See docs/features/docs-bank.md, "Undo publish".
+  publishUndo(docId: string): Promise<Doc<"docPublishUndos"> | null>;
   /**
    * How many workspaces the caller owns (active owner memberships, in every workspace). Raw db:
    * the policy db shows only the current workspace's `members`, which would make the trial meter
@@ -356,6 +364,9 @@ export type Sys = RawLookups & {
    * an `archive` operation on the grantee's scope. Raw db, no role check: the model decides who may.
    */
   revokeDocGrants(docId: string, granteeTeamId?: string): Promise<number>;
+  // See docs/features/docs-bank.md, "Undo publish".
+  parkDraftEra(undo: { id: string; docId: string }): Promise<void>;
+  unparkDraftEra(undo: Doc<"docPublishUndos">): Promise<void>;
   /** Every `docGrants` row of the doc, archived ones included (raw db: the policy hides revoked rows). */
   docGrantRows(docId: string): Promise<Doc<"docGrants">[]>;
   /**
@@ -598,6 +609,7 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
       for await (const issue of rows) if (issue.archivedAt === undefined) return true;
       return false;
     },
+    publishUndo: (docId) => availablePublishUndo(db, access.workspaceId, access.member.id, docId),
     storageReferenced: async (storageId) =>
       (await db
         .query("attachments")
@@ -676,6 +688,8 @@ function wrapCtx(
               q.eq("workspaceId", access.workspaceId).eq("docId", docId),
             )
             .collect(),
+        parkDraftEra: (undo) => parkDraftEra(db, { ...undo, workspaceId: access.workspaceId }),
+        unparkDraftEra: (undo) => unparkDraftEra(db, undo),
         revokeDocGrants: (docId, granteeTeamId) =>
           revokeGrants(db, sysDb, access, docId, granteeTeamId),
         patchDocOt: async (docId, fields) => {
@@ -837,6 +851,10 @@ export async function appendOperationWith(
     source: envelope.source ?? "app",
     createdAt: Date.now(),
   });
+  const person = [actor, onBehalfOf].find((who) => who?.kind === "member");
+  if (envelope.rootKind === "doc" && person !== undefined) {
+    await touchPublishUndo(sysDb, workspaceId, envelope.rootId, person.id);
+  }
   return { seq };
 }
 

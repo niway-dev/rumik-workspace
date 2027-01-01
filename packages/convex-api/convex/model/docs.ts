@@ -22,6 +22,7 @@ import {
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import { canRead, docScopeWritable } from "../lib/policy";
+import { PUBLISH_UNDO_MS } from "../lib/publishUndo";
 import { toLogicalRow } from "../lib/rootKinds";
 import { markPurging } from "../lib/trashPurge";
 import { requireMemberActor } from "./access";
@@ -29,8 +30,13 @@ import { saveBody } from "./children";
 import { createDocFolder, loadFolder, requireDocScope } from "./docFolders";
 import { nextInlineTags, rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
-import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
-import { releaseStorage } from "../lib/storagePlans";
+import {
+  findReplay,
+  requireLogicalId,
+  type PublishUndoCtx,
+  type ReadCtx,
+  type WriteCtx,
+} from "./shared";
 import { requireTrialDocQuota } from "../lib/trialQuotas";
 
 const EMPTY_CONTENT = { type: "doc", content: [{ type: "paragraph" }] };
@@ -1116,8 +1122,9 @@ export async function moveDoc(
 }
 
 /**
- * Publishes a `user:` draft to `ws` or a team (a member only). Nothing of the draft era survives
- * for a teammate: its revisions, revision bodies and comments are deleted, `otEpoch` goes up by one
+ * Publishes a `user:` draft to `ws` or a team (a member only). Nothing of the draft era reaches a
+ * teammate: its revisions, revision bodies and comments are parked for the undo window and then
+ * deleted (docs/features/docs-bank.md, "Undo publish"), `otEpoch` goes up by one
  * (so the OT component key `${docId}:${otEpoch}` is new), the body restarts at `rev: 1`, and one
  * clean `publish` revision is written. The owner's changesets stay in the `user:` scope.
  * A live OT session is flushed into the body before this runs (`docs:publishDoc`), and its component
@@ -1141,7 +1148,7 @@ type PublishHooks = {
 
 /**
  * `docs.publish` (Layer 7.5): an agent publishes a `user:` draft it created to a team scope its key
- * writes, never to `ws` (Decision 12). The same purge, epoch bump and clean revision as a member's
+ * writes, never to `ws` (Decision 12). The same parking, epoch bump and clean revision as a member's
  * publish; the route needs the `publish` scope. `docs:publishDoc` stays a member's act.
  */
 export async function publishAgentDoc(
@@ -1214,37 +1221,24 @@ async function runPublish(
 
   await hooks.beforeWrite?.();
 
-  // 1. The draft era goes: revisions and their payloads, comments (and so their pointers' targets).
-  for (const row of await ctx.db
-    .query("docRevisions")
-    .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", doc.id))
-    .collect()) {
-    await ctx.db.delete(row._id);
-  }
-  for (const row of await ctx.db
-    .query("docRevisionBodies")
-    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
-    .collect()) {
-    await ctx.db.delete(row._id);
-  }
-  for (const row of await ctx.db
-    .query("comments")
-    .withIndex("by_root_created", (q) => q.eq("rootId", doc.id))
-    .collect()) {
-    await ctx.db.delete(row._id);
-  }
-
-  // Images the draft deleted would otherwise stay readable (as `orphaned` rows) to the whole
-  // destination scope: the draft era goes, and the bytes follow with the daily collector.
-  for (const row of await ctx.db
-    .query("attachments")
-    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
-    .collect()) {
-    if (row.rootKind === "doc" && row.state === "orphaned") {
-      await ctx.db.delete(row._id);
-      await releaseStorage(ctx.sys.db, row.workspaceId, row.size);
-    }
-  }
+  // 1. The draft era leaves the doc: its revisions, comments and removed images wait under the undo.
+  const draftBody = await storedBody(ctx, doc.id);
+  const undo = {
+    id: newLogicalId(),
+    workspaceId: access.workspaceId,
+    scopeKey: doc.scopeKey,
+    docId: doc.id,
+    draftBodyRev: draftBody?.rev ?? 0,
+    ...(doc.folderId === undefined ? {} : { draftFolderId: doc.folderId }),
+    ...(doc.publishedAt === undefined ? {} : { draftPublishedAt: doc.publishedAt }),
+    expiresAt: Date.now() + PUBLISH_UNDO_MS,
+  };
+  await ctx.sys.parkDraftEra(undo);
+  await ctx.sys.db.insert("docPublishUndos", undo);
+  await ctx.scheduler.runAt(undo.expiresAt, internal.trashRetention.dropPublishUndo, {
+    workspaceId: undo.workspaceId,
+    undoId: undo.id,
+  });
 
   // 2. A new epoch, the new scope, `bodies.rev = 1`.
   const otEpoch = doc.otEpoch + 1;
@@ -1295,6 +1289,101 @@ async function runPublish(
       },
     );
   }
+  return { rev, otEpoch };
+}
+
+// See docs/features/docs-bank.md, "Undo publish".
+export async function getPublishUndo(
+  ctx: PublishUndoCtx,
+  access: Access,
+  input: { docId: string },
+): Promise<{ until: number } | null> {
+  requireMemberActor(access);
+  const doc = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.docId))
+    .first();
+  if (doc === null || doc.workspaceId !== access.workspaceId) return null;
+  if (doc.archivedAt !== undefined || !scopeWritable(access, doc)) return null;
+  const undo = await ctx.sys.publishUndo(doc.id);
+  return undo === null ? null : { until: undo.expiresAt };
+}
+
+// See docs/features/docs-bank.md, "Undo publish".
+export async function undoPublish(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string },
+  hooks: { endLiveSession?: () => Promise<void> } = {},
+): Promise<{ rev: number; otEpoch: number }> {
+  requireMemberActor(access);
+  const doc = await loadDoc(ctx, access, input.docId);
+  const toScope = scopeKey.user(access.member.id);
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "enter",
+    rootKind: "doc",
+    rootId: doc.id,
+    scopeKey: toScope,
+  });
+  if (replay !== null) {
+    const stored = (replay.patch as { otEpoch?: number } | undefined)?.otEpoch;
+    return { rev: replay.rootRev ?? doc.rev, otEpoch: stored ?? doc.otEpoch };
+  }
+  requireLogicalId(input.operationId, "operationId");
+  requireDocWrite(access, doc);
+  const undo = doc.archivedAt === undefined ? await ctx.sys.publishUndo(doc.id) : null;
+  if (undo === null) {
+    throw appError("CONFLICT", "This publish can no longer be undone.", {
+      reason: "UNDO_UNAVAILABLE",
+    });
+  }
+  await requireNothingUnpublished(ctx, access, doc.id);
+
+  if (doc.otSession !== undefined) await hooks.endLiveSession?.();
+  const body = await storedBody(ctx, doc.id);
+  await ctx.sys.unparkDraftEra(undo);
+
+  const folder =
+    undo.draftFolderId === undefined
+      ? null
+      : await ctx.db
+          .query("docFolders")
+          .withIndex("by_logical_id", (q) => q.eq("id", undo.draftFolderId!))
+          .first();
+  const folderId =
+    folder !== null && folder.scopeKey === toScope && folder.archivedAt === undefined
+      ? folder.id
+      : undefined;
+  const otEpoch = doc.otEpoch + 1;
+  const { rev } = await moveDocScope(
+    ctx,
+    access,
+    doc,
+    toScope,
+    {
+      set: {
+        otEpoch,
+        ...(folderId === undefined ? {} : { folderId }),
+        ...(undo.draftPublishedAt === undefined ? {} : { publishedAt: undo.draftPublishedAt }),
+      },
+      cleared: [
+        ...(folderId === undefined && doc.folderId !== undefined ? ["folderId"] : []),
+        ...(undo.draftPublishedAt === undefined ? ["publishedAt"] : []),
+        ...(doc.editMode === undefined ? [] : ["editMode"]),
+        ...(doc.otSession === undefined ? [] : ["otSession"]),
+      ],
+      ...(body === null ? {} : { bodyRev: body.rev + undo.draftBodyRev }),
+    },
+    operationMeta(access, input.operationId),
+  );
+  await rebuildDocLinks(
+    ctx,
+    access,
+    doc,
+    body === null ? EMPTY_CONTENT : (JSON.parse(body.contentJson) as unknown),
+  );
+  await ctx.sys.revokeDocGrants(doc.id);
+  await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
   return { rev, otEpoch };
 }
 

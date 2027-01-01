@@ -773,6 +773,7 @@ export type {
   DocDeleteControl,
   DocDeleteLabels,
   DocSplitControl,
+  DocUndoPublishControl,
 } from "./components/rumik/docs/doc-edit-mode-menu";
 export { DocsHeaderBar } from "./components/rumik/docs/docs-header-bar";
 export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-header-bar";

@@ -1141,6 +1141,15 @@
     "cancel": "Cancel",
     "confirm": "Move to Trash"
   },
+  "publishUndo": {
+    "published": "Published to {destination}",
+    "undo": "Undo",
+    "undone": "“{title}” is back in your private drafts. Anyone who opened it has already seen it.",
+    "offline": "Undoing a publish needs a connection.",
+    "unsaved": "Save or reload your edits before undoing the publish.",
+    "unpublished": "Publish or discard your unpublished changes first.",
+    "unavailable": "This publish can no longer be undone."
+  },
   "docTimeline": {
     "title": "Timeline",
     "close": "Close timeline",
@@ -2976,7 +2985,7 @@
         "move": "Move",
         "workspace": "Workspace",
         "publishTitle": "Publish to {destination}?",
-        "publishBody": "Everyone in {destination} will be able to read this doc. Its private revision history and comments are deleted when it is published.",
+        "publishBody": "Everyone in {destination} will be able to read this doc. Its private revision history and comments stay hidden and are deleted after 24 hours. Until then you can undo the publish, unless someone else edits or comments on it, or an issue links to it.",
         "publish": "Publish"
       },
       "editMode": {
@@ -2994,6 +3003,8 @@
         "howShared": "How edits are shared",
         "split": "Split into documents",
         "splitHint": "One document per main heading",
+        "undoPublish": "Undo publish",
+        "undoPublishHint": "Back to your private drafts. Available until {time}",
         "cancel": "Cancel"
       },
       "properties": {
@@ -3828,7 +3839,6 @@
     "someone": "Someone",
     "titleLabel": "Doc title",
     "saveBeforeMove": "Save or reload your edits before moving this doc.",
-    "published": "Published",
     "moved": "Moved",
     "draftNote": "Private draft — only you can see this doc.",
     "publishFromScope": "Publish it from the Scope menu when ready.",

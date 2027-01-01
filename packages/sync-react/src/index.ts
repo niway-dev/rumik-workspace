@@ -265,6 +265,13 @@ export {
 export { forgetAllPrivateText } from "./private-draft-mark";
 export { useDocSplit } from "./doc-split";
 export type { DocSplitDoc } from "./doc-split";
+export { usePublishUndo } from "./publish-undo";
+export type {
+  PublishUndo,
+  PublishUndoDoc,
+  PublishUndoMessages,
+  UsePublishUndoInput,
+} from "./publish-undo";
 export { useDocDelete } from "./doc-delete";
 export type { DocDelete, DocDeleteDoc, DocDeleteMessages, UseDocDeleteInput } from "./doc-delete";
 export { useDocRowActions } from "./doc-row-actions";

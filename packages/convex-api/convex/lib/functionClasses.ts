@@ -67,6 +67,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "issues:restoreIssues": "governance",
   // Publishing a draft and sharing a doc across teams change who can read it: a member's act.
   "docs:publishDoc": "governance",
+  "docs:undoPublish": "governance",
+  "docs:getPublishUndo": "governance",
   // Publish mode decides whether edits reach the team and agents at all.
   "docs:setDocEditMode": "governance",
   "docs:splitDoc": "governance",
@@ -419,6 +421,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/docs:restoreDoc": "governance",
   "model/docs:moveDoc": "content",
   "model/docs:publishDoc": "governance",
+  "model/docs:undoPublish": "governance",
+  "model/docs:getPublishUndo": "governance",
   "model/docs:setDocEditMode": "governance",
   "model/docs:splitDoc": "governance",
   "model/docs:publishAgentDoc": "content",
