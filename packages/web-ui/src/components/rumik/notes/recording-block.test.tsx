@@ -7,6 +7,7 @@ import {
   type DescriptionEditorHandle,
   type DescriptionEditorViewProps,
 } from "../description-editor-view";
+import type { NodeViewRenderer } from "@tiptap/react";
 import type { RecordingBlockHost } from "./recording-block-context";
 
 beforeAll(() => {
@@ -15,6 +16,7 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 
+type NodeView = ReturnType<NodeViewRenderer>;
 type Json = { type: string; attrs?: Record<string, unknown>; content?: Json[]; text?: string };
 
 const paragraph = (text = ""): Json =>
@@ -686,5 +688,45 @@ describe("copying a transcript", () => {
     setup([recording({ durationMs: 7000 })]);
     await screen.findByText("No speech was transcribed.");
     expect(screen.queryByRole("button", { name: "Copy transcript" })).toBeNull();
+  });
+});
+
+describe("selecting a transcript", () => {
+  const card = async () => {
+    setup([recording({ lines: [line("me", "Hello there", 0)] })]);
+    await editable();
+    const words = screen.getByText("Hello there");
+    const block = words.closest<HTMLElement>(".react-renderer")!;
+    const view = (block as unknown as { pmViewDesc: { spec: NodeView } }).pmViewDesc.spec;
+    return { words, block, view };
+  };
+
+  it("keeps a press and a copy on the words from the editor, and leaves it the rest of the card", async () => {
+    const { words, block, view } = await card();
+    const stops = (type: string, target: HTMLElement) => {
+      let stopped: boolean | undefined;
+      target.addEventListener(type, (event) => (stopped = view.stopEvent!(event)), { once: true });
+      fireEvent(target, new Event(type, { bubbles: true }));
+      return stopped;
+    };
+    expect(
+      ["mousedown", "copy", "cut", "paste"].filter((type) => stops(type, words) !== true),
+    ).toEqual([]);
+    expect(["mousedown", "copy", "paste"].filter((type) => stops(type, block))).toEqual([]);
+  });
+
+  it("keeps the editor from reading a selection of the words as its own", async () => {
+    const { words, block, view } = await card();
+    const selection = { type: "selection", target: block } as const;
+    window.getSelection()!.selectAllChildren(words);
+    expect(view.ignoreMutation!(selection)).toBe(true);
+    window.getSelection()!.removeAllRanges();
+    expect(view.ignoreMutation!(selection)).toBe(false);
+  });
+
+  it("is not draggable, so a drag over the words selects them", async () => {
+    const { words, block } = await card();
+    expect(block).not.toHaveAttribute("draggable", "true");
+    expect(fireEvent.dragStart(words)).toBe(false);
   });
 });

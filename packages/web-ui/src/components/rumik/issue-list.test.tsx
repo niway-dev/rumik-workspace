@@ -32,7 +32,7 @@ const groups: IssueListGroup<Item>[] = [
 const renderRow = (item: Item) => <p>{item.title}</p>;
 
 describe("IssueList", () => {
-  it("draws one section per group with its name, count and drafts, and hides an empty group", () => {
+  it("draws one section per group with its name, count and drafts", () => {
     render(<IssueList groups={groups} renderRow={renderRow} />);
     const todo = screen.getByRole("region", { name: "Todo" });
     expect(todo).toHaveTextContent("Todo");
@@ -40,7 +40,23 @@ describe("IssueList", () => {
     expect(todo).not.toHaveTextContent("2");
     expect(todo).toHaveTextContent("+1 draft");
     expect(screen.getByText("Alpha")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Empty" })).toBeNull();
+  });
+
+  it("draws an empty status as a header with its + and nothing to open, and hides any other empty group", async () => {
+    const onAdd = vi.fn();
+    const empty = { key: "label:api", label: "API", items: [] };
+    render(<IssueList groups={[...groups, empty]} renderRow={renderRow} onAdd={onAdd} />);
+    expect(screen.getByRole("region", { name: "Empty" })).toHaveTextContent("Empty0");
+    expect(screen.queryByRole("button", { name: /^Empty/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add issue to Empty" }));
+    expect(onAdd).toHaveBeenCalledWith("empty");
+    expect(screen.queryByRole("region", { name: "API" })).toBeNull();
+  });
+
+  it("keeps the + of an empty status that would start collapsed", () => {
+    const done = { ...groups[1]!, items: [] };
+    render(<IssueList groups={[groups[0]!, done]} renderRow={renderRow} onAdd={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Add issue to Done" })).toBeInTheDocument();
   });
 
   it("collapses a section from its header and expands it again", async () => {
@@ -75,12 +91,13 @@ describe("IssueList", () => {
   it("shows the empty text when no group has an item", () => {
     render(
       <IssueList
-        groups={[{ key: "status:x", label: "X", items: [] }]}
+        groups={[{ key: "status:x", label: "X", statusId: "x", items: [] }]}
         renderRow={renderRow}
         emptyText="No issues match these filters."
       />,
     );
     expect(screen.getByRole("status")).toHaveTextContent("No issues match these filters.");
+    expect(screen.queryByRole("region", { name: "X" })).toBeNull();
   });
 });
 

@@ -3,7 +3,12 @@ import { recordingAttrs } from "@rumik/markdown";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import {
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
+  type NodeViewProps,
+  type NodeViewRenderer,
+} from "@tiptap/react";
 import { useContext, useMemo, useState } from "react";
 import {
   DEFAULT_RECORDING_LABELS,
@@ -350,4 +355,27 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
   );
 }
 
-export const recordingBlockView = ReactNodeViewRenderer(RecordingBlockView);
+// Keep every event here, or the note changes under a selected transcript: docs/features/notes.md
+const TEXT_EVENTS = new Set(["mousedown", "copy", "cut", "paste"]);
+
+function inTranscript(target: EventTarget | null): boolean {
+  const element =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  return element?.closest("[data-recording-transcript]") != null;
+}
+
+const renderRecordingBlock = ReactNodeViewRenderer(RecordingBlockView);
+
+// See docs/features/notes.md
+export const recordingBlockView: NodeViewRenderer = (props) => {
+  const view = renderRecordingBlock(props);
+  const stopEvent = view.stopEvent?.bind(view);
+  const ignoreMutation = view.ignoreMutation?.bind(view);
+  view.stopEvent = (event) =>
+    (TEXT_EVENTS.has(event.type) && inTranscript(event.target)) || (stopEvent?.(event) ?? false);
+  view.ignoreMutation = (mutation) =>
+    (mutation.type === "selection" &&
+      inTranscript(mutation.target.ownerDocument?.getSelection()?.anchorNode ?? null)) ||
+    (ignoreMutation?.(mutation) ?? false);
+  return view;
+};

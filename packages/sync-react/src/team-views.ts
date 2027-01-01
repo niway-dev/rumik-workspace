@@ -21,6 +21,8 @@ import {
   filterGroupsOf,
   filtersEqual,
   groupViewItems,
+  STATUS_GROUP_PREFIX,
+  withEmptyStatusGroups,
   isTeamOnlyFilter,
   presetOf,
   resolveSelection,
@@ -107,15 +109,13 @@ export const TAB_LABEL_OVERRIDES: Partial<Record<string, string>> = {
   "agent-leases": "Ready for agents",
 };
 
-/** The key prefix of a status group, as `groupViewItems` builds it: `status:<statusId>`. */
-const STATUS_GROUP_PREFIX = "status:";
-
 /**
  * A view's groups as the shared list draws them. A status group also carries its status id, so
- * its section gets a `+` that opens a new issue in that status; other groups get none.
+ * its section gets a `+` that opens a new issue in that status; other groups get none. Like the
+ * board, a list grouped by status also shows the team's statuses that hold no row.
  */
-export function listGroupsOf<T>(groups: readonly ViewGroup<T>[]) {
-  return groups.map((group) => ({
+export function listGroupsOf<T>(groups: readonly ViewGroup<T>[], statuses: readonly StatusRow[]) {
+  return withEmptyStatusGroups(groups, statuses).map((group) => ({
     ...group,
     ...(group.key.startsWith(STATUS_GROUP_PREFIX)
       ? { statusId: group.key.slice(STATUS_GROUP_PREFIX.length) }

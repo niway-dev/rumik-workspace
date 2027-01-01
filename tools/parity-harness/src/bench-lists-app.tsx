@@ -139,6 +139,7 @@ function toListGroups(columns: BoardColumn[]): IssueListGroup<BoardItem>[] {
       statusId: status.id,
       items,
     })),
+    columns.map(({ status }) => status),
   );
 }
 

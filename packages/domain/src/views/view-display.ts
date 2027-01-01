@@ -214,6 +214,11 @@ function orderItems<T extends ViewGroupItem>(items: T[], orderBy: ViewDisplay["o
   }
 }
 
+export const STATUS_GROUP_PREFIX = "status:";
+
+const statusRank = (status: GroupNames["statuses"][number]): number =>
+  CATEGORY_ORDER.indexOf(status.category) * 1_000_000 + status.position;
+
 type Bucket = {
   key: string;
   label: string;
@@ -230,18 +235,17 @@ function bucketOf(item: ViewGroupItem, groupBy: ViewDisplay["groupBy"], names: G
       const status = names.statuses.find((row) => row.id === item.statusId);
       if (status === undefined) {
         return {
-          key: `status:${item.statusId}`,
+          key: `${STATUS_GROUP_PREFIX}${item.statusId}`,
           label: "Unknown",
           rank: Number.MAX_SAFE_INTEGER,
           missing: true,
         };
       }
       return {
-        key: `status:${status.id}`,
+        key: `${STATUS_GROUP_PREFIX}${status.id}`,
         label: status.name,
         category: status.category,
-        // Category first, then the status's own position within it.
-        rank: CATEGORY_ORDER.indexOf(status.category) * 1_000_000 + status.position,
+        rank: statusRank(status),
       };
     }
     case "priority": {
@@ -303,4 +307,31 @@ export function groupViewItems<T extends ViewGroupItem>(
       ...(bucket.missing ? { missing: bucket.missing } : {}),
       items: orderItems(rows, display.orderBy),
     }));
+}
+
+/**
+ * Status groups with the statuses that hold no row added as empty groups, in the order
+ * `groupViewItems` gives them. Groups of any other kind, and a view with no rows at all, come back
+ * as they are.
+ */
+export function withEmptyStatusGroups<Item>(
+  groups: readonly ViewGroup<Item>[],
+  statuses: GroupNames["statuses"],
+): readonly ViewGroup<Item>[] {
+  if (!groups.some((group) => group.key.startsWith(STATUS_GROUP_PREFIX))) return groups;
+  const present = new Set(groups.map((group) => group.key));
+  const empty = statuses
+    .filter((status) => !present.has(`${STATUS_GROUP_PREFIX}${status.id}`))
+    .map((status) => ({
+      key: `${STATUS_GROUP_PREFIX}${status.id}`,
+      label: status.name,
+      category: status.category,
+      items: [] as Item[],
+    }));
+  if (empty.length === 0) return groups;
+  const ranks = new Map(
+    statuses.map((status) => [`${STATUS_GROUP_PREFIX}${status.id}`, statusRank(status)]),
+  );
+  const rankOf = (group: ViewGroup<Item>) => ranks.get(group.key) ?? Number.MAX_SAFE_INTEGER;
+  return [...groups, ...empty].sort((a, b) => rankOf(a) - rankOf(b));
 }

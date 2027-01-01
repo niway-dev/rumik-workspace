@@ -15,6 +15,7 @@ const blink = stylex.keyframes({ "0%, 100%": { opacity: 1 }, "50%": { opacity: 0
 
 const styles = stylex.create({
   body: {
+    outlineStyle: "none",
     borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
@@ -184,7 +185,13 @@ export function CardBody({
   children,
 }: CardBodyProps) {
   return (
-    <div data-recording-transcript="" {...stylex.props(styles.body)}>
+    // Keep the focus and the refused drag, or typing edits the note: docs/features/notes.md
+    <div
+      data-recording-transcript=""
+      tabIndex={-1}
+      onDragStart={(event) => event.preventDefault()}
+      {...stylex.props(styles.body)}
+    >
       {transcriptRows(lines, pauses).map((row) =>
         row.kind === "pause" ? (
           <div

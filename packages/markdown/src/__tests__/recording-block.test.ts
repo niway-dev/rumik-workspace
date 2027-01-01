@@ -64,11 +64,11 @@ describe("recording block", () => {
     expect(() => markdownToProsemirror(markdown)).toThrow(`"recordingBlock" at line ${line}`);
   });
 
-  it("is a draggable atom", () => {
+  it("is an atom a mouse drag does not move, so its words can be selected", () => {
     const type = editorSchema.nodes.recordingBlock!;
 
     expect(type.isAtom).toBe(true);
-    expect(type.spec.draggable).toBe(true);
+    expect(type.spec.draggable).toBe(false);
   });
 });
 

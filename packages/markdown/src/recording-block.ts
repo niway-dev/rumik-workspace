@@ -260,7 +260,8 @@ export function createRecordingBlock(view?: NodeViewRenderer) {
     group: "block",
     atom: true,
     selectable: true,
-    draggable: true,
+    // Keep this off, or the transcript cannot be selected: docs/features/notes.md
+    draggable: false,
 
     addAttributes() {
       return {

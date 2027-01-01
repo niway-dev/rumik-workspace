@@ -1406,8 +1406,8 @@ export function TeamIssuesScreen({
   // The list rows: a status group's rows are memoized as a stable group array so search typing
   // does not recreate every `IssueRow` element.
   const listGroups = useMemo(
-    () => listGroupsOf(rows.status === "ready" ? rows.groups : []),
-    [rows],
+    () => listGroupsOf(rows.status === "ready" ? rows.groups : [], teamStatuses),
+    [rows, teamStatuses],
   );
   const rowActionsRef = useRef(rowActionsOf);
   rowActionsRef.current = rowActionsOf;

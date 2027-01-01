@@ -23,6 +23,8 @@ import {
 } from "./comment-suggest";
 import { isComposingKey } from "../../hooks/use-keyboard-layer";
 
+const POPOVER_GAP = 4;
+
 const styles = stylex.create({
   frame: {
     backgroundColor: v5.surf,
@@ -108,6 +110,7 @@ const styles = stylex.create({
     top: "100%",
     zIndex: layers.chrome,
   },
+  popoverAbove: { bottom: "100%", margin: "0 0 4px", top: "auto" },
   option: {
     backgroundColor: "transparent",
     borderRadius: radii.chip,
@@ -156,6 +159,23 @@ export type CommentComposerProps = {
   suggestions?: CommentSuggestions;
   labels?: Partial<CommentComposerLabels>;
 };
+
+function visibleSpan(element: HTMLElement): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = window.innerHeight;
+  const page = document.body;
+  for (
+    let node = element.parentElement;
+    node !== null && node !== page;
+    node = node.parentElement
+  ) {
+    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(node).overflowY)) continue;
+    const rect = node.getBoundingClientRect();
+    top = Math.max(top, rect.top);
+    bottom = Math.min(bottom, rect.bottom);
+  }
+  return { top, bottom };
+}
 
 type Edit = { value: string; start: number; end: number };
 
@@ -208,6 +228,9 @@ export function CommentComposer({
   const text: CommentComposerLabels = { ...copy, ...labels };
   const reasonId = useId();
   const box = useRef<HTMLTextAreaElement | null>(null);
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLUListElement | null>(null);
+  const [above, setAbove] = useState(false);
   const listId = useId();
   const [focused, setFocused] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -241,6 +264,17 @@ export function CommentComposer({
   const triggerKey = trigger === null ? null : `${trigger.kind}:${trigger.start}`;
   const open = trigger !== null && items.length > 0 && dismissed !== triggerKey;
   const current = open ? Math.min(active, items.length - 1) : 0;
+
+  // See docs/features/issues.md
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const popover = popoverRef.current;
+    if (!open || anchor === null || popover === null) return;
+    const rect = anchor.getBoundingClientRect();
+    const span = visibleSpan(anchor);
+    const below = span.bottom - rect.bottom;
+    setAbove(below < popover.offsetHeight + POPOVER_GAP && rect.top - span.top > below);
+  }, [open, items.length, value]);
 
   const pick = (item: CommentSuggestion) => {
     const element = box.current;
@@ -324,7 +358,7 @@ export function CommentComposer({
           : text.tags;
 
   return (
-    <div {...stylex.props(styles.anchor)}>
+    <div ref={anchorRef} {...stylex.props(styles.anchor)}>
       <div
         {...stylex.props(styles.frame)}
         onFocus={() => setFocused(true)}
@@ -375,7 +409,14 @@ export function CommentComposer({
         </div>
       </div>
       {open ? (
-        <ul id={listId} role="listbox" aria-label={heading} {...stylex.props(styles.popover)}>
+        <ul
+          ref={popoverRef}
+          id={listId}
+          role="listbox"
+          aria-label={heading}
+          data-placement={above ? "above" : "below"}
+          {...stylex.props(styles.popover, above && styles.popoverAbove)}
+        >
           {items.map((item, index) => (
             // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the text box drives the list.
             <li

@@ -1487,6 +1487,7 @@ function TeamIssuesView({
             ) : effectiveLayout === "list" ? (
               <IssueList
                 groups={rows.groups}
+                statuses={data.statuses}
                 leases={data.leases}
                 emptyText={emptyText}
                 selectedKey={peek}
