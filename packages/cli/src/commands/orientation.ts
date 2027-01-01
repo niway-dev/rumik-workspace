@@ -5,6 +5,7 @@ import { fmtTime } from "../format";
 import { GUIDE } from "../guide";
 import { normalizeError, usageError } from "../errors";
 import { assertSameWorkspace, findLink, type FoundLink } from "../link";
+import { doctorVersionCheck } from "../updateCheck";
 
 const KEY_SHAPE = /^rmk_[A-Za-z0-9_-]{43}$/;
 
@@ -106,6 +107,7 @@ const doctor: Command = {
   options: {},
   positionals: [],
   async run(ctx) {
+    const version = doctorVersionCheck(ctx.rt);
     const checks: Check[] = [];
     let firstFailure: unknown;
     const fail = (name: string, error: unknown, detail?: string) => {
@@ -240,6 +242,7 @@ const doctor: Command = {
       }
     }
 
+    checks.push({ name: "version", ...(await version) });
     const ok = firstFailure === undefined;
     ctx.print(
       { ok, checks },

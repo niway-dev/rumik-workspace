@@ -14,7 +14,7 @@ export type Runtime = {
   /** The user's home directory; config and cache live under it unless `XDG_*` says otherwise. */
   homeDir: string;
   stdout: Writer & { isTTY: boolean };
-  stderr: Writer;
+  stderr: Writer & { isTTY?: boolean };
   /** Reads all of standard input (`--body-file -`). */
   readStdin: () => Promise<string>;
   now: () => number;
@@ -22,7 +22,11 @@ export type Runtime = {
   fetch?: FetchLike;
   /** Replaces the global `fetch` for Linear's GraphQL API (tests). */
   linearFetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** Replaces the global `fetch` for the npm registry's update check (tests). */
+  registryFetch?: FetchLike;
   retry?: RetryOptions;
   sleep?: (ms: number) => Promise<void>;
   version: string;
+  /** Running from an installed package, not from a checkout: only then the update check runs. */
+  installed?: boolean;
 };

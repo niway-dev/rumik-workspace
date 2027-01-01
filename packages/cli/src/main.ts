@@ -18,6 +18,7 @@ import { commandHelp, groupHelp, topHelp } from "./help";
 import { stableStringify } from "./json";
 import type { Runtime } from "./runtime";
 import { missingFlag } from "./suggest";
+import { startUpdateCheck } from "./updateCheck";
 
 /** Every command, in the order the help lists them. */
 export const COMMANDS: Command[] = [
@@ -37,11 +38,15 @@ export const COMMANDS: Command[] = [
 /** Runs one `rumik` invocation and returns its exit code. Never throws. */
 export async function run(argv: string[], rt: Runtime): Promise<number> {
   const json = argv.includes("--json");
+  const updateCheck = startUpdateCheck(argv, rt);
+  let code: number;
   try {
-    return await dispatch(argv, rt);
+    code = await dispatch(argv, rt);
   } catch (error) {
-    return report(rt, normalizeError(error), json);
+    code = report(rt, normalizeError(error), json);
   }
+  await updateCheck?.finish();
+  return code;
 }
 
 function report(rt: Runtime, error: RumikApiError, json: boolean): number {
