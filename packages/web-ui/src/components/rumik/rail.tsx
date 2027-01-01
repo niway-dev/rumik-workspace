@@ -78,7 +78,7 @@ const styles = stylex.create({
   },
   selected: { backgroundColor: v5.hov, color: v5.ink },
   newItem: {
-    backgroundColor: { ":hover": v5.cta, default: v5.cta },
+    backgroundColor: v5.cta,
     color: v5.ctaInk,
     opacity: { ":hover": 0.9, default: 1 },
   },
