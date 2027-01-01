@@ -221,7 +221,6 @@ export function findLicenseViolations(repoRoot: string): string[] {
         `${shown}: is MIT but has no LICENSE file, so the root AGPL text would apply`,
       );
     const others = workspaces.filter((other) => other.license !== "MIT");
-    /** The non-MIT package that a path or specifier found in `file` lands in, if any. */
     const reached = (file: string, specifier: string): Workspace | undefined => {
       const target = specifier.startsWith(".") ? resolve(dirname(file), specifier) : undefined;
       return others.find((other) =>

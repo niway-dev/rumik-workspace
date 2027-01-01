@@ -27,6 +27,7 @@ describe("Legal pages", () => {
     expect(screen.getAllByText(/rumik\.dev/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Google OAuth/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/AGPL-3\.0/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/except for the parts its README lists/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
       "href",
       "/terms",
@@ -40,6 +41,7 @@ describe("Legal pages", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Terms of Service" })).toBeInTheDocument();
     expect(screen.getAllByText(/rumik\.dev/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/AGPL-3\.0/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/except for the parts its README lists/)).toBeInTheDocument();
     const privacyLinks = screen.getAllByRole("link", { name: "Privacy Policy" });
     expect(privacyLinks.length).toBeGreaterThan(0);
     for (const link of privacyLinks) {
