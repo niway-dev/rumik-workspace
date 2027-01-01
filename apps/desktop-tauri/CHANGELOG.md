@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/niway-dev/rumik-workspace/compare/desktop-tauri-v0.2.0...desktop-tauri-v0.2.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** restore the versions that build and bump the minor-and-patch group ([#462](https://github.com/niway-dev/rumik-workspace/issues/462)) ([b465291](https://github.com/niway-dev/rumik-workspace/commit/b4652914e55912f53320f5ade10baf68c6a9d25f))
+
 ## [0.2.0](https://github.com/niway-dev/rumik-workspace/compare/desktop-tauri-v0.1.1...desktop-tauri-v0.2.0) (2027-01-01)
 
 
