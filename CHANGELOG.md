@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1](https://github.com/niway-dev/rumik-workspace/compare/v0.6.0...v0.6.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** restore the versions that build and bump the minor-and-patch group ([#462](https://github.com/niway-dev/rumik-workspace/issues/462)) ([b465291](https://github.com/niway-dev/rumik-workspace/commit/b4652914e55912f53320f5ade10baf68c6a9d25f))
+* **web-ui:** pin the clock in the issue date field tests ([#463](https://github.com/niway-dev/rumik-workspace/issues/463)) ([1a8f397](https://github.com/niway-dev/rumik-workspace/commit/1a8f397223c68fb36fcd4c69943ecd0df825c9cb))
+
 ## [0.6.0](https://github.com/niway-dev/rumik-workspace/compare/v0.5.0...v0.6.0) (2027-01-01)
 
 
