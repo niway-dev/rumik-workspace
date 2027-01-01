@@ -31,7 +31,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "axe-core": "catalog:",
-    "playwright-core": "1.57.0",
+    "playwright-core": "1.66.1",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-tsconfig-paths": "^5.1.4"

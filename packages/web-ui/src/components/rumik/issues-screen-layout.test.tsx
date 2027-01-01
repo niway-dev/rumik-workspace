@@ -85,6 +85,7 @@ describe("IssuesScreenLayout focus after the peek closes", () => {
         peek={openId === null ? null : <button type="button">In the peek</button>}
         onDismissPeek={() => {}}
       >
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- stands in for a board card. */}
         <div data-board-card="i1" tabIndex={0}>
           Card
         </div>

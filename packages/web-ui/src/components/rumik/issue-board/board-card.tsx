@@ -113,6 +113,7 @@ export const BoardCard = memo(function BoardCard({
       aria-roledescription={copy.cardRole}
       aria-label={`${labelOf(item)}, ${item.title}`}
       aria-describedby={describedBy}
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the board moves focus across its cards.
       tabIndex={roving ? 0 : -1}
       onPointerDown={(event) => handlers.pointerDown(item, event)}
       onClick={(event) => {

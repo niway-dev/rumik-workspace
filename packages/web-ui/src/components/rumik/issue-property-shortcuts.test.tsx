@@ -90,9 +90,11 @@ function Harness({
           Row issue
         </button>
       </div>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- stands in for a board card. */}
       <div data-board-card="i2" role="group" aria-label="Card issue" tabIndex={0}>
         Card issue
       </div>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- stands in for a calendar card. */}
       <div data-calendar-card="i3" tabIndex={0}>
         Calendar issue
       </div>

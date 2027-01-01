@@ -1,6 +1,8 @@
 {
+  "embeddedLanguageFormatting": "off",
   "ignorePatterns": [
     "**/CHANGELOG.md",
+    "**/*.toml",
     "**/routeTree.gen.ts",
     "**/*routeTree.gen.ts",
     "routeTree.gen.ts",

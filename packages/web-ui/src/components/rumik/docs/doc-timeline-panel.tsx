@@ -617,6 +617,7 @@ export function DocTimelinePanel({
             </p>
           ) : null}
         </div>
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area needs keyboard focus. */}
         <div {...stylex.props(styles.version)} tabIndex={0}>
           {versionText(selected)}
         </div>

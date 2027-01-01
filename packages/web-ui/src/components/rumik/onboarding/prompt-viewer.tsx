@@ -143,6 +143,7 @@ export function PromptViewer({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area needs keyboard focus. */}
           <pre tabIndex={0} aria-label="Full prompt text" {...stylex.props(styles.full)}>
             {text}
           </pre>
