@@ -17,10 +17,15 @@ rumik guide                  # a 400-token reference of every command
 ```
 
 If `doctor` fails on credentials, the person needs a key: Settings, then Agents, then Mint key
-(it starts with `rmk_` and is shown once). Then run `rumik auth login --key rmk_...` for Rumik Cloud
-(add `--url <site URL>` for another server)
-or set both `RUMIK_URL` and `RUMIK_API_KEY` (a single leftover variable is an error; pass
-`--profile <name>` to ignore the environment and use a stored profile). Never print, log or commit a key.
+(it starts with `rmk_` and is shown once). Ask them to run `rumik auth login --key rmk_...`
+themselves (Rumik Cloud; add `--url <site URL>` for another server), or to set both `RUMIK_URL`
+and `RUMIK_API_KEY` (a single leftover variable is an error; `--profile <name>` ignores the
+environment). Never ask for the key in the chat, and never print, log or commit it. If the
+harness has a private secret prompt, use that instead of the chat.
+
+If a command or flag in this skill is missing, or `auth login --key` asks for `--url`, the CLI is
+old: compare `rumik --version` with `npm view rumik-cli version` and suggest
+`bun add -g rumik-cli@latest`, then `rumik skill install --force`.
 
 **Which team?** When the repository has a `rumik.json`, it names the workspace, the team, the default
 project and the queue: omit `--team`. Without it, and when the person says which team the
@@ -63,7 +68,49 @@ rumik leases release CORE-11             # give it back without finishing
 - `rumik issues create --team CORE --title T --body-file d.md --comments-file c.json` creates an
   issue with its description and all its comments in one command (`c.json` is a JSON array of strings).
 
-## 3. Work on docs
+## 3. Find before you ask
+
+Read what Rumik already knows before asking the person, in this order:
+
+1. `rumik issues get CORE-11 --comments`: the description, every comment and the spec doc key.
+2. `rumik issues history CORE-11`: who changed what, and when.
+3. `rumik docs get DOC-3 --md` for the spec doc, and `rumik docs list --team CORE` for related docs.
+4. `rumik issues list --text "login"`: issues that already cover the topic.
+
+Ask the person only what these do not answer, one focused question at a time, and say what you
+already read. A question the team should see later (a decision, a blocker) also goes on the issue
+with `comments add`, so the answer stays with the work, not only in the chat.
+
+## 4. Write issues and comments people can act on
+
+Before creating an issue, search with `issues list --text` so you do not file a duplicate; if one
+exists, comment on it instead.
+
+- **Title:** the outcome, in a few words ("Reduce desktop memory at launch"), not the activity
+  ("Investigate memory").
+- **Description:** short sections a teammate can scan: `## Problem` (what happens and why it
+  matters), `## Findings` (evidence: files, numbers, commands you ran), `## Proposal` (the change,
+  and the alternative you rejected), `## Acceptance` (how anyone checks it is done).
+- **Status and priority:** an idea or a finding goes to `Backlog`. Move an issue into the agent
+  queue only when the person agreed the plan. Set `--priority` only when you know it.
+- **Live or draft:** with `publish`, `issues create`, `issues update` and `comments add` are live
+  at once: everyone in the team sees them. There is no flag to force a draft, so when the person
+  wants a private draft first, say that a key without `publish` is needed.
+- **Keys:** `CORE-2` means the workspace's issue prefix and its next number. The counter belongs
+  to the workspace, so another workspace with the same prefix has its own `CORE-1` and neither can
+  read the other.
+
+A comment has one purpose: a result, a question, a blocker or a hand-off. Write it so it stands
+alone:
+
+- Lead with the outcome ("Done in the linked PR", "Blocked: which provider?").
+- Separate what you verified (you ran it, you read the code) from what you did not, and mark
+  estimates as estimates.
+- Link the PR, the doc (`[[DOC-3]]`) or the issue (`[[CORE-11]]`) instead of pasting them.
+- Correct a wrong statement in a new comment that says what changed; do not silently rewrite
+  history.
+
+## 5. Work on docs
 
 One document, online:
 
@@ -88,8 +135,10 @@ rumik docs push ./docs --dry-run         # check first, then push without --dry-
 Edit only the `.md` files. Leave `.rumik-checkout.json` and `.rumik-base/` alone. A new `.md`
 file without an id in its frontmatter becomes a new document on push. Exit 4 means a conflict:
 nothing was overwritten; read `.rumik-conflicts/<KEY>/`, merge, push again.
+This is how an agent works on many documents locally and sends them all at once. `push
+--draft` parks every change as a proposal a member reviews instead of writing it live.
 
-## 4. Import from Linear
+## 6. Import from Linear
 
 ```bash
 LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 --team CORE --dry-run
@@ -99,7 +148,7 @@ LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 ENG-13 --team CORE
 It copies the description, status, labels, project and every comment, and is safe to run twice.
 The Linear key stays on this machine.
 
-## 5. The Markdown dialect (five rules)
+## 7. The Markdown dialect (five rules)
 
 The editor's dialect is strict. Anything else is refused with its line number and nothing is sent.
 
@@ -114,10 +163,11 @@ The editor's dialect is strict. Anything else is refused with its line number an
 
 If a push says `unsupported construct`, fix that line; do not try to work around the parser.
 
-## 6. Permissions
+## 8. Permissions
 
 - A key has scopes. `read` lists and reads. `drafts:write` makes **private drafts**. `publish`
-  writes live. `lease` lets you start an issue. `rumik whoami` shows yours.
+  writes live, comments included. `lease` lets you start an issue. `rumik whoami` shows yours.
+- Exit 3 (auth or permission) is not a retry: say which scope is missing and stop.
 - Without `publish`, `issues create` and `docs create` print a changeset id and nothing is live.
   Say so and ask the person to publish it (`rumik drafts publish <changesetId>`). Never look
   for another key or a way around the scope.
@@ -128,7 +178,7 @@ If a push says `unsupported construct`, fix that line; do not try to work around
   idempotent by state). Exit codes: 0 ok, 1 error, 2 bad input, 3 auth or permission, 4 conflict.
   Add `--json` for one parseable JSON value.
 
-## 7. A team's workflow (statuses and GitHub rules)
+## 9. A team's workflow (statuses and GitHub rules)
 
 With the `workflow:write` scope, on a team the delegator leads or administers:
 

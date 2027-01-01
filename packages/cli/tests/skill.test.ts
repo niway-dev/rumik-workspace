@@ -10,7 +10,7 @@ const SKILL = readSkill();
 
 describe("the packaged skill", () => {
   it("is short, named rumik and carries the five dialect rules and the permission rules", () => {
-    expect(SKILL.split("\n").length).toBeLessThanOrEqual(150);
+    expect(SKILL.split("\n").length).toBeLessThanOrEqual(200);
     expect(SKILL).toMatch(/^---\nname: rumik\ndescription: .{40,}\n---\n/);
     for (const needle of [
       "rumik context --json",
@@ -29,10 +29,12 @@ describe("the packaged skill", () => {
       "publish",
       "mirror",
       "npx convex run",
+      "## 3. Find before you ask",
+      "## 4. Write issues and comments",
     ]) {
       expect(SKILL, needle).toContain(needle);
     }
-    const rules = SKILL.slice(SKILL.indexOf("## 5."), SKILL.indexOf("## 6."));
+    const rules = SKILL.slice(SKILL.indexOf("## 7."), SKILL.indexOf("## 8."));
     expect(rules.match(/^\d\. /gm)).toHaveLength(5);
   });
 
