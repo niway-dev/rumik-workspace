@@ -55,10 +55,8 @@ function OverlayPage({
       <IssueOverlays
         peek={peek}
         newIssue={newIssue}
-        onClose={() => {
-          setPeek(null);
-          setNewIssue(null);
-        }}
+        onClosePeek={() => setPeek(null)}
+        onCloseNewIssue={() => setNewIssue(null)}
         onCreated={onCreated}
         onOpenFull={onOpenFull}
         returnFocusTo={() => document.querySelector<HTMLElement>('[data-row="i1"]')}
@@ -103,6 +101,38 @@ describe("IssueOverlays (desktop)", () => {
       expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
     );
     expect(document.querySelector('[data-row="i1"]')).toHaveFocus();
+  });
+
+  it("closes the peek or the form in a shared team without dismissing the other", async () => {
+    const user = userEvent.setup();
+    await renderShell({
+      store: await seed(),
+      ui: (
+        <OverlayPage
+          initialPeek={{ teamId: "t1", issueId: "i1" }}
+          initialNewIssue={{ teamId: "t1" }}
+        />
+      ),
+    });
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open form" }));
+    const reopened = await screen.findByRole("dialog", { name: /New issue/ });
+    await user.type(within(reopened).getByLabelText("Title"), "Kept draft");
+    const peek = screen.getByRole("complementary", { name: "Issue peek", hidden: true });
+    await user.click(within(peek).getByRole("button", { name: "Close peek", hidden: true }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("complementary", { name: "Issue peek", hidden: true }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("dialog", { name: /New issue/ })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog", { name: /New issue/ })).getByLabelText("Title"),
+    ).toHaveValue("Kept draft");
   });
 
   it("opens the New issue form outside a team screen assigned to the member", async () => {

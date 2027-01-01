@@ -68,7 +68,6 @@ import {
 } from "./replica-view";
 import type { IssuePatch } from "./issue-peek";
 
-/** The private-draft state every tab shares. */
 export type DraftState = {
   mode: boolean;
   busy: boolean;
@@ -81,7 +80,6 @@ export type DraftState = {
 /** Stable empty draft ops: a screen without a draft must not re-run its board memo on every render. */
 const EMPTY_OPS: DraftOp[] = [];
 
-/** `true` when a key press belongs to a text field, not to the screen's shortcuts. */
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
@@ -285,7 +283,6 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
     [statusRows],
   );
 
-  // The peek can open a search result of another team, so it resolves against every issue.
   const peekRow = peekId === null ? undefined : (allIssues ?? []).find((row) => row.id === peekId);
   const livePeekItem: ItemView | null =
     peekRow !== undefined && isLive(peekRow) && scopeIsWarm(scopes, peekRow.scopeKey)
@@ -297,7 +294,6 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
     livePeekItem !== null && peekEdited
       ? withDraftedPatch(livePeekItem, mergeOps(updateOps, livePeekItem.id), ctx)
       : livePeekItem;
-  // The peek is open for an issue, or for the unsaved text of one that went away.
   const peekShown =
     peekItem !== null || (peekId !== null && leftDraft !== null && leftDraft.id === peekId);
   // The unsaved text of a gone issue exists nowhere else: an Escape from outside must not drop it.
@@ -308,7 +304,6 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
     [statusesOf, peekRow],
   );
 
-  // The peeked issue's own team scope, with the workspace's: the catalogs it can pick from.
   const peekScopeKey = peekRow?.scopeKey ?? null;
   const peekLabels = useMemo(
     () =>
@@ -510,7 +505,6 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
     return () => document.removeEventListener("keydown", onEscape);
   }, []);
 
-  // `Cmd/Ctrl+Shift+.`; the listener lives for the host's life and reads the latest closure.
   const copyBranchRef = useRef(copyBranch);
   copyBranchRef.current = copyBranch;
   const peekItemRef = useRef(peekItem);
@@ -835,7 +829,6 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
 
 const noopOpen = () => {};
 
-/** The row's position among its siblings; the same order the server keeps. */
 function sortKeyOf(row: LocalRow): string {
   return typeof row.data.sortKey === "string" ? row.data.sortKey : "";
 }

@@ -45,7 +45,6 @@ export type IssueOverlayHost = ReturnType<typeof useIssueOverlayHost>;
 export type IssuePeekRequest = { teamId: string; issueId: string };
 export type IssueNewIssueRequest = {
   teamId: string;
-  /** The member the form starts assigned to; omitted starts it assigned to this member. */
   initialAssigneeMemberId?: string | null;
 };
 
@@ -58,7 +57,8 @@ export type IssueOverlayReturnTarget =
 export type IssueOverlaysProps = {
   peek?: IssuePeekRequest | null;
   newIssue?: IssueNewIssueRequest | null;
-  onClose(): void;
+  onClosePeek(): void;
+  onCloseNewIssue(): void;
   onCreated?(issueId: string, asDraft: boolean): void;
   onOpenFull?(target: { teamId: string; issueId: string }): void;
   returnFocusTo?: IssueOverlayReturnTarget;
@@ -160,7 +160,16 @@ export function IssueOverlays(props: IssueOverlaysProps) {
     returnTargetOf(returnTo.current)?.focus();
   }, [peekIssueId]);
 
-  const peekTeamId = props.peek?.teamId;
+  const [lastPeekTeam, setLastPeekTeam] = useState<string | null>(() => props.peek?.teamId ?? null);
+  useEffect(() => {
+    if (props.peek !== null && props.peek !== undefined) {
+      setLastPeekTeam(props.peek.teamId);
+    }
+  }, [props.peek?.teamId]);
+  useEffect(() => {
+    if (props.peek == null && props.newIssue?.teamId !== lastPeekTeam) setLastPeekTeam(null);
+  }, [props.peek, props.newIssue?.teamId, lastPeekTeam]);
+  const peekTeamId = props.peek?.teamId ?? lastPeekTeam ?? undefined;
   const newIssueTeamId = props.newIssue?.teamId;
   const sharedTeam = peekTeamId !== undefined && newIssueTeamId === peekTeamId;
   return (
@@ -198,7 +207,8 @@ function IssueOverlaysInner({
   teamId,
   peek,
   newIssue,
-  onClose,
+  onClosePeek,
+  onCloseNewIssue,
   onCreated,
   onOpenFull,
   draftState,
@@ -221,7 +231,7 @@ function IssueOverlaysInner({
   const options: IssueOverlayHostOptions = {
     ...(draftState === undefined ? {} : { draftState }),
     peekId: currentIssueId,
-    onClosePeek: onClose,
+    onClosePeek,
     ...(onOpenTrash === undefined ? {} : { onOpenTrash }),
     ...(webUrl === undefined ? {} : { webUrl }),
   };
@@ -240,7 +250,7 @@ function IssueOverlaysInner({
     return (
       <div {...stylex.props(styles.unavailable)} role="alert">
         <header {...stylex.props(styles.unavailableHead)}>
-          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClosePeek}>
             ×
           </Button>
         </header>
@@ -266,7 +276,7 @@ function IssueOverlaysInner({
         <div onFocus={onPeekFocus} onBlur={onBoxBlur}>
           <IssuePeekPanel
             host={host}
-            onClose={onClose}
+            onClose={onClosePeek}
             onOpenIssue={(token) => {
               const child = host.peek.children.find((entry) => entry.token === token);
               if (child !== undefined && requestId !== null) {
@@ -287,7 +297,7 @@ function IssueOverlaysInner({
                 ? host.selfMemberId || null
                 : form.initialAssigneeMemberId,
             onOpenChange: (open) => {
-              if (!open) onClose();
+              if (!open) onCloseNewIssue();
             },
             onCreated: (issueId, asDraft) => onCreated?.(issueId, asDraft),
           })}

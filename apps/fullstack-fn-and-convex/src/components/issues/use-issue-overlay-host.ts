@@ -285,13 +285,10 @@ export function useIssueOverlayHost(teamId: string, options: WebIssueOverlayHost
     workspaceId,
     data,
     writes,
-    draft,
     draftMode,
-    setDraftMode,
     ops,
     updateOps,
     readOnly: false,
-    warm: true,
     isAdmin: options.isAdmin === true,
     options,
   });
@@ -319,10 +316,7 @@ export type IssueOverlayHost = Omit<ReturnType<typeof useIssueOverlayHost>, "wri
   draft: OpenDraft | null;
 };
 
-/**
- * The live, read-only source for an admin outside the team: the same host shape as the replica,
- * with every write refused and the read-only reasons shown.
- */
+/** See docs/features/issues.md (the live, read-only host for an admin outside the team). */
 export function useLiveIssueOverlayHost(
   teamId: string,
   options: WebIssueOverlayHostOptions,
@@ -388,13 +382,10 @@ export function useLiveIssueOverlayHost(
     workspaceId,
     data,
     writes: null,
-    draft: null,
     draftMode: false,
-    setDraftMode: noopSetDraftMode,
     ops: EMPTY_OPS,
     updateOps: EMPTY_OPS,
     readOnly: true,
-    warm: false,
     isAdmin: options.isAdmin === true,
     options,
   });
@@ -422,13 +413,10 @@ function useHostActions(input: {
   workspaceId: string;
   data: TeamData;
   writes: IssueWrites | null;
-  draft: OpenDraft | null;
   draftMode: boolean;
-  setDraftMode: (mode: boolean) => void;
   ops: DraftOp[];
   updateOps: DraftOp[];
   readOnly: boolean;
-  warm: boolean;
   isAdmin: boolean;
   options: WebIssueOverlayHostOptions;
 }) {
@@ -693,8 +681,7 @@ function useHostActions(input: {
     if (options.peek !== undefined && peekKey !== null && options.peek !== peekKey) {
       onReplacePeekTokenRef.current?.(peekKey);
     }
-    // The callback only forwards to the page navigation.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- The callback only forwards to the page navigation.
   }, [options.peek, peekKey]);
 
   const sheet = useSheetPresence(options.peek !== undefined, "panel-right");

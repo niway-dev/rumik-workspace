@@ -113,7 +113,6 @@ type Props = {
   onCopyLink(): void;
   /** Copies the issue's key. */
   onCopyId(): void;
-  /** Opens the issue on its full team page; absent when the peek already is there. */
   onOpenFull?(): void;
   /** The sheet motion of the drawer (from `useSheetPresence`); empty when it does not animate. */
   motion?: StyleXStyles[];

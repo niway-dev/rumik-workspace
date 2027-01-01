@@ -1158,7 +1158,6 @@ export function TeamIssuesScreen({
             setNewIssueError(null);
           },
           onCreated: (issueId, asDraft) => {
-            // A private draft has no peek to open.
             if (asDraft) return;
             open(issueId);
             setCreatedId(issueId);

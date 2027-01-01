@@ -54,7 +54,6 @@ export type { IssueOverlayHost } from "./use-issue-overlay-host";
 export type IssuePeekRequest = { teamId: string; issueId: string };
 export type IssueNewIssueRequest = {
   teamId: string;
-  /** The member the form starts assigned to; omitted starts it assigned to this member. */
   initialAssigneeMemberId?: string | null;
 };
 
@@ -67,7 +66,8 @@ export type IssueOverlayReturnTarget =
 export type IssueOverlaysProps = {
   peek?: IssuePeekRequest | null;
   newIssue?: IssueNewIssueRequest | null;
-  onClose(): void;
+  onClosePeek(): void;
+  onCloseNewIssue(): void;
   onCreated?(issueId: string, asDraft: boolean): void;
   onOpenFull?(target: { teamId: string; issueId: string }): void;
   returnFocusTo?: IssueOverlayReturnTarget;
@@ -239,7 +239,8 @@ function IssueOverlaysInner({
   teamId,
   peek,
   newIssue,
-  onClose,
+  onClosePeek,
+  onCloseNewIssue,
   onCreated,
   onOpenFull,
   draftMode,
@@ -268,7 +269,7 @@ function IssueOverlaysInner({
         : requestToken;
   const options: WebIssueOverlayHostOptions = {
     peek: activeToken,
-    onClosePeek: onClose,
+    onClosePeek,
     ...(onOpenTrash === undefined ? {} : { onOpenTrash }),
     ...(draftMode === undefined ? {} : { initialDraftMode: draftMode }),
   };
@@ -280,13 +281,13 @@ function IssueOverlaysInner({
     open: host.peek.open,
     issue: host.peek.issue,
     copyBranch: host.copyBranch,
-    onClose,
+    onClosePeek,
   });
   keysRef.current = {
     open: host.peek.open,
     issue: host.peek.issue,
     copyBranch: host.copyBranch,
-    onClose,
+    onClosePeek,
   };
   useEffect(() => {
     if (!handlesPeekKeys) return;
@@ -305,7 +306,7 @@ function IssueOverlaysInner({
         isPlainEscape(event) && matchesShortcut("close", event, { app: "web", os: currentOs() });
       if (!closeKey || !keysRef.current.open) return;
       if (isOverlayOpen(document) || isDialogOpen(document)) return;
-      keysRef.current.onClose();
+      keysRef.current.onClosePeek();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -336,7 +337,7 @@ function IssueOverlaysInner({
     return (
       <div {...stylex.props(styles.unavailable)} role="alert">
         <header {...stylex.props(styles.unavailableHead)}>
-          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClosePeek}>
             ×
           </Button>
         </header>
@@ -362,7 +363,7 @@ function IssueOverlaysInner({
         <div onFocus={onPeekFocus} onBlur={onBoxBlur}>
           <IssuePeekPanel
             host={host}
-            onClose={onClose}
+            onClose={onClosePeek}
             position={null}
             onOpenIssue={(token) => {
               if (requestToken !== null) setOverride({ requestToken, token });
@@ -381,7 +382,7 @@ function IssueOverlaysInner({
                 ? host.data.memberId || null
                 : form.initialAssigneeMemberId,
             onOpenChange: (open) => {
-              if (!open) onClose();
+              if (!open) onCloseNewIssue();
             },
             onCreated: (issueId, asDraft) => onCreated?.(issueId, asDraft),
           })}

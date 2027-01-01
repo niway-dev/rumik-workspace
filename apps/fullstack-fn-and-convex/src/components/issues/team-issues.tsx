@@ -970,7 +970,6 @@ function TeamIssuesView({
               ...(open ? {} : { parent: null, assignToSelf: false }),
             })),
           onCreated: (issueId, asDraft) => {
-            // A private draft has no peek to open.
             if (asDraft) return;
             setSearch({ peek: issueId });
             setCreatedId(issueId);

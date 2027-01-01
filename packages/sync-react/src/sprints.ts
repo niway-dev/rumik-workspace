@@ -181,10 +181,7 @@ export function toSprintItems(
   );
 }
 
-/**
- * Whether the team has a sprint running today, without reading its issues or statuses: the New
- * menu's line only needs this yes/no, so a change to an issue never re-renders the shell for it.
- */
+/** See docs/features/sprints.md (why this reads no issues or statuses). */
 export function useRunningSprint(teamId: string): boolean {
   const active = teamId !== "";
   const scope = `team:${teamId}`;

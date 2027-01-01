@@ -263,7 +263,6 @@ describe("the team issues screen overlays (web characterization)", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify({ storageId: "s1" }), { status: 200 })),
     );
-    // The upload uses XHR for progress when it exists; jsdom's would reach the network.
     vi.stubGlobal("XMLHttpRequest", undefined);
     renderInSync(<Page />, await seedOne());
     await screen.findByRole("button", { name: "Issue i1" });
