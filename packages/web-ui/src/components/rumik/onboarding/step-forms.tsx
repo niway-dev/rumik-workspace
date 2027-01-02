@@ -679,8 +679,8 @@ function InviteForm({
         </span>
       </div>
       <span {...stylex.props(ui.help)}>
-        Each link is bound to one email, works once, and expires in 7 days. Rumik also emails it
-        when this workspace has email set up.
+        Each link is bound to one email, works once, and expires in 7 days. Rumik may also email it
+        when this workspace has email set up, so copy the link to be sure it gets there.
       </span>
     </>
   );

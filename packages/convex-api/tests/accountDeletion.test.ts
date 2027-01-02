@@ -245,6 +245,10 @@ describe("deleting an account", () => {
       expect(after.rateLimits.filter((r) => String(r["key"]).includes(own.member))).toEqual([]);
       expect(after.rateLimits.filter((r) => String(r["key"]).includes(own.agent))).toEqual([]);
       expect(after.rateLimits.filter((r) => r["key"] === world.userId)).toEqual([]);
+      expect(after.rateLimits.filter((r) => r["name"] === "invitationCreatesByUser")).toEqual([]);
+      expect(after.rateLimits.filter((r) => r["name"] === "invitationMailsByRecipient")).toEqual(
+        [],
+      );
 
       expect(after.members.find((m) => m["id"] === own.member)).toMatchObject({
         status: "removed",

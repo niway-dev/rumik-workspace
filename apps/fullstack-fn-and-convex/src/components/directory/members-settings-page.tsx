@@ -120,7 +120,7 @@ export function MembersSettingsPage({
       createdNotice={
         createdInvite === null
           ? null
-          : `Invitation created for ${createdInvite.email}. An email is sent when email delivery is enabled on this deployment, or you can copy and share the link directly:`
+          : `Invitation created for ${createdInvite.email}. Copy and share this link; Rumik may also email it:`
       }
       error={error}
       capabilities={CAPABILITIES}
@@ -133,7 +133,7 @@ export function MembersSettingsPage({
           const link = buildJoinLink({ serverOrigin, token });
           setCreatedInvite({ email: input.email, link });
           toast.success(
-            `Invitation created for ${input.email}. An email is sent if email delivery is enabled; you can also copy the invite link on this page.`,
+            `Invitation created for ${input.email}. Copy the invite link on this page to share it; Rumik may also email it.`,
           );
         })
       }

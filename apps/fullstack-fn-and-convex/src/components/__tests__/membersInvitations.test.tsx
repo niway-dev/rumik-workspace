@@ -86,7 +86,9 @@ describe("Members Invitations section", () => {
       expect.stringMatching(/Invitation created for teammate@acme\.dev/i),
     );
     expect(
-      screen.getByText(/Invitation created for teammate@acme\.dev\. An email is sent/i),
+      screen.getByText(
+        /Invitation created for teammate@acme\.dev\. Copy and share this link; Rumik may also email it/,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText(`https://rumik.dev/join#rumik-cloud/${TOKEN}`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();

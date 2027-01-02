@@ -270,6 +270,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/members:removeMember": "governance",
   "model/members:setMyUsername": "governance",
   "model/invitations:createInvitation": "governance",
+  "model/invitations:takeRecipientMail": "governance",
   "model/invitations:listInvitations": "governance",
   "model/invitations:revokeInvitation": "governance",
   "model/emailTest:requireTestEmailRecipient": "governance",

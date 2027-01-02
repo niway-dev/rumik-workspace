@@ -15,6 +15,8 @@ const BUCKET_OWNERS: Record<keyof typeof RATE_LIMIT_CONFIGS, BucketOwner> = {
   agentKeyWrites: "deletedWithItsRow",
   agentKeyWritesSoftCap: "deletedWithItsRow",
   githubRepoRefresh: "deletedWithItsRow",
+  invitationCreatesByUser: "notOfAWorkspace",
+  invitationMailsByRecipient: "notOfAWorkspace",
   workspaceCreates: "notOfAWorkspace",
   authSignUp: "notOfAWorkspace",
   authVerificationEmail: "notOfAWorkspace",

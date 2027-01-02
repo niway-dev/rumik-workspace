@@ -232,10 +232,13 @@ function bucketRows(ctx: QueryCtx, buckets: () => Promise<Bucket[]>): Rows<RateL
 async function recipientBuckets(email: string | null): Promise<Bucket[]> {
   if (email === null) return [];
   const recipient = await recipientKey(email);
-  return AUTH_MAIL_KINDS.flatMap((kind): Bucket[] => [
-    { name: kind, keyPrefix: recipient },
-    { name: `${kind}Ceiling`, key: recipient },
-  ]);
+  return [
+    { name: "invitationMailsByRecipient", key: recipient },
+    ...AUTH_MAIL_KINDS.flatMap((kind): Bucket[] => [
+      { name: kind, keyPrefix: recipient },
+      { name: `${kind}Ceiling`, key: recipient },
+    ]),
+  ];
 }
 
 async function memberBuckets(ctx: QueryCtx, on: Membership): Promise<Bucket[]> {
@@ -588,6 +591,7 @@ export const PERSON_MANIFEST = {
       rows: (ctx, on) =>
         bucketRows(ctx, async () => [
           { name: "workspaceCreates", key: on.tokenIdentifier },
+          { name: "invitationCreatesByUser", key: on.tokenIdentifier },
           { name: "authTwoFactorAccount", key: on.userId },
           ...(await recipientBuckets(on.email)),
         ]),

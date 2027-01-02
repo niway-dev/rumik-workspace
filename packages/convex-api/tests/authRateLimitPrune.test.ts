@@ -5,7 +5,6 @@ import { AUTH_RATE_LIMITED_ROUTES } from "../convex/lib/authRateLimit";
 import {
   AUTH_BUCKET_RETENTION_MS,
   AUTH_MAIL_BUCKET_NAMES,
-  AUTH_MAIL_BUCKET_RETENTION_MS,
   PRUNED_BUCKET_NAMES,
   bucketRetentionMs,
   AUTH_RATE_LIMIT_NAMES,
@@ -40,15 +39,15 @@ describe("auth rate-limit bucket pruning", () => {
     const now = Date.now();
     const rows: RateLimitRow[] = [];
     for (const name of PRUNED_BUCKET_NAMES) {
-      rows.push({ name, key: "old-ip", value: 0, ts: now - bucketRetentionMs(name) - 1_000 });
+      const old = now - bucketRetentionMs(name) - 1_000;
+      rows.push({ name, key: "old-ip", value: 0, ts: old });
       rows.push({ name, key: "fresh-ip", value: 0, ts: now - 1_000 });
       // A bucket that was spent and partially refilled within the retention window stays.
       rows.push({ name, key: "partial-refill", value: -2, ts: now - 5 * 60_000 });
     }
     const unrelated = ["workspaceCreates", "bodySaves", "agentKeyWrites", "attachmentUploads"];
     for (const name of unrelated) {
-      const ts = now - AUTH_BUCKET_RETENTION_MS - 1_000;
-      rows.push({ name, key: "unrelated-key", value: 0, ts });
+      rows.push({ name, key: "unrelated-key", value: 0, ts: 0 });
     }
     await insertBuckets(t, rows);
 
@@ -105,7 +104,7 @@ describe("auth rate-limit bucket pruning", () => {
   it("keeps a spent mail bucket for its day of refill, past the retention of the others", async () => {
     vi.useFakeTimers();
     const t = newPruneTest();
-    const ts = Date.now() - AUTH_MAIL_BUCKET_RETENTION_MS + 60_000;
+    const ts = Date.now() - 24 * 60 * 60 * 1000 + 60_000;
     await insertBuckets(
       t,
       AUTH_MAIL_BUCKET_NAMES.map((name) => ({ name, key: "spent", value: 0, ts })),
@@ -119,7 +118,30 @@ describe("auth rate-limit bucket pruning", () => {
     );
   });
 
-  it("keeps every allowlisted auth limit safe to delete after its retention", () => {
+  it("prunes the invitation buckets after a day, never before they have refilled", async () => {
+    vi.useFakeTimers();
+    const t = newPruneTest();
+    const now = Date.now();
+    const HOUR = 60 * 60 * 1000;
+    const names = ["invitationCreatesByUser", "invitationMailsByRecipient"];
+    await insertBuckets(
+      t,
+      names.flatMap((name) => [
+        { name, key: "day-old", value: 0, ts: now - 25 * HOUR },
+        { name, key: "refilling", value: 0, ts: now - 23 * HOUR },
+      ]),
+    );
+
+    await t.mutation(internal.authRateLimit.pruneExpiredBuckets, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const left = await t.run((ctx) => ctx.db.query("rateLimits").collect());
+    expect(left.map((row) => `${row.name}:${row.key}`).sort()).toEqual(
+      names.map((name) => `${name}:refilling`),
+    );
+  });
+
+  it("keeps every allowlisted limit safe to delete after its retention", () => {
     expect([...new Set(AUTH_RATE_LIMITED_ROUTES.map((route) => route.limit))].sort()).toEqual(
       [...AUTH_RATE_LIMIT_NAMES].sort(),
     );
@@ -132,9 +154,7 @@ describe("auth rate-limit bucket pruning", () => {
       const capacity = config.capacity ?? config.rate;
       const fullRefillMs =
         config.kind === "token bucket" ? (capacity / config.rate) * config.period : config.period;
-      const capacityIsRate = capacity === config.rate;
       // A deleted bucket must always have fully refilled before retention can remove it.
-      expect(capacityIsRate || fullRefillMs <= bucketRetentionMs(name)).toBe(true);
       expect(fullRefillMs).toBeLessThanOrEqual(bucketRetentionMs(name));
       expect((config as { reserve?: boolean }).reserve).not.toBe(true);
     }
