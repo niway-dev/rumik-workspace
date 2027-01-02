@@ -4,7 +4,8 @@
  * an isolated temp `node_modules` with nothing else in it, and verifies that:
  * 1. The package carries a valid semver version (and matches `--expect-version <v>` when given).
  * 2. The tarball ships no `workspace:` or `catalog:` runtime dependency.
- * 3. `rumik-cli` includes `README.md` and `skills/rumik/SKILL.md` and executes `--help` and `skill print` on Node.
+ * 3. `rumik-cli` includes `README.md`, `guides/` and `skills/rumik/SKILL.md` and executes `--help`, `skill print`
+ *    and `guide import` on Node, from a folder outside the package.
  * 4. No `exports` target points to `./src/` or to a file the tarball lacks, and Node can `import()`
  *    the package by name.
  *
@@ -171,7 +172,13 @@ if (import.meta.main) {
         name: "rumik-cli",
         binName: "rumik",
         ...(expectVersion === undefined ? {} : { version: expectVersion }),
-        requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs", "skills/rumik/SKILL.md"],
+        requiredFiles: [
+          "README.md",
+          "dist/bin.mjs",
+          "dist/index.mjs",
+          "skills/rumik/SKILL.md",
+          "guides/import.md",
+        ],
         mainExport: "run",
       },
       tempRoot,
@@ -186,6 +193,12 @@ if (import.meta.main) {
     if (cliSkill.status !== 0 || !cliSkill.stdout.includes("name: rumik")) {
       throw new Error(
         `Isolated Node smoke test failed for rumik-cli skill print (exit ${cliSkill.status}):\n${cliSkill.stderr}`,
+      );
+    }
+    const cliGuide = run("node", [join(cli.dir, "dist/bin.mjs"), "guide", "import"], tempRoot);
+    if (cliGuide.status !== 0 || !cliGuide.stdout.includes("# rumik guide import")) {
+      throw new Error(
+        `Isolated Node smoke test failed for rumik-cli guide import (exit ${cliGuide.status}):\n${cliGuide.stderr}`,
       );
     }
     console.log(`npm pack check OK: rumik-cli@${cli.version} verified in isolated Node runtime.`);

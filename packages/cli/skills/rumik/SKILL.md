@@ -13,8 +13,16 @@ API. It converts Markdown for you: never write ProseMirror JSON, never call the 
 ```bash
 rumik doctor                 # URL, key shape, connection, scopes, teams: says what is missing
 rumik context --json         # teams, statuses, labels, projects: the names every flag accepts
-rumik guide                  # a 400-token reference of every command
+rumik capabilities           # what this key can do, what needs a scope, what only a person can do
+rumik guide                  # a short reference; rumik guide <topic> for one subject
 ```
+
+**Run `rumik capabilities` before you tell a person that something cannot be done.**
+
+Topics, each printed by the installed CLI: `rumik guide import`, `rumik guide issues`,
+`rumik guide docs`, `rumik guide markdown`, `rumik guide workflow`, `rumik guide permissions`,
+`rumik guide errors`. Read the one for your task before you start it. Every error names the topic
+to read and, when there is one, the command to run next.
 
 If `doctor` fails on credentials, the person needs a key: Settings, then Agents, then Mint key
 (starts with `rmk_`, shown once). Ask them to run `rumik auth login --key rmk_...` themselves
@@ -94,68 +102,45 @@ with `comments add`, so the answer stays with the work, not only in the chat.
 
 ## 4. Write issues and comments people can act on
 
-Before creating an issue, search with `issues list --text`; if one exists, comment on it instead.
+Search with `rumik issues list --text login` first; if an issue exists, comment on it instead.
 
-- **Title:** the outcome, in a few words ("Reduce desktop memory at launch"), not the activity
-  ("Investigate memory").
-- **Description:** short sections a teammate can scan: `## Problem` (what happens and why it
-  matters), `## Findings` (evidence: files, numbers, commands you ran), `## Proposal` (the change,
-  and the alternative you rejected), `## Acceptance` (how anyone checks it is done).
-- **Status and priority:** an idea or a finding goes to `Backlog`. Move an issue into the agent
-  queue only when the person agreed the plan. Set `--priority` only when you know it.
-- **Live or draft:** with `publish`, `issues create`, `issues update` and `comments add` are live
-  at once: everyone in the team sees them. There is no flag to force a draft, so when the person
-  wants a private draft first, say that a key without `publish` is needed.
-- **Keys:** `CORE-2` means the workspace's issue prefix and its next number. The counter belongs
-  to the workspace, so another workspace with the same prefix has its own `CORE-1` and neither can
-  read the other.
+- **Title:** the outcome, in a few words ("Reduce desktop memory at launch"), not the activity.
+- **Description:** short sections: `## Problem`, `## Findings` (evidence), `## Proposal` (with the
+  alternative you rejected), `## Acceptance` (how anyone checks it is done).
+- **Status and priority:** an idea goes to `Backlog`. Move an issue into the agent queue only when
+  the person agreed the plan.
+- **Live or draft:** with `publish`, `issues create`, `issues update` and `comments add` are live at
+  once for the whole team. A key without `publish` is the only way to keep a private draft.
+- **Comments:** one purpose each, outcome first ("Done in the linked PR", "Blocked: which
+  provider?"), standing alone. Separate what you verified from what you did not. Link with
+  `[[CORE-11]]` or `[[DOC-3]]` instead of pasting. Correct a mistake in a new comment.
 
-A comment has one purpose: a result, a question, a blocker or a hand-off; make it stand alone:
-
-- Lead with the outcome ("Done in the linked PR", "Blocked: which provider?").
-- Separate what you verified (you ran it, you read the code) from what you did not, and mark
-  estimates as estimates.
-- Link the PR, the doc (`[[DOC-3]]`) or the issue (`[[CORE-11]]`) instead of pasting them.
-- Correct a wrong statement in a new comment that says what changed; do not silently rewrite
-  history.
-
-## 5. Work on docs
-
-One document, online:
+## 5. Work on docs (`rumik guide docs`)
 
 ```bash
-rumik docs list --team CORE
 rumik docs get DOC-3 --md
 rumik docs create --team CORE --title "Login design" --file design.md --spec-for CORE-11
 rumik docs update DOC-3 --file design.md
+rumik docs checkout ./docs --team CORE   # many documents as real .md files
+rumik docs status ./docs                 # modified, new, deleted, invalid
+rumik docs push ./docs --dry-run         # then push without --dry-run
 ```
 
-`--spec-for CORE-11` creates the doc as the issue's spec, the one to read first; put `[[CORE-11]]` in it to link back.
-Attachments: `issues update CORE-11 --docs DOC-4,DOC-5` replaces them, `--clear-docs` unlinks. A doc belongs to a team,
-**never to a project** (no `--project`): say so when the person wants docs in one, and link them to its issues. A new
-doc's `status: draft` is its editing stage; only `draft: true` in the `docs create` answer means private and unpublished.
+A doc belongs to a team, **never to a project** (no `--project`): say so when the person wants docs
+in one, and link them to its issues. `issues update CORE-11 --docs DOC-4,DOC-5` replaces an issue's
+attachments. Exit 4 means a conflict: nothing was overwritten, read `.rumik-conflicts/<KEY>/`.
 
-Many documents, like Git (real `.md` files you edit with your normal tools):
+## 6. Import from Linear (read `rumik guide import` first)
 
 ```bash
-rumik docs checkout ./docs --team CORE   # writes the files and .rumik-checkout.json
-rumik docs status ./docs                 # modified, new, deleted, invalid (with line and construct)
-rumik docs push ./docs --dry-run         # check first, then push without --dry-run
+rumik import linear --from-team ENG --team CORE --include-closed --dry-run   # a whole Linear team
+rumik import linear ENG-12 ENG-13 --team CORE --dry-run                      # or named issues
 ```
 
-Edit only the `.md` files. Leave `.rumik-checkout.json` and `.rumik-base/` alone. A new `.md`
-file without an id in its frontmatter becomes a new document on push. Exit 4 means a conflict:
-nothing was overwritten; read `.rumik-conflicts/<KEY>/`, merge, push again.
-`push --draft` parks every change as a proposal a member reviews instead of writing it live.
-
-## 6. Import from Linear
-
-```bash
-LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 --team CORE --dry-run
-LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 ENG-13 --team CORE
-```
-
-It copies the description, status, labels, project and every comment; safe to run twice.
+It needs `LINEAR_API_KEY` in the environment; never ask for it in chat. `--from-team` leaves
+completed and canceled issues out without `--include-closed`. Run the dry run, tell the person what
+it leaves out (assignees, Linear files, labels and projects that do not exist yet) and create the
+missing projects **before** the first real run: a second run adds nothing and repairs nothing.
 
 ## 7. The Markdown dialect (five rules)
 
@@ -178,22 +163,13 @@ Anything else is refused with its line number and nothing is sent: fix that line
 - Without `publish`, `issues create` and `docs create` print a changeset id and nothing is live;
   ask the person to publish it (`rumik drafts publish <changesetId>`); never work around the scope.
 - Documents and issues reach the server only through `rumik`. Never edit the desktop app's
-  Markdown mirror folder or use shortcuts like `npx convex run` (`--identity`): they skip access checks.
+  Markdown mirror folder or use shortcuts like `npx convex run`: they skip access checks.
 - Every write has an operationId, so retrying a command is safe (except `workflow apply`, which is
   idempotent by state). Exit codes: 0 ok, 1 error, 2 bad input, 3 auth or permission, 4 conflict.
   Add `--json` for one parseable JSON value.
 
-## 9. A team's workflow (statuses and GitHub rules)
+## 9. A team's workflow (`rumik guide workflow`)
 
-With the `workflow:write` scope, on a team the delegator leads or administers:
-
-```bash
-rumik workflow show --team CORE --json > workflow.json
-rumik workflow apply --team CORE --file workflow.json --dry-run
-rumik workflow apply --team CORE --file workflow.json
-rumik workflow apply --team CORE --preset agentic
-```
-
-Edit `workflow.json` (statuses by name and category, rules by `on`, `moveTo`, `repo`, `branch`)
-before applying. Statuses adds missing ones and renames with `renameFrom`; nothing is deleted.
-When `rules` is present it replaces the team's rules. `--dry-run` lists changes and writes nothing.
+`rumik workflow show --team CORE --json` and `rumik workflow apply` read and replace a team's
+statuses and GitHub rules. Applying needs the `workflow:write` scope on a team the person leads or
+administers; run it with `--dry-run` first and ask before you apply.

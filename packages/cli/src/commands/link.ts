@@ -1,4 +1,11 @@
 import { writeFileSync } from "node:fs";
+import {
+  AGENTS_FILE,
+  agentsFileFor,
+  hasAgentsBlock,
+  prepareAgentsBlock,
+  type AgentsFileResult,
+} from "../agentsMd";
 import type { Command } from "../ctx";
 import { usageError } from "../errors";
 import { isSymlink } from "../private";
@@ -24,10 +31,18 @@ function describe({ path, link }: FoundLink): string {
 
 const EXAMPLE = 'rumik link --team CORE --queue "Ready for Agent work"';
 
+const OFFER = `Add --agents-md to also write a short block in ${AGENTS_FILE} that points agents at \`rumik guide\`.`;
+
+const offer = (linkPath: string): string[] =>
+  hasAgentsBlock(agentsFileFor(linkPath)) ? [] : [OFFER];
+
+const agentsLine = (result: AgentsFileResult) =>
+  `${AGENTS_FILE}: ${result.status} (${result.path})`;
+
 const link: Command = {
   path: ["link"],
   summary: `Point this repository at a team (${LINK_FILE}), so commands need no --team; no flags shows the link.`,
-  usage: "link [--team <KEY>] [--project <name>] [--queue <status>] [--json]",
+  usage: "link [--team <KEY>] [--project <name>] [--queue <status>] [--agents-md] [--json]",
   example: EXAMPLE,
   options: {
     team: {
@@ -45,6 +60,10 @@ const link: Command = {
       placeholder: "status",
       description: 'Default status of `issues next` ("" clears it).',
     },
+    "agents-md": {
+      type: "boolean",
+      description: "Also write the managed rumik block in the repository's AGENTS.md.",
+    },
   },
   positionals: [],
   async run(ctx) {
@@ -56,6 +75,7 @@ const link: Command = {
     const projectFlag = ctx.opts.str("project");
     const queueFlag = ctx.opts.str("queue");
     const current = findLink(ctx.rt);
+    const agentsMd = ctx.opts.bool("agents-md");
     if (
       current !== null &&
       teamFlag === undefined &&
@@ -64,7 +84,14 @@ const link: Command = {
     ) {
       const workspace = await ctx.workspace();
       if (workspace.id === current.link.workspaceId) {
-        ctx.print(current, describe(current));
+        const result = agentsMd ? prepareAgentsBlock(agentsFileFor(current.path))() : undefined;
+        ctx.print(
+          { ...current, ...(result === undefined ? {} : { agentsMd: result }) },
+          [
+            describe(current),
+            ...(result === undefined ? offer(current.path) : [agentsLine(result)]),
+          ].join("\n"),
+        );
         return;
       }
     }
@@ -110,11 +137,21 @@ const link: Command = {
       next.queue = status.name;
     }
     const workspace = await ctx.workspace();
+    const writeAgentsBlock = agentsMd ? prepareAgentsBlock(agentsFileFor(path)) : undefined;
     writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+    const result = writeAgentsBlock?.();
     const written: FoundLink = { path, link: next };
     ctx.print(
-      { ...written, workspace: { id: workspace.id, slug: workspace.slug } },
-      `${describe(written)}\nCommit ${LINK_FILE}: it holds no secret, and everyone in this repository then skips --team.`,
+      {
+        ...written,
+        workspace: { id: workspace.id, slug: workspace.slug },
+        ...(result === undefined ? {} : { agentsMd: result }),
+      },
+      [
+        describe(written),
+        `Commit ${LINK_FILE}: it holds no secret, and everyone in this repository then skips --team.`,
+        ...(result === undefined ? offer(path) : [agentsLine(result)]),
+      ].join("\n"),
     );
   },
 };

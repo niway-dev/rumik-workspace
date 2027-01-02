@@ -72,7 +72,15 @@ const install: Command = {
     } else if (results.some((r) => r.status === "installed" || r.status === "updated")) {
       lines.push("Start a new agent session so it picks the skill up, then ask it about Rumik.");
     }
-    ctx.print({ skill: "rumik", ok: blocked.length === 0, results }, lines.join("\n"));
+    ctx.print(
+      {
+        skill: "rumik",
+        ok: blocked.length === 0,
+        results,
+        ...(blocked.length === 0 ? {} : { next: "rumik skill print", guide: "permissions" }),
+      },
+      lines.join("\n"),
+    );
     return blocked.length === 0 ? 0 : 4;
   },
 };

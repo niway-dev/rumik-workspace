@@ -66,10 +66,22 @@ Teach your coding agent the CLI (Claude Code, Codex, Cursor, or `.agents/skills`
 rumik skill install
 ```
 
+The CLI carries its own documentation, which always matches the installed version:
+
+```bash
+rumik guide                  # a short reference
+rumik guide import           # also: issues, docs, markdown, workflow, permissions, errors
+rumik capabilities           # what this key can do, what needs a scope, what only a person can do
+```
+
+Every error names the topic to read and, when there is one, the command to run next (`next` and
+`guide` under `--json`).
+
 ### Link a repository to a team
 
 ```bash
 rumik link --team CORE --queue "Ready for Agent work"   # writes rumik.json at the Git root
+rumik link --agents-md                                  # also writes a short block in AGENTS.md
 ```
 
 Commit `rumik.json`: it names the workspace and the team and holds no secret. In that repository
@@ -157,7 +169,10 @@ LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 ENG-13 --team CORE --dry-r
 LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 ENG-13 --team CORE
 ```
 
-Re-running the same import is idempotent and replays safely. `LINEAR_API_KEY` stays local and is never stored or sent to Rumik.
+Use `--from-team ENG` for a whole Linear team, with `--include-closed` for completed and canceled
+issues too. Running the same import again does not duplicate anything, and does not repair an issue
+it already wrote: read `rumik guide import` before the first real run. `LINEAR_API_KEY` stays local and
+is never stored or sent to Rumik.
 
 ## Exit codes
 

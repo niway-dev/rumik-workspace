@@ -99,6 +99,10 @@ export class FakeServer {
   createdTeams = new Map<string, string>();
   /** The operations `drafts.create` appended, by changeset id. */
   proposals = new Map<string, Array<Record<string, any>>>();
+  /** Routes this server does not have yet (an older server): 404, and absent from the catalog. */
+  missingRoutes = new Set<string>();
+  /** Routes only a newer server's catalog lists, beside the SDK's table. */
+  extraRoutes: Array<{ name: string; scope: string; summary: string }> = [];
   /** A canned answer for the next call of a route. */
   failOnce = new Map<string, Response>();
   /** Answers a live merge like a server from before `content` came back with it. */
@@ -183,7 +187,7 @@ export class FakeServer {
     ) {
       return this.error(401, "UNAUTHENTICATED", "The API key is not valid.");
     }
-    const spec = ROUTES[route as RouteName];
+    const spec = this.missingRoutes.has(route) ? undefined : ROUTES[route as RouteName];
     if (spec === undefined) return this.error(404, "NOT_FOUND", `No route ${route}.`);
     if (spec.scope !== "any") {
       const needed = Array.isArray(spec.scope) ? spec.scope : [spec.scope];
@@ -469,8 +473,31 @@ export class FakeServer {
     );
   }
 
+  private catalog(): Json[] {
+    const table = Object.entries(ROUTES)
+      .filter(([name]) => !this.missingRoutes.has(name))
+      .map(([name, spec]) => ({
+        name,
+        kind: spec.kind,
+        scope: spec.scope as string | readonly string[],
+        summary: `Summary of ${name}.`,
+      }));
+    const extra = this.extraRoutes.map((route) => ({ ...route, kind: "write" }));
+    return [...table, ...extra].map((route) => ({
+      ...route,
+      path: `/agent/v1/${route.name}`,
+      args: [],
+      maxBodyBytes: 65_536,
+      callable:
+        route.scope === "any" ||
+        [route.scope].flat().some((scope) => this.scopes.includes(scope as string)),
+    }));
+  }
+
   private handle(route: string, body: Json): unknown {
     switch (route) {
+      case "agent.catalog":
+        return { routes: this.catalog() };
       case "import.record": {
         this.teamCheck(body.teamKey);
         const people = (body.people ?? []) as Array<{

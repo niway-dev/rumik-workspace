@@ -66,8 +66,8 @@ export function hintFor(error: RumikApiError): string | undefined {
       return "Run `rumik doctor` to see which part of the setup fails; mint a key in Settings > Agents and store it with `rumik auth login`.";
     case "FORBIDDEN":
       return error.reason === "scope"
-        ? "The key lacks a scope this command needs. `rumik whoami` lists its scopes and `rumik guide` shows which command needs which."
-        : "The key's access does not cover this. `rumik whoami` lists its scopes and teams.";
+        ? "The key lacks a scope this command needs. `rumik capabilities` lists what it can do and which scope each other action needs."
+        : "The key's access does not cover this. `rumik capabilities` lists what it can do; `rumik whoami` lists its teams.";
     case "ACCESS_LOST":
     case "TRIAL_LIMIT_REACHED":
     case "QUOTA_EXCEEDED":

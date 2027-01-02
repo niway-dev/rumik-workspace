@@ -25,6 +25,7 @@
     "rumik": "./dist/bin.mjs"
   },
   "files": [
+    "guides",
     "skills",
     "dist/*.d.mts",
     "dist/*.mjs"
