@@ -2,7 +2,7 @@ import { createEditorExtensions } from "@rumik/markdown";
 import { Editor } from "@tiptap/react";
 import * as collab from "prosemirror-collab";
 import { EditorState, type Plugin, type Transaction } from "@tiptap/pm/state";
-import type { Step } from "@tiptap/pm/transform";
+import { Step } from "@tiptap/pm/transform";
 import type { DecorationSet } from "@tiptap/pm/view";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CodeBlockHighlight } from "./editor-code-highlight";
@@ -65,6 +65,42 @@ describe("code highlighting against a full repaint", () => {
     local = receive(local, remote.steps, "b");
 
     expect(colours(local)).toEqual(repainted(local));
+  });
+
+  it("keeps the colours when a paragraph is rewrapped above code blocks", () => {
+    const { schema } = editor;
+    const doc = docOf(
+      schema.nodes.horizontalRule!.create(),
+      schema.nodes.blockquote!.create(null, [
+        paragraph("notes co = 3;"),
+        code("ts", "const e = 5;"),
+        code("ts", "const f = 6;"),
+      ]),
+    );
+    const state = EditorState.create({ doc, plugins: [highlight] });
+    const quoted = { type: "paragraph", content: [{ type: "text", text: "noteso = 3;" }] };
+    const tr = state.tr;
+    for (const step of [
+      { stepType: "replace", from: 8, to: 10, structure: true },
+      {
+        stepType: "replace",
+        from: 1,
+        to: 15,
+        slice: { content: [{ type: "blockquote" }], openEnd: 1 },
+      },
+      {
+        stepType: "replace",
+        from: 2,
+        to: 2,
+        slice: { content: [{ type: "blockquote", content: [quoted] }] },
+      },
+    ]) {
+      tr.step(Step.fromJSON(schema, step));
+    }
+
+    const next = state.apply(tr);
+
+    expect(colours(next)).toEqual(repainted(next));
   });
 
   it.each([7, 3])(
