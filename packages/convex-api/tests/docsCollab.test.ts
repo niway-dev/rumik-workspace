@@ -823,6 +823,38 @@ describe("presence (AC13)", () => {
     expect(twice.filter((entry) => !entry.online)).toHaveLength(0);
     expect(twice.filter((entry) => entry.online)).toHaveLength(2);
   });
+
+  it("keeps at most 20 live sessions of one member, dropping the oldest and refusing none", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA);
+    const roomId = `${x.w.workspaceId}:${docId}`;
+    const tab = (index: number) => `session-tab${String(index).padStart(2, "0")}`;
+    const beat = (who: typeof x.alice, sessionId: string) =>
+      who.mutation(api.docsPresence.heartbeat, { ...x.w, docId, sessionId });
+    const onlineOf = async (memberId: string) =>
+      (await x.t.query(components.presence.public.listRoom, { roomId, limit: 100 }))
+        .filter((entry) => entry.online && entry.userId.startsWith(`${memberId}:`))
+        .map((entry) => entry.userId.slice(memberId.length + 1))
+        .sort();
+
+    await beat(x.bob, "session-bbbb1");
+    const first = await beat(x.alice, tab(0));
+    for (let index = 1; index < 20; index += 1) await beat(x.alice, tab(index));
+    expect(await onlineOf(x.s.alice.memberId)).toEqual(
+      Array.from({ length: 20 }, (_, i) => tab(i)),
+    );
+
+    for (let index = 20; index < 23; index += 1) await beat(x.alice, tab(index));
+    expect(await onlineOf(x.s.alice.memberId)).toEqual(
+      Array.from({ length: 20 }, (_, i) => tab(i + 3)),
+    );
+    expect(await onlineOf(x.s.bob.memberId)).toEqual(["session-bbbb1"]);
+
+    await x.alice.mutation(api.docsPresence.leave, { ...x.w, sessionToken: first.sessionToken });
+    await beat(x.alice, tab(0));
+    expect(await onlineOf(x.s.alice.memberId)).toContain(tab(0));
+    expect(await onlineOf(x.s.alice.memberId)).toHaveLength(20);
+  });
 });
 
 describe("review hardening of layer 7.4", () => {

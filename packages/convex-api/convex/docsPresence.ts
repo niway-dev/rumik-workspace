@@ -2,7 +2,13 @@ import { Presence } from "@convex-dev/presence";
 import { v } from "convex/values";
 import { components } from "./_generated/api";
 import { extendOtSession } from "./docsCollab";
-import { memberOfPresenceUser, presenceRoomId, presenceUserId, requireMember } from "./lib/docOt";
+import {
+  MAX_PRESENCE_SESSIONS_PER_MEMBER,
+  memberOfPresenceUser,
+  presenceRoomId,
+  presenceUserId,
+  requireMember,
+} from "./lib/docOt";
 import { appError } from "./lib/errors";
 import { guardedMutation, guardedQuery } from "./lib/guard";
 import { loadDoc } from "./model/docs";
@@ -46,9 +52,18 @@ export const heartbeat = guardedMutation({
       HEARTBEAT_INTERVAL_MS,
     );
     // A disconnected session's presence row is never deleted by the component itself; clear a
-    // bounded number of explicitly offline entries while the caller is authorized. Online rows
-    // (including the caller's) are never touched.
+    // bounded number of explicitly offline entries while the caller is authorized. Which online
+    // rows may go: docs/features/docs-bank.md
     const room = await presence.listRoom(ctx, roomId, false);
+    const ownOthers = room.filter(
+      (entry) =>
+        entry.online &&
+        entry.userId !== userId &&
+        memberOfPresenceUser(entry.userId) === ctx.access.member.id,
+    );
+    const excess = Math.max(0, ownOthers.length + 1 - MAX_PRESENCE_SESSIONS_PER_MEMBER);
+    for (const entry of ownOthers.slice(0, excess))
+      await presence.removeRoomUser(ctx, roomId, entry.userId);
     let pruned = 0;
     for (const entry of room) {
       if (pruned >= MAX_OFFLINE_PRUNE) break;
