@@ -22,7 +22,7 @@ function fakeOpfs(options: { refuse?: RegExp; files?: Map<string, Uint8Array> } 
       files.delete(`${path}/${name}`);
     },
     keys: async function* () {
-      for (const file of [...files.keys()]) {
+      for (const file of files.keys()) {
         if (file.slice(0, file.lastIndexOf("/")) === path) {
           yield file.slice(file.lastIndexOf("/") + 1);
         }
