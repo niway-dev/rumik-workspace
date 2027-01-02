@@ -116,7 +116,7 @@ type ReaderEngineExtension = {
 /**
  * Why a tab runs on memory. `storage-full` and `corrupt` are the replica failing for good while it
  * was open: the worker hands over what the outbox still held, the tab keeps working online, and a
- * reload resets a corrupt file.
+ * corrupt file is rebuilt (docs/features/scoped-sync.md#decisions).
  */
 export type DegradeReason =
   | "open-failed"

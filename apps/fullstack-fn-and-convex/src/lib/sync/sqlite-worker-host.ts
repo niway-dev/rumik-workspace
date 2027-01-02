@@ -25,6 +25,8 @@ export type OpenedReplica = {
   replaceOfflineDraft?(draft: OfflineDocDraft): Promise<void>;
   /** Replaces a stored note draft atomically; absent only on test fakes. */
   replaceOfflineNoteDraft?(draft: OfflineNoteDraft): Promise<void>;
+  /** Rebuilds a corrupt file, keeping a copy of it; absent only on test fakes. */
+  reset?(): Promise<void>;
   /** Closes the database and pauses the VFS, so the lock can be released with nothing open. */
   shutdown(): Promise<void>;
 };
@@ -105,16 +107,6 @@ export function runSqliteWorker(
     }
   }
 
-  /**
-   * The replica cannot be used any more (the disk is full beyond what dropping cached bodies
-   * frees, or the file went corrupt while open). The tab gets what the replica still owed the
-   * server and the database closes, but the lock stays held: the tab broadcasts `leader-fallback`
-   * and terminates the worker, which frees it. Releasing it here would hand it to a follower's
-   * worker, which would reopen the same full or corrupt file before the broadcast reaches the
-   * follower's page. The tab falls back to memory and a reload resets a corrupt file (spec 5.2).
-   * No result is posted for the failing call: the tab fails it with `WorkerClosedError`, which it
-   * only replays when it is the user's own write.
-   */
   async function rescuedQueue(opened: OpenedReplica): Promise<RescuedQueue> {
     if (opened.rescueQueue !== undefined) return opened.rescueQueue();
     // Test fakes without `rescueQueue`: each list on its own so one damaged table hides nothing.
@@ -125,6 +117,7 @@ export function runSqliteWorker(
     return { outbox, rejected, docDrafts, noteDrafts };
   }
 
+  // docs/features/scoped-sync.md#decisions: the lock stays held; only a corrupt file is rebuilt.
   async function giveUp(error: unknown): Promise<void> {
     abandoned = true;
     closing = true;
@@ -132,7 +125,12 @@ export function runSqliteWorker(
     try {
       if (replica !== null) queue = await rescuedQueue(replica);
     } catch {
-      // A corrupt file may not even list its outbox; the next open tries to rescue it.
+      // A corrupt file may not even list its outbox; the rebuild keeps a copy of it.
+    }
+    if (error instanceof CorruptReplicaError) {
+      await replica?.reset?.().catch((resetError: unknown) => {
+        console.warn("The corrupt replica could not be rebuilt", resetError);
+      });
     }
     failure ??= error instanceof Error ? error : new Error(String(error));
     post({

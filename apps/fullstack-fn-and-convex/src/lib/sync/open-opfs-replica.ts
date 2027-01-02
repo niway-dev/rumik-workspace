@@ -20,6 +20,24 @@ export type SahPoolLike = {
   pauseVfs(): Promise<unknown> | unknown;
   /** Empties every file of this pool and keeps the VFS installed (`removeVfs` would unregister it). */
   wipeFiles(): Promise<unknown> | unknown;
+  /** The raw bytes of one pool file, readable or not as a database. */
+  exportFile(name: string): Uint8Array;
+};
+
+type CopyDirectoryLike = {
+  getDirectoryHandle(name: string, options: { create: true }): Promise<CopyDirectoryLike>;
+  getFileHandle(
+    name: string,
+    options: { create: true },
+  ): Promise<{ createSyncAccessHandle(): Promise<CopyHandleLike> }>;
+  removeEntry(name: string): Promise<void>;
+};
+
+type CopyHandleLike = {
+  write(bytes: Uint8Array, options: { at: number }): number;
+  truncate(size: number): void;
+  flush(): void;
+  close(): void;
 };
 
 const DB_FILE = "/replica.db";
@@ -66,7 +84,7 @@ export async function openReplicaOnSqlite(
       core = SqliteReplicaCore.open(new installed.OpfsSAHPoolDb(DB_FILE));
     } catch (error) {
       if (!(error instanceof CorruptReplicaError)) throw error;
-      core = await resetCorruptReplica(installed);
+      core = await resetCorruptReplica(installed, options.poolDirectory);
     }
   } catch (error) {
     // `SqliteReplicaCore.open` already closed the database; the pool still holds its handles.
@@ -79,6 +97,10 @@ export async function openReplicaOnSqlite(
     flushBodyAccess: () => core.flushBodyAccess(),
     replaceOfflineDraft: (draft) => core.replaceOfflineDraft(draft),
     replaceOfflineNoteDraft: (draft) => core.replaceOfflineNoteDraft(draft),
+    reset: async () => {
+      core.close();
+      (await resetCorruptReplica(installed, options.poolDirectory)).close();
+    },
     shutdown: async () => {
       await core.flushBodyAccess().catch(() => undefined);
       core.close();
@@ -87,25 +109,50 @@ export async function openReplicaOnSqlite(
   };
 }
 
-/**
- * The file is not a readable database (`SQLITE_CORRUPT` / `SQLITE_NOTADB`, never a busy lock or
- * a newer schema): read what the outbox still holds, empty this profile's pool, open a fresh
- * database and put the rescued writes back. The engine bootstraps the rows again from Convex.
- */
-async function resetCorruptReplica(pool: SahPoolLike): Promise<SqliteReplicaCore> {
+// docs/features/scoped-sync.md#decisions: the damaged file is copied before the pool is emptied.
+async function resetCorruptReplica(
+  pool: SahPoolLike,
+  poolDirectory: string,
+): Promise<SqliteReplicaCore> {
   let rescued: RescuedQueue = { outbox: [], rejected: [] };
   try {
     rescued = rescueQueue(new pool.OpfsSAHPoolDb(DB_FILE));
   } catch (error) {
     console.warn("The corrupt replica's queued writes could not be read", error);
   }
+  const copy = await keepDamagedFile(poolDirectory, pool.exportFile(DB_FILE));
   await pool.wipeFiles();
   const core = SqliteReplicaCore.open(new pool.OpfsSAHPoolDb(DB_FILE));
   const restored = await restoreQueue(core, rescued);
   console.warn(
-    `The replica file was corrupt and was reset; ${restored} queued or draft item(s) were rescued`,
+    `The replica file was corrupt and was reset; ${restored} queued or draft item(s) were rescued, the damaged file is kept as ${copy}`,
   );
   return core;
+}
+
+async function keepDamagedFile(poolDirectory: string, bytes: Uint8Array): Promise<string> {
+  let directory = (await navigator.storage.getDirectory()) as unknown as CopyDirectoryLike;
+  for (const part of poolDirectory.split("/").filter(Boolean)) {
+    directory = await directory.getDirectoryHandle(part, { create: true });
+  }
+  const name = `replica-damaged-${Date.now()}.db`;
+  const file = await directory.getFileHandle(name, { create: true });
+  try {
+    const handle = await file.createSyncAccessHandle();
+    try {
+      if (handle.write(bytes, { at: 0 }) !== bytes.byteLength) {
+        throw new Error("The copy of the damaged replica was cut short");
+      }
+      handle.truncate(bytes.byteLength);
+      handle.flush();
+    } finally {
+      handle.close();
+    }
+  } catch (error) {
+    await directory.removeEntry(name).catch(() => undefined);
+    throw error;
+  }
+  return name;
 }
 
 /** The real entry: loads the WASM, then opens the replica on OPFS. */
