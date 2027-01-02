@@ -183,44 +183,21 @@ function buildDecorations(doc: ProseNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-type UnchangedCodeBlock = { pos: number; from: number; to: number };
-
-/** Code blocks whose text and language survived the transaction untouched. */
-function unchangedCodeBlocks(tr: Transaction): UnchangedCodeBlock[] {
-  const blocks: UnchangedCodeBlock[] = [];
-  tr.before.descendants((node, pos) => {
-    if (node.type.name !== "codeBlock") return true;
-    const mapped = tr.mapping.mapResult(pos, 1);
-    if (mapped.deleted) return false;
-    const current = tr.doc.nodeAt(mapped.pos);
-    if (
-      current === node &&
-      current.type.name === "codeBlock" &&
-      current.attrs.language === node.attrs.language &&
-      current.textContent === node.textContent
-    ) {
-      blocks.push({
-        pos: mapped.pos,
-        from: mapped.pos + 1,
-        to: mapped.pos + 1 + current.content.size,
-      });
-    }
-    return false;
-  });
-  return blocks;
-}
-
 function updateDecorations(tr: Transaction, previous: DecorationSet): DecorationSet {
   const mapped = previous.map(tr.mapping, tr.doc);
   if (!tr.docChanged) return mapped;
-  const unchanged = unchangedCodeBlocks(tr);
-  const unchangedPositions = new Set(unchanged.map((block) => block.pos));
-  const stale = mapped
-    .find()
-    .filter(
-      (decoration) =>
-        !unchanged.some((block) => decoration.from >= block.from && decoration.to <= block.to),
-    );
+  const unchangedPositions = new Set<number>();
+  const stale: Decoration[] = [];
+  tr.before.descendants((node, pos) => {
+    if (node.type.name !== "codeBlock") return true;
+    const moved = tr.mapping.mapResult(pos, 1);
+    if (!moved.deleted && tr.doc.nodeAt(moved.pos) === node) {
+      unchangedPositions.add(moved.pos);
+    } else {
+      stale.push(...mapped.find(tr.mapping.map(pos, -1), tr.mapping.map(pos + node.nodeSize, 1)));
+    }
+    return false;
+  });
   const base = mapped.remove(stale);
   const fresh: Decoration[] = [];
   tr.doc.descendants((node, pos) => {
