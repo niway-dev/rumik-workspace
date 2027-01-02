@@ -1022,6 +1022,8 @@ export function TeamIssuesScreen({
           renderRow={renderListRow}
           selecting={selection.ids.size > 0}
           onVisibleChange={selection.setOrder}
+          openId={peekId}
+          focusId={createdId}
         />
       </div>
     );

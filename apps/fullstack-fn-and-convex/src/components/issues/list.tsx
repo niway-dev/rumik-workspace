@@ -20,6 +20,9 @@ type Props = {
   /** Live leases by issue id: a row shows the agent that holds its issue. */
   leases: Map<string, IssueLeaseView>;
   selectedKey: string | undefined;
+  openId: string | null;
+  /** An issue just created, whose row is about to take focus. */
+  focusId: string | null;
   onOpen(key: string): void;
   /** Adds an issue to a status group's section (the section's `+`). */
   onAdd?: (statusId: string) => void;
@@ -75,6 +78,8 @@ export function IssueList({
   statuses,
   leases,
   selectedKey,
+  openId,
+  focusId,
   onOpen,
   onAdd,
   actionsOf,
@@ -121,6 +126,8 @@ export function IssueList({
       renderRow={renderRow}
       selecting={(checkedIds?.size ?? 0) > 0}
       onVisibleChange={selection?.setOrder}
+      openId={openId}
+      focusId={focusId}
     />
   );
 }

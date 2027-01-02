@@ -924,6 +924,8 @@ function TeamIssuesView({
                 leases={data.leases}
                 emptyText={emptyText}
                 selectedKey={peek}
+                openId={peekIssue?.id ?? null}
+                focusId={createdId}
                 onOpen={(key) => setSearch({ peek: key })}
                 onAdd={readOnly ? undefined : (statusId) => openNewIssue({ statusId })}
                 actionsOf={rowActionsOf}
