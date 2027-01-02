@@ -232,6 +232,7 @@ export class World {
   /** How many times a worker opened a replica (loaded the WASM and opened OPFS). */
   opens = 0;
   openError: Error | null = null;
+  unrecovered = false;
   /** While set, a worker's open waits on it: the leader is "loading". */
   openGate: Promise<void> | null = null;
   private readonly hooks = new Map<string, StoreHooks>();
@@ -393,6 +394,7 @@ export class World {
     });
     return {
       store,
+      unrecovered: this.unrecovered,
       rescueQueue: () => file.rescueQueue(),
       flushBodyAccess: () => file.flushBodyAccess(),
       replaceOfflineDraft: (draft) => store.replaceOfflineDraft(draft),

@@ -14,6 +14,16 @@ import {
   type WorkerRequest,
 } from "@rumik/infra-sync/web-sqlite";
 
+// docs/features/scoped-sync.md#decisions
+export class UnrebuiltReplicaError extends CorruptReplicaError {
+  constructor(
+    readonly queue: RescuedQueue,
+    cause: unknown,
+  ) {
+    super(cause);
+  }
+}
+
 /** An open replica as the host drives it. */
 export type OpenedReplica = {
   store: ILocalStore;
@@ -25,6 +35,8 @@ export type OpenedReplica = {
   replaceOfflineDraft?(draft: OfflineDocDraft): Promise<void>;
   /** Replaces a stored note draft atomically; absent only on test fakes. */
   replaceOfflineNoteDraft?(draft: OfflineNoteDraft): Promise<void>;
+  unrecovered?: boolean;
+  reset?(live?: RescuedQueue): Promise<RescuedQueue>;
   /** Closes the database and pauses the VFS, so the lock can be released with nothing open. */
   shutdown(): Promise<void>;
 };
@@ -78,7 +90,11 @@ export function runSqliteWorker(
           replica = await deps.openReplica({ poolDirectory: request.poolDirectory });
         } catch (error) {
           failure = error instanceof Error ? error : new Error(String(error));
-          post({ type: "failed", error: serializeError(error) });
+          post({
+            type: "failed",
+            error: serializeError(error),
+            ...(error instanceof UnrebuiltReplicaError ? { queue: error.queue } : {}),
+          });
           resolveOpen?.();
           // A full or corrupt file stays locked until the tab terminates this worker: freeing the
           // lock would let a follower's worker reopen the same file before the tab's
@@ -90,7 +106,7 @@ export function runSqliteWorker(
           }
           return;
         }
-        post({ type: "ready" });
+        post({ type: "ready", ...(replica.unrecovered ? { unrecovered: true } : {}) });
         resolveOpen?.();
         await new Promise<void>((resolve) => {
           releaseLock = resolve;
@@ -105,16 +121,6 @@ export function runSqliteWorker(
     }
   }
 
-  /**
-   * The replica cannot be used any more (the disk is full beyond what dropping cached bodies
-   * frees, or the file went corrupt while open). The tab gets what the replica still owed the
-   * server and the database closes, but the lock stays held: the tab broadcasts `leader-fallback`
-   * and terminates the worker, which frees it. Releasing it here would hand it to a follower's
-   * worker, which would reopen the same full or corrupt file before the broadcast reaches the
-   * follower's page. The tab falls back to memory and a reload resets a corrupt file (spec 5.2).
-   * No result is posted for the failing call: the tab fails it with `WorkerClosedError`, which it
-   * only replays when it is the user's own write.
-   */
   async function rescuedQueue(opened: OpenedReplica): Promise<RescuedQueue> {
     if (opened.rescueQueue !== undefined) return opened.rescueQueue();
     // Test fakes without `rescueQueue`: each list on its own so one damaged table hides nothing.
@@ -125,14 +131,18 @@ export function runSqliteWorker(
     return { outbox, rejected, docDrafts, noteDrafts };
   }
 
+  // docs/features/scoped-sync.md#decisions: the lock stays held; only a corrupt file is rebuilt.
   async function giveUp(error: unknown): Promise<void> {
     abandoned = true;
     closing = true;
-    let queue: Extract<WorkerEvent, { type: "failed" }>["queue"];
-    try {
-      if (replica !== null) queue = await rescuedQueue(replica);
-    } catch {
-      // A corrupt file may not even list its outbox; the next open tries to rescue it.
+    let queue = replica === null ? undefined : await rescuedQueue(replica).catch(() => undefined);
+    if (error instanceof CorruptReplicaError) {
+      try {
+        queue = (await replica?.reset?.(queue)) ?? queue;
+      } catch (resetError) {
+        if (resetError instanceof UnrebuiltReplicaError) queue = resetError.queue;
+        console.warn("The corrupt replica could not be rebuilt", resetError);
+      }
     }
     failure ??= error instanceof Error ? error : new Error(String(error));
     post({

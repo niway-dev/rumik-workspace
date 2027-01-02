@@ -20,7 +20,7 @@ export type WorkerEvent =
   /** This worker holds the lock: its tab is the leader, and the WASM loads now. */
   | { type: "lock-acquired" }
   /** The replica is open: calls are answered. */
-  | { type: "ready" }
+  | { type: "ready"; unrecovered?: boolean }
   /**
    * The replica did not open (`NewerSchemaError`, no OPFS...), or failed for good while open (a
    * full disk the cached bodies could not relieve, a corrupt file). The worker releases the lock.

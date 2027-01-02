@@ -14,6 +14,7 @@ export type RescuedQueue = {
   rejected: RejectedItem[];
   docDrafts?: OfflineDocDraft[];
   noteDrafts?: OfflineNoteDraft[];
+  unreadable?: string[];
 };
 
 type QueueRecord = {
@@ -87,11 +88,12 @@ function noteDraftOf(record: NoteDraftRecord): OfflineNoteDraft {
 }
 
 /** Reads every record `read` returns that parses; one bad record never costs the others. */
-function readAll<T, R>(read: () => T[], map: (record: T) => R): R[] {
+function readAll<T, R>(read: () => T[], map: (record: T) => R, onLoss: () => void): R[] {
   let records: T[];
   try {
     records = read();
-  } catch {
+  } catch (error) {
+    if (!String(error).includes("no such table")) onLoss();
     return [];
   }
   const items: R[] = [];
@@ -99,32 +101,32 @@ function readAll<T, R>(read: () => T[], map: (record: T) => R): R[] {
     try {
       items.push(map(record));
     } catch {
-      // A record that does not parse is lost; the rest are still worth keeping.
+      onLoss();
     }
   }
   return items;
 }
 
-/** Reads one rescued table on its own, so a missing or unreadable table never costs the others. */
-function readQueue<T extends Record<string, unknown>, R>(
-  db: SqlDb,
-  sql: string,
-  map: (record: T) => R,
-): R[] {
-  return readAll(() => db.all<T>(sql), map);
-}
-
 /** Reads every rescued table from an open replica or rescue database; never closes `db`. */
 export function readRescuedQueue(db: SqlDb): RescuedQueue {
-  return {
-    outbox: readQueue(
-      db,
-      `SELECT ${COLUMNS} FROM outbox ORDER BY created_at, rowid`,
-      (record: QueueRecord) => itemOf(record),
-    ),
-    rejected: readQueue(
-      db,
-      `SELECT ${COLUMNS}, code, message, rejected_at FROM rejected_outbox ORDER BY rowid`,
+  const unreadable = new Set<string>();
+  const table = <T extends Record<string, unknown>, R>(
+    name: string,
+    columns: string,
+    order: string,
+    map: (record: T) => R,
+  ): R[] =>
+    readAll(
+      () => db.all<T>(`SELECT ${columns} FROM ${name} ORDER BY ${order}`),
+      map,
+      () => unreadable.add(name),
+    );
+  const queue: RescuedQueue = {
+    outbox: table("outbox", COLUMNS, "created_at, rowid", (record: QueueRecord) => itemOf(record)),
+    rejected: table(
+      "rejected_outbox",
+      `${COLUMNS}, code, message, rejected_at`,
+      "rowid",
       (record: RejectedRecord) => ({
         ...itemOf(record),
         code: record.code,
@@ -132,17 +134,15 @@ export function readRescuedQueue(db: SqlDb): RescuedQueue {
         rejectedAt: Number(record.rejected_at),
       }),
     ),
-    docDrafts: readQueue(
-      db,
-      `SELECT ${DOC_DRAFT_COLUMNS} FROM offline_doc_drafts ORDER BY updated_at, doc_id`,
-      docDraftOf,
-    ),
-    noteDrafts: readQueue(
-      db,
-      `SELECT ${NOTE_DRAFT_COLUMNS} FROM offline_note_drafts ORDER BY updated_at, note_id`,
+    docDrafts: table("offline_doc_drafts", DOC_DRAFT_COLUMNS, "updated_at, doc_id", docDraftOf),
+    noteDrafts: table(
+      "offline_note_drafts",
+      NOTE_DRAFT_COLUMNS,
+      "updated_at, note_id",
       noteDraftOf,
     ),
   };
+  return unreadable.size === 0 ? queue : { ...queue, unreadable: [...unreadable] };
 }
 
 /**

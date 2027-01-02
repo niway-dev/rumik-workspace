@@ -73,6 +73,9 @@ vi.mock("@/env/client", () => ({
 }));
 
 import { ConvexProvider, type ConvexReactClient } from "convex/react";
+import { messages } from "@rumik/i18n";
+import { toast } from "sonner";
+import { UnrebuiltReplicaError } from "../sqlite-worker-host";
 import { SyncProvider } from "../sync-provider";
 import { openWebReplica } from "../open-web-replica";
 import { HANDOVER_GRACE_MS, WebSqliteCoordinator } from "../web-sqlite-coordinator";
@@ -226,6 +229,70 @@ describe("SyncProvider over the SQLite replica", () => {
       const rows = await next.store.listRows("issues");
       await next.close();
       expect(rows).toEqual([]);
+    });
+  });
+
+  describe("with a damaged replica", () => {
+    const { damaged, unrecovered } = messages.en.replica;
+    const notices = () => vi.mocked(toast.warning).mock.calls.map(([text]) => text);
+    const mount = () =>
+      render(
+        <SyncProvider
+          workspaceId={PROFILE.workspaceId}
+          userId="user-1"
+          deps={world.replicaDeps("T")}
+        >
+          <Titles />
+        </SyncProvider>,
+      );
+    beforeEach(() => {
+      vi.spyOn(toast, "warning");
+    });
+    afterEach(() => {
+      document.cookie = "LOCALE=;max-age=0";
+    });
+
+    it("pushes the queue it was handed and says what could not be recovered", async () => {
+      world.openError = new UnrebuiltReplicaError(
+        {
+          outbox: [
+            {
+              operationId: "typed-1",
+              fn: "issues:updateIssue",
+              args: { id: "i1" },
+              scopeKey: "team:A",
+              createdAt: 1,
+              attempts: 0,
+            },
+          ],
+          rejected: [],
+          unreadable: ["offline_doc_drafts"],
+        },
+        new Error("no room"),
+      );
+
+      mount();
+
+      await waitFor(() => expect(calls.map((call) => call.fn)).toContain("issues:updateIssue"));
+      expect(notices()).toEqual(expect.arrayContaining([damaged, unrecovered]));
+    });
+
+    it("says it when a replica was rebuilt at open without everything", async () => {
+      world.unrecovered = true;
+
+      mount();
+
+      await waitFor(() => expect(notices()).toContain(unrecovered));
+      expect(notices()).not.toContain(damaged);
+    });
+
+    it("says it in the member's language", async () => {
+      document.cookie = "LOCALE=es";
+      world.unrecovered = true;
+
+      mount();
+
+      await waitFor(() => expect(notices()).toContain(messages.es.replica.unrecovered));
     });
   });
 

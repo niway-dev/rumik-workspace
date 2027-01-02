@@ -331,3 +331,44 @@ describe("errors across the worker boundary keep the SQLite result code", () => 
     expect(back).toBeInstanceOf(CorruptReplicaError);
   });
 });
+
+describe("rescueQueue: what it could not read", () => {
+  const failingOn = async (pattern: RegExp, message: string) => {
+    const db = await openMemoryDb();
+    const core = SqliteReplicaCore.open(db);
+    await core.enqueue(item("a"));
+    await core.putOfflineDraft(docDraft("d1", "mine"));
+    const exec = db.exec as (options: { sql: string }) => unknown;
+    return {
+      exec: (options: { sql: string }) => {
+        if (pattern.test(options.sql)) throw new Error(message);
+        return exec.call(db, options);
+      },
+      close: () => {},
+    } as unknown as typeof db;
+  };
+
+  it("names the tables that failed to read and keeps the others", async () => {
+    const rescued = rescueQueue(await failingOn(/FROM outbox/, "database disk image is malformed"));
+
+    expect(rescued.unreadable).toEqual(["outbox"]);
+    expect(rescued.docDrafts).toEqual([docDraft("d1", "mine")]);
+  });
+
+  it("names a table with a record that does not parse", async () => {
+    const db = await openMemoryDb();
+    const core = SqliteReplicaCore.open(db);
+    await core.enqueue(item("a"));
+    db.exec("UPDATE outbox SET args = '{'");
+
+    expect(rescueQueue(db).unreadable).toEqual(["outbox"]);
+  });
+
+  it("does not count a table an older schema never had", async () => {
+    const rescued = rescueQueue(
+      await failingOn(/FROM offline_note_drafts/, "no such table: offline_note_drafts"),
+    );
+
+    expect(rescued.unreadable).toBeUndefined();
+  });
+});
