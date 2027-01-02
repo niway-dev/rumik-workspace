@@ -304,6 +304,16 @@ describe("lowlight syntax highlighting", () => {
     ]);
   });
 
+  it("keeps the colours when a block is replaced with the very same content", async () => {
+    const { editor, element } = await make(codeDoc("ts", "const a = 1;"));
+    const end = editor.state.doc.child(0).nodeSize - 1;
+    await act(async () => {
+      editor.view.dispatch(editor.state.tr.replace(1, end, editor.state.doc.slice(1, end)));
+    });
+    expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(element.querySelector(".hljs-number")?.textContent).toBe("1");
+  });
+
   it("updates the decorations when the language changes", async () => {
     const { editor, element } = await make(codeDoc("bash", "const value = 42;"));
     expect(element.querySelector(".hljs-keyword")).toBeNull();
