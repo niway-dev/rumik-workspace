@@ -74,14 +74,28 @@ export function useNotes(): NoteRow[] | undefined {
 }
 
 /** Title, excerpt and cached body search over `note_search` (FTS5 on the replica; every word is a prefix). */
-export function useNoteSearch(text: string): NoteRow[] {
+export function useNoteSearch(text: string): { hits: NoteRow[] | undefined; loading: boolean } {
   const query = text.trim();
-  const hits = useReplicaSnapshot(
+  const found = useReplicaSnapshot(
     `notesearch|${query}`,
-    async (store) => (query === "" ? [] : (await store.searchNotes(query)).map(noteRowOf)),
+    async (store) => {
+      if (query === "") return [];
+      try {
+        return (await store.searchNotes(query)).map(noteRowOf);
+      } catch {
+        return null;
+      }
+    },
     ["notes", "bodies"],
   );
-  return hits ?? [];
+  const [answered, setAnswered] = useState<{ query: string; hits: NoteRow[] }>();
+  let next = answered;
+  if (query === "" || (found === null && answered?.query !== query)) next = undefined;
+  else if (found && (answered?.query !== query || answered.hits !== found)) {
+    next = { query, hits: found };
+  }
+  if (next !== answered) setAnswered(next);
+  return { hits: next?.hits, loading: query !== "" && found === undefined };
 }
 
 /** The hard cap of one note body (`MAX_BODY_BYTES` on the server), counted on its JSON text. */

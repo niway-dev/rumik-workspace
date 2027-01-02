@@ -17,6 +17,7 @@ import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
+import { DecorationSet } from "@tiptap/pm/view";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CODE_LANGUAGES, codeBlockNodeView } from "./editor-code-block";
 import {
@@ -268,6 +269,49 @@ describe("lowlight syntax highlighting", () => {
     expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
     expect(element.querySelector(".hljs-number")?.textContent).toBe("42");
     expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
+  });
+
+  const twoBlocks = {
+    type: "doc",
+    content: [
+      ...codeDoc("ts", "const first = 1;").content,
+      { type: "paragraph", content: [{ type: "text", text: "Notes" }] },
+      ...codeDoc("js", "const second = 2;").content,
+    ],
+  };
+
+  it("visits no decoration when typing outside every code block", async () => {
+    const { editor } = await make(twoBlocks);
+    const inParagraph = editor.state.doc.child(0).nodeSize + 1;
+    const find = vi.spyOn(DecorationSet.prototype, "find");
+    editor.state.apply(editor.state.tr.insertText("x", inParagraph));
+    const visited = find.mock.results.flatMap((result) => result.value as unknown[]);
+    find.mockRestore();
+    expect(visited).toEqual([]);
+  });
+
+  it("drops the colours of a code block that turns into a paragraph", async () => {
+    const { editor, element } = await make(twoBlocks);
+    const first = editor.state.doc.child(0);
+    const paragraph = editor.schema.nodes.paragraph!;
+    await act(async () => {
+      editor.view.dispatch(editor.state.tr.setBlockType(1, first.nodeSize - 1, paragraph));
+    });
+    expect(editor.state.doc.child(0).type.name).toBe("paragraph");
+    expect(element.querySelector('p [class*="hljs-"]')).toBeNull();
+    expect([...element.querySelectorAll(".hljs-number")].map((node) => node.textContent)).toEqual([
+      "2",
+    ]);
+  });
+
+  it("keeps the colours when a block is replaced with the very same content", async () => {
+    const { editor, element } = await make(codeDoc("ts", "const a = 1;"));
+    const end = editor.state.doc.child(0).nodeSize - 1;
+    await act(async () => {
+      editor.view.dispatch(editor.state.tr.replace(1, end, editor.state.doc.slice(1, end)));
+    });
+    expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(element.querySelector(".hljs-number")?.textContent).toBe("1");
   });
 
   it("updates the decorations when the language changes", async () => {

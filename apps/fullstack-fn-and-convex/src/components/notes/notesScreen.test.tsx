@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -132,6 +132,49 @@ describe("WebNotesScreen", () => {
       expect(screen.queryByRole("button", { name: /Second note/ })).not.toBeInTheDocument(),
     );
     expect(screen.getByRole("button", { name: /First note/ })).toBeInTheDocument();
+  });
+
+  it("never says no notes match while the first query is read", async () => {
+    const store = await seeded([noteRow("n1", "First note", "Ship the notes layer")]);
+    renderInSync(<WebNotesScreen workspaceId="w1" noteId={null} onNavigate={vi.fn()} />, store);
+    await screen.findByRole("button", { name: /First note/ });
+    fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "ship" } });
+    expect(screen.queryByText("No notes match your search.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /First note/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "absent" } });
+    expect(await screen.findByText("No notes match your search.")).toBeInTheDocument();
+  });
+
+  it("drops the no match message as soon as the query changes", async () => {
+    const store = await seeded([noteRow("n1", "First note", "Ship the notes layer")]);
+    renderInSync(<WebNotesScreen workspaceId="w1" noteId={null} onNavigate={vi.fn()} />, store);
+    await screen.findByRole("button", { name: /First note/ });
+    fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "absent" } });
+    await screen.findByText("No notes match your search.");
+    fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "ship" } });
+    expect(screen.queryByText("No notes match your search.")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /First note/ })).toBeInTheDocument();
+  });
+
+  it("lists every note when the search cannot be read", async () => {
+    const store = await seeded([
+      noteRow("n1", "First note", "Ship the notes layer"),
+      noteRow("n2", "Second note", "Grocery list"),
+    ]);
+    const search = store.searchNotes.bind(store);
+    vi.spyOn(store, "searchNotes").mockImplementation(async (query) => {
+      if (query === "broken") throw new Error("read failed");
+      return search(query);
+    });
+    renderInSync(<WebNotesScreen workspaceId="w1" noteId={null} onNavigate={vi.fn()} />, store);
+    await screen.findByRole("button", { name: /Second note/ });
+    fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "ship" } });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Second note/ })).not.toBeInTheDocument(),
+    );
+    fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "broken" } });
+    expect(await screen.findByRole("button", { name: /Second note/ })).toBeInTheDocument();
+    expect(screen.queryByText("No notes match your search.")).not.toBeInTheDocument();
   });
 
   it("edits the title on blur and archives the note", async () => {

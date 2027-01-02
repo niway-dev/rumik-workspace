@@ -272,7 +272,7 @@ export function DesktopNotesScreen({
   const t = useTranslations("notes");
   const notes = useNotes();
   const [search, setSearch] = useState("");
-  const hits = useNoteSearch(search);
+  const { hits, loading } = useNoteSearch(search);
   const server = useNoteServer(workspaceId);
   const actions = useNoteActions(workspaceId, server);
   const [failure, setFailure] = useState<string | null>(null);
@@ -327,7 +327,7 @@ export function DesktopNotesScreen({
 
   const shown = useMemo(() => {
     if (notes === undefined) return undefined;
-    if (search.trim() === "") return notes;
+    if (search.trim() === "" || hits === undefined) return notes;
     const live = new Set(notes.map((note) => note.id));
     return hits.filter((note) => live.has(note.id) && note.archivedAt === undefined);
   }, [notes, hits, search]);
@@ -372,7 +372,9 @@ export function DesktopNotesScreen({
       {shown === undefined ? (
         <p {...stylex.props(styles.note)}>{t("loading")}</p>
       ) : shown.length === 0 ? (
-        <p {...stylex.props(styles.note)}>{search.trim() === "" ? t("empty") : t("noResults")}</p>
+        loading ? null : (
+          <p {...stylex.props(styles.note)}>{search.trim() === "" ? t("empty") : t("noResults")}</p>
+        )
       ) : (
         <ul {...stylex.props(styles.rows)}>
           {shown.map((note) => (

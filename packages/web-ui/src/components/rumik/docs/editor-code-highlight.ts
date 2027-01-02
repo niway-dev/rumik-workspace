@@ -21,6 +21,7 @@ import {
   type Transaction,
 } from "@tiptap/pm/state";
 import type { Node as ProseNode } from "@tiptap/pm/model";
+import { ReplaceStep, type Step } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
@@ -118,13 +119,14 @@ function collectDecorations(
   node: HastNode,
   offset: number,
   inherited: readonly string[],
+  spec: object,
   decorations: Decoration[],
 ): number {
   if (node.type === "text") {
     const text = node.value ?? "";
     const end = offset + text.length;
     if (end > offset && inherited.length > 0) {
-      decorations.push(Decoration.inline(offset, end, { class: inherited.join(" ") }));
+      decorations.push(Decoration.inline(offset, end, { class: inherited.join(" ") }, spec));
     }
     return end;
   }
@@ -132,7 +134,7 @@ function collectDecorations(
   const classes = own.length > 0 ? [...inherited, ...own] : inherited;
   let cursor = offset;
   for (const child of node.children ?? []) {
-    cursor = collectDecorations(child, cursor, classes, decorations);
+    cursor = collectDecorations(child, cursor, classes, spec, decorations);
   }
   return cursor;
 }
@@ -164,13 +166,22 @@ export function codeHighlightRuns(
   return runs;
 }
 
+const paintedBlocks = new WeakMap<object, ProseNode>();
+const parsedBlocks = new WeakMap<ProseNode, HastNode>();
+
 function highlightCodeBlock(node: ProseNode, pos: number, decorations: Decoration[]): void {
   const language = node.attrs.language;
   if (typeof language !== "string" || !HIGHLIGHTED.has(language)) return;
   const text = node.textContent;
   if (text === "") return;
-  const tree = lowlight.highlight(language, text) as unknown as HastNode;
-  collectDecorations(tree, pos + 1, [], decorations);
+  let tree = parsedBlocks.get(node);
+  if (tree === undefined) {
+    tree = lowlight.highlight(language, text) as unknown as HastNode;
+    parsedBlocks.set(node, tree);
+  }
+  const spec = {};
+  paintedBlocks.set(spec, node);
+  collectDecorations(tree, pos + 1, [], spec, decorations);
 }
 
 function buildDecorations(doc: ProseNode): DecorationSet {
@@ -183,52 +194,66 @@ function buildDecorations(doc: ProseNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-type UnchangedCodeBlock = { pos: number; from: number; to: number };
+function keepsBlockStructure(step: Step, doc: ProseNode): boolean {
+  let movesPositions = false;
+  step.getMap().forEach(() => {
+    movesPositions = true;
+  });
+  if (!movesPositions) return true;
+  if (!(step instanceof ReplaceStep)) return false;
+  const from = doc.resolve(step.from);
+  const { content, openStart, openEnd } = step.slice;
+  return (
+    from.parent.inlineContent &&
+    from.sameParent(doc.resolve(step.to)) &&
+    openStart === 0 &&
+    openEnd === 0 &&
+    content.content.every((node) => node.isInline)
+  );
+}
 
-/** Code blocks whose text and language survived the transaction untouched. */
-function unchangedCodeBlocks(tr: Transaction): UnchangedCodeBlock[] {
-  const blocks: UnchangedCodeBlock[] = [];
+// Keep the full repaint for anything else, the mapped set is wrong there: docs/features/docs-bank.md
+const canMapDecorations = (tr: Transaction): boolean =>
+  !(tr.getMeta("rebased") > 0) &&
+  tr.steps.every((step, index) => keepsBlockStructure(step, tr.docs[index] ?? tr.doc));
+
+function untouchedCodeBlocks(tr: Transaction): Set<number> {
+  const positions = new Set<number>();
   tr.before.descendants((node, pos) => {
     if (node.type.name !== "codeBlock") return true;
-    const mapped = tr.mapping.mapResult(pos, 1);
-    if (mapped.deleted) return false;
-    const current = tr.doc.nodeAt(mapped.pos);
-    if (
-      current === node &&
-      current.type.name === "codeBlock" &&
-      current.attrs.language === node.attrs.language &&
-      current.textContent === node.textContent
-    ) {
-      blocks.push({
-        pos: mapped.pos,
-        from: mapped.pos + 1,
-        to: mapped.pos + 1 + current.content.size,
-      });
-    }
+    const moved = tr.mapping.mapResult(pos, 1);
+    if (!moved.deleted && tr.doc.nodeAt(moved.pos) === node) positions.add(moved.pos);
     return false;
   });
-  return blocks;
+  return positions;
 }
 
 function updateDecorations(tr: Transaction, previous: DecorationSet): DecorationSet {
-  const mapped = previous.map(tr.mapping, tr.doc);
-  if (!tr.docChanged) return mapped;
-  const unchanged = unchangedCodeBlocks(tr);
-  const unchangedPositions = new Set(unchanged.map((block) => block.pos));
-  const stale = mapped
-    .find()
-    .filter(
-      (decoration) =>
-        !unchanged.some((block) => decoration.from >= block.from && decoration.to <= block.to),
-    );
-  const base = mapped.remove(stale);
+  if (!tr.docChanged) return previous.map(tr.mapping, tr.doc);
+  if (!canMapDecorations(tr)) return buildDecorations(tr.doc);
+  const faded = new Set<ProseNode>();
+  const mapped = previous.map(tr.mapping, tr.doc, {
+    onRemove: (spec) => {
+      const block = paintedBlocks.get(spec);
+      if (block !== undefined) faded.add(block);
+    },
+  });
+  const untouched = untouchedCodeBlocks(tr);
+  const stale: Decoration[] = [];
   const fresh: Decoration[] = [];
+  let gapStart = 0;
   tr.doc.descendants((node, pos) => {
     if (node.type.name !== "codeBlock") return true;
-    if (!unchangedPositions.has(pos)) highlightCodeBlock(node, pos, fresh);
+    if (untouched.has(pos) && !faded.has(node)) {
+      stale.push(...mapped.find(gapStart, pos));
+      gapStart = pos + node.nodeSize;
+    } else {
+      highlightCodeBlock(node, pos, fresh);
+    }
     return false;
   });
-  return base.add(tr.doc, fresh);
+  stale.push(...mapped.find(gapStart, tr.doc.content.size));
+  return mapped.remove(stale).add(tr.doc, fresh);
 }
 
 const highlightKey = new PluginKey<DecorationSet>("rumikCodeBlockHighlight");

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations, expectOverlayContract } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
@@ -116,6 +116,18 @@ describe("Notes on the desktop (Layer 1)", () => {
     await user.type(within(list).getByRole("searchbox", { name: "Search notes" }), "roadmap");
     await waitFor(() => expect(within(list).queryByText("Standup")).not.toBeInTheDocument());
     expect(within(list).getByText("roadmap review")).toBeInTheDocument();
+  });
+
+  it("drops the no match message as soon as the search changes", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedNotes(), live });
+    const list = await openNotes(user);
+    const box = within(list).getByRole("searchbox", { name: "Search notes" });
+    fireEvent.change(box, { target: { value: "absent" } });
+    await within(list).findByText("No notes match your search.");
+    fireEvent.change(box, { target: { value: "roadmap" } });
+    expect(within(list).queryByText("No notes match your search.")).not.toBeInTheDocument();
+    expect(await within(list).findByText("roadmap review")).toBeInTheDocument();
   });
 
   it("creates a Quick note offline from the panel New note button and opens it with the private badge", async () => {
