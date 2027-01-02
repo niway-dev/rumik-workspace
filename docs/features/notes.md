@@ -56,7 +56,9 @@ are described below.
   deleting or evicting the body clears only the body column, and a note's metadata edit keeps it.
   Search matches title, excerpt and cached body text as word prefixes.
   While a query is being read the list keeps the last answered rows, or every note before the first
-  answer, so it never says that nothing matches for a query that has no answer yet.
+  answer. When the last answer had no rows, the list stays empty with no message, so it never says
+  that nothing matches for a query that has no answer yet. When the read fails, the list shows every
+  note: the rows of an earlier query do not stay under the new text.
 - **Offline.** `useNoteActions().createNote` mints a UUIDv7 note id and operation id, writes the
   optimistic row, queues `notes:createNote` and starts a draft at `base_body_rev 0`. `saveNoteBody`
   saves straight to the server only when online, with no draft and no queued create, within the cap;

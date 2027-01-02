@@ -279,7 +279,7 @@ function WebNotesScreenBody({
 }) {
   const notes = useNotes();
   const [search, setSearch] = useState("");
-  const hits = useNoteSearch(search);
+  const { hits, loading } = useNoteSearch(search);
   const server = useWebNoteServer(workspaceId);
   const actions = useNoteActions(workspaceId, server);
   const drafts = useOfflineNoteDrafts();
@@ -337,7 +337,9 @@ function WebNotesScreenBody({
       {shown === undefined ? (
         <p {...stylex.props(styles.note)}>{COPY.loading}</p>
       ) : shown.length === 0 ? (
-        <p {...stylex.props(styles.note)}>{search.trim() === "" ? COPY.empty : COPY.noResults}</p>
+        loading ? null : (
+          <p {...stylex.props(styles.note)}>{search.trim() === "" ? COPY.empty : COPY.noResults}</p>
+        )
       ) : (
         <ul {...stylex.props(styles.rows)}>
           {shown.map((note) => (

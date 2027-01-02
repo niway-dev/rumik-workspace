@@ -127,7 +127,7 @@ describe("useNotes and useNoteSearch", () => {
       deletes: [],
     });
     const { result } = renderHook(() => useNoteSearch("roadm"), { wrapper });
-    await waitFor(() => expect(result.current?.map((n) => n.id)).toEqual(["a"]));
+    await waitFor(() => expect(result.current.hits?.map((n) => n.id)).toEqual(["a"]));
   });
 
   it("keeps the last answered rows while the next query is read", async () => {
@@ -139,7 +139,7 @@ describe("useNotes and useNoteSearch", () => {
     const seen: (string[] | undefined)[] = [];
     const { result, rerender } = renderHook(
       ({ query }) => {
-        const hits = useNoteSearch(query)?.map((note) => note.id);
+        const hits = useNoteSearch(query).hits?.map((note) => note.id);
         if (query !== "") seen.push(hits);
         return hits;
       },
@@ -172,7 +172,7 @@ describe("useNotes and useNoteSearch", () => {
       deletes: [],
     });
     const { result } = renderHook(
-      () => ({ hits: useNoteSearch("needleword"), engine: useSyncEngine() }),
+      () => ({ hits: useNoteSearch("needleword").hits, engine: useSyncEngine() }),
       { wrapper },
     );
     await waitFor(() => expect(result.current.hits).toEqual([]));
@@ -196,6 +196,49 @@ describe("useNotes and useNoteSearch", () => {
     });
     act(() => result.current.engine.reader.touch(["bodies"]));
     await waitFor(() => expect(result.current.hits?.map((n) => n.id)).toEqual(["a"]));
+  });
+
+  it("reports the read it is waiting for, also after a query with no rows", async () => {
+    const { wrapper } = await harness();
+    const { result, rerender } = renderHook(({ query }) => useNoteSearch(query), {
+      wrapper,
+      initialProps: { query: "absent" },
+    });
+    expect(result.current).toEqual({ hits: undefined, loading: true });
+    await waitFor(() => expect(result.current).toEqual({ hits: [], loading: false }));
+    rerender({ query: "other" });
+    expect(result.current).toEqual({ hits: [], loading: true });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    rerender({ query: "" });
+    expect(result.current).toEqual({ hits: undefined, loading: false });
+  });
+
+  it("drops the rows of an earlier query when a read fails, and keeps its own rows", async () => {
+    const { store, wrapper } = await harness();
+    await store.applyBatch({ upserts: [noteRow("a", { title: "meeting" })], deletes: [] });
+    const search = store.searchNotes.bind(store);
+    let failing = false;
+    const spy = vi.spyOn(store, "searchNotes").mockImplementation(async (query) => {
+      if (failing) throw new Error("read failed");
+      return search(query);
+    });
+    const { result, rerender } = renderHook(
+      ({ query }) => ({ ...useNoteSearch(query), engine: useSyncEngine() }),
+      { wrapper, initialProps: { query: "meet" } },
+    );
+    await waitFor(() => expect(result.current.hits?.map((n) => n.id)).toEqual(["a"]));
+
+    failing = true;
+    const reads = spy.mock.calls.length;
+    await act(async () => {
+      result.current.engine.reader.touch(["notes"]);
+    });
+    await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(reads));
+    expect(result.current.hits?.map((n) => n.id)).toEqual(["a"]);
+
+    rerender({ query: "meeti" });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.hits).toBeUndefined();
   });
 });
 
