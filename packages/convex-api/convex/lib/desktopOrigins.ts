@@ -43,3 +43,15 @@ export function desktopBridgeOrigin(env: { CONVEX_SITE_URL?: string | undefined 
     return null;
   }
 }
+
+/** The desktop's sign-in bridge, on this deployment's own site (`lib/desktopRoutes.ts`). */
+export const DESKTOP_CALLBACK_PATH = "/auth/desktop/callback";
+
+export function isDesktopBridgeUrl(url: string, bridgeOrigin: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === bridgeOrigin && parsed.pathname === DESKTOP_CALLBACK_PATH;
+  } catch {
+    return false;
+  }
+}

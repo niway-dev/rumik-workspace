@@ -15,6 +15,7 @@ import authConfig from "./auth.config";
 import { deliverResetPasswordEmail } from "./lib/authEmail";
 import { isGoogleOAuthEnabled, requireAuthEnv } from "./lib/authEnv";
 import { desktopBridgeOrigin, desktopOrigins } from "./lib/desktopOrigins";
+import { oauthStatePlugin, STATE_LIFETIME_SECONDS } from "./lib/oauthStatePlugin";
 import {
   EMAIL_TEMPLATE_VALUES,
   createEmailService,
@@ -105,6 +106,8 @@ export const createAuth = (
       : [],
     database: authComponent.adapter(ctx),
     disabledPaths: ["/two-factor/send-otp", "/two-factor/verify-otp"],
+    // The state cookie lives as long as the state: docs/features/auth.md, Decisions.
+    advanced: { cookies: { state: { attributes: { maxAge: STATE_LIFETIME_SECONDS } } } },
     databaseHooks: {
       session: {
         create: {
@@ -193,6 +196,8 @@ export const createAuth = (
       // The desktop webview is a different origin from the Convex site: its session travels in the
       // `Better-Auth-Cookie` header instead of a cookie. `siteUrl` is the web app, as above.
       ...(siteUrl ? [crossDomain({ siteUrl })] : []),
+      // After `crossDomain`, which turns the check off: docs/features/auth.md, "How it works".
+      oauthStatePlugin(bridgeOrigin),
     ],
   });
 };
