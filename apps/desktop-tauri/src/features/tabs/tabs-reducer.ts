@@ -36,8 +36,17 @@ export type TabsState = {
  * object, which is how callers tell "nothing happened" without comparing.
  */
 export type TabsAction =
-  /** Sidebar and search: focus the tab already showing the place, else navigate the active tab. */
+  /**
+   * A click inside the window (rail, panel, search, a link between an issue and a doc): moves the
+   * active tab, like a link in a browser, so Back always returns to where the click was made. It
+   * never jumps to another tab that shows the same place. Settings with no page keeps the page.
+   */
   | { type: "go"; location: DesktopLocation; id: string }
+  /**
+   * A request from outside the window's navigation (the tray, a `rumik://` link, the recorder):
+   * focus the tab already showing the place, else navigate the active tab.
+   */
+  | { type: "focus"; location: DesktopLocation; id: string }
   /** Move the active tab. A pinned tab never leaves its root: that opens (or focuses) another tab. */
   | { type: "navigate"; location: DesktopLocation; id: string }
   /**
@@ -45,6 +54,12 @@ export type TabsAction =
    * no-team Issues tab into a team's Issues. A pinned tab never leaves its root.
    */
   | { type: "replace"; location: DesktopLocation }
+  /**
+   * Open or close an issue on the active tab's team screen. Opening one is a history step; `step`
+   * (previous and next in the list) rewrites the entry, so Back leaves the walk in one go. Closing
+   * goes back when the entry before is the same screen with no issue, so Forward opens it again.
+   */
+  | { type: "peek"; issueId: string | null; step?: boolean }
   /** Mod-click, middle-click and the new-tab shortcut: always a new tab, never deduplicated. */
   | { type: "new-tab"; location: DesktopLocation; id: string; activate?: boolean }
   | { type: "duplicate"; tabId: string; id: string }
@@ -147,6 +162,33 @@ function navigate(state: TabsState, location: DesktopLocation, id: string): Tabs
   return withTab(state, { ...tab, history, historyIndex: history.length - 1 });
 }
 
+function go(state: TabsState, location: DesktopLocation, id: string): TabsState {
+  const asksNoPage = location.kind === "settings" && location.page === undefined;
+  if (asksNoPage && currentLocation(activeTab(state)).kind === "settings") return state;
+  return navigate(state, location, id);
+}
+
+function replaceCurrent(state: TabsState, location: DesktopLocation): TabsState {
+  const tab = activeTab(state);
+  const history = tab.history.map((entry, index) =>
+    index === tab.historyIndex ? location : entry,
+  );
+  return withTab(state, { ...tab, history });
+}
+
+function peek(state: TabsState, issueId: string | null, stepping: boolean): TabsState {
+  const tab = activeTab(state);
+  const here = currentLocation(tab);
+  if (here.kind !== "team-issues" || here.peekIssueId === issueId) return state;
+  const location: DesktopLocation = { ...here, peekIssueId: issueId };
+  // The same team is the same root, so this never leaves a pinned tab and needs no new id.
+  if (issueId !== null && !stepping) return navigate(state, location, tab.id);
+  const before = tab.history[tab.historyIndex - 1];
+  if (issueId === null && before !== undefined && sameLocation(before, location))
+    return step(state, -1);
+  return replaceCurrent(state, location);
+}
+
 function snapshot(tab: TabEntry, now: number): ClosedTabSnapshot {
   return {
     history: tab.history,
@@ -247,6 +289,8 @@ function step(state: TabsState, by: 1 | -1): TabsState {
 export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
   switch (action.type) {
     case "go":
+      return go(state, action.location, action.id);
+    case "focus":
       return (
         focusPlace(state, action.location, action.id) ?? navigate(state, action.location, action.id)
       );
@@ -259,11 +303,10 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       // The no-team Issues place is a placeholder, so even a pinned tab may leave it.
       const keepsRoot = tab.pinned && here.kind !== "issues-empty";
       if (keepsRoot && rootKey(here) !== rootKey(action.location)) return state;
-      const history = tab.history.map((entry, index) =>
-        index === tab.historyIndex ? action.location : entry,
-      );
-      return withTab(state, { ...tab, history });
+      return replaceCurrent(state, action.location);
     }
+    case "peek":
+      return peek(state, action.issueId, action.step ?? false);
     case "new-tab":
       return insertNew(state, freshTab(action.id, action.location), action.activate ?? true);
     case "duplicate": {

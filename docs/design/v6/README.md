@@ -127,7 +127,7 @@ On Windows and Linux the app keeps the native frame: a 30 px native strip on top
 
 ### Behavior (mocked in `renderVals()`)
 
-- **Per-tab history.** Changing page, saved view or tab target pushes onto the active tab's back stack and clears its forward stack. Opening a peek or changing layout does not.
+- **Per-tab history.** Changing page, saved view or tab target, or opening an issue, pushes onto the active tab's back stack and clears its forward stack. Changing layout does not.
 - **Pinned protection.** A navigation that starts in a pinned tab goes to the first regular board tab, or opens a new one; the pinned tab is never overwritten.
 - **Close.** The next active tab is the right neighbor among regular tabs, else the left. Closing the last regular tab opens a New tab rather than leaving the window empty. Closed tabs go on a stack (last 12) and "Reopen closed tab" puts one back at its old index.
 - **New tab.** A quick-open page titled "Open in this tab" with recent pages; picking one turns the New tab into that page (with an empty history).

@@ -44,7 +44,7 @@ export function DesktopDictationProvider({ children }: { children: ReactNode }) 
       }
       openNote={(noteId) =>
         latest.current.dispatch({
-          type: "go",
+          type: "focus",
           location: { kind: "notes", noteId },
           id: createTabId(),
         })

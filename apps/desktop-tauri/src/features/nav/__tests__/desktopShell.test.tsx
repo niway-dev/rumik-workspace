@@ -158,15 +158,18 @@ describe("a rail click is the guarded go (AC7)", () => {
     await waitFor(() => expect(markedArea()).toEqual(["docs"]));
   });
 
-  it("focuses the tab that already shows the destination instead of opening one", async () => {
+  it("moves this tab even when another one shows the destination, so Back returns", async () => {
     const user = userEvent.setup();
     const shell = await open();
     await send(shell, { type: "new-tab", location: DOCS, id: "docs", activate: false });
 
     await user.click(await railButton("docs"));
 
-    expect(shell.tabs().state!.activeTabId).toBe("docs");
+    expect(shell.tabs().state!.activeTabId).not.toBe("docs");
+    expect(activeLocation(shell)).toEqual(DOCS);
     expect(tabCount(shell)).toBe(2);
+    await send(shell, { type: "back" });
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t1" });
   });
 
   it("keeps a pinned tab where it is and opens the destination in another tab", async () => {

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -97,7 +97,7 @@ describe("saved views in a team tab", () => {
     expect(shell.engine.write).not.toHaveBeenCalled();
   });
 
-  it("picking a pill changes the tab's view in place, and All issues removes the key", async () => {
+  it("picking a pill is a step of the tab's history, and All issues removes the key", async () => {
     const user = userEvent.setup();
     const shell = await renderShell({ store: await seed() });
     await issue("Fix login redirect");
@@ -105,9 +105,12 @@ describe("saved views in a team tab", () => {
 
     await user.click(await pill("Needs attention"));
     await waitFor(() => expect(viewOf(shell)).toBe("needs-attention"));
-    // Same tab, same history entry: a pill is not a navigation.
+    // The same tab, and Back returns to the view before.
     expect(shell.tabs().state!.tabs).toHaveLength(1);
-    expect(shell.tabs().active!.tab.history).toHaveLength(1);
+    act(() => shell.tabs().dispatch({ type: "back" }));
+    expect(viewOf(shell)).toBeUndefined();
+    act(() => shell.tabs().dispatch({ type: "forward" }));
+    expect(viewOf(shell)).toBe("needs-attention");
 
     await user.click(await pill("All issues"));
     await waitFor(() => expect(viewOf(shell)).toBeUndefined());
@@ -250,7 +253,7 @@ describe("saved views in a team tab", () => {
       )!,
     );
     expect(saved.tabs[0]).toMatchObject({ pinned: true });
-    expect(saved.tabs[0].history[0]).toMatchObject({ view: "active" });
+    expect(saved.tabs[0].history.at(-1)).toMatchObject({ view: "active" });
   });
 
   it("titles two tabs on different views of one team apart", async () => {

@@ -263,7 +263,7 @@ export function RecorderPanelBridge() {
   const host = useMemo<IntentHost>(() => {
     const openNote = (noteId: string): void =>
       latest.current.dispatch({
-        type: "go",
+        type: "focus",
         location: { kind: "notes", noteId },
         id: createTabId(),
       });
@@ -302,7 +302,7 @@ export function RecorderPanelBridge() {
       openNote,
       openSettings: () =>
         latest.current.dispatch({
-          type: "go",
+          type: "focus",
           location: { kind: "settings", page: "notes" },
           id: createTabId(),
         }),

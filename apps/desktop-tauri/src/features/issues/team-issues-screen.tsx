@@ -289,11 +289,11 @@ export function TeamIssuesScreen({
   /** The tab's view: a preset id or a saved view's id; `undefined` is All issues. */
   view: string | undefined;
   onLayoutChange(layout: Layout): void;
-  /** Picking a pill changes the tab's view in place: no history entry and no engine write. */
+  /** Picking a pill changes the tab's view: one history step and no engine write. */
   onViewChange(view: string | undefined, layout?: "calendar"): void;
-  /** A plain click on a card or row: the peek of this tab changes, with no history entry. */
-  onPeekChange(issueId: string | null): void;
-  /** A search result: the tab already showing that issue is focused, else this tab opens it. */
+  /** Opens an issue (a history step), walks to the next one (`step`, no new entry) or closes it. */
+  onPeekChange(issueId: string | null, options?: { step: true }): void;
+  /** A search result: this tab opens it. */
   onFocusIssue(issueId: string): void;
   /** A mod-click or middle click on a card, row or result: one more tab, on that issue. */
   onOpenIssueInNewTab(issueId: string): void;
@@ -857,7 +857,7 @@ export function TeamIssuesScreen({
   const stepPeek = (offset: -1 | 1): boolean => {
     const target = peekIndex === -1 ? undefined : visibleTokens[peekIndex + offset];
     if (target === undefined) return false;
-    onPeekChange(target.id);
+    onPeekChange(target.id, { step: true });
     return true;
   };
   stepPeekRef.current = stepPeek;

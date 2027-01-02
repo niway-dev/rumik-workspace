@@ -112,9 +112,83 @@ describe("new-tab", () => {
   });
 });
 
-describe("go (sidebar and search entry points)", () => {
+describe("go (clicks inside the window)", () => {
+  it("moves the active tab even when another tab shows the place, so Back returns", () => {
+    const doc: DesktopLocation = { kind: "docs", docId: "d1", tab: "editor" };
+    const state = run(
+      three(),
+      { type: "new-tab", location: doc, id: "doc", activate: false },
+      { type: "go", location: doc, id: "z" },
+    );
+    expect(state.activeTabId).toBe("a");
+    expect(where(state, "a")).toEqual(doc);
+    const back = run(state, { type: "back" });
+    expect(where(back, "a")).toEqual(team("t1"));
+    expect(where(run(back, { type: "forward" }), "a")).toEqual(doc);
+  });
+
+  it("leaves a pinned tab alone: it focuses a match, else opens another tab", () => {
+    const pinned = run(three(), { type: "pin", tabId: "a" });
+    expect(run(pinned, { type: "go", location: team("t3"), id: "z" }).activeTabId).toBe("c");
+    const opened = run(pinned, { type: "go", location: team("t9"), id: "z" });
+    expect(opened.activeTabId).toBe("z");
+    expect(where(opened, "a")).toEqual(team("t1"));
+  });
+});
+
+describe("peek (opening and closing an issue)", () => {
+  const open = (issueId: string | null): TabsAction => ({ type: "peek", issueId });
+  const next = (issueId: string): TabsAction => ({ type: "peek", issueId, step: true });
+  const start = () => createTabsState(team("t1"), "a");
+
+  it("keeps the list behind the issue, then the issue behind the doc it links to", () => {
+    const doc: DesktopLocation = { kind: "docs", docId: "d1", tab: "editor" };
+    const state = run(start(), open("i1"), { type: "go", location: doc, id: "z" });
+    const issue = run(state, { type: "back" });
+    expect(where(issue, "a")).toEqual(team("t1", "i1"));
+    expect(where(run(issue, { type: "back" }), "a")).toEqual(team("t1"));
+    expect(where(run(issue, { type: "forward" }), "a")).toEqual(doc);
+  });
+
+  it("goes back from a sub-issue to its parent", () => {
+    const state = run(start(), open("parent"), open("child"), { type: "back" });
+    expect(where(state, "a")).toEqual(team("t1", "parent"));
+  });
+
+  it("walking with previous and next is one step, so Back returns to the list", () => {
+    const state = run(start(), open("i1"), next("i2"), next("i3"));
+    expect(where(state, "a")).toEqual(team("t1", "i3"));
+    expect(where(run(state, { type: "back" }), "a")).toEqual(team("t1"));
+  });
+
+  it("closing goes back to the list, and Forward opens the issue again", () => {
+    const state = run(start(), open("i1"), open(null));
+    expect(activeTab(state).historyIndex).toBe(0);
+    expect(where(run(state, { type: "forward" }), "a")).toEqual(team("t1", "i1"));
+  });
+
+  it("closing an issue opened from elsewhere shows its list, with that place still behind", () => {
+    const home: DesktopLocation = { kind: "home" };
+    const state = run(
+      createTabsState(home, "a"),
+      { type: "go", location: team("t1", "i1"), id: "z" },
+      open(null),
+    );
+    expect(activeTab(state).history).toEqual([home, team("t1")]);
+  });
+
+  it("works inside a pinned tab, and does nothing off a team screen", () => {
+    const pinned = run(three(), { type: "pin", tabId: "a" }, open("i1"));
+    expect(ids(pinned)).toEqual(["a", "b", "c"]);
+    expect(where(pinned, "a")).toEqual(team("t1", "i1"));
+    const home = createTabsState({ kind: "home" }, "a");
+    expect(run(home, open("i1"))).toBe(home);
+  });
+});
+
+describe("focus (requests from the tray, links and the recorder)", () => {
   it("focuses the tab that already shows the location", () => {
-    const state = run(three(), { type: "go", location: team("t3"), id: "z" });
+    const state = run(three(), { type: "focus", location: team("t3"), id: "z" });
     expect(state.activeTabId).toBe("c");
     expect(ids(state)).toEqual(["a", "b", "c"]);
   });
@@ -125,13 +199,13 @@ describe("go (sidebar and search entry points)", () => {
       { type: "activate", tabId: "b" },
       { type: "navigate", location: team("t2", "i7"), id: "z" },
       { type: "activate", tabId: "a" },
-      { type: "go", location: team("t2", "i7"), id: "z" },
+      { type: "focus", location: team("t2", "i7"), id: "z" },
     );
     expect(state.activeTabId).toBe("b");
   });
 
   it("navigates the active tab in place when nothing matches", () => {
-    const state = run(three(), { type: "go", location: team("t9"), id: "z" });
+    const state = run(three(), { type: "focus", location: team("t9"), id: "z" });
     expect(ids(state)).toEqual(["a", "b", "c"]);
     expect(where(state, "a")).toEqual(team("t9"));
     expect(state.tabs[0]!.history).toEqual([team("t1"), team("t9")]);
@@ -141,7 +215,7 @@ describe("go (sidebar and search entry points)", () => {
     const state = run(
       three(),
       { type: "pin", tabId: "a" },
-      { type: "go", location: team("t9"), id: "z" },
+      { type: "focus", location: team("t9"), id: "z" },
     );
     expect(where(state, "a")).toEqual(team("t1"));
     expect(ids(state)).toEqual(["a", "z", "b", "c"]);
@@ -152,7 +226,7 @@ describe("go (sidebar and search entry points)", () => {
     const state = run(
       three(),
       { type: "pin", tabId: "a" },
-      { type: "go", location: team("t3"), id: "z" },
+      { type: "focus", location: team("t3"), id: "z" },
     );
     expect(state.activeTabId).toBe("c");
     expect(ids(state)).toEqual(["a", "b", "c"]);
@@ -536,7 +610,7 @@ describe("duplicate and activate", () => {
 });
 
 describe("settings tabs", () => {
-  it("deduplicates settings", () => {
+  it("asking again while on Settings changes nothing", () => {
     const state = run(
       three(),
       { type: "go", location: SETTINGS, id: "s" },
@@ -550,6 +624,7 @@ describe("settings pages", () => {
   const members: DesktopLocation = { kind: "settings", page: "members" };
   const usage: DesktopLocation = { kind: "settings", page: "usage" };
   const go = (location: DesktopLocation): TabsAction => ({ type: "go", location, id: "z" });
+  const focus = (location: DesktopLocation): TabsAction => ({ type: "focus", location, id: "z" });
 
   it("changes the page of the tab already on Settings", () => {
     const state = run(createTabsState(SETTINGS, "a"), go(members));
@@ -559,7 +634,7 @@ describe("settings pages", () => {
 
   it("focuses the Settings tab and takes it to the page asked for", () => {
     const state = run(three(), { type: "new-tab", location: usage, id: "s" });
-    const moved = run(state, { type: "activate", tabId: "a" }, go(members));
+    const moved = run(state, { type: "activate", tabId: "a" }, focus(members));
     expect(moved.activeTabId).toBe("s");
     expect(where(moved, "s")).toEqual(members);
     expect(where(moved, "a")).toEqual(team("t1"));
@@ -570,10 +645,18 @@ describe("settings pages", () => {
       three(),
       { type: "new-tab", location: usage, id: "s" },
       { type: "activate", tabId: "a" },
-      go(SETTINGS),
+      focus(SETTINGS),
     );
     expect(state.activeTabId).toBe("s");
     expect(where(state, "s")).toEqual(usage);
+  });
+
+  it("opens in this tab from a click, and keeps the page when none is named", () => {
+    const state = run(three(), { type: "new-tab", location: usage, id: "s", activate: false });
+    const moved = run(state, go(members), go(SETTINGS));
+    expect(moved.activeTabId).toBe("a");
+    expect(where(moved, "a")).toEqual(members);
+    expect(where(moved, "s")).toEqual(usage);
   });
 
   it("lets a pinned Settings tab change page", () => {
