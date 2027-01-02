@@ -280,6 +280,18 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
     expect(isProfileRetired(world.storage, userA)).toBe(true);
   });
 
+  it("keeps the wipe pending when the member's folder cannot be listed", async () => {
+    const folder = await (
+      await root.getDirectoryHandle(OPFS_REPLICAS_ROOT)
+    ).getDirectoryHandle(userA);
+    vi.spyOn(folder as FakeDirectory, "keys").mockImplementation(() => {
+      throw Object.assign(new Error("gone"), { name: "InvalidStateError" });
+    });
+    const result = await run(wipe("A"));
+    expect(result.failed).toEqual([{ wsHash: "", reason: "InvalidStateError: gone" }]);
+    expect(isWipePending(world.storage, userA)).toBe(true);
+  });
+
   it("works without OPFS and without a coordinator: it still retires the member", async () => {
     const result = await run(wipe("A", { getOpfsRoot: null }));
     expect(result.wiped).toEqual([]);
