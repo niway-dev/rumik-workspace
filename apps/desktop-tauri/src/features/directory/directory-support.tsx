@@ -86,11 +86,16 @@ function useSharedOutOfTeam(
       return;
     }
     const watch = client.watchQuery(api.docGrants.listSharedOut, { workspaceId, teamId });
+    let logged = false;
     const read = () => {
       try {
         const grants = watch.localQueryResult();
         setAnswer(grants === undefined ? undefined : { teamId, grants });
-      } catch {
+      } catch (error) {
+        if (!logged) {
+          console.warn("[directory] docGrants:listSharedOut failed, asking per doc", error);
+        }
+        logged = true;
         setAnswer({ teamId, grants: "failed" });
       }
     };

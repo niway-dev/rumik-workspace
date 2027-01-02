@@ -2,6 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
+import { useEffect, useRef } from "react";
 import { TeamOverviewPage } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useTeamOverview, type SharedOutGrant } from "@rumik/sync-react";
@@ -13,20 +14,29 @@ import { useDirectoryAction, useWorkspaceAgents } from "./directory-support";
 /** See `docs/features/workspace-and-teams.md` (team overview, "shared out"). */
 function useSharedOut(workspaceId: string, teamId: string | undefined, docIds: readonly string[]) {
   const online = useOnline();
-  const whole = useQuery(
-    convexQuery(
+  const whole = useQuery({
+    ...convexQuery(
       api.docGrants.listSharedOut,
       online && teamId !== undefined ? { workspaceId, teamId } : "skip",
     ),
-  );
+    retry: false,
+    meta: { quietError: true },
+  });
+  const failed = whole.isError || (whole.data === undefined && whole.errorUpdateCount > 0);
+  const loggedTeam = useRef<string>(undefined);
+  useEffect(() => {
+    if (teamId === undefined || !whole.error || loggedTeam.current === teamId) return;
+    loggedTeam.current = teamId;
+    console.warn("[team] docGrants:listSharedOut failed, asking per doc", whole.error);
+  }, [teamId, whole.error]);
   const byDoc = useQueries({
-    queries: (online && whole.isError ? docIds : []).map((docId) =>
+    queries: (online && failed ? docIds : []).map((docId) =>
       convexQuery(api.docGrants.listDocGrants, { workspaceId, docId }),
     ),
   });
   if (!online) return undefined;
   if (teamId === undefined) return [];
-  if (!whole.isError) return whole.data;
+  if (!failed) return whole.data;
   if (byDoc.some((answer) => answer.data === undefined && !answer.isError)) return undefined;
   return byDoc.flatMap((answer, index): SharedOutGrant[] =>
     (answer.data ?? []).map((grant) => ({

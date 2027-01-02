@@ -239,8 +239,9 @@ describe("a team's overview tab", () => {
     );
   });
 
-  it("asks per doc when the server does not have listSharedOut yet", async () => {
-    await open({
+  it("asks per doc when the server does not have listSharedOut yet, and logs why once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await open({
       role: "member",
       liveOverride: (name) => {
         if (name === getFunctionName(api.docGrants.listSharedOut)) {
@@ -254,6 +255,13 @@ describe("a team's overview tab", () => {
     await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
     expect(await screen.findByText("Runbook")).toBeInTheDocument();
     expect(screen.queryByText(/needs a connection/)).not.toBeInTheDocument();
+    await view.notifyQueries();
+    await view.notifyQueries();
+    const logged = warn.mock.calls.filter(([message]) =>
+      String(message).includes("docGrants:listSharedOut"),
+    );
+    expect(logged).toEqual([[expect.any(String), new Error("Could not find public function")]]);
+    warn.mockRestore();
   });
 
   it("counts failed sharing answers as no grants, not as offline", async () => {

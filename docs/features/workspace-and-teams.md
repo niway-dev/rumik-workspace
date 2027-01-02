@@ -115,9 +115,9 @@ Two read pages that every active member opens, separate from Settings (where adm
 Grants sync only to the grantee's team, so the source team's replica does not hold them and the page asks the server: one live `docGrants:listSharedOut({ teamId })` per page, which answers `{ docId, granteeTeamId, role }` for the team's docs. Offline the page asks nothing and says the list needs a connection. A team with no doc asks nothing either.
 
 - **Access.** The caller needs read access to the team's scope: a member of the team, or an admin or owner. A member of the grantee team only is refused (`FORBIDDEN`), although `docGrants:listDocGrants` shows that member their own team's grant on one doc.
-- **Rows.** Only active grants of docs that are still in the team's scope and not archived, so a revoked grant, an archived or trashed doc and a doc that became a private draft are left out.
+- **Rows.** Only active grants of docs that are still in the team's scope and not archived, so a revoked grant, an archived or trashed doc and a doc that became a private draft are left out. The row order is by grantee team, not by grant creation.
 - **Bounds.** One index range per other team, at most 500 teams and 1,000 grant rows, plus one read per granted doc. Past either cap the list is silently partial.
-- **Older server.** `docGrants:listDocGrants` stays, because released desktop apps and open web tabs call it. A desktop build can ship before the backend: when `listSharedOut` fails for any reason, both apps ask `listDocGrants` once per doc, as before, and a failed per-doc answer counts as no grants.
+- **Older server.** `docGrants:listDocGrants` stays, because released desktop apps and open web tabs call it. A desktop build can ship before the backend: when `listSharedOut` fails for any reason, both apps log the error with `console.warn` and ask `listDocGrants` once per doc, as before, and a failed per-doc answer counts as no grants. On web the failed query raises no error toast and is not retried; the page stays on the per-doc answers while that query is fetched again (window focus, reconnect, reopening the page), and takes the single answer once a fetch succeeds.
 
 ## Decisions
 

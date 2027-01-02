@@ -282,7 +282,7 @@ export async function listDocGrants(
 
 export type SharedOutView = Pick<Doc<"docGrants">, "docId" | "granteeTeamId" | "role">;
 
-/** See `docs/features/docs-bank.md` (cross-team grants). */
+/** See `docs/features/workspace-and-teams.md` (Team overview: shared out). */
 export async function listSharedOut(
   ctx: ReadCtx,
   access: Access,

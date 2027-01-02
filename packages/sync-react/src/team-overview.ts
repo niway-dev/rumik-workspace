@@ -35,7 +35,6 @@ export type TeamOverviewWork =
         fromTeamKey: string;
         role: "view" | "edit";
       }[];
-      /** `null` offline. */
       sharedOut:
         | { docId: string; title: string; toTeamKey: string; role: "view" | "edit" }[]
         | null;
