@@ -1,8 +1,6 @@
-/** The height of a list row in px (design List.dc.html `.lrow`); every row has the same one. */
+// See "The list draws only the rows near the screen" in docs/features/issues.md
 export const ROW_HEIGHT = 38;
-/** Rows drawn past each edge of the visible part, so a normal scroll never reaches a gap. */
 const MARGIN_ROWS = 20;
-/** The window moves in steps, so a scroll of a few rows draws nothing new. */
 const STEP_ROWS = 10;
 
 export type RowRun = { from: number; to: number };

@@ -4,8 +4,7 @@ import { flushSync } from "react-dom";
 import { ROW_HEIGHT, drawnRuns, rowWindow, type RowWindow } from "./issue-list-window";
 
 const styles = stylex.create({
-  // One row of a group: a 38px band with a top rule (design List.dc.html `.lrow`); the row fills it.
-  // `minmax(0, 1fr)` keeps the track from stretching to a long title's intrinsic width and clipping the right edge.
+  // Keep `minmax(0, 1fr)`, or a long title clips the row: docs/features/issues.md
   item: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
@@ -15,9 +14,7 @@ const styles = stylex.create({
   gap: { flexShrink: 0 },
 });
 
-/** A group with more rows than this draws only the ones near the visible part of the list. */
 const DRAW_ALL_UP_TO = 30;
-/** Rows a long group draws before its first measure, which runs before the first paint. */
 const FIRST_ROWS = 40;
 
 function scrollerOf(element: HTMLElement): HTMLElement | null {
