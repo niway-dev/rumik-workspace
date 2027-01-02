@@ -297,9 +297,18 @@ describe("extractOutline", () => {
 });
 
 describe("specDocCandidates", () => {
+  const folders = [
+    folder("f-root", "Specs", undefined, "team:t1"),
+    folder("f-child", "Sync", "f-root", "team:t1"),
+    folder("f-ws", "Handbook", undefined, "ws"),
+  ];
   const docs = [
-    doc("w", 1, "Workspace spec"),
-    doc("t", 2, "Team spec", { scopeKey: "team:t1" }),
+    doc("w", 1, "Workspace spec", {
+      folderId: "f-ws",
+      tags: ["Guide", "sync"],
+      inlineTags: ["sync", "hot"],
+    }),
+    doc("t", 2, "Team spec", { scopeKey: "team:t1", folderId: "f-child" }),
     doc("o", 3, "Other team", { scopeKey: "team:t2" }),
     doc("u", 4, "Draft", { scopeKey: "user:m1" }),
     doc("a", 5, "Archived", { archivedAt: 1 }),
@@ -319,13 +328,39 @@ describe("specDocCandidates", () => {
   ];
 
   it("offers only what the issue's whole team can read: ws, its team, its active grants", () => {
-    const out = specDocCandidates({ docs, grants, teamId: "t1" });
+    const out = specDocCandidates({ docs, grants, folders, teamId: "t1" });
     expect(out.map((candidate) => [candidate.id, candidate.source])).toEqual([
       ["w", "workspace"],
       ["t", "team"],
       ["o2", "shared"],
     ]);
     expect(out[0]).toMatchObject({ key: "DOC-1", title: "Workspace spec" });
+  });
+
+  it("carries the team, the folder path and the combined tags", () => {
+    const out = specDocCandidates({ docs, grants, folders, teamId: "t1" });
+    expect(out[0]).toEqual({
+      id: "w",
+      key: "DOC-1",
+      title: "Workspace spec",
+      source: "workspace",
+      folderPath: ["Handbook"],
+      tags: ["guide", "sync", "hot"],
+    });
+    expect(out[1]).toMatchObject({
+      id: "t",
+      source: "team",
+      teamId: "t1",
+      folderPath: ["Specs", "Sync"],
+      tags: [],
+    });
+    expect(out[2]).toMatchObject({
+      id: "o2",
+      source: "shared",
+      teamId: "t2",
+      folderPath: [],
+      tags: [],
+    });
   });
 });
 

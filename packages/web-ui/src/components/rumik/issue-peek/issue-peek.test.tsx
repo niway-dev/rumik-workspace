@@ -107,7 +107,6 @@ describe("IssuePeekProperties", () => {
     labels: { value: [], options: [], onChange: vi.fn() },
     project: { value: "", options: [{ value: "", label: "No project" }], onChange: vi.fn() },
     dates: { startDate: null, dueDate: null, onChange: vi.fn() },
-    spec: { value: null, candidates: [], onChange: vi.fn() },
     ...over,
   });
 
@@ -198,7 +197,6 @@ describe("IssuePeekProperties", () => {
       "Labels",
       "Dates",
       "Estimate",
-      "Spec",
     ]);
   });
 

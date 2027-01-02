@@ -189,6 +189,61 @@ describe("the team issues screen overlays (web characterization)", () => {
     );
   });
 
+  it("saves an unsaved description when opening a document closes the peek", async () => {
+    const user = userEvent.setup();
+    mocks.saveBody.mockResolvedValue({ rev: 1 });
+    const store = await seedOne({ specDocId: "d1" }, USER_SCOPE);
+    await store.applyBatch({
+      upserts: [
+        row("teams", TEAM_ID, "ws", { name: "Core", key: "CORE", defaultStatusId: "s1" }),
+        row("docs", "d1", TEAM_SCOPE, {
+          number: 1,
+          title: "Runbook",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    const opened = vi.fn();
+    function DocsPage() {
+      const [peek, setPeek] = useState<string | undefined>("NIW-1");
+      const [docs, setDocs] = useState(false);
+      if (docs) return <p>Docs screen</p>;
+      return (
+        <TeamIssues
+          {...props}
+          layout="list"
+          peek={peek}
+          slug="acme"
+          onSearchChange={(next) => {
+            if ("peek" in next) setPeek(next.peek);
+          }}
+          onOpenDoc={(_target, options) => {
+            opened(options);
+            setPeek(undefined);
+            setDocs(true);
+          }}
+        />
+      );
+    }
+    renderInSync(<DocsPage />, store);
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const editor = await within(peek).findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.click(editor);
+    await user.keyboard("Unsaved description");
+
+    const section = await within(peek).findByRole("region", { name: "Documents" });
+    await user.click(await within(section).findByRole("link", { name: /^Runbook/ }));
+
+    expect(await screen.findByText("Docs screen")).toBeInTheDocument();
+    expect(opened).toHaveBeenCalledWith({ newTab: false });
+    await waitFor(() => expect(mocks.saveBody).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(mocks.saveBody.mock.calls[0]![0])).toContain("Unsaved description");
+  });
+
   it("creates an issue from the team screen form", async () => {
     const user = userEvent.setup();
     const { engine } = renderInSync(<Page />, await seedOne());

@@ -4,8 +4,6 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
-import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
 import { Checkbox } from "../../ui/checkbox";
 import { ChipPicker, type ChipOption } from "../chip-picker";
 import { IssueDateFields, type DatePatch } from "../issue-date-fields";
@@ -440,18 +438,11 @@ export type IssuePeekPropertiesProps = {
   /** Omitted when the app has no estimates: the row is then not shown. */
   estimate?: IssuePeekField;
   dates: { startDate: string | null; dueDate: string | null; onChange(patch: DatePatch): void };
-  spec: {
-    value: string | null;
-    candidates: SpecDocOption[];
-    /** Disabled while the docs the spec picker lists are still loading. */
-    disabled?: boolean;
-    onChange(docId: string | null): void;
-  };
 };
 
 /**
- * The property grid of the peek (v5): Status, Priority, Assignee, Labels, Project, Estimate and
- * Spec, shown as the design shows them. Priority, project and labels are bordered pills; status,
+ * The property grid of the peek (v5): Status, Priority, Assignee, Labels, Project and Estimate,
+ * shown as the design shows them. Priority, project and labels are bordered pills; status,
  * assignee and estimate are plain values. Each one opens the shared picker. A picker that picks
  * the value it already shows does not fire `onChange`.
  *
@@ -471,7 +462,6 @@ export function IssuePeekProperties({
   sprint,
   estimate,
   dates,
-  spec,
 }: IssuePeekPropertiesProps) {
   const ui = useUiCopy().issues;
   const copy = { ...ui.peek, ...words };
@@ -599,16 +589,6 @@ export function IssuePeekProperties({
           </dd>
         </>
       )}
-
-      <dt {...stylex.props(styles.label)}>{copy.spec}</dt>
-      <dd {...stylex.props(styles.value)}>
-        <IssueSpecDocPicker
-          value={spec.value}
-          candidates={spec.candidates}
-          disabled={readOnly || spec.disabled === true}
-          onChange={spec.onChange}
-        />
-      </dd>
     </dl>
   );
 }

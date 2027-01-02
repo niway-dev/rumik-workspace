@@ -12,15 +12,13 @@ export function docKeyNumber(query: string): number | undefined {
 }
 
 /**
- * `Engineering / Specs`: the scope's label, then the folder names down to the doc's folder. A team
- * scope that is not in `teams` reads `Shared with me`. A folder that is not held ends the path
- * there, as the explorer does.
+ * The folder names from the scope root to the doc's folder, outermost first. A folder that is not
+ * held ends the walk, and so does a loop of folders that contain each other.
  */
-export function docPathLabel(
-  doc: { scopeKey: string; folderId?: string },
-  teams: readonly { id: string; name: string }[],
+export function docFolderPath(
+  doc: { folderId?: string },
   folders: readonly DocFolderRow[],
-): string {
+): string[] {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const names: string[] = [];
   const seen = new Set<string>();
@@ -32,7 +30,20 @@ export function docPathLabel(
     names.unshift(folder.name);
     id = folder.parentFolderId;
   }
-  return [scopeLabel(doc.scopeKey, teams), ...names].join(" / ");
+  return names;
+}
+
+/**
+ * `Engineering / Specs`: the scope's label, then the folder names down to the doc's folder. A team
+ * scope that is not in `teams` reads `Shared with me`. A folder that is not held ends the path
+ * there, as the explorer does.
+ */
+export function docPathLabel(
+  doc: { scopeKey: string; folderId?: string },
+  teams: readonly { id: string; name: string }[],
+  folders: readonly DocFolderRow[],
+): string {
+  return [scopeLabel(doc.scopeKey, teams), ...docFolderPath(doc, folders)].join(" / ");
 }
 
 function scopeLabel(scopeKey: string, teams: readonly { id: string; name: string }[]): string {

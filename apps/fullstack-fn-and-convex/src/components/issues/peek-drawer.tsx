@@ -10,6 +10,7 @@ import { useDocsExplorer, type IssueLeaseView } from "@rumik/sync-react";
 import {
   DraftBadge,
   IssueActionsMenu,
+  IssueDocsSection,
   IssuePeek,
   IssuePeekActivity,
   IssuePeekAutoStart,
@@ -50,6 +51,7 @@ import {
   type StatusRow,
 } from "@/lib/issue-board";
 import { describeMove } from "@/lib/issue-move-activity";
+import { docHref, type IssueDocTarget } from "@/lib/docs/docs-nav";
 import { useWebCreatableProjectAndLabel } from "./use-creatable-project-label";
 
 const styles = stylex.create({
@@ -67,6 +69,7 @@ type Patch = {
   startDate?: string | null;
   dueDate?: string | null;
   specDocId?: string | null;
+  docIds?: string[];
   estimate?: number | null;
 };
 
@@ -133,6 +136,10 @@ type Props = {
   autoStart: boolean;
   onAutoStartChange(value: boolean): void;
   onClose(): void;
+  /** The workspace slug and the issue team's key, for opening documents. */
+  slug?: string;
+  teamKey?: string;
+  onOpenDoc?: (target: IssueDocTarget, options: { newTab: boolean }) => void;
 };
 
 /** The right-hand drawer of `?peek=<key>`: properties, editable title, and the activity list. */
@@ -201,6 +208,9 @@ function PeekBody({
   onSave,
   autoStart,
   onAutoStartChange,
+  slug,
+  teamKey,
+  onOpenDoc,
 }: Props & { issue: IssueLike }) {
   const view = { ...issue, ...drafted } as IssueLike & Patch;
   const creatable = useWebCreatableProjectAndLabel({
@@ -223,8 +233,14 @@ function PeekBody({
   const docs = useDocsExplorer();
   const specCandidates =
     docs.state === "ready"
-      ? specDocCandidates({ docs: docs.docs, grants: docs.grants, teamId: issue.teamId })
+      ? specDocCandidates({
+          docs: docs.docs,
+          grants: docs.grants,
+          folders: docs.folders,
+          teamId: issue.teamId,
+        })
       : [];
+  const teamNames = docs.state === "ready" ? docs.teamNames : {};
 
   const save = (patch: Patch) => void onSave(issue, patch).catch(() => {});
 
@@ -308,12 +324,36 @@ function PeekBody({
           options: peekEstimateOptions(view.estimate ?? null),
           onChange: (next) => save({ estimate: next === "" ? null : Number(next) }),
         }}
-        spec={{
-          value: view.specDocId ?? null,
-          candidates: specCandidates,
-          disabled: docs.state !== "ready",
-          onChange: (docId) => save({ specDocId: docId }),
+      />
+      <IssueDocsSection
+        specDocId={view.specDocId ?? null}
+        docIds={view.docIds ?? []}
+        candidates={specCandidates}
+        teamNames={teamNames}
+        readOnly={readOnly}
+        docHref={
+          slug === undefined
+            ? undefined
+            : (docId) =>
+                docHref(
+                  slug,
+                  docId,
+                  specCandidates.find((candidate) => candidate.id === docId)?.source === "team"
+                    ? teamKey
+                    : undefined,
+                )
+        }
+        onOpenDoc={(docId, { newTab }) => {
+          const target: IssueDocTarget = {
+            docId,
+            ...(specCandidates.find((candidate) => candidate.id === docId)?.source === "team" &&
+            teamKey !== undefined
+              ? { teamKey }
+              : {}),
+          };
+          onOpenDoc?.(target, { newTab });
         }}
+        onSave={(patch) => save(patch)}
       />
 
       {issue.unsynced === true ? (

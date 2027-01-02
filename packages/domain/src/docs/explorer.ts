@@ -1,4 +1,6 @@
 import { compareSortKeys } from "../sync/sort-key";
+import { docFolderPath } from "./path";
+import { normalizeDocTags } from "./tags";
 
 /** Deepest folder nesting the docs bank accepts; shared with the server's validation. */
 export const MAX_FOLDER_DEPTH = 8;
@@ -352,20 +354,28 @@ export type SpecDocCandidate = {
   key: string;
   title: string;
   source: "workspace" | "team" | "shared";
+  /** The owning team of a team doc, or the source team of a shared doc; absent for workspace docs. */
+  teamId?: string;
+  /** The folder names from the scope root to the doc's folder; empty at the root or for a shared doc. */
+  folderPath: string[];
+  /** The manual tags and the `#tags` of the body together, normalized, in order. */
+  tags: string[];
 };
 
 /**
- * The docs an issue of `teamId` may use as its spec: what the whole team can read, as the server
- * enforces it (`ws`, the team's own scope, an active grant to the team). A draft or an archived
- * doc is never offered.
+ * The docs an issue of `teamId` may use as its spec or other documents: what the whole team can
+ * read, as the server enforces it (`ws`, the team's own scope, an active grant to the team). A
+ * draft or an archived doc is never offered.
  */
 export function specDocCandidates(input: {
   docs: DocRow[];
   grants: DocGrantRow[];
+  folders: readonly DocFolderRow[];
   teamId: string;
 }): SpecDocCandidate[] {
-  const { docs, grants, teamId } = input;
+  const { docs, grants, folders, teamId } = input;
   const own: SpecDocCandidate[] = [];
+  const tagsOf = (entry: DocRow) => normalizeDocTags([...entry.tags, ...(entry.inlineTags ?? [])]);
   for (const entry of docs) {
     if (entry.archivedAt !== undefined) continue;
     if (entry.scopeKey === "ws") {
@@ -374,9 +384,19 @@ export function specDocCandidates(input: {
         key: docKey(entry.number),
         title: entry.title,
         source: "workspace",
+        folderPath: docFolderPath(entry, folders),
+        tags: tagsOf(entry),
       });
     } else if (entry.scopeKey === `team:${teamId}`) {
-      own.push({ id: entry.id, key: docKey(entry.number), title: entry.title, source: "team" });
+      own.push({
+        id: entry.id,
+        key: docKey(entry.number),
+        title: entry.title,
+        source: "team",
+        teamId,
+        folderPath: docFolderPath(entry, folders),
+        tags: tagsOf(entry),
+      });
     }
   }
   const shared = grants
@@ -386,6 +406,9 @@ export function specDocCandidates(input: {
       key: docKey(grant.docNumber),
       title: grant.docTitle,
       source: "shared",
+      teamId: grant.sourceTeamId,
+      folderPath: [],
+      tags: [],
     }));
   return [...own, ...shared];
 }

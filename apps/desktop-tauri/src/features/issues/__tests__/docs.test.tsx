@@ -722,32 +722,255 @@ describe("images in the desktop doc editor", () => {
   });
 });
 
-describe("the spec doc picker in the desktop peek (AC10)", () => {
-  it("offers only the docs the issue's team can read and writes specDocId", async () => {
+const issueDocsSeed = (
+  issueExtra: Record<string, unknown> = {},
+  extraDocs: ReturnType<typeof doc>[] = [],
+) =>
+  seedStore({
+    scopes: SCOPES,
+    rows: [
+      ...ROWS.map((entry) =>
+        entry.id === "i1"
+          ? row("issues", "i1", "team:t1", { ...entry.data, ...issueExtra })
+          : entry,
+      ),
+      row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" }),
+      row("docFolders", "f1", "ws", { name: "Handbook", sortKey: "a" }),
+      row("docFolders", "f2", "team:t1", { name: "Specs", sortKey: "a" }),
+      doc("d1", 1, "ws", "Onboarding", { folderId: "f1" }),
+      doc("d2", 2, "team:t1", "Engineering runbook", {
+        status: "in_review",
+        folderId: "f2",
+      }),
+      doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft" }),
+      ...extraDocs,
+    ],
+  });
+
+const activeLocation = (shell: Awaited<ReturnType<typeof renderShell>>) =>
+  shell.tabs().active?.location;
+
+const writeCalls = (engine: unknown) =>
+  (engine as { write: { mock: { calls: [Record<string, unknown>][] } } }).write.mock.calls.map(
+    ([call]) => call,
+  );
+
+describe("the Documents section in the desktop peek", () => {
+  it("offers only the docs the team can read in the add picker and writes the first as the spec", async () => {
     const user = userEvent.setup();
-    const { engine } = await renderShell({ store: await seedDocs(), live });
+    const { engine } = await renderShell({ store: await issueDocsSeed(), live });
 
     await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
-    await user.click(await within(peek).findByRole("combobox", { name: /^Spec doc:/ }));
+    const section = await within(peek).findByRole("region", { name: "Documents" });
+    await user.click(within(section).getByRole("button", { name: "Add document" }));
+    await user.click(await screen.findByRole("combobox", { name: /^Add document to this issue:/ }));
 
     const options = (await screen.findAllByRole("option")).map(
       (option) => option.textContent ?? "",
     );
     expect(options.some((text) => text.includes("Onboarding"))).toBe(true);
     expect(options.some((text) => text.includes("Engineering runbook"))).toBe(true);
-    // A draft of the member is not a spec: the whole team could not read it.
     expect(options.some((text) => text.includes("Private notes"))).toBe(false);
 
     await user.click(screen.getByRole("option", { name: /Onboarding/ }));
-
-    await waitFor(() => expect(engine.write).toHaveBeenCalled());
-    const call = (engine.write as unknown as { mock: { calls: [Record<string, unknown>][] } }).mock
-      .calls[0]![0];
-    expect(call).toMatchObject({
+    await waitFor(() => expect(writeCalls(engine)).toHaveLength(1));
+    expect(writeCalls(engine)[0]).toMatchObject({
       fn: "issues:updateIssue",
       args: { workspaceId: WORKSPACE_ID, issueId: "i1", patch: { specDocId: "d1" } },
     });
+  });
+
+  it("shows the documents in order with their locations and opens a team document in this tab; Back returns to the peek", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({
+      store: await issueDocsSeed({ specDocId: "d2", docIds: ["d1"] }),
+      live,
+    });
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const section = await within(peek).findByRole("region", { name: "Documents" });
+    const rows = within(section)
+      .getAllByRole("button", { name: /^(Engineering runbook|Onboarding)/ })
+      .filter(
+        (button) =>
+          button.textContent?.includes("Engineering runbook") ||
+          button.textContent?.includes("Onboarding"),
+      );
+    expect(rows.map((button) => button.textContent)).toEqual([
+      "Engineering runbookSpecEngineering / Specs",
+      "OnboardingWorkspace / Handbook",
+    ]);
+
+    await user.click(within(section).getByRole("button", { name: /^Engineering runbook/ }));
+    await waitFor(() =>
+      expect(activeLocation(shell)).toEqual({
+        kind: "docs",
+        docId: "d2",
+        tab: "editor",
+        teamId: "t1",
+      }),
+    );
+
+    act(() => shell.tabs().dispatch({ type: "back" }));
+    await waitFor(() =>
+      expect(activeLocation(shell)).toEqual({
+        kind: "team-issues",
+        teamId: "t1",
+        layout: "list",
+        peekIssueId: "i1",
+      }),
+    );
+    expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+  });
+
+  it("opens a new tab without leaving the issue on Cmd-click, middle click and the arrow", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({
+      store: await issueDocsSeed({ specDocId: "d2", docIds: ["d1"] }),
+      live,
+    });
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const section = await within(peek).findByRole("region", { name: "Documents" });
+    const row = within(section).getByRole("button", { name: /^Engineering runbook/ });
+    const startTab = shell.tabs().active!.tab.id;
+
+    fireEvent.click(row, { metaKey: true });
+    await waitFor(() => expect(shell.tabs().state!.tabs).toHaveLength(2));
+    expect(shell.tabs().active!.tab.id).toBe(startTab);
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", peekIssueId: "i1" });
+
+    const middle = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+    row.dispatchEvent(middle);
+    await waitFor(() => expect(shell.tabs().state!.tabs).toHaveLength(3));
+    expect(shell.tabs().active!.tab.id).toBe(startTab);
+
+    await user.click(
+      within(section).getByRole("button", { name: "Open Engineering runbook in a new tab" }),
+    );
+    await waitFor(() => expect(shell.tabs().state!.tabs).toHaveLength(4));
+    expect(shell.tabs().active!.tab.id).toBe(startTab);
+    const opened = shell.tabs().state!.tabs.filter((tab) => tab.id !== startTab);
+    for (const tab of opened) {
+      expect(tab.history[0]).toEqual({
+        kind: "docs",
+        docId: "d2",
+        tab: "editor",
+        teamId: "t1",
+      });
+    }
+  });
+
+  it("changes and removes documents offline through the row menu", async () => {
+    const user = userEvent.setup();
+    const view = await renderShell({
+      store: await issueDocsSeed({ specDocId: "d2", docIds: ["d1"] }),
+      live,
+    });
+    await view.setStatus({ state: "offline" });
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: "Actions for Onboarding" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Use as spec" }));
+    await waitFor(() => expect(writeCalls(view.engine)).toHaveLength(1));
+    expect(writeCalls(view.engine)[0]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: {
+        workspaceId: WORKSPACE_ID,
+        issueId: "i1",
+        patch: { specDocId: "d1", docIds: ["d2"] },
+      },
+    });
+    await waitFor(async () =>
+      expect((await view.store.getRow("issues", "i1"))?.data).toMatchObject({
+        specDocId: "d1",
+        docIds: ["d2"],
+      }),
+    );
+
+    await user.click(
+      within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("button", {
+        name: "Actions for Onboarding",
+      }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Stop using as spec" }));
+    await waitFor(() => expect(writeCalls(view.engine)).toHaveLength(2));
+    expect(writeCalls(view.engine)[1]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { patch: { specDocId: null } },
+    });
+
+    const current = await screen.findByRole("complementary", { name: "Issue peek" });
+    await user.click(
+      within(current).getByRole("button", { name: "Actions for Engineering runbook" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Remove from issue" }));
+    await waitFor(() => expect(writeCalls(view.engine)).toHaveLength(3));
+    expect(writeCalls(view.engine)[2]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { patch: { docIds: [] } },
+    });
+  });
+
+  it("returns to the Home peek on Back after opening a document", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({
+      landing: { location: { kind: "home", filter: "assigned" } },
+      store: await issueDocsSeed({ specDocId: "d2" }),
+      live,
+    });
+    const main = await screen.findByRole("main");
+    await user.click(await within(main).findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await user.click(within(peek).getByRole("button", { name: /^Engineering runbook/ }));
+    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "docs", docId: "d2" }));
+
+    act(() => shell.tabs().dispatch({ type: "back" }));
+    await waitFor(() =>
+      expect(activeLocation(shell)).toEqual({
+        kind: "home",
+        filter: "assigned",
+        peekIssueId: "i1",
+      }),
+    );
+    expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+  });
+
+  it("saves an unsaved description before navigating to a document from the peek", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async (..._args: unknown[]) => ({ rev: 2 }));
+    const shell = await renderShell({
+      store: await issueDocsSeed({ specDocId: "d2" }),
+      live,
+      mutation,
+      body: {
+        rev: 1,
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Steps" }] }],
+        },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const editor = within(peek).getByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.click(editor);
+    await user.keyboard("Unsaved notes");
+    await user.click(within(peek).getByRole("button", { name: /^Engineering runbook/ }));
+
+    await waitFor(() =>
+      expect(
+        mutation.mock.calls.some(
+          ([ref, args]) =>
+            getFunctionName(ref as never) === getFunctionName(api.bodies.saveBody) &&
+            JSON.stringify(args).includes("Unsaved notes"),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "docs", docId: "d2" }));
   });
 });
 

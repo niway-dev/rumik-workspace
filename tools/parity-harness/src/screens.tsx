@@ -20,6 +20,7 @@ import {
   Input,
   IssueBoard,
   IssueCalendar,
+  IssueDocsSection,
   IssuePeek,
   IssuePeekActivity,
   IssuePeekBody,
@@ -328,11 +329,34 @@ function Peek({ description }: { description?: ReactNode }) {
             onChange: noop,
           }}
           dates={{ startDate: null, dueDate: null, onChange: noop }}
-          spec={{
-            value: "spec-11",
-            candidates: [{ id: "spec-11", key: "RMK-11-tiered-sync.md", title: "Tiered sync" }],
-            onChange: noop,
-          }}
+        />
+        <IssueDocsSection
+          specDocId="spec-11"
+          docIds={["doc-crdts"]}
+          candidates={[
+            {
+              id: "spec-11",
+              key: "DOC-11",
+              title: "Tiered sync",
+              source: "team",
+              teamId: TEAM.id,
+              folderPath: ["Specs"],
+              tags: [],
+            },
+            {
+              id: "doc-crdts",
+              key: "DOC-12",
+              title: "Why we left CRDTs",
+              source: "team",
+              teamId: TEAM.id,
+              folderPath: ["ADRs"],
+              tags: [],
+            },
+          ]}
+          teamNames={{ [TEAM.id]: TEAM.name }}
+          docHref={(id) => `#/docs/${id}`}
+          onOpenDoc={noop}
+          onSave={noop}
         />
         <IssuePeekDescription>
           {description ?? <p style={{ margin: 0 }}>{issue.desc}</p>}

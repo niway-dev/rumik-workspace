@@ -962,6 +962,8 @@ export type {
   IssueSpecDocPickerProps,
   SpecDocOption,
 } from "./components/rumik/docs/issue-spec-doc-picker";
+export { IssueDocsSection } from "./components/rumik/docs/issue-docs-section";
+export type { IssueDocsSectionProps } from "./components/rumik/docs/issue-docs-section";
 
 // The Workspace and Team pages, the Members settings and the role table (shared by web and desktop).
 export { describeDocAudience, scopeCopy, scopeKindOf } from "./lib/scope-copy";

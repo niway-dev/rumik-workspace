@@ -46,6 +46,7 @@ import { useOpenDraft, type OpenDraft } from "@/hooks/use-draft";
 import { useImageUpload } from "@/hooks/use-issue-images";
 import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
+import type { IssueDocTarget } from "@/lib/docs/docs-nav";
 import {
   issueActionsDisabledReason,
   issueDeleteDisabledReason,
@@ -119,6 +120,10 @@ export type WebIssueOverlayHostOptions = {
   initialDraftMode?: boolean;
   copyCurrentUrl?: boolean;
   issuePageUrl?: (teamKey: string, token: string) => string;
+  /** The workspace slug, for the docs links inside the peek. */
+  slug?: string;
+  /** Opens a document from the peek: the app's docs route, or a new tab. */
+  onOpenDoc?: (target: IssueDocTarget, options: { newTab: boolean }) => void;
 };
 
 const EMPTY_OPS: DraftOp[] = [];
@@ -723,6 +728,8 @@ function useHostActions(input: {
 
   return {
     online,
+    slug: options.slug,
+    onOpenDoc: options.onOpenDoc,
     autoStart,
     setAutoStart,
     uploadImage,

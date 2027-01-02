@@ -367,6 +367,27 @@ describe("Home's filter", () => {
     });
     expect(parseLocation({ kind: "home", filter: "bogus" })).toEqual({ kind: "home" });
   });
+
+  it("keeps the Home open issue and drops an empty or malformed one", () => {
+    expect(parseLocation({ kind: "home", peekIssueId: "i1" })).toEqual({
+      kind: "home",
+      peekIssueId: "i1",
+    });
+    expect(parseLocation({ kind: "home", filter: "created", peekIssueId: "i1" })).toEqual({
+      kind: "home",
+      filter: "created",
+      peekIssueId: "i1",
+    });
+    expect(parseLocation({ kind: "home", peekIssueId: "" })).toEqual({ kind: "home" });
+    expect(parseLocation({ kind: "home", peekIssueId: 7 })).toEqual({ kind: "home" });
+  });
+
+  it("treats a Home with an open issue as a different history entry", () => {
+    expect(sameLocation({ kind: "home", peekIssueId: "i1" }, { kind: "home" })).toBe(false);
+    expect(
+      sameLocation({ kind: "home", peekIssueId: "i1" }, { kind: "home", peekIssueId: "i1" }),
+    ).toBe(true);
+  });
 });
 
 describe("the inbox location", () => {

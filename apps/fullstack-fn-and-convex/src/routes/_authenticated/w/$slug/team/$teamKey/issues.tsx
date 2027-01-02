@@ -2,6 +2,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { TeamIssues, type Layout } from "@/components/issues/team-issues";
 import { Notice } from "@/components/page";
+import { docHref } from "@/lib/docs/docs-nav";
 import { useTeamByKey, useWorkspaceBySlug } from "@/hooks/use-workspace";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/team/$teamKey/issues")({
@@ -74,6 +75,26 @@ function TeamLoader(props: {
       }
       onOpenTrash={() => void navigate({ to: "/w/$slug/trash", params: { slug } })}
       onLeave={() => void navigate({ to: "/w/$slug", params: { slug } })}
+      slug={slug}
+      onOpenDoc={(target, options) => {
+        if (options.newTab) {
+          window.open(docHref(slug, target.docId, target.teamKey), "_blank", "noopener");
+          return;
+        }
+        if (target.teamKey !== undefined) {
+          void navigate({
+            to: "/w/$slug/team/$teamKey/docs",
+            params: { slug, teamKey: target.teamKey },
+            search: { doc: target.docId, tab: "editor" },
+          });
+        } else {
+          void navigate({
+            to: "/w/$slug/docs",
+            params: { slug },
+            search: { doc: target.docId, tab: "editor" },
+          });
+        }
+      }}
     />
   );
 }

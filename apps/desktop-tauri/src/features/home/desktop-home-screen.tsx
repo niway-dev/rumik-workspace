@@ -133,6 +133,8 @@ export function DesktopHomeScreen({
   resetToken,
   draftState,
   webUrl,
+  peekIssueId,
+  onPeekChange,
 }: {
   actions: DesktopHomeActions;
   /** The saved tab's filter: opens that list tab; absent opens Today. */
@@ -145,6 +147,9 @@ export function DesktopHomeScreen({
   resetToken: number;
   draftState: DraftState;
   webUrl?: string;
+  /** The open issue from the tab's Home location (`peekIssueId`); absent when none. */
+  peekIssueId: string | null;
+  onPeekChange(issueId: string | null): void;
 }) {
   const t = useTranslations("home");
   const tIssues = useTranslations("issuesScreen");
@@ -200,7 +205,6 @@ export function DesktopHomeScreen({
   const ago = useLocalizedAgo(formatAgo);
   const timeZone = ready?.zone ?? "UTC";
 
-  const [peek, setPeek] = useState<PeekRequest | null>(null);
   const [newIssue, setNewIssue] = useState<NewIssueRequest | null>(null);
   const [takes, setTakes] = useState<Record<string, TakeEntry>>({});
   const takesRef = useRef(takes);
@@ -208,6 +212,37 @@ export function DesktopHomeScreen({
   const attemptRef = useRef(0);
   const callsRef = useRef(new Map<number, TakeCall>());
   const issueRows = useReplicaRows("issues");
+  const setPeekId = (issueId: string | null) => {
+    if (issueId === peekIssueId) return;
+    onPeekChange(issueId);
+  };
+  const peek = useMemo<PeekRequest | null>(() => {
+    if (peekIssueId === null) return null;
+    if (ready !== null) {
+      const found = [
+        ...ready.todayIssues,
+        ...ready.assignedIssues,
+        ...ready.createdIssues,
+        ...ready.unassigned,
+        ...ready.updated,
+        ...ready.recent,
+        ...ready.leases,
+      ].find((entry) => entry.id === peekIssueId);
+      if (found !== undefined) return { teamId: found.teamId, issueId: found.id };
+    }
+    const taken = takes[peekIssueId]?.issue;
+    if (taken !== undefined) return { teamId: taken.teamId, issueId: taken.id };
+    const row = issueRows?.find((entry) => entry.id === peekIssueId);
+    if (row !== undefined) {
+      const teamId = row.scopeKey.startsWith("team:")
+        ? row.scopeKey.slice("team:".length)
+        : typeof row.data.teamId === "string"
+          ? row.data.teamId
+          : "";
+      if (teamId !== "") return { teamId, issueId: peekIssueId };
+    }
+    return null;
+  }, [peekIssueId, ready, takes, issueRows]);
 
   // Whether the replica has moved past the state the Take started from.
   const replicaMoved = (issueId: string): boolean => {
@@ -242,8 +277,9 @@ export function DesktopHomeScreen({
   useEffect(() => {
     if (resetToken === seenReset.current) return;
     seenReset.current = resetToken;
-    setPeek(null);
+    setPeekId(null);
     setNewIssue(null);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- resetToken is the signal.
   }, [resetToken]);
 
   const warmTeamIds = useMemo(
@@ -271,7 +307,7 @@ export function DesktopHomeScreen({
   useEffect(() => {
     if (newIssueRequest === null || newIssueRequest.seq === seenRequest.current) return;
     seenRequest.current = newIssueRequest.seq;
-    setPeek(null);
+    setPeekId(null);
     setNewIssue({ teamId: newIssueRequest.teamId });
   }, [newIssueRequest]);
 
@@ -319,13 +355,13 @@ export function DesktopHomeScreen({
       return;
     }
     setNewIssue(null);
-    setPeek({ teamId, issueId });
+    setPeekId(issueId);
   };
 
   const requestNewIssue = () => {
     const target = resolveNewIssueTarget(teams, null);
     if (target.kind === "team") {
-      setPeek(null);
+      setPeekId(null);
       setNewIssue({ teamId: target.teamId });
       return;
     }
@@ -703,12 +739,12 @@ export function DesktopHomeScreen({
   };
 
   const closeOverlays = () => {
-    setPeek(null);
+    setPeekId(null);
     setNewIssue(null);
   };
 
   const overlayProps = {
-    onClosePeek: () => setPeek(null),
+    onClosePeek: () => setPeekId(null),
     onCloseNewIssue: () => setNewIssue(null),
     draftState,
     onOpenTrash: actions.openTrash,
@@ -720,7 +756,7 @@ export function DesktopHomeScreen({
         {...overlayProps}
         peek={peek}
         onOpenFull={(target) => {
-          setPeek(null);
+          setPeekId(null);
           actions.openTeam(target.teamId, target.issueId);
         }}
       />
@@ -785,7 +821,7 @@ export function DesktopHomeScreen({
             found ?? Object.values(takes).find((entry) => entry.issue.id === issue.id)?.issue;
           if (base !== undefined) {
             setNewIssue(null);
-            setPeek({ teamId: base.teamId, issueId: base.id });
+            setPeekId(base.id);
           }
         }}
         onTakeIssue={takeIssue}

@@ -354,6 +354,62 @@ describe("private drafts on the desktop: writing through the outbox", () => {
     expect(within(peek).getByText("Edited")).toBeInTheDocument();
   });
 
+  it("shows drafted documents in the peek and sends a document change to the private draft", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({
+      store: await seed([
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "update",
+          targetId: "i1",
+          targetScopeKey: "team:t1",
+          baseRev: 1,
+          patch: { specDocId: "doc-2", docIds: ["doc-1"] },
+        }),
+        row("docs", "doc-1", "team:t1", {
+          number: 1,
+          title: "Alpha",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        row("docs", "doc-2", "team:t1", {
+          number: 2,
+          title: "Beta",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ]),
+    });
+    await user.click(await draftSwitch());
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const section = await within(peek).findByRole("region", { name: "Documents" });
+    await waitFor(() => expect(within(section).getByText("Beta")).toBeInTheDocument());
+    expect(within(section).getByText("Alpha")).toBeInTheDocument();
+    expect(within(section).getByText("Beta").closest("button")?.textContent).toContain("Spec");
+
+    await user.click(within(section).getByRole("button", { name: "Actions for Alpha" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove from issue" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "changesets:appendChangesetOp",
+      scopeKey: USER_SCOPE,
+      args: {
+        changesetId: "c1",
+        op: {
+          opType: "update",
+          targetKind: "issue",
+          targetId: "i1",
+          targetScopeKey: "team:t1",
+          baseRev: 1,
+          patch: { docIds: [] },
+        },
+      },
+    });
+  });
+
   it("sends a row menu property change in draft mode as an update op", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell({ store: await seed([changeset("c1")]) });

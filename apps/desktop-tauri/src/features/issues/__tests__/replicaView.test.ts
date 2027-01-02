@@ -210,6 +210,21 @@ describe("withDraftedPatch", () => {
       estimate: null,
     });
   });
+
+  it("overlays the drafted spec and documents, and keeps them otherwise", () => {
+    const withDocs = { ...base, specDocId: "s", docIds: ["d1"] };
+    expect(withDraftedPatch(withDocs, { specDocId: "d1", docIds: ["s", "d2"] }, ctx)).toMatchObject(
+      { specDocId: "d1", docIds: ["s", "d2"] },
+    );
+    expect(withDraftedPatch(withDocs, { docIds: [] }, ctx)).toMatchObject({
+      specDocId: "s",
+      docIds: [],
+    });
+    expect(withDraftedPatch(withDocs, { priority: 3 }, ctx)).toMatchObject({
+      specDocId: "s",
+      docIds: ["d1"],
+    });
+  });
 });
 
 describe("toIssueLike", () => {
@@ -253,6 +268,17 @@ describe("toIssueLike", () => {
     const empty = toIssueLike(toItemView(issue({}), undefined, ctx), 1);
     expect(empty).not.toHaveProperty("parentIssueId");
     expect(empty).not.toHaveProperty("estimate");
+  });
+
+  it("carries docIds when present, dropping non-strings, and omits an empty list", () => {
+    expect(
+      toIssueLike(toItemView(issue({ docIds: ["d1", 4, "d2"] }), undefined, ctx), 1),
+    ).toMatchObject({
+      docIds: ["d1", "d2"],
+    });
+    expect(toIssueLike(toItemView(issue({ docIds: [] }), undefined, ctx), 1)).not.toHaveProperty(
+      "docIds",
+    );
   });
 });
 

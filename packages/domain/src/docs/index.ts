@@ -15,6 +15,8 @@ export * from "./mirror-layout";
 export * from "./tags";
 // The path and key of a doc outside the explorer (the command menu).
 export * from "./path";
+// The patch rules for an issue's linked documents.
+export * from "./issue-docs";
 // The "Welcome to Docs" tour body.
 export * from "./tour";
 // Shared body size measurement and thresholds for docs and notes.

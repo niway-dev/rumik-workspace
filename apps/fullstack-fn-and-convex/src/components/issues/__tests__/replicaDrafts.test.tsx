@@ -229,6 +229,68 @@ describe("web private drafts through the replica (AC16)", () => {
     });
   });
 
+  it("shows drafted documents in the peek and sends a document change to the private draft", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(
+      store,
+      [issueRow("i1", 1, { title: "Before", specDocId: "d1" })],
+      USER_SCOPE,
+    );
+    await store.applyBatch({
+      upserts: [
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "update",
+          targetId: "i1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { specDocId: "d2", docIds: ["d1"] },
+        }),
+        row("teams", TEAM_ID, "ws", { key: team.key, name: team.name }),
+        row("docs", "d1", TEAM_SCOPE, {
+          number: 1,
+          title: "Alpha",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        row("docs", "d2", TEAM_SCOPE, {
+          number: 2,
+          title: "Beta",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" slug="acme" />, store);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    const section = await screen.findByRole("region", { name: "Documents" });
+    await waitFor(() => expect(within(section).getByText("Beta")).toBeInTheDocument());
+    expect(within(section).getByText("Alpha")).toBeInTheDocument();
+    expect(within(section).getByText("Beta").closest("a")?.textContent).toContain("Spec");
+
+    await user.click(within(section).getByRole("button", { name: "Actions for Alpha" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove from issue" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "changesets:appendChangesetOp",
+      scopeKey: USER_SCOPE,
+      args: {
+        changesetId: "c1",
+        op: {
+          opType: "update",
+          targetId: "i1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { docIds: [] },
+        },
+      },
+    });
+  });
+
   it("disables the properties of a draft-created card with the draft reason", async () => {
     const store = new MemoryLocalStore();
     await seedWarmTeam(store, [issueRow("i1", 1, { title: "Live issue" })], USER_SCOPE);

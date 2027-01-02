@@ -5,6 +5,7 @@ import { specDocCandidates } from "@rumik/domain/docs";
 import {
   DraftBadge,
   IssueActionsMenu,
+  IssueDocsSection,
   IssuePeek as IssuePeekRoot,
   IssuePeekAutoStart,
   IssuePeekBody,
@@ -30,6 +31,9 @@ import {
   type SubIssue,
   useUiCopy,
 } from "@rumik/web-ui";
+import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
+import { createTabId } from "@/features/tabs/tabs-storage";
+import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { CommentsSection } from "./comments-section";
 import { DescriptionSection } from "./description-section";
 import { PullRequestsSection } from "./pull-requests-section";
@@ -45,6 +49,7 @@ export type IssuePatch = {
   startDate?: string | null;
   dueDate?: string | null;
   specDocId?: string | null;
+  docIds?: string[];
   sprintId?: string | null;
   /** A board move rank; the peek itself never edits it. */
   sortKey?: string;
@@ -101,6 +106,7 @@ export function IssuePeek({
   onOpenFull,
   onCreateProject,
   onCreateLabel,
+  readOnly = false,
 }: {
   /** `null` until the workspace row is on this device: a body save needs its id. */
   workspaceId: string | null;
@@ -155,6 +161,8 @@ export function IssuePeek({
   /** Creates a project or a label in the issue's team and resolves to its id (the picker selects it). */
   onCreateProject?(name: string): Promise<string>;
   onCreateLabel?(name: string): Promise<string>;
+  /** Documents and their actions are shown, never changed. */
+  readOnly?: boolean;
 }) {
   const t = useTranslations("issuePeek");
   const online = useSyncStatus().state !== "offline";
@@ -170,8 +178,29 @@ export function IssuePeek({
   const docs = useDocsExplorer();
   const specCandidates =
     docs.state === "ready"
-      ? specDocCandidates({ docs: docs.docs, grants: docs.grants, teamId: item.teamId })
+      ? specDocCandidates({
+          docs: docs.docs,
+          grants: docs.grants,
+          folders: docs.folders,
+          teamId: item.teamId,
+        })
       : [];
+  const teamNames = docs.state === "ready" ? docs.teamNames : {};
+  const tabs = useDesktopTabs();
+  const openDoc = (docId: string, newTab: boolean) => {
+    const candidate = specCandidates.find((entry) => entry.id === docId);
+    const location: DesktopLocation = {
+      kind: "docs",
+      docId,
+      tab: "editor",
+      ...(candidate?.source === "team" ? { teamId: candidate.teamId ?? item.teamId } : {}),
+    };
+    if (newTab) {
+      tabs.dispatch({ type: "new-tab", location, id: createTabId(), activate: false });
+    } else {
+      tabs.dispatch({ type: "navigate", location, id: createTabId() });
+    }
+  };
   const save = (patch: IssuePatch) => void onChange(patch);
   const ui = useUiCopy().issues;
   const words: IssuePeekCopy = {
@@ -278,12 +307,15 @@ export function IssuePeek({
             dueDate: item.dueDate,
             onChange: save,
           }}
-          spec={{
-            value: item.specDocId,
-            candidates: specCandidates,
-            disabled: docs.state !== "ready",
-            onChange: (docId) => save({ specDocId: docId }),
-          }}
+        />
+        <IssueDocsSection
+          specDocId={item.specDocId}
+          docIds={item.docIds}
+          candidates={specCandidates}
+          teamNames={teamNames}
+          readOnly={readOnly}
+          onOpenDoc={(docId, { newTab }) => openDoc(docId, newTab)}
+          onSave={(patch) => save(patch)}
         />
         <IssueSubIssues issues={subIssues} onOpen={onOpenIssue ?? noOpen} />
         {item.unsynced ? (
