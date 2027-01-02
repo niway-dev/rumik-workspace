@@ -38,7 +38,7 @@ async function writeIssue(
   now: number,
 ): Promise<void> {
   const rev = issue.rev + 1;
-  await ctx.db.patch(issue._id, { ...write.set, rev, updatedAt: now });
+  await ctx.db.patch(issue._id, { ...write.set, rev, updatedAt: now, updatedBy: meta.actor });
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
@@ -50,7 +50,7 @@ async function writeIssue(
     rootRev: rev,
     entityKind: "issue",
     entityId: issue.id,
-    patch: write.patch,
+    patch: { ...write.patch, updatedBy: meta.actor },
   });
 }
 

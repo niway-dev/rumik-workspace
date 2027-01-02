@@ -113,6 +113,14 @@ describe("buildUpdateIssueRow", () => {
     expect(row.data).toMatchObject({ title: "New", number: 7, updatedAt: 2_000, createdAt: 1 });
   });
 
+  it("stamps the member as the last actor and drops takenAt on an assignee change", () => {
+    const taken = { ...existing, data: { ...existing.data, takenAt: 1_000 } };
+    const renamed = buildUpdateIssueRow(taken, { title: "New" }, 2_000, undefined, "m1");
+    expect(renamed.data).toMatchObject({ updatedBy: { kind: "member", id: "m1" }, takenAt: 1_000 });
+    const released = buildUpdateIssueRow(taken, { assigneeMemberId: null }, 2_000, undefined, "m1");
+    expect(Object.keys(released.data)).not.toContain("takenAt");
+  });
+
   it("deletes the key of a null value and leaves the input untouched", () => {
     const row = buildUpdateIssueRow(existing, { assigneeMemberId: null }, 2_000);
     expect(Object.keys(row.data)).not.toContain("assigneeMemberId");

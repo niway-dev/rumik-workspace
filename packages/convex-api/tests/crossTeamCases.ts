@@ -924,6 +924,7 @@ export const PUBLIC_WRITE_CASES: Record<string, PublicCase> = {
     as: "alice",
     args: async (w) => ({ ...op(w), issueIds: [await rows.issue(w)], patch: { priority: 1 } }),
   },
+  "issues:takeIssue": { as: "alice", args: onRow("issueId", (w) => rows.issue(w)) },
   "issues:archiveIssue": { as: "alice", args: onRow("issueId", (w) => rows.issue(w)) },
   "issues:archiveIssues": {
     allowed: skippedForeignIds,

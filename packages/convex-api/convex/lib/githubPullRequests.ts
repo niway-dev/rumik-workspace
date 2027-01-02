@@ -260,8 +260,9 @@ async function evaluateIssue(
   const target = statuses.find((row) => row.id === result.nextStatusId)!;
   const completion = completionFor(target.category, now);
   const rev = issue.rev + 1;
-  const patch: Record<string, unknown> = { statusId: target.id };
-  const set: Record<string, unknown> = { statusId: target.id };
+  const githubActor = { kind: "integration", id: "github" } as const;
+  const patch: Record<string, unknown> = { statusId: target.id, updatedBy: githubActor };
+  const set: Record<string, unknown> = { statusId: target.id, updatedBy: githubActor };
   // A forward move keeps the first timestamp of the same kind, as a manual move does.
   const completedAt =
     completion.completedAt === undefined

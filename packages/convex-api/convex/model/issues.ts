@@ -22,6 +22,7 @@ import { requireTrialIssueQuota } from "../lib/trialQuotas";
 import { claimAttachments } from "./attachments";
 import { commitBody, parseDescriptionJson } from "./children";
 import { emitNotification } from "./notifications";
+import { requireMemberActor } from "./access";
 import {
   asMemberAccess,
   findReplay,
@@ -405,6 +406,7 @@ export async function applyIssueCreate(
     createdAt: now,
     updatedAt: now,
     createdBy: meta.actor,
+    updatedBy: meta.actor,
     ...fields,
   };
   const insertedId = await ctx.db.insert("issues", row);
@@ -507,6 +509,7 @@ export async function applyIssueUpdate(
   access: Access,
   input: { issueId: string; patch: IssuePatch },
   meta: OperationMeta,
+  options?: { take?: boolean },
 ): Promise<{ rev: number }> {
   const issue = await loadIssue(ctx, access, input.issueId);
   if (!canWrite(access, issue.scopeKey))
@@ -612,7 +615,17 @@ export async function applyIssueUpdate(
   if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
   if (Object.keys(set).length === 0) return { rev: issue.rev };
 
+  if ("assigneeMemberId" in set) {
+    set.takenAt = undefined;
+    if (issue.takenAt !== undefined) opPatch.takenAt = null;
+  }
   const now = Date.now();
+  if (options?.take === true) {
+    set.takenAt = now;
+    opPatch.takenAt = now;
+  }
+  set.updatedBy = meta.actor;
+  opPatch.updatedBy = meta.actor;
   if (status !== null && "statusId" in set) {
     const completion = completionFor(status.category, now);
     // A same-kind status change keeps the first timestamp.
@@ -697,7 +710,7 @@ export async function applyIssueArchive(
 
   const now = Date.now();
   const rev = issue.rev + 1;
-  await ctx.db.patch(issue._id, { archivedAt: now, rev, updatedAt: now });
+  await ctx.db.patch(issue._id, { archivedAt: now, rev, updatedAt: now, updatedBy: meta.actor });
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
@@ -709,7 +722,7 @@ export async function applyIssueArchive(
     rootRev: rev,
     entityKind: "issue",
     entityId: issue.id,
-    patch: { archivedAt: now },
+    patch: { archivedAt: now, updatedBy: meta.actor },
   });
   return { rev };
 }
@@ -802,6 +815,59 @@ export async function archiveIssue(
   requireLogicalId(input.operationId, "operationId");
   await applyIssueArchive(ctx, access, input, operationMeta(access, input.operationId));
   return null;
+}
+
+export type TakeIssueResult = { taken: true } | { taken: false; assigneeMemberId: string };
+
+function isOwnTakeOperation(operation: Doc<"operations">, access: Access): boolean {
+  if (operation.actor.kind !== "member" || operation.actor.id !== access.member.id) return false;
+  const patch = operation.patch as Record<string, unknown> | null;
+  return (
+    patch !== null &&
+    patch.assigneeMemberId === access.member.id &&
+    typeof patch.takenAt === "number"
+  );
+}
+
+export async function takeIssue(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; issueId: string; sprintId?: string },
+): Promise<TakeIssueResult> {
+  requireMemberActor(access);
+  const issue = await loadIssue(ctx, access, input.issueId);
+  if (!canWrite(access, issue.scopeKey))
+    throw appError("FORBIDDEN", "No write access to this team");
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "update",
+    rootKind: "issue",
+    rootId: input.issueId,
+  });
+  if (replay !== null && isOwnTakeOperation(replay, access)) return { taken: true };
+  requireLogicalId(input.operationId, "operationId");
+  if (issue.deletedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is in the Trash", { reason: "deleted" });
+  }
+  if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
+  if (issue.assigneeMemberId === access.member.id) return { taken: true };
+  if (issue.assigneeMemberId !== undefined) {
+    return { taken: false, assigneeMemberId: issue.assigneeMemberId };
+  }
+  if (replay !== null) {
+    throw appError("CONFLICT", "operationId was used by another operation", {
+      operationId: input.operationId,
+    });
+  }
+  const patch: IssuePatch = { assigneeMemberId: access.member.id };
+  if (input.sprintId !== undefined) patch.sprintId = input.sprintId;
+  await applyIssueUpdate(
+    ctx,
+    access,
+    { issueId: issue.id, patch },
+    operationMeta(access, input.operationId),
+    { take: true },
+  );
+  return { taken: true };
 }
 
 export async function requireReadableTeam(ctx: ReadCtx, access: Access, teamId: string) {
@@ -937,9 +1003,17 @@ export async function listIssueActivity(
               name: await nameOf(op.onBehalfOf),
             },
           }),
-      patch: moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch,
+      patch: withoutBookkeeping(moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch),
       createdAt: op.createdAt,
     });
   }
   return result;
+}
+
+function withoutBookkeeping(patch: unknown): unknown {
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) return patch;
+  const visible = { ...(patch as Record<string, unknown>) };
+  delete visible.updatedBy;
+  delete visible.takenAt;
+  return visible;
 }

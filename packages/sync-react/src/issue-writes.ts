@@ -1,4 +1,5 @@
 import type { SyncEngine } from "@rumik/application/sync";
+import { TransportError } from "@rumik/domain/repositories";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
 import { MAX_TRASH_BATCH, newLogicalId } from "@rumik/domain/scope";
 import { STATUS_CATEGORIES, type StatusCategory } from "@rumik/domain/views";
@@ -45,6 +46,14 @@ export type IssueWriteTarget = {
   unsynced?: boolean;
 };
 
+export type TakeIssueServerResult = { taken: true } | { taken: false; assigneeMemberId: string };
+
+export type TakeIssueResult =
+  | { kind: "taken" }
+  | { kind: "lost"; assigneeMemberId: string }
+  | { kind: "offline" }
+  | { kind: "failed"; error: unknown };
+
 export type IssueWriteServer = {
   moveIssue(args: {
     workspaceId: string;
@@ -52,6 +61,12 @@ export type IssueWriteServer = {
     issueId: string;
     toTeamId: string;
   }): Promise<unknown>;
+  takeIssue(args: {
+    workspaceId: string;
+    operationId: string;
+    issueId: string;
+    sprintId?: string;
+  }): Promise<TakeIssueServerResult>;
 };
 
 export type IssueDraftWriter = Pick<ReplicaDraft, "appendCreate" | "appendUpdate">;
@@ -68,6 +83,7 @@ export type CreateIssueWritesInput = {
   statusRows: readonly LocalRow[];
   memberId?: string;
   requireMemberId?: boolean;
+  isOnline?: () => boolean;
   newId?: () => string;
   now?: () => number;
 };
@@ -79,6 +95,7 @@ export type IssueWrites = {
   updateDraft(issue: IssueWriteTarget, patch: Record<string, unknown>): Promise<IssueWriteResult>;
   archive(issue: IssueWriteTarget): Promise<IssueWriteResult>;
   move(issue: IssueWriteTarget, toTeamId: string): Promise<IssueWriteResult>;
+  takeIssue(issue: IssueWriteTarget, sprintId?: string | null): Promise<TakeIssueResult>;
 } & IssueTrashWrites &
   IssueBulkWrites;
 
@@ -316,7 +333,11 @@ function bulkRowPatch(row: LocalRow, patch: BulkIssuePatch): Record<string, unkn
   return next;
 }
 
-function createIssueBulkWrites(deps: BatchDeps, statusRows: readonly LocalRow[]): IssueBulkWrites {
+function createIssueBulkWrites(
+  deps: BatchDeps,
+  statusRows: readonly LocalRow[],
+  memberId: string,
+): IssueBulkWrites {
   return {
     updateIssues: (issueIds, patch) =>
       runBatch(
@@ -330,7 +351,7 @@ function createIssueBulkWrites(deps: BatchDeps, statusRows: readonly LocalRow[])
             const changes = bulkRowPatch(row, patch);
             if (Object.keys(changes).length === 0) return null;
             const categoryOf = categoryOfScope(statusRows, row.scopeKey);
-            return buildUpdateIssueRow(row, changes, timestamp, categoryOf);
+            return buildUpdateIssueRow(row, changes, timestamp, categoryOf, memberId);
           },
         },
         issueIds,
@@ -343,7 +364,7 @@ function createIssueBulkWrites(deps: BatchDeps, statusRows: readonly LocalRow[])
           order: byScope,
           isDone: (row) => !isLive(row),
           optimistic: (row, timestamp) =>
-            buildUpdateIssueRow(row, { archivedAt: timestamp }, timestamp),
+            buildUpdateIssueRow(row, { archivedAt: timestamp }, timestamp, undefined, memberId),
         },
         issueIds,
       ),
@@ -363,13 +384,14 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
     statusRows,
     memberId = "",
     requireMemberId = false,
+    isOnline,
     newId = newLogicalId,
     now = Date.now,
   } = deps;
 
   return {
     ...createIssueTrashWrites({ engine, store, workspaceId, newId, now }),
-    ...createIssueBulkWrites({ engine, store, workspaceId, newId, now }, statusRows),
+    ...createIssueBulkWrites({ engine, store, workspaceId, newId, now }, statusRows, memberId),
 
     async create(values) {
       if (workspaceId === null) return { ok: false, reason: "no-workspace" };
@@ -427,6 +449,7 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
             patch,
             now(),
             categoryOfScope(statusRows, targetScope),
+            memberId,
           ),
         });
         return { ok: true };
@@ -463,7 +486,13 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
           fn: "issues:archiveIssue",
           args: { workspaceId, issueId: issue.id },
           scopeKey: existing.scopeKey,
-          optimistic: buildUpdateIssueRow(existing, { archivedAt: timestamp }, timestamp),
+          optimistic: buildUpdateIssueRow(
+            existing,
+            { archivedAt: timestamp },
+            timestamp,
+            undefined,
+            memberId,
+          ),
         });
         return { ok: true };
       } catch (error) {
@@ -483,6 +512,29 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
         return { ok: true };
       } catch (error) {
         return { ok: false, reason: "failed", error };
+      }
+    },
+
+    async takeIssue(issue, sprintId) {
+      if (workspaceId === null) {
+        return { kind: "failed", error: new Error("No workspace on this device") };
+      }
+      if (isOnline !== undefined && !isOnline()) return { kind: "offline" };
+      try {
+        const result = await server.takeIssue({
+          workspaceId,
+          operationId: newId(),
+          issueId: issue.id,
+          ...(sprintId == null ? {} : { sprintId }),
+        });
+        return result.taken
+          ? { kind: "taken" }
+          : { kind: "lost", assigneeMemberId: result.assigneeMemberId };
+      } catch (error) {
+        if (error instanceof TransportError && error.code === "OFFLINE") {
+          return { kind: "offline" };
+        }
+        return { kind: "failed", error };
       }
     },
   };

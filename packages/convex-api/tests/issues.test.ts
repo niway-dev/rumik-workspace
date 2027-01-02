@@ -331,6 +331,7 @@ describe("issues", () => {
     expect(upd.op.patch).toEqual({
       priority: 1,
       projectId: (project.result as { projectId: string }).projectId,
+      updatedBy: { kind: "member", id: s.olivia.memberId },
     });
     // A later update raises the issue to rev 3; the first update's replay still says rev 2.
     await update(olivia, issueId, { priority: 3 });

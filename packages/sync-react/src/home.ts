@@ -14,10 +14,17 @@ import {
   teamToday,
 } from "@rumik/domain/sprints";
 import {
+  compareTodayOrder,
+  compareUnassignedOrder,
+  compareUpdatedOrder,
   daysBetween,
+  isUnassignedIssue,
+  isUpdatedIssue,
   leaseMinutesLeft,
   leasesFromRows,
+  pickPrimarySprint,
   resolveTimeZone,
+  selectToday,
 } from "@rumik/domain/views";
 import type { StatusCategory } from "@rumik/domain/views";
 import { STATUS_CATEGORIES } from "@rumik/domain/views";
@@ -29,6 +36,10 @@ import { useClock } from "./use-clock";
 /** How many rows "Recently updated" and "Recent docs" show. */
 export const HOME_RECENT_ISSUES = 10;
 export const HOME_RECENT_DOCS = 5;
+/** How many Unassigned and Updated rows Home keeps; the real count rides beside them. */
+export const HOME_SECTION_ROWS = 12;
+
+type HomeSnapshotActor = { kind: string; id: string };
 
 type HomeSnapshotIssue = {
   id: string;
@@ -39,6 +50,11 @@ type HomeSnapshotIssue = {
   assigneeMemberId: string | null;
   createdByMemberId: string | null;
   sprintId: string | null;
+  dueDate: string | null;
+  projectId: string | null;
+  createdAt: number;
+  takenAt: number | null;
+  updatedBy: HomeSnapshotActor | null;
   title: string;
   key: string | null;
   unsynced: boolean;
@@ -61,6 +77,8 @@ type HomeSnapshotSprint = {
   total: number;
   /** Of `total`, the completed ones. */
   done: number;
+  /** Of `total`, the ones in a started or review status. */
+  inProgress: number;
 };
 
 type HomeSnapshotStatus = { id: string; name: string; category: StatusCategory; position: number };
@@ -85,9 +103,17 @@ type HomeSnapshot =
       statuses: HomeSnapshotStatus[];
       labels: { id: string; name: string; color: string }[];
       memberNames: Record<string, string>;
+      /** Project id to name, from the workspace and team project rows. */
+      projects: Record<string, string>;
       mine: HomeSnapshotIssue[];
       /** Open issues the viewer created. */
       created: HomeSnapshotIssue[];
+      /** Unassigned issues of the viewer's teams, bounded; `unassignedCount` is the real total. */
+      unassigned: HomeSnapshotIssue[];
+      unassignedCount: number;
+      /** Issues of the viewer's teams updated by someone else, bounded; `updatedCount` is the total. */
+      updated: HomeSnapshotIssue[];
+      updatedCount: number;
       sprints: HomeSnapshotSprint[];
       /** The viewer's newest private drafts (docs in the `user:` scope). */
       drafts: HomeSnapshotDoc[];
@@ -106,10 +132,17 @@ const createdByMember = (value: unknown): string | null => {
   const actor = value as { kind?: unknown; id?: unknown } | null | undefined;
   return actor?.kind === "member" && typeof actor.id === "string" ? actor.id : null;
 };
+const actorOf = (value: unknown): HomeSnapshotActor | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const { kind, id } = value as { kind?: unknown; id?: unknown };
+  return typeof kind === "string" && typeof id === "string" ? (value as HomeSnapshotActor) : null;
+};
 const isCategory = (value: unknown): value is StatusCategory =>
   (STATUS_CATEGORIES as readonly unknown[]).includes(value);
 const isClosed = (category: StatusCategory | undefined) =>
   category === "completed" || category === "canceled";
+const isInProgress = (category: StatusCategory | undefined) =>
+  category === "started" || category === "review";
 
 /** Newest first; the id breaks a tie so two equal stamps never swap between reads. */
 const byUpdated = (a: { updatedAt: number; id: string }, b: { updatedAt: number; id: string }) =>
@@ -121,9 +154,11 @@ const HOME_TABLES = [
   "workspaces",
   "memberPrefs",
   "teams",
+  "teamMembers",
   "members",
   "statuses",
   "labels",
+  "projects",
   "issues",
   "issueLeases",
   "docs",
@@ -132,6 +167,14 @@ const HOME_TABLES = [
 
 /** How many private drafts the Home block lists. */
 export const HOME_DRAFTS = 5;
+
+function keepTop<T>(kept: T[], row: T, compare: (a: T, b: T) => number, limit: number): void {
+  if (kept.length === limit && compare(row, kept[limit - 1]!) >= 0) return;
+  let at = kept.length;
+  while (at > 0 && compare(row, kept[at - 1]!) < 0) at -= 1;
+  kept.splice(at, 0, row);
+  if (kept.length > limit) kept.pop();
+}
 
 /**
  * Reads everything Home needs in one pass. It says `syncing` until the `ws`, `user:` and every
@@ -148,14 +191,26 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
   if (!teamScopes.every(isReady)) return { state: "syncing" };
   const memberId = userScope.slice("user:".length);
 
-  const [workspaces, teamRows, memberRows, wsLabels, prefs, wsDocs, userDocs] = await Promise.all([
+  const [
+    workspaces,
+    teamRows,
+    teamMemberRows,
+    memberRows,
+    wsLabels,
+    prefs,
+    wsDocs,
+    userDocs,
+    wsProjects,
+  ] = await Promise.all([
     store.listRows("workspaces", { scopeKey: "ws" }),
     store.listRows("teams", { scopeKey: "ws" }),
+    store.listRows("teamMembers", { scopeKey: "ws" }),
     store.listRows("members", { scopeKey: "ws" }),
     store.listRows("labels", { scopeKey: "ws" }),
     store.getRow("memberPrefs", memberId),
     store.listRows("docs", { scopeKey: "ws" }),
     store.listRows("docs", { scopeKey: userScope }),
+    store.listRows("projects", { scopeKey: "ws" }),
   ]);
   const workspace = workspaces[0];
   const warmTeamIds = access.scopes
@@ -164,36 +219,60 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
   const liveTeams = teamRows.filter(
     (row) => warmTeamIds.includes(row.id) && row.data.archivedAt === undefined,
   );
+  const liveTeamIds = new Set(liveTeams.map((team) => team.id));
+  const myTeamIds = new Set(
+    teamMemberRows
+      .filter(
+        (row) =>
+          row.data.archivedAt === undefined &&
+          row.data.memberId === memberId &&
+          typeof row.data.teamId === "string" &&
+          liveTeamIds.has(row.data.teamId),
+      )
+      .map((row) => row.data.teamId as string),
+  );
 
   const memberNames: Record<string, string> = {};
   for (const row of memberRows) memberNames[row.id] = str(row.data.displayName);
 
   const statuses: HomeSnapshotStatus[] = [];
+  const statusCategories = new Map<string, StatusCategory>();
   const labels = wsLabels
     .filter((row) => row.data.archivedAt === undefined)
     .map((row) => ({ id: row.id, name: str(row.data.name), color: str(row.data.color) }));
-  const teams: { id: string; key: string; name: string; open: number }[] = [];
-  const mine: HomeSnapshotIssue[] = [];
-  const created: HomeSnapshotIssue[] = [];
-  const sprints: HomeSnapshotSprint[] = [];
-  const everyIssue: HomeSnapshotIssue[] = [];
-  const leaseRows: { issueId: unknown; holder: unknown }[] = [];
-  const docRows = [...wsDocs, ...userDocs];
+  const projects: Record<string, string> = {};
+  for (const row of wsProjects) projects[row.id] = str(row.data.name);
 
-  for (const team of liveTeams) {
-    const scopeKey = `team:${team.id}`;
-    const [statusRows, issueRows, leases, teamLabels, teamDocs, sprintRows] = await Promise.all([
-      store.listRows("statuses", { scopeKey }),
-      store.listRows("issues", { scopeKey }),
-      store.listRows("issueLeases", { scopeKey }),
-      store.listRows("labels", { scopeKey }),
-      store.listRows("docs", { scopeKey }),
-      store.listRows("sprints", { scopeKey }),
-    ]);
-    const categoryOf = new Map<string, StatusCategory>();
-    for (const row of statusRows) {
+  const perTeam = await Promise.all(
+    liveTeams.map(async (team) => {
+      const scopeKey = `team:${team.id}`;
+      const [statusRows, issueRows, leases, teamLabels, teamDocs, sprintRows, teamProjects] =
+        await Promise.all([
+          store.listRows("statuses", { scopeKey }),
+          store.listRows("issues", { scopeKey }),
+          store.listRows("issueLeases", { scopeKey }),
+          store.listRows("labels", { scopeKey }),
+          store.listRows("docs", { scopeKey }),
+          store.listRows("sprints", { scopeKey }),
+          store.listRows("projects", { scopeKey }),
+        ]);
+      return {
+        team,
+        statusRows,
+        issueRows,
+        leases,
+        teamLabels,
+        teamDocs,
+        sprintRows,
+        teamProjects,
+      };
+    }),
+  );
+
+  for (const entry of perTeam) {
+    for (const row of entry.statusRows) {
       const category = isCategory(row.data.category) ? row.data.category : "backlog";
-      categoryOf.set(row.id, category);
+      statusCategories.set(row.id, category);
       statuses.push({
         id: row.id,
         name: str(row.data.name),
@@ -201,50 +280,113 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
         position: typeof row.data.position === "number" ? row.data.position : 0,
       });
     }
-    for (const row of teamLabels) {
+    for (const row of entry.teamLabels) {
       if (row.data.archivedAt !== undefined) continue;
       labels.push({ id: row.id, name: str(row.data.name), color: str(row.data.color) });
     }
+    for (const row of entry.teamProjects) projects[row.id] = str(row.data.name);
+  }
+
+  const ruleCtx = {
+    memberId,
+    today: "",
+    zone: "UTC",
+    teamIds: myTeamIds,
+    statusCategoryById: statusCategories,
+    runningSprintIds: new Set<string>(),
+  };
+
+  const teams: { id: string; key: string; name: string; open: number }[] = [];
+  const mine: HomeSnapshotIssue[] = [];
+  const created: HomeSnapshotIssue[] = [];
+  const unassignedKept: HomeSnapshotIssue[] = [];
+  let unassignedCount = 0;
+  const updatedKept: HomeSnapshotIssue[] = [];
+  let updatedCount = 0;
+  const recentKept: HomeSnapshotIssue[] = [];
+  const leasedCandidates: HomeSnapshotIssue[] = [];
+  const sprints: HomeSnapshotSprint[] = [];
+  const leaseRows: { issueId: unknown; holder: unknown }[] = [];
+  const docRows = [...wsDocs, ...userDocs];
+
+  for (const entry of perTeam) {
+    const { team, issueRows, leases, teamDocs, sprintRows } = entry;
     docRows.push(...teamDocs);
+    for (const lease of leases) {
+      leaseRows.push({ issueId: lease.data.issueId, holder: lease.data.holder });
+    }
+    const leasedIds = new Set(
+      leases.flatMap((lease) =>
+        typeof lease.data.issueId === "string" &&
+        typeof lease.data.holder === "object" &&
+        lease.data.holder !== null
+          ? [lease.data.issueId]
+          : [],
+      ),
+    );
 
     let open = 0;
-    const progress = new Map<string, { total: number; done: number }>();
+    const progress = new Map<string, { total: number; done: number; inProgress: number }>();
     for (const row of issueRows) {
       const { data } = row;
       if (data.archivedAt !== undefined) continue;
+      const statusId = str(data.statusId);
       const issue: HomeSnapshotIssue = {
         id: row.id,
         teamId: team.id,
-        statusId: str(data.statusId),
+        statusId,
         priority: typeof data.priority === "number" ? data.priority : 0,
         labelIds: Array.isArray(data.labelIds) ? (data.labelIds as string[]) : [],
         assigneeMemberId: optStr(data.assigneeMemberId),
         createdByMemberId: createdByMember(data.createdBy),
         sprintId: optStr(data.sprintId),
+        dueDate: optStr(data.dueDate),
+        projectId: optStr(data.projectId),
+        createdAt: typeof data.createdAt === "number" ? data.createdAt : 0,
+        takenAt: typeof data.takenAt === "number" ? data.takenAt : null,
+        updatedBy: actorOf(data.updatedBy),
         title: str(data.title),
         key: issueKeyOf(row, workspace),
         // A create the server has not numbered yet: the row shows "Not synced yet".
         unsynced: typeof data.number !== "number",
         updatedAt: typeof data.updatedAt === "number" ? data.updatedAt : 0,
       };
-      if (!isClosed(categoryOf.get(issue.statusId))) open += 1;
-      const category = categoryOf.get(issue.statusId);
-      if (issue.assigneeMemberId === memberId && !isClosed(category)) mine.push(issue);
-      if (issue.createdByMemberId === memberId && !isClosed(category)) created.push(issue);
-      if (issue.sprintId !== null && category !== "canceled") {
-        const entry = progress.get(issue.sprintId) ?? { total: 0, done: 0 };
-        entry.total += 1;
-        if (category === "completed") entry.done += 1;
-        progress.set(issue.sprintId, entry);
+      const category = statusCategories.get(statusId);
+      if (!isClosed(category)) {
+        open += 1;
+        if (issue.assigneeMemberId === memberId) mine.push(issue);
+        if (issue.createdByMemberId === memberId) created.push(issue);
       }
-      everyIssue.push(issue);
+      if (issue.sprintId !== null && category !== "canceled") {
+        const entryProgress = progress.get(issue.sprintId) ?? {
+          total: 0,
+          done: 0,
+          inProgress: 0,
+        };
+        entryProgress.total += 1;
+        if (category === "completed") entryProgress.done += 1;
+        else if (isInProgress(category)) entryProgress.inProgress += 1;
+        progress.set(issue.sprintId, entryProgress);
+      }
+      keepTop(recentKept, issue, compareUpdatedOrder, HOME_RECENT_ISSUES);
+      if (leasedIds.has(issue.id)) leasedCandidates.push(issue);
+      if (myTeamIds.has(team.id)) {
+        if (isUpdatedIssue(issue, ruleCtx)) {
+          updatedCount += 1;
+          keepTop(updatedKept, issue, compareUpdatedOrder, HOME_SECTION_ROWS);
+        }
+        if (isUnassignedIssue(issue, ruleCtx)) {
+          unassignedCount += 1;
+          keepTop(unassignedKept, issue, compareUnassignedOrder, HOME_SECTION_ROWS);
+        }
+      }
     }
     const zone = resolveTeamZone(optStr(team.data.timezone), optStr(workspace?.data.timezone));
     for (const row of sprintRows) {
       const { data } = row;
       if (data.archivedAt != null) continue;
       if (typeof data.startsOn !== "string" || typeof data.endsOn !== "string") continue;
-      const entry = progress.get(row.id);
+      const entryProgress = progress.get(row.id);
       sprints.push({
         id: row.id,
         teamId: team.id,
@@ -255,27 +397,17 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
         closingAt: typeof data.closingAt === "number" ? data.closingAt : null,
         closedAt: typeof data.closedAt === "number" ? data.closedAt : null,
         zone,
-        total: entry?.total ?? 0,
-        done: entry?.done ?? 0,
+        total: entryProgress?.total ?? 0,
+        done: entryProgress?.done ?? 0,
+        inProgress: entryProgress?.inProgress ?? 0,
       });
     }
     teams.push({ id: team.id, key: str(team.data.key), name: str(team.data.name), open });
-    for (const lease of leases) {
-      leaseRows.push({ issueId: lease.data.issueId, holder: lease.data.holder });
-    }
   }
 
   // Only the issues Home draws leave this function: the ten newest, and the ones an agent holds.
-  const leasedIds = new Set(
-    leaseRows.flatMap((row) =>
-      typeof row.issueId === "string" && typeof row.holder === "object" && row.holder !== null
-        ? [row.issueId]
-        : [],
-    ),
-  );
-  const sorted = [...everyIssue].sort(byUpdated);
-  const recent = sorted.slice(0, HOME_RECENT_ISSUES);
-  const leased = sorted.filter((issue) => leasedIds.has(issue.id));
+  const leased = leasedCandidates.sort(compareUpdatedOrder);
+  const recent = recentKept;
 
   const liveDocs = docRows
     .map(docRowOf)
@@ -301,8 +433,13 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
     statuses,
     labels,
     memberNames,
+    projects,
     mine,
     created,
+    unassigned: unassignedKept,
+    unassignedCount,
+    updated: updatedKept,
+    updatedCount,
     sprints,
     drafts,
     recent,
@@ -320,11 +457,19 @@ export type HomeIssue = {
   unsynced: boolean;
   title: string;
   priority: number;
+  teamId: string;
   teamKey: string;
   statusName: string;
   statusCategory: StatusCategory;
   labels: { name: string; color: string }[];
   assigneeName: string | null;
+  projectName: string | null;
+  /** Civil date `YYYY-MM-DD`, or `null` when undated. */
+  dueDate: string | null;
+  createdAt: number;
+  sprintId: string | null;
+  /** The display name of the member who last changed the issue; `null` for an actor without one. */
+  updatedByName: string | null;
   updatedAt: number;
   lease: { agentName: string; expiresAt: number; runUrl?: string } | null;
 };
@@ -364,6 +509,25 @@ export type HomeSprintCard = {
   done: number;
 };
 
+/** The sprint strip: one running sprint with its progress and how many others run. */
+export type HomeSprintStrip = {
+  id: string;
+  teamId: string;
+  teamKey: string;
+  teamName: string;
+  /** `Sprint 12`, or `Sprint 12: Hardening`. */
+  label: string;
+  startsOn: string;
+  endsOn: string;
+  /** Whole days left, counting today; 1 on the last day. */
+  daysLeft: number;
+  done: number;
+  inProgress: number;
+  total: number;
+  /** Other teams with a running sprint, for the "+N" beside the strip. */
+  otherRunning: number;
+};
+
 export type Home =
   | { state: "syncing" }
   | {
@@ -372,6 +536,20 @@ export type Home =
       today: string;
       zone: string;
       nowMs: number;
+      /** My Today issues, flat and ordered by due date, priority, id. */
+      todayIssues: HomeIssue[];
+      todayCount: number;
+      /** Every open issue assigned to me, flat and ordered like Today. */
+      assignedIssues: HomeIssue[];
+      /** Every open issue I created, flat and ordered like Today. */
+      createdIssues: HomeIssue[];
+      /** At most 12 rows of each section; the count is the real total. */
+      unassigned: HomeIssue[];
+      unassignedCount: number;
+      updated: HomeIssue[];
+      updatedCount: number;
+      /** The primary running sprint, or `null` when none is running. */
+      sprint: HomeSprintStrip | null;
       /** The viewer's open issues, grouped by status (started first, backlog last). */
       assigned: HomeStatusGroup[];
       assignedCount: number;
@@ -481,6 +659,7 @@ export function useHome(unknownStatus = "Unknown"): Home {
         unsynced: issue.unsynced,
         title: issue.title,
         priority: issue.priority,
+        teamId: issue.teamId,
         teamKey: teamById.get(issue.teamId)?.key ?? "",
         statusName: status?.name ?? unknownStatus,
         statusCategory: status?.category ?? "backlog",
@@ -492,6 +671,14 @@ export function useHome(unknownStatus = "Unknown"): Home {
           issue.assigneeMemberId === null
             ? null
             : (ready.memberNames[issue.assigneeMemberId] ?? null),
+        projectName: issue.projectId === null ? null : (ready.projects[issue.projectId] ?? null),
+        dueDate: issue.dueDate,
+        createdAt: issue.createdAt,
+        sprintId: issue.sprintId,
+        updatedByName:
+          issue.updatedBy?.kind === "member"
+            ? (ready.memberNames[issue.updatedBy.id] ?? null)
+            : null,
         updatedAt: issue.updatedAt,
         lease:
           lease === undefined || minutesLeft === null
@@ -562,6 +749,35 @@ export function useHome(unknownStatus = "Unknown"): Home {
       ];
     });
 
+    const todayIssues = selectToday(ready.mine, {
+      memberId: ready.memberId,
+      today: clock.today,
+      zone,
+      teamIds: new Set(ready.teams.map((team) => team.id)),
+      statusCategoryById: new Map(
+        ready.statuses.map((status) => [status.id, status.category] as const),
+      ),
+      runningSprintIds: runningIds,
+    });
+    const primary = pickPrimarySprint(running, todayIssues);
+    const primarySprint: HomeSprintStrip | null =
+      primary === undefined || primary === null
+        ? null
+        : {
+            id: primary.id,
+            teamId: primary.teamId,
+            teamKey: teamById.get(primary.teamId)?.key ?? "",
+            teamName: teamById.get(primary.teamId)?.name ?? "",
+            label: sprintLabel(primary),
+            startsOn: primary.startsOn,
+            endsOn: primary.endsOn,
+            daysLeft: daysBetween(teamToday(minuteNow, primary.zone), primary.endsOn) + 1,
+            done: primary.done,
+            inProgress: primary.inProgress,
+            total: primary.total,
+            otherRunning: Math.max(0, running.length - 1),
+          };
+
     const docOf = (doc: HomeSnapshotDoc): HomeDoc => {
       const teamId = doc.scopeKey.startsWith("team:") ? doc.scopeKey.slice("team:".length) : null;
       const team = teamId === null ? undefined : teamById.get(teamId);
@@ -582,6 +798,15 @@ export function useHome(unknownStatus = "Unknown"): Home {
       today: clock.today,
       zone,
       nowMs: clock.nowMs,
+      todayIssues: todayIssues.map(resolve),
+      todayCount: todayIssues.length,
+      assignedIssues: [...ready.mine].sort(compareTodayOrder).map(resolve),
+      createdIssues: [...ready.created].sort(compareTodayOrder).map(resolve),
+      unassigned: ready.unassigned.map(resolve),
+      unassignedCount: ready.unassignedCount,
+      updated: ready.updated.map(resolve),
+      updatedCount: ready.updatedCount,
+      sprint: primarySprint,
       assigned,
       assignedCount: ready.mine.length,
       inSprints: groupIssues(inSprint),
