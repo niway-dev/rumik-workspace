@@ -1,6 +1,6 @@
 import { mergeBlocks, blocksOfDoc, type MergeHunk } from "@rumik/domain/docs";
 import { blocksToMarkdown } from "@rumik/markdown";
-import { CONFLICTS_DIR, removeOwnDir, writeFileAtomic } from "./paths";
+import { CONFLICTS_DIR, assertKey, removeOwnDir, writeFileAtomic } from "./paths";
 
 /** One part of a body the local and the remote edit both changed, as Markdown. */
 export type ConflictHunk = {
@@ -23,7 +23,10 @@ export type ConflictReport = {
   hunks: ConflictHunk[];
 };
 
-export const reportDirOf = (key: string): string => `${CONFLICTS_DIR}/${key}`;
+export function reportDirOf(key: string): string {
+  assertKey(key, "a document");
+  return `${CONFLICTS_DIR}/${key}`;
+}
 
 type Blocks = Record<string, unknown>[];
 

@@ -31,6 +31,12 @@ export function indent(text: string, prefix = "  "): string {
     .join("\n");
 }
 
+// See docs/features/cli.md (server data).
+export function stripControls(text: string): string {
+  // oxlint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+}
+
 /** Text that ends with exactly one newline. */
 export function withNewline(text: string): string {
   return text.endsWith("\n") ? text : `${text}\n`;

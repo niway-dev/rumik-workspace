@@ -8,10 +8,11 @@ import {
   type DocStatus,
   type MarkdownImportBlocked,
 } from "@rumik/markdown";
-import { normalizeText } from "./paths";
+import { assertKey, normalizeText } from "./paths";
 
 /** `DOC-3-login-design.md`: the key keeps two documents titled alike apart, and the slug is a safe name. */
 export function fileNameFor(doc: { key: string; title: string }): string {
+  assertKey(doc.key, "a document");
   const slug = mirrorSegment(doc.title, "");
   return slug === "" ? `${doc.key}.md` : `${doc.key}-${slug}.md`;
 }

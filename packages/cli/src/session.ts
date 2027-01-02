@@ -6,6 +6,7 @@ import { readConfig } from "./config";
 import type { Ctx } from "./ctx";
 import { probeProfile } from "./destination";
 import { normalizeError, usageError } from "./errors";
+import { assertKey } from "./checkout/paths";
 import { isSymlink, writePrivateFile } from "./private";
 import { stableStringify } from "./json";
 import type { Runtime } from "./runtime";
@@ -138,10 +139,12 @@ export function sessionsDir(rt: Runtime): string {
 }
 
 export function sessionPath(rt: Runtime, key: string, workspaceId: string): string {
+  assertKey(key, "an issue");
   return join(sessionsDir(rt), workspaceId, `${key}.json`);
 }
 
 function legacySessionPath(rt: Runtime, key: string): string {
+  assertKey(key, "an issue");
   return join(sessionsDir(rt), `${key}.json`);
 }
 

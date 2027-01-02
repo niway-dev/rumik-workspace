@@ -3,6 +3,7 @@ import { stableStringify } from "../json";
 import {
   BASE_DIR,
   MANIFEST_FILE,
+  assertKey,
   isDocKey,
   readFileSafe,
   safeRelativePath,
@@ -49,7 +50,10 @@ export const emptyManifest = (teamKey?: string): Manifest => ({
 });
 
 /** `.rumik-base/DOC-3.md`, the text a file was written from. */
-export const basePathOf = (key: string): string => `${BASE_DIR}/${key}.md`;
+export function basePathOf(key: string): string {
+  assertKey(key, "a document");
+  return `${BASE_DIR}/${key}.md`;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
