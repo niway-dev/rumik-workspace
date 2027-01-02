@@ -518,7 +518,6 @@ describe("ops API: operator attribution and secret rotation", () => {
   });
 
   it("limits successful calls to 120 a minute in one shared bucket with Retry-After", async () => {
-    // The bucket refills two tokens a second: with a running clock, a slow run lets call 121 pass.
     vi.useFakeTimers({ toFake: ["Date"] });
     enable();
     const t = newTest();
