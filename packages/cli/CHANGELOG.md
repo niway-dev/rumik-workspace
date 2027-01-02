@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.5.0...rumik-cli-v0.6.0) (2027-01-02)
+
+
+### Features
+
+* **agents:** read and set an issue's linked documents ([#507](https://github.com/niway-dev/rumik-workspace/issues/507)) ([5929a6e](https://github.com/niway-dev/rumik-workspace/commit/5929a6e98b1bf2e4bdc8d7e468111233ae190665))
+* **cli:** list and create projects, and stop agents from dropping one ([#505](https://github.com/niway-dev/rumik-workspace/issues/505)) ([645a197](https://github.com/niway-dev/rumik-workspace/commit/645a197ef980f2a43240c3c3256de14416d68615))
+
 ## [0.5.0](https://github.com/niway-dev/rumik-workspace/compare/rumik-cli-v0.4.0...rumik-cli-v0.5.0) (2027-01-01)
 
 
