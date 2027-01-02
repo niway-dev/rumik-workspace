@@ -6,7 +6,6 @@ import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsExplorerSidebar,
-  MarkdownImportDialog,
   currentOs,
   markNewDocFocus,
   shortcutKeysLabel,
@@ -18,6 +17,7 @@ import { useDocsExplorer, useNewDocFlow, useReplicaRows } from "@rumik/sync-reac
 
 import { useDocRowMenus } from "@/components/docs/use-doc-row-menus";
 import { useDocsActions } from "@/components/docs/use-docs-actions";
+import { importDialog } from "@/components/nav/editor-views";
 import { errorMessage } from "@/lib/convex-errors";
 import { parseDocsSearch } from "@/lib/docs/docs-nav";
 import { useOnline } from "@/lib/docs/use-online";
@@ -139,7 +139,9 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
         rowActions={rowMenus.rowActions}
       />
       {rowMenus.dialog}
-      <MarkdownImportDialog
+      <importDialog.View
+        needed={importing}
+        onLoadError={() => setImporting(false)}
         open={importing}
         onOpenChange={setImporting}
         destinations={importDestinations}

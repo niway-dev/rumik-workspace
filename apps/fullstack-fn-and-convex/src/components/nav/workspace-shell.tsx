@@ -43,6 +43,7 @@ import {
 import { DocsPanel } from "@/components/docs/docs-panel";
 import { HomeShellContext } from "@/components/home/home-shell-context";
 import { AccountMenu } from "@/components/nav/account-menu";
+import { usePreloadEditorViews } from "@/components/nav/editor-views";
 import { NotesPanelHostContext } from "@/components/notes/notes-panel-host";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
@@ -91,6 +92,7 @@ const PANEL_ACTIVE = { exact: true, includeSearch: true, includeHash: true } as 
  * explorer is the Docs panel.
  */
 export function WorkspaceShell(props: Props) {
+  usePreloadEditorViews();
   // The provider sits above the body: the rail's New button reads the registry (`useOpenNewIssue`).
   return (
     <CommandRegistryProvider>

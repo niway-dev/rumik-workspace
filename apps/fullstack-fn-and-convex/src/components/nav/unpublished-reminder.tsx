@@ -1,21 +1,7 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useConvex } from "convex/react";
-import { useCallback, useLayoutEffect, useMemo } from "react";
-import { toast } from "sonner";
-import {
-  formatAgo,
-  useIsMergeScreenOpen,
-  useMinuteNow,
-  useUnpublishedDocsSummary,
-  useUnpublishedReminderSection,
-  useUnpublishedReviewGuard,
-} from "@rumik/sync-react";
-import {
-  UnpublishedStrip,
-  shouldShowUnpublishedStrip,
-  useHiddenUnpublishedReminder,
-} from "@rumik/web-ui";
-import { useOnline } from "@/lib/docs/use-online";
+import { useLocation } from "@tanstack/react-router";
+import { useLayoutEffect } from "react";
+import { useUnpublishedDocsSummary, useUnpublishedReviewGuard } from "@rumik/sync-react";
+import { unpublishedReminder } from "@/components/nav/editor-views";
 
 /**
  * Leaf that subscribes to the unpublished document count and hands the shell only the integer,
@@ -36,12 +22,8 @@ export function WebUnpublishedStrip({
   workspaceId: string;
   activeDocId: string | null;
 }) {
-  const convex = useConvex();
-  const navigate = useNavigate();
   const location = useLocation();
-  const inMergeScreen = useIsMergeScreenOpen();
-  const online = useOnline();
-  const nowMs = useMinuteNow();
+  const { count } = useUnpublishedDocsSummary();
 
   const locSearch = (location.search ?? {}) as { doc?: unknown; tab?: unknown };
   const locationDocId =
@@ -54,48 +36,12 @@ export function WebUnpublishedStrip({
     activeDocId: locationDocId,
   });
 
-  const openDoc = useCallback(
-    (docId: string) =>
-      navigate({
-        to: "/w/$slug/docs",
-        params: { slug },
-        search: { doc: docId, tab: "editor" },
-      }),
-    [navigate, slug],
-  );
-
-  const { summary, sectionProps } = useUnpublishedReminderSection({
-    client: convex,
-    workspaceId,
-    online,
-    onOpenDoc: openDoc,
-    onPublished: () => {
-      toast.success("Your draft was published");
-    },
-  });
-
-  const docIds = useMemo(() => summary.docs.map((entry) => entry.docId), [summary.docs]);
-  const { hiddenForToday, hideForToday } = useHiddenUnpublishedReminder({
-    workspaceId,
-    docIds,
-    loaded: summary.loaded,
-    nowMs,
-  });
-  const show = shouldShowUnpublishedStrip({
-    items: summary.docs,
-    inMergeScreen,
-    activeDocId,
-    hiddenForToday,
-  });
-
   return (
-    <UnpublishedStrip
-      {...sectionProps}
+    <unpublishedReminder.View
+      needed={count > 0}
+      slug={slug}
+      workspaceId={workspaceId}
       activeDocId={activeDocId}
-      hidden={!show}
-      nowMs={nowMs}
-      formatAgo={formatAgo}
-      onHideForToday={hideForToday}
     />
   );
 }

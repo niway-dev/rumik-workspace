@@ -46,6 +46,8 @@ paths:
   - packages/i18n/src/doc-timeline.ts
   - packages/sync-react/src/doc-merge-deps.ts
   - packages/sync-react/src/unpublished-docs.ts
+  - packages/sync-react/src/unpublished-summary.ts
+  - packages/sync-react/src/unpublished-review.ts
   - packages/sync-react/src/doc-split.ts
   - apps/desktop-tauri/src-tauri/src/ade.rs
   - apps/desktop-tauri/src/features/settings/ade-settings-card.tsx

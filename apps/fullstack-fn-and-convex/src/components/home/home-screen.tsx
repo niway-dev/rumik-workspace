@@ -51,7 +51,7 @@ import {
 import { useCreatePrivateDoc } from "@/components/command-menu/use-create-private-doc";
 import { useWebSetup } from "@/components/home/getting-started";
 import { useHomeShell } from "@/components/home/home-shell-context";
-import { IssueOverlays } from "@/components/issues/issue-overlays";
+import { issueOverlays } from "@/components/nav/editor-views";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 import { copyToClipboard, rejectedReasonOf } from "@/components/sync/sync-footer";
 import { useOpenDraft } from "@/hooks/use-draft";
@@ -715,8 +715,9 @@ export function HomeScreen({
   };
   const peekOverlay =
     peek === null ? undefined : (
-      <IssueOverlays
+      <issueOverlays.View
         {...overlayProps}
+        onLoadError={closeOverlays}
         peek={peek}
         slug={slug}
         onOpenDoc={openIssueDoc}
@@ -837,7 +838,7 @@ export function HomeScreen({
         onOverlayClose={closeOverlays}
       />
       {peek === null && newIssue !== null ? (
-        <IssueOverlays {...overlayProps} newIssue={newIssue} />
+        <issueOverlays.View {...overlayProps} onLoadError={closeOverlays} newIssue={newIssue} />
       ) : null}
       {setupDialog}
     </>
