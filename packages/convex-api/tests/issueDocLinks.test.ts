@@ -186,7 +186,7 @@ describe("create and update with docIds", () => {
     await x.expectLinksMatch(issueId);
   });
 
-  it("an old specDocId-only patch takes the id out of docIds; a docIds-only patch drops the stored spec", async () => {
+  it("an old specDocId-only patch takes the id out of docIds; a docIds-only patch drops the spec id from the list", async () => {
     const x = await setup();
     const d1 = await x.makeDoc(x.olivia, x.scopeA);
     const d2 = await x.makeDoc(x.olivia, x.scopeA);
@@ -402,6 +402,26 @@ describe("losing access to a document", () => {
     });
     expect(await x.linksOf(issueA)).toEqual([]);
     await x.expectLinksMatch(issueB);
+  });
+
+  it("moving a workspace doc into a team records no source team name", async () => {
+    const x = await setup();
+    const docId = await x.makeDoc(x.olivia, "ws", "Workspace spec");
+    const issueId = await x.createIssue(x.alice, x.s.teamA, { docIds: [docId] });
+
+    await x.olivia.mutation(api.docs.moveDoc, {
+      ...x.op(),
+      docId,
+      toScopeKey: x.scopeB,
+    });
+    expect(await x.issueRow(issueId)).not.toHaveProperty("docIds");
+    const op = (await x.lastUpdateOp(issueId))!;
+    expect(op).toMatchObject({
+      patch: { docIds: null },
+      docRemoval: { title: "Workspace spec", reason: "moved" },
+    });
+    expect(op.docRemoval).not.toHaveProperty("teamName");
+    expect(await x.linksOf(issueId)).toEqual([]);
   });
 
   it("a purging issue has its row and table changed with no operation, for spec and docIds", async () => {

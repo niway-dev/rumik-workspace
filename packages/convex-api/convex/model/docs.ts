@@ -1105,7 +1105,7 @@ export async function moveDoc(
     await ctx.sys.revokeDocGrants(doc.id);
     await ctx.sys.clearUnreadableSpecDocLinks(doc.id, {
       reason: "moved",
-      ...(sourceTeamId === undefined ? {} : { sourceTeamId }),
+      sourceTeamId: sourceTeamId ?? null,
     });
     return { rev };
   }
@@ -1394,7 +1394,7 @@ export async function undoPublish(
   await ctx.sys.revokeDocGrants(doc.id);
   await ctx.sys.clearUnreadableSpecDocLinks(doc.id, {
     reason: "moved",
-    ...(sourceTeamId === undefined ? {} : { sourceTeamId }),
+    sourceTeamId: sourceTeamId ?? null,
   });
   return { rev, otEpoch };
 }

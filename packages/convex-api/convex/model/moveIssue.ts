@@ -244,7 +244,6 @@ export async function applyIssueMove(
     summary.specDoc = { dropped: { id: issue.specDocId } };
   }
 
-  // Linked docs: keep only the ones the destination team can read; sync the reverse index.
   let nextDocIds: string[] | undefined;
   if (issue.docIds !== undefined && issue.docIds.length > 0) {
     const kept: string[] = [];

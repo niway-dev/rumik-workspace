@@ -16,7 +16,11 @@ import { newBudget, type Budget } from "./lib/batchBudget";
 import { presenceRoomId } from "./lib/docOt";
 import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 import { appendOperationWith } from "./lib/guard";
-import { deleteIssueDocLink, firstIssueDocLinkForIssue } from "./lib/issueDocLinks";
+import {
+  deleteIssueDocLink,
+  firstIssueDocLinkForDoc,
+  firstIssueDocLinkForIssue,
+} from "./lib/issueDocLinks";
 import { publishUndoOf } from "./lib/publishUndo";
 import { markPurging, scrubbedPatch, type PurgeableRow } from "./lib/trashPurge";
 
@@ -308,7 +312,6 @@ async function deleteRows(
   return null;
 }
 
-/** Writes an unlink on an issue; an issue being purged has sent its `exit`, so it gets no operation. */
 async function writeUnlinkedIssue(
   ctx: MutationCtx,
   issue: Doc<"issues">,
@@ -336,10 +339,7 @@ async function writeUnlinkedIssue(
   });
 }
 
-/**
- * Sub-issues lose their `parentIssueId`; a purged doc leaves every issue's `specDocId` and
- * `docIds`, and its `issueDocLinks` rows go.
- */
+/** Sub-issues lose `parentIssueId`; a purged doc leaves every issue's `specDocId` and `docIds`. */
 async function unlinkIssues(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
   if (kind === "issue") {
     return drain(
@@ -369,11 +369,7 @@ async function unlinkIssues(ctx: MutationCtx, { row, kind }: Root, budget: Budge
   if (!specDone) return false;
   return await drain(
     budget,
-    () =>
-      ctx.db
-        .query("issueDocLinks")
-        .withIndex("by_ws_doc", (q) => q.eq("workspaceId", row.workspaceId).eq("docId", row.id))
-        .first(),
+    () => firstIssueDocLinkForDoc(ctx.db, row.workspaceId, row.id),
     async (link) => {
       const issue = await ctx.db
         .query("issues")

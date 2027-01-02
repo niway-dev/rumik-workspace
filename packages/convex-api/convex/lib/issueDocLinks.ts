@@ -10,7 +10,6 @@ type Writer = GenericDatabaseWriter<DataModel>;
 
 export const MAX_ISSUE_DOC_IDS = 20;
 
-/** The capability `normalizeIssueDocIdsForCreate` and `resolveIssueDocIdsUpdate` need. */
 export type DocValidationCtx = {
   sys: { teamCanReadDoc(docId: string, teamId: string): Promise<boolean> };
 };
@@ -22,7 +21,7 @@ export type IssueDocIdsUpdate =
   | { changed: false }
   | { changed: true; value: string[] | undefined; opValue: string[] | null };
 
-export type ClearDocLinksRequest = { reason: DocRemovalReason; sourceTeamId?: string };
+export type ClearDocLinksRequest = { reason: DocRemovalReason; sourceTeamId?: string | null };
 
 function dedupeKeepOrder(ids: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -61,7 +60,6 @@ function assertLimit(docIds: readonly string[]): void {
   }
 }
 
-/** Create normalization: duplicates and order, then the cap, the spec conflict and readability. */
 export async function normalizeIssueDocIdsForCreate(
   ctx: DocValidationCtx,
   teamId: string,
@@ -77,12 +75,6 @@ export async function normalizeIssueDocIdsForCreate(
   return docIds.length > 0 ? docIds : undefined;
 }
 
-/**
- * Update normalization on the values after the patch. A spec-only patch removes its id from a
- * stored `docIds`; a `docIds`-only patch drops the stored spec id silently. `value` is the stored
- * list (`undefined` when empty); `opValue` is what the operation patch carries (`null` only when
- * a non-empty list became empty).
- */
 export async function resolveIssueDocIdsUpdate(
   ctx: DocValidationCtx,
   teamId: string,
@@ -123,7 +115,6 @@ export async function resolveIssueDocIdsUpdate(
   return { changed: false };
 }
 
-/** Replaces every `issueDocLinks` row of the issue with one per document id, in order. */
 export async function syncIssueDocLinks(
   db: Writer,
   workspaceId: string,
@@ -170,6 +161,17 @@ export async function issueDocLinksForDoc(
     .collect();
 }
 
+export async function firstIssueDocLinkForDoc(
+  db: Reader,
+  workspaceId: string,
+  docId: string,
+): Promise<Doc<"issueDocLinks"> | null> {
+  return await db
+    .query("issueDocLinks")
+    .withIndex("by_ws_doc", (q) => q.eq("workspaceId", workspaceId).eq("docId", docId))
+    .first();
+}
+
 export async function hasIssueDocLink(
   db: Reader,
   workspaceId: string,
@@ -199,7 +201,10 @@ async function buildDocRemoval(
   doc: Doc<"docs"> | null,
   request: ClearDocLinksRequest,
 ): Promise<DocRemoval> {
-  const teamId = request.sourceTeamId ?? (doc === null ? undefined : teamIdOfScope(doc.scopeKey));
+  const teamId =
+    request.sourceTeamId === null
+      ? undefined
+      : (request.sourceTeamId ?? (doc === null ? undefined : teamIdOfScope(doc.scopeKey)));
   let teamName: string | undefined;
   if (teamId !== undefined) {
     const team = await db
@@ -215,12 +220,6 @@ async function buildDocRemoval(
   };
 }
 
-/**
- * Drops a document that became unreadable from every issue that still links it as a spec or through
- * `docIds`, updates `issueDocLinks`, and writes one `update` operation per issue in its team scope
- * with `docRemoval` beside the patch. An issue already being purged (`purgingAt` set) has sent its
- * `exit`: its row and table are updated without an operation.
- */
 export async function clearUnreadableDocLinks(input: {
   db: Writer;
   sysDb: Writer;
@@ -240,7 +239,11 @@ export async function clearUnreadableDocLinks(input: {
     .withIndex("by_logical_id", (q) => q.eq("id", docId))
     .first();
   if (doc !== null && doc.workspaceId !== workspaceId) return 0;
-  const docRemoval = await buildDocRemoval(db, workspaceId, doc, removal);
+  let docRemoval: DocRemoval | undefined;
+  const removalForOperation = async (): Promise<DocRemoval> => {
+    docRemoval ??= await buildDocRemoval(db, workspaceId, doc, removal);
+    return docRemoval;
+  };
 
   type Pending = {
     issue: Doc<"issues">;
@@ -292,6 +295,8 @@ export async function clearUnreadableDocLinks(input: {
       ...(clearSpec ? { specDocId: undefined } : {}),
       ...(removeDoc ? { docIds: nextDocIds.length > 0 ? nextDocIds : undefined } : {}),
     };
+    // Keep this branch: an issue being purged has sent its `exit`, so unlinking it must write no
+    // operation. See docs/features/issues.md
     if (issue.purgingAt !== undefined) {
       await db.patch(issue._id, patchFields);
       for (const row of linkRows) await deleteIssueDocLink(sysDb, row);
@@ -315,7 +320,7 @@ export async function clearUnreadableDocLinks(input: {
       entityKind: "issue",
       entityId: issue.id,
       patch,
-      docRemoval,
+      docRemoval: await removalForOperation(),
     });
     for (const row of linkRows) await deleteIssueDocLink(sysDb, row);
     cleared += 1;
