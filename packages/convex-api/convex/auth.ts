@@ -23,6 +23,7 @@ import {
 } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
 import { securityLogPlugin } from "./lib/securityLogPlugin";
+import { hashToken } from "./lib/tokens";
 import { twoStepGuardPlugin } from "./lib/twoStepGuardPlugin";
 import {
   SIGNUP_WAITLIST_MESSAGE,
@@ -67,6 +68,25 @@ export async function assertSignupAllowed(
   });
 }
 
+/**
+ * Takes one of the recipient's mails of this kind for the day, whoever asked for it. On `false` the
+ * caller sends nothing and returns as usual, so the response says nothing about the limit or the
+ * account. The bucket key is a hash: the table never holds an email.
+ */
+async function mayMailRecipient(
+  ctx: GenericCtx<DataModel>,
+  name: "authResetMail" | "authVerificationMail",
+  email: string,
+): Promise<boolean> {
+  if (!canRunMutations(ctx)) return false;
+  const verdict = await ctx.runMutation(internal.authRateLimit.consume, {
+    name,
+    key: await hashToken(email.trim().toLowerCase()),
+  });
+  if (!verdict.ok) console.log(`[auth] ${name}: recipient limit reached, mail not sent`);
+  return verdict.ok;
+}
+
 async function isBeingDeleted(ctx: GenericCtx<DataModel>, userId: string): Promise<boolean> {
   if (!("runQuery" in ctx)) return true;
   return await ctx.runQuery(internal.accountDeletion.isDeleting, { userId });
@@ -104,7 +124,13 @@ export const createAuth = (
       ? [siteUrl, ...desktopOrigins(siteUrl), ...(bridgeOrigin ? [bridgeOrigin] : [])]
       : [],
     database: authComponent.adapter(ctx),
-    disabledPaths: ["/two-factor/send-otp", "/two-factor/verify-otp"],
+    // No code by mail or text, and no client asks for the password outside sign-in and two-step.
+    disabledPaths: [
+      "/two-factor/send-otp",
+      "/two-factor/verify-otp",
+      "/verify-password",
+      "/change-password",
+    ],
     databaseHooks: {
       session: {
         create: {
@@ -132,8 +158,10 @@ export const createAuth = (
       revokeSessionsOnPasswordReset: true,
       // Never rejects: a delivery failure must not reveal that the account exists (a 500 for a
       // real account vs the neutral 200 for an unknown one). See `deliverResetPasswordEmail`.
-      sendResetPassword: ({ user, url }) =>
-        deliverResetPasswordEmail({ email: user.email, url }, process.env),
+      sendResetPassword: async ({ user, url }) => {
+        if (!(await mayMailRecipient(ctx, "authResetMail", user.email))) return;
+        await deliverResetPasswordEmail({ email: user.email, url }, process.env);
+      },
     },
     ...(google
       ? {
@@ -152,6 +180,7 @@ export const createAuth = (
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
+        if (!(await mayMailRecipient(ctx, "authVerificationMail", user.email))) return;
         // `none` (or unset) keeps the log line used before email existed; a real provider sends
         // the message, and a misconfigured one throws naming the missing variable.
         const config = readEmailConfig(process.env);

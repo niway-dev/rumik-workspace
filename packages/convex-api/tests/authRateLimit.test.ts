@@ -16,6 +16,7 @@ import { newTest } from "./helpers";
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -303,5 +304,106 @@ describe("visitors of the web app, who all arrive from the Worker's address", ()
       await viaWeb(t, `192.0.2.${n}`, n, sent, false);
     }
     expect((await viaWeb(t, "192.0.2.99", 5, sent)).status).toBe(429);
+  });
+});
+
+describe("password routes no client calls", () => {
+  it.each(["/api/auth/verify-password", "/api/auth/change-password"])(
+    "answers 404 on %s",
+    async (path) => {
+      const t = setup();
+      const res = await post(t, path, "198.51.100.40", {
+        password: "correct horse battery",
+        currentPassword: "correct horse battery",
+        newPassword: "new correct horse battery",
+      });
+      expect(res.status).toBe(404);
+    },
+  );
+});
+
+describe("auth mail is capped per recipient, whatever the address of the caller", () => {
+  const EMAIL = "recipient@example.com";
+
+  /** A provider that records what it was asked to send: one subject per delivered mail. */
+  function stubMailProvider(): string[] {
+    vi.stubEnv("EMAIL_PROVIDER", "resend");
+    vi.stubEnv("RESEND_API_KEY", "re_key");
+    vi.stubEnv("MAIL_FROM", "no-reply@rumik.dev");
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init: { body: string }) => {
+      sent.push((JSON.parse(init.body) as { subject: string }).subject);
+      return new Response(JSON.stringify({ id: `msg_${sent.length}` }), { status: 200 });
+    });
+    return sent;
+  }
+
+  const createAccount = (t: Fetcher) =>
+    post(t, "/api/auth/sign-up/email", "198.51.100.50", {
+      email: EMAIL,
+      password: "correct horse battery",
+      name: "Recipient",
+    });
+
+  const requestReset = (t: Fetcher, ip: string, email = EMAIL) =>
+    post(t, "/api/auth/request-password-reset", ip, { email });
+
+  const resendVerification = (t: Fetcher, ip: string) =>
+    post(t, "/api/auth/send-verification-email", ip, { email: EMAIL });
+
+  const answer = async (res: Response) => ({ status: res.status, body: await res.json() });
+
+  it("sends 5 reset mails a day, then nothing, with the same response", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const sent = stubMailProvider();
+    const t = setup();
+    expect((await createAccount(t)).status).toBe(200);
+    sent.length = 0;
+
+    const first = await answer(await requestReset(t, "192.0.2.1"));
+    expect(first.status).toBe(200);
+    for (let n = 2; n <= 5; n += 1) await requestReset(t, `192.0.2.${n}`);
+    expect(sent).toHaveLength(5);
+
+    expect(await answer(await requestReset(t, "192.0.2.6"))).toEqual(first);
+    expect(await answer(await requestReset(t, "192.0.2.7", EMAIL.toUpperCase()))).toEqual(first);
+    expect(sent).toHaveLength(5);
+    const buckets = await t.run((ctx) => ctx.db.query("rateLimits").collect());
+    expect(JSON.stringify(buckets).toLowerCase()).not.toContain(EMAIL);
+
+    // One mail comes back every 4.8 hours.
+    vi.advanceTimersByTime(5 * 60 * 60_000);
+    await requestReset(t, "192.0.2.8");
+    await requestReset(t, "192.0.2.9");
+    expect(sent).toHaveLength(6);
+  });
+
+  it("sends the sign-up verification mail and 4 resends, then nothing", async () => {
+    const sent = stubMailProvider();
+    const t = setup();
+    expect((await createAccount(t)).status).toBe(200);
+    expect(sent).toHaveLength(1);
+
+    const first = await answer(await resendVerification(t, "192.0.2.11"));
+    expect(first.status).toBe(200);
+    for (let n = 12; n <= 14; n += 1) await resendVerification(t, `192.0.2.${n}`);
+    expect(sent).toHaveLength(5);
+
+    expect(await answer(await resendVerification(t, "192.0.2.15"))).toEqual(first);
+    expect(sent).toHaveLength(5);
+
+    // Each kind of mail has its own bucket: a spent one leaves the other alone.
+    await requestReset(t, "192.0.2.16");
+    expect(sent).toHaveLength(6);
+  });
+
+  it("keeps the cap on while the per-address limit is switched off", async () => {
+    const sent = stubMailProvider();
+    const t = setup();
+    vi.stubEnv("AUTH_RATE_LIMIT_DISABLED", "true");
+    await createAccount(t);
+    sent.length = 0;
+    for (let n = 21; n <= 26; n += 1) await requestReset(t, `192.0.2.${n}`);
+    expect(sent).toHaveLength(5);
   });
 });

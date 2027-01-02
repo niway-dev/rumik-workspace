@@ -1,11 +1,12 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { AUTH_BUCKET_RETENTION_MS, PRUNED_BUCKET_NAMES, rateLimit } from "./lib/rateLimits";
+import { PRUNED_BUCKET_NAMES, bucketRetentionMs, rateLimit } from "./lib/rateLimits";
 
 /**
- * Takes one token from an address-keyed auth bucket, the account-keyed two-step bucket or an operator
- * limit bucket. An address key is already a hash. Returns whether the call may go on and, when not, how long to
+ * Takes one token from an address-keyed auth bucket, the account-keyed two-step bucket, a
+ * recipient-keyed auth mail bucket or an operator limit bucket. An address or recipient key is
+ * already a hash. Returns whether the call may go on and, when not, how long to
  * wait. `rateLimits` is `serverOnly`, which an internal mutation's raw `db` can write.
  */
 export const consume = internalMutation({
@@ -18,6 +19,8 @@ export const consume = internalMutation({
       v.literal("authTwoFactor"),
       v.literal("authTwoFactorPassword"),
       v.literal("authTwoFactorAccount"),
+      v.literal("authResetMail"),
+      v.literal("authVerificationMail"),
       v.literal("opsCalls"),
       v.literal("opsAuthFailures"),
       v.literal("adminKitJoin"),
@@ -39,7 +42,7 @@ export const consume = internalMutation({
 const AUTH_PRUNE_PAGE = 200;
 
 /**
- * Deletes the auth buckets that are older than AUTH_BUCKET_RETENTION_MS, one allowlisted
+ * Deletes the auth buckets that are older than their `bucketRetentionMs`, one allowlisted
  * name at a time and one 200-row page per transaction. A page always advances its cursor (even
  * when it deletes nothing) and a finished name moves to the next; the last one stops. Other rate
  * limit buckets are never touched.
@@ -60,7 +63,7 @@ export const pruneExpiredBuckets = internalMutation({
       .paginate({ numItems: AUTH_PRUNE_PAGE, cursor: args.cursor ?? null });
     let deleted = 0;
     for (const row of page.page) {
-      if (row.ts < now - AUTH_BUCKET_RETENTION_MS) {
+      if (row.ts < now - bucketRetentionMs(name)) {
         await ctx.db.delete(row._id);
         deleted++;
       }
