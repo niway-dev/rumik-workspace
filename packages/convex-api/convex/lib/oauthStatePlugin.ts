@@ -2,7 +2,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { isDesktopBridgeUrl } from "./desktopOrigins";
 
-/** Better Auth keeps a database-stored OAuth state this long. */
+// See docs/features/auth.md, Decisions
 export const STATE_LIFETIME_SECONDS = 10 * 60;
 
 const CALLBACK_PATH = "/callback/:id";
@@ -10,7 +10,6 @@ const COOKIE_HEADERS = ["set-cookie", "set-better-auth-cookie"];
 
 type StoredState = { callbackURL?: unknown; newUserURL?: unknown };
 
-/** True when every place this sign-in can land on success is the desktop bridge. */
 function returnsToDesktop(stored: string, bridgeOrigin: string): boolean {
   const { callbackURL, newUserURL } = JSON.parse(stored) as StoredState;
   return [callbackURL, newUserURL ?? callbackURL].every(
@@ -31,8 +30,7 @@ export function oauthStatePlugin(bridgeOrigin: string | null): BetterAuthPlugin 
           handler: createAuthMiddleware(async (ctx) => {
             const state = (ctx.query as { state?: unknown } | undefined)?.state;
             if (bridgeOrigin !== null && ctx.request && typeof state === "string") {
-              // The adapter, not `findVerificationValue`, which deletes an expired row: the
-              // library would then lose the screen to send the person back to.
+              // Keep the raw adapter read: docs/features/auth.md, Decisions
               const row = await ctx.context.adapter.findOne<{ value: string }>({
                 model: "verification",
                 where: [{ field: "identifier", value: `auth-state:${state}` }],

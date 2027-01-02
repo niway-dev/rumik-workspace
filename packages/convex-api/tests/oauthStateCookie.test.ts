@@ -17,7 +17,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** An ID token as the code exchange returns it. The redirect flow decodes it, it does not verify. */
 function idToken(): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const claims = { sub: "google-1", email: EMAIL, email_verified: true, name: "Pat" };
@@ -50,7 +49,6 @@ function setCookies(response: Response): string[] {
   return (response.headers as Headers & { getSetCookie(): string[] }).getSetCookie();
 }
 
-/** Starts a Google sign-in the way a client does, and returns what its browser would keep. */
 async function start(t: Test, callbackURL: string, extra: Record<string, unknown> = {}) {
   const response = await t.fetch("/api/auth/sign-in/social", {
     method: "POST",
@@ -136,7 +134,6 @@ describe("the state cookie and the state live equally long", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { state } = await start(t, "/auth/callback");
     vi.setSystemTime(Date.now() + 11 * 60_000);
-    // The browser has dropped the cookie by now.
     expectRefused(await callback(t, state), requested);
   });
 });
