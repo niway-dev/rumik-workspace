@@ -3,9 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addressKey,
   AUTH_RATE_LIMITED_ROUTES,
-  clientAddress,
   retryAfterSeconds,
 } from "../convex/lib/authRateLimit";
+import {
+  clientAddress,
+  countedAddress,
+  PROXY_SECRET_HEADER,
+  VISITOR_IP_HEADER,
+} from "../convex/lib/visitorAddress";
 import { newTest } from "./helpers";
 
 afterEach(() => {
@@ -54,6 +59,18 @@ describe("the client address", () => {
     expect(clientAddress(new Headers({ "cf-connecting-ip": "198.51.100.7" }))).toBe("unknown");
     expect(clientAddress(new Headers({ "x-forwarded-for": "1.1.1.1, 2.2.2.2 " }))).toBe("2.2.2.2");
     expect(clientAddress(new Headers())).toBe("unknown");
+  });
+
+  it("counts an IPv6 visitor by their /64, and an IPv4 one by the address", () => {
+    const home = countedAddress("2001:db8:0:7::1");
+    expect(home).toBe("2001:db8:0:7::/64");
+    for (const same of ["2001:0db8:0000:0007:aaaa:bbbb:cccc:dddd", "2001:DB8:0:7:1::"]) {
+      expect(countedAddress(same)).toBe(home);
+    }
+    expect(countedAddress("2001:db8:0:8::1")).not.toBe(home);
+    expect(countedAddress("::1")).toBe("0:0:0:0::/64");
+    expect(countedAddress("198.51.100.7")).toBe("198.51.100.7");
+    expect(countedAddress("::ffff:198.51.100.7")).toBe("198.51.100.7");
   });
 
   it("keys a bucket by a SHA-256 hex, never the address", async () => {
@@ -230,5 +247,48 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
     });
     expect(res.status).toBe(429);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
+describe("visitors of the web app, who all arrive from the Worker's address", () => {
+  const SECRET = "p".repeat(32);
+  const WORKER = "198.51.100.200";
+
+  const viaWeb = (t: Fetcher, visitor: string, n: number, secret = SECRET) =>
+    t.fetch("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: ORIGIN,
+        "x-forwarded-for": WORKER,
+        [VISITOR_IP_HEADER]: visitor,
+        [PROXY_SECRET_HEADER]: secret,
+      },
+      body: JSON.stringify({
+        email: `web${n}@example.com`,
+        password: "correct horse battery",
+        name: "Test",
+      }),
+    });
+
+  it("limits each visitor alone: one over the limit does not stop the next person", async () => {
+    const t = setup();
+    vi.stubEnv("AUTH_PROXY_SECRET", SECRET);
+    for (let n = 0; n < 5; n += 1) {
+      expect((await viaWeb(t, "192.0.2.1", n)).status).toBe(200);
+    }
+    expect((await viaWeb(t, "192.0.2.1", 5)).status).toBe(429);
+    expect((await viaWeb(t, "192.0.2.2", 6)).status).toBe(200);
+  });
+
+  it.each([
+    ["a wrong secret", SECRET, "x".repeat(32)],
+    ["a deployment with no secret", "", ""],
+    ["a deployment whose secret is too short", "short", "short"],
+  ])("ignores the named address with %s", async (_case, deployed, sent) => {
+    const t = setup();
+    vi.stubEnv("AUTH_PROXY_SECRET", deployed);
+    for (let n = 0; n < 5; n += 1) await viaWeb(t, `192.0.2.${n}`, n, sent);
+    expect((await viaWeb(t, "192.0.2.99", 5, sent)).status).toBe(429);
   });
 });

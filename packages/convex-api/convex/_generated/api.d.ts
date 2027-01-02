@@ -104,6 +104,7 @@ import type * as lib_twoStepGuardPlugin from "../lib/twoStepGuardPlugin.js";
 import type * as lib_usagePolicy from "../lib/usagePolicy.js";
 import type * as lib_usernames from "../lib/usernames.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as lib_visitorAddress from "../lib/visitorAddress.js";
 import type * as lib_wellKnownRoutes from "../lib/wellKnownRoutes.js";
 import type * as lib_workflowStore from "../lib/workflowStore.js";
 import type * as lib_workspaceManifest from "../lib/workspaceManifest.js";
@@ -281,6 +282,7 @@ declare const fullApi: ApiFromModules<{
   "lib/usagePolicy": typeof lib_usagePolicy;
   "lib/usernames": typeof lib_usernames;
   "lib/validators": typeof lib_validators;
+  "lib/visitorAddress": typeof lib_visitorAddress;
   "lib/wellKnownRoutes": typeof lib_wellKnownRoutes;
   "lib/workflowStore": typeof lib_workflowStore;
   "lib/workspaceManifest": typeof lib_workspaceManifest;

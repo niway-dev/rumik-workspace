@@ -1,7 +1,8 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware, isAPIError } from "better-auth/api";
 import type { AuditAction, AuditActor, AuditOutcome, AuditTarget } from "@rumik/domain/audit";
-import { addressKey, clientAddress } from "./authRateLimit";
+import { addressKey } from "./authRateLimit";
+import { visitorAddress } from "./visitorAddress";
 
 type OperatorAccountAction = "account.exported" | "account.deletion_requested" | "account.deleted";
 export type AccountAuditAction = Exclude<
@@ -295,7 +296,9 @@ export function securityLogPlugin(record: RecordAccountEvent): BetterAuthPlugin 
                   return;
                 }
                 if (!callbackFailed(hook)) return;
-                const rateLimitKey = await addressKey(clientAddress(hook.headers ?? new Headers()));
+                const rateLimitKey = await addressKey(
+                  await visitorAddress(hook.headers ?? new Headers()),
+                );
                 await record({
                   action: "account.sign_in_failed",
                   actor: { kind: "user", id: "unknown" },

@@ -27,3 +27,18 @@ export const AGENT_KEY_PATTERN = /^rmk_[A-Za-z0-9_-]{43}$/;
 export function agentKeyPrefix(key: string): string {
   return key.slice(0, 12);
 }
+
+async function sha256(text: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+
+/**
+ * Constant-time equality of two strings: both are hashed to 32 bytes first, so the loop length and
+ * time do not depend on where, or whether, the inputs differ.
+ */
+export async function timingSafeEqualText(a: string, b: string): Promise<boolean> {
+  const [da, db] = await Promise.all([sha256(a), sha256(b)]);
+  let diff = 0;
+  for (let i = 0; i < da.length; i++) diff |= da[i]! ^ db[i]!;
+  return diff === 0;
+}

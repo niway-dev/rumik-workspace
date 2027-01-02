@@ -9,8 +9,10 @@ import type { ActionCtx } from "../_generated/server";
 import { MAX_APPROVE_BATCH, MAX_STATUS_LIMIT } from "../signupAllowlist";
 import { appError } from "./errors";
 import { errorResponse, MAX_AGENT_BODY_BYTES, okResponse, readLimited } from "./agentTransport";
-import { addressKey, clientAddress, retryAfterSeconds } from "./authRateLimit";
+import { addressKey, retryAfterSeconds } from "./authRateLimit";
 import { normalizeAllowlistEmail } from "./signupGate";
+import { timingSafeEqualText } from "./tokens";
+import { clientAddress } from "./visitorAddress";
 
 // Operator API: see docs/features/auth.md.
 
@@ -25,21 +27,6 @@ function plain(status: number, payload: unknown, extra: Record<string, string> =
     status,
     headers: { ...BASE_HEADERS, ...extra },
   });
-}
-
-async function sha256(text: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-}
-
-/**
- * Constant-time equality of two strings: both are hashed to 32 bytes first, so the loop length and
- * time do not depend on where, or whether, the inputs differ.
- */
-export async function timingSafeEqualText(a: string, b: string): Promise<boolean> {
-  const [da, db] = await Promise.all([sha256(a), sha256(b)]);
-  let diff = 0;
-  for (let i = 0; i < da.length; i++) diff |= da[i]! ^ db[i]!;
-  return diff === 0;
 }
 
 /**

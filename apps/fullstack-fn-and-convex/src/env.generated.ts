@@ -42,9 +42,18 @@ export type CoercedEnvSchema = {
    */
   METERING_USAGE_READ_TOKEN?: string;
   
+  /**
+   * **AUTH_PROXY_SECRET** 🔐 _sensitive_  
+   * Proves to Convex that an auth request came through this app, so the visitor's address it names is  
+   * believed and each visitor has their own sign-up and sign-in limits. The same value must be set on  
+   * the Convex deployment, at least 32 characters. Optional: without it, every web visitor shares one  
+   * limit.  
+   */
+  AUTH_PROXY_SECRET?: string;
+  
 };
 
-type _CoercedEnvSchema_f40dc5c8 = CoercedEnvSchema;
+type _CoercedEnvSchema_0b464c45 = CoercedEnvSchema;
 
 export type EnvSchemaAsStrings = {
   [Property in keyof CoercedEnvSchema]:
@@ -52,7 +61,7 @@ export type EnvSchemaAsStrings = {
       : (NonNullable<CoercedEnvSchema[Property]> extends boolean ? ('true' | 'false') : string)
 };
 
-type _EnvSchemaAsStrings_f40dc5c8 = EnvSchemaAsStrings;
+type _EnvSchemaAsStrings_0b464c45 = EnvSchemaAsStrings;
 
 export type PublicCoercedEnvSchema = Readonly<Pick<CoercedEnvSchema, 'VITE_CONVEX_URL' | 'VITE_CONVEX_SITE_URL' | 'VITE_WAITLIST_URL'>>;
 
