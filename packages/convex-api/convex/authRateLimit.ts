@@ -79,7 +79,7 @@ export const refundMail = internalMutation({
 const AUTH_PRUNE_PAGE = 200;
 
 /**
- * Deletes the auth buckets that are older than their `bucketRetentionMs`, one allowlisted
+ * Deletes the buckets that are older than their `bucketRetentionMs`, one allowlisted
  * name at a time and one 200-row page per transaction. A page always advances its cursor (even
  * when it deletes nothing) and a finished name moves to the next; the last one stops. Other rate
  * limit buckets are never touched.

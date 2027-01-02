@@ -17,9 +17,10 @@ export const createInvitation = guardedMutation({
     teamIds: v.array(v.string()),
   },
   handler: async (ctx, args) => {
-    const created = await model.createInvitation(ctx, ctx.access, args);
+    const mailsInvitee = emailProviderSends(process.env);
+    const created = await model.createInvitation(ctx, ctx.access, { ...args, mailsInvitee });
     // Email is best effort and never part of the result: the copyable link stays the contract. A
-    // deployment with `EMAIL_PROVIDER` unset or `none` schedules nothing.
+    // deployment with `EMAIL_PROVIDER` unset or `none` schedules nothing. See docs/features/auth.md.
     //
     // Security note: `token` is the plaintext invite token, and Convex keeps a scheduled job's
     // arguments in `_scheduled_functions` until it has run and is cleaned up. That exposure is
@@ -28,13 +29,14 @@ export const createInvitation = guardedMutation({
     // a re-invite or a revoke kills it at once, `sendInvitationEmail` re-checks the row before it
     // mails anything, and nothing is scheduled unless `EMAIL_PROVIDER` is `cloudflare` or
     // `resend`. See "Invitation tokens in scheduled jobs" in docs/features/auth.md.
-    if (emailProviderSends(process.env)) {
+    const recipientEmail = args.email.trim().toLowerCase();
+    if (mailsInvitee && (await model.takeRecipientMail(ctx, ctx.access, recipientEmail))) {
       const workspace = await ctx.db
         .query("workspaces")
         .withIndex("by_logical_id", (q) => q.eq("id", ctx.access.workspaceId))
         .first();
       await ctx.scheduler.runAfter(0, internal.emailActions.sendInvitationEmail, {
-        recipientEmail: args.email.trim().toLowerCase(),
+        recipientEmail,
         workspaceName: workspace?.name ?? "a Rumik workspace",
         inviterName: ctx.access.member.displayName,
         role: args.role,

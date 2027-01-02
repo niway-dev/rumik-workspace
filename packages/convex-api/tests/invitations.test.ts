@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import { MAX_PENDING_INVITATIONS } from "../convex/model/invitations";
 import { hashToken, newInviteToken } from "../convex/lib/tokens";
@@ -623,5 +623,94 @@ describe("invitation abuse limits", () => {
     });
     await create(x, "over@example.com");
     await expect(create(x, "over2@example.com")).rejects.toMatchObject(code("CONFLICT"));
+  });
+});
+
+describe("invitation mail limits across workspaces", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  async function twoWorkspaces() {
+    const x = await setup();
+    const second = await x.olivia.mutation(api.workspaces.createWorkspace, {
+      name: "Second",
+      slug: "second",
+      issuePrefix: "SEC",
+      timezone: "UTC",
+      displayName: "Olivia",
+      firstTeam: { name: "Core", key: "COR" },
+    });
+    const invite = (workspaceId: string, email: string) =>
+      x.olivia.mutation(api.invitations.createInvitation, {
+        workspaceId,
+        email,
+        role: "member",
+        teamIds: [],
+      });
+    return { ...x, first: x.s.workspaceId, second: second.workspaceId, invite };
+  }
+
+  const mailedTo = async (t: TestConvex) =>
+    (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).map(
+      (job) => (job.args[0] as { recipientEmail: string }).recipientEmail,
+    );
+
+  function sendsMail() {
+    vi.useFakeTimers();
+    vi.stubEnv("EMAIL_PROVIDER", "cloudflare");
+  }
+
+  it("caps the invitations of one user across their workspaces", async () => {
+    sendsMail();
+    const x = await twoWorkspaces();
+    for (let i = 0; i < 6; i += 1) await x.invite(x.first, `a${i}@example.com`);
+    for (let i = 0; i < 4; i += 1) await x.invite(x.second, `b${i}@example.com`);
+    await expect(x.invite(x.second, "b4@example.com")).rejects.toMatchObject({
+      data: { code: "RATE_LIMITED", retryAfterMs: expect.any(Number) },
+    });
+    const rows = await invitationRows(x.t);
+    expect(rows).toHaveLength(10);
+    expect(rows.some((row) => row.email === "b4@example.com")).toBe(false);
+  });
+
+  it("does not limit a user across workspaces where the deployment sends no mail", async () => {
+    const x = await twoWorkspaces();
+    for (let i = 0; i < 20; i += 1) await x.invite(x.first, `a${i}@example.com`);
+    for (let i = 0; i < 11; i += 1) await x.invite(x.second, `b${i}@example.com`);
+    vi.stubEnv("EMAIL_PROVIDER", "none");
+    await x.invite(x.second, "c@example.com");
+    expect(await invitationRows(x.t)).toHaveLength(32);
+  });
+
+  it("stops mailing one address after three invitations, without refusing any", async () => {
+    sendsMail();
+    const x = await twoWorkspaces();
+    await x.invite(x.first, "ana@example.com");
+    await x.invite(x.second, " Ana@Example.com ");
+    await x.invite(x.first, "ANA@example.com");
+    const fourth = await x.invite(x.second, "ana@example.com");
+
+    expect(fourth.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const row = (await invitationRows(x.t)).find((r) => r.id === fourth.invitationId);
+    expect(row).toMatchObject({ email: "ana@example.com", workspaceId: x.second });
+    expect(row?.revokedAt).toBeUndefined();
+    expect(await mailedTo(x.t)).toEqual(Array(3).fill("ana@example.com"));
+
+    await x.invite(x.second, "bo@example.com");
+    expect(await mailedTo(x.t)).toContain("bo@example.com");
+    const buckets = await x.t.run((ctx) => ctx.db.query("rateLimits").collect());
+    const recipients = buckets.filter((bucket) => bucket.name === "invitationMailsByRecipient");
+    expect(recipients.map((bucket) => bucket.key).sort()).toEqual(
+      [await hashToken("ana@example.com"), await hashToken("bo@example.com")].sort(),
+    );
+  });
+
+  it("still schedules the mail of an ordinary invitation", async () => {
+    sendsMail();
+    const x = await twoWorkspaces();
+    await x.invite(x.first, "ana@example.com");
+    expect(await mailedTo(x.t)).toEqual(["ana@example.com"]);
   });
 });

@@ -131,6 +131,7 @@ async function makeThePersonOwnIt(
   const tid = `${SITE}|${userId}`;
   const agentToken = newAgentKey();
   const keyHash = await hashToken(agentToken);
+  const emailHash = await hashToken(EMAIL);
   const ids = {
     folder: newLogicalId(),
     view: newLogicalId(),
@@ -415,6 +416,18 @@ async function makeThePersonOwnIt(
         });
       }
     }
+    await db.insert("rateLimits", {
+      name: "invitationCreatesByUser",
+      key: tid,
+      value: 1,
+      ts: now,
+    });
+    await db.insert("rateLimits", {
+      name: "invitationMailsByRecipient",
+      key: emailHash,
+      value: 1,
+      ts: now,
+    });
     for (const name of ["bodySaves", "commentCreates"] as const) {
       await db.insert("rateLimits", { name, key: `${ws}:${world.agent}`, value: 1, ts: now });
     }

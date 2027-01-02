@@ -5,7 +5,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** One bucket per client IP (hashed) is kept this long: as long as the slowest bucket takes to refill. */
+/** The shortest time the daily prune keeps a bucket. */
 export const AUTH_BUCKET_RETENTION_MS = HOUR;
 
 export const AUTH_MAIL_KINDS = ["authResetMail", "authVerificationMail"] as const;
@@ -17,15 +17,6 @@ export const AUTH_MAIL_BUCKET_NAMES = [
   "authVerificationMailCeiling",
 ] as const;
 
-// Keep a mail bucket at least as long as its refill: docs/features/auth.md
-export const AUTH_MAIL_BUCKET_RETENTION_MS = DAY;
-
-export function bucketRetentionMs(name: string): number {
-  return (AUTH_MAIL_BUCKET_NAMES as readonly string[]).includes(name)
-    ? AUTH_MAIL_BUCKET_RETENTION_MS
-    : AUTH_BUCKET_RETENTION_MS;
-}
-
 /** The buckets of the unauthenticated auth routes. */
 export const AUTH_RATE_LIMIT_NAMES = [
   "authSignUp",
@@ -36,7 +27,7 @@ export const AUTH_RATE_LIMIT_NAMES = [
   "authTwoFactorPassword",
 ] as const;
 
-/** Every auth bucket keyed by address, account or recipient, the only names the daily prune deletes. */
+/** The only names the daily prune deletes. */
 export const PRUNED_BUCKET_NAMES = [
   ...AUTH_RATE_LIMIT_NAMES,
   "authTwoFactorAccount",
@@ -46,6 +37,8 @@ export const PRUNED_BUCKET_NAMES = [
   "adminKitJoin",
   "adminKitStatus",
   "adminKitAuthFailures",
+  "invitationCreatesByUser",
+  "invitationMailsByRecipient",
 ] as const;
 
 /**
@@ -57,6 +50,7 @@ export const PRUNED_BUCKET_NAMES = [
  * `invitationCreates`: one token bucket per workspace (pass the workspace id as `key`), a burst of 20
  * invitations that refills 30 an hour, so a compromised admin cannot use the deployment's outbound
  * email quota as a spam relay.
+ * `invitationCreatesByUser` and `invitationMailsByRecipient`: see docs/features/auth.md.
  * `workspaceCreates`: per user (`identity.tokenIdentifier`), burst 5, refills 5/hour.
  * `bodySaves`: per actor in a workspace (`${workspaceId}:${actor.id}`), burst 60, refills 60/min.
  * `commentCreates`: per actor in a workspace (`${workspaceId}:${actor.id}`), burst 20, refills 30/min.
@@ -87,6 +81,8 @@ export const RATE_LIMIT_CONFIGS = {
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
   agentKeyWritesSoftCap: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 10 },
   invitationCreates: { kind: "token bucket", rate: 30, period: HOUR, capacity: 20 },
+  invitationCreatesByUser: { kind: "token bucket", rate: 10, period: 24 * HOUR, capacity: 10 },
+  invitationMailsByRecipient: { kind: "token bucket", rate: 3, period: 24 * HOUR, capacity: 3 },
   workspaceCreates: { kind: "token bucket", rate: 5, period: HOUR, capacity: 5 },
   bodySaves: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
   commentCreates: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 20 },
@@ -113,6 +109,11 @@ export const RATE_LIMIT_CONFIGS = {
 } as const satisfies Record<string, RateLimitConfig>;
 
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits(RATE_LIMIT_CONFIGS);
+
+export function bucketRetentionMs(name: (typeof PRUNED_BUCKET_NAMES)[number]): number {
+  const { rate, period, capacity } = RATE_LIMIT_CONFIGS[name];
+  return Math.max(AUTH_BUCKET_RETENTION_MS, (capacity / rate) * period);
+}
 
 export const recipientKey = (email: string) => hashToken(email.trim().toLowerCase());
 

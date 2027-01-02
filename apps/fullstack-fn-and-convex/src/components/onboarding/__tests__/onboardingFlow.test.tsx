@@ -185,6 +185,7 @@ describe("OnboardingFlow", () => {
       expect.objectContaining({ gettingStarted: { done: ["invite"] } }),
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(STEP_TITLE.invite);
+    expect(screen.getByText(/Rumik may also email it/)).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /^Continue/ }));
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(STEP_TITLE.work);
 

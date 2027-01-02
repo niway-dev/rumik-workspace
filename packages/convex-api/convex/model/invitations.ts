@@ -43,7 +43,7 @@ function loadTeamById(db: GenericDatabaseReader<DataModel>, teamId: string) {
 export async function createInvitation(
   ctx: WriteCtx,
   access: Access,
-  input: { email: string; role: "admin" | "member"; teamIds: string[] },
+  input: { email: string; role: "admin" | "member"; teamIds: string[]; mailsInvitee: boolean },
 ): Promise<{ invitationId: string; token: string }> {
   requireMemberActor(access);
   requireAdmin(access);
@@ -93,16 +93,16 @@ export async function createInvitation(
   }
   // Last, so a call refused above never spends a token. The mutation rolls the debit back if a
   // later write throws.
-  // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
-  const limit = await rateLimit(ctx.sys, {
-    name: "invitationCreates",
-    key: access.workspaceId,
-    throws: false,
-  });
-  if (!limit.ok) {
-    throw appError("RATE_LIMITED", "Too many invitations in a short time; try again later", {
-      retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
-    });
+  // `rateLimits` is server only, so the buckets are written through `ctx.sys.db`.
+  const buckets = [{ name: "invitationCreates", key: access.workspaceId } as const];
+  const userBucket = { name: "invitationCreatesByUser", key: access.member.userId } as const;
+  for (const { name, key } of input.mailsInvitee ? [...buckets, userBucket] : buckets) {
+    const limit = await rateLimit(ctx.sys, { name, key, throws: false });
+    if (!limit.ok) {
+      throw appError("RATE_LIMITED", "Too many invitations in a short time; try again later", {
+        retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+      });
+    }
   }
 
   const earlier = await ctx.sys.db
@@ -141,6 +141,21 @@ export async function createInvitation(
     metadata: { invitationId: id, teamIds, roleAfter: input.role },
   });
   return { invitationId: id, token };
+}
+
+// Never make this throw: docs/features/auth.md
+export async function takeRecipientMail(
+  ctx: WriteCtx,
+  access: Access,
+  email: string,
+): Promise<boolean> {
+  requireMemberActor(access);
+  const limit = await rateLimit(ctx.sys, {
+    name: "invitationMailsByRecipient",
+    key: await hashToken(email),
+    throws: false,
+  });
+  return limit.ok;
 }
 
 /** Admin only. Pending means not accepted and not revoked, so an expired one is listed. */
