@@ -78,7 +78,11 @@ export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOu
       if (beforeLeaving !== undefined) {
         await beforeLeaving();
       } else if (member !== undefined) {
-        await wipeMemberReplicas(member);
+        try {
+          await wipeMemberReplicas(member);
+        } catch (error) {
+          console.warn("The local copy could not be erased on sign-out", error);
+        }
       }
       return true;
     },

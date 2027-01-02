@@ -90,6 +90,17 @@ describe("useSignOut", () => {
     expect(wipeMemberReplicas).toHaveBeenCalledExactlyOnceWith(ADA);
   });
 
+  it("still leaves when erasing fails after the server ended the session", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    wipeMemberReplicas.mockRejectedValue(new Error("folder is locked"));
+    signOut.mockResolvedValue({ data: { success: true }, error: null });
+    const { result } = setup();
+    await expect(result.current.mutateAsync()).resolves.toBe(true);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/auth/login" }));
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("leaves the erasing to the caller that has a replica open", async () => {
     signOut.mockResolvedValue({ data: { success: true }, error: null });
     const { result } = setup(async () => {});
