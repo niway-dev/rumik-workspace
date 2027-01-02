@@ -323,6 +323,31 @@ fn a_slow_disk_raises_one_gap_notice_and_the_part_still_finishes() {
 }
 
 #[test]
+fn engine_stall_keeps_saved_audio() {
+    let gate = Arc::new(Gate::default());
+    let a = audio_rig(Options {
+        engine_gate: Some(Arc::clone(&gate)),
+        ..Options::default()
+    });
+    a.listen();
+    a.capture.push(&burst());
+    wait_for("the decode to start", || a.stt.entered() == 1);
+    // The decoding thread is the one that feeds the recorder: these 20 s wait for it.
+    for _ in 0..200 {
+        a.capture.push(&speech(100));
+    }
+    gate.release();
+    a.service.stop().unwrap();
+    a.wait_phase(DictationPhase::Idle);
+
+    assert!(!a.notice_kinds().contains(&"gap".into()));
+    let gaps = std::fs::read_to_string(a.part_path(NOTE, 0).with_file_name("part-0.gaps.json"));
+    assert_eq!(gaps.unwrap(), "[]");
+    let saved_ms = a.catalog.rows()[0].duration_ms;
+    assert!(saved_ms >= 21_000, "duration {saved_ms}");
+}
+
+#[test]
 fn cancel_finishes_the_file_and_the_row() {
     let a = audio_rig(Options::default());
     a.listen();

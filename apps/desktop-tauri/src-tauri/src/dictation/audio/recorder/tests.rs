@@ -156,6 +156,16 @@ fn config() -> RecorderConfig {
     }
 }
 
+/// Five seconds of frames, so a few pushes overflow the queue.
+const SHORT_QUEUE: usize = 5 * 16_000;
+
+fn short_queue(config: RecorderConfig) -> RecorderConfig {
+    RecorderConfig {
+        queue_samples: SHORT_QUEUE,
+        ..config
+    }
+}
+
 fn start_with(fs: TestFs, dir: &Path, config: RecorderConfig) -> AudioRecorder {
     AudioRecorder::start_with(Arc::new(fs), dir.to_path_buf(), 1, config).unwrap()
 }
@@ -272,6 +282,7 @@ fn a_slow_encoder_drops_chunks_as_one_gap_and_push_never_blocks() {
             on_gap: Some(Arc::new(move |start, duration| {
                 seen.lock().unwrap().push((start, duration));
             })),
+            queue_samples: SHORT_QUEUE,
             ..config()
         },
     );
@@ -330,7 +341,7 @@ fn a_gap_at_the_very_end_is_still_silence_in_the_file() {
     let dir = temp_dir("recorder-tail");
     let fs = TestFs::new();
     let gate = Arc::clone(&fs.gate);
-    let recorder = start_with(fs, &dir, config());
+    let recorder = start_with(fs, &dir, short_queue(config()));
     gate.set(false);
     recorder.push(&tone(440.0, 2.0, 0.5));
     wait_until("the encoder to take the first chunk", || {
@@ -690,6 +701,7 @@ fn a_stereo_gap_is_silence_on_both_channels_and_as_long_as_the_mono_gap() {
             on_gap: Some(Arc::new(move |start, duration| {
                 seen.lock().unwrap().push((start, duration));
             })),
+            queue_samples: SHORT_QUEUE,
             ..stereo_config()
         },
     );
@@ -755,7 +767,7 @@ fn a_stereo_gap_at_the_very_end_is_silence_on_both_channels() {
     let dir = temp_dir("recorder-stereo-tail");
     let fs = TestFs::new();
     let gate = Arc::clone(&fs.gate);
-    let recorder = start_with(fs, &dir, stereo_config());
+    let recorder = start_with(fs, &dir, short_queue(stereo_config()));
     let chunk = |seconds: f32| interleave(&tone(440.0, seconds, 0.5), &tone(880.0, seconds, 0.5));
     gate.set(false);
     recorder.push(&chunk(2.0));
