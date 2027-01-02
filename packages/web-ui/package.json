@@ -70,6 +70,7 @@
     "@types/babel__core": "^7",
     "@types/node": "^22.14.1",
     "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "axe-core": "catalog:",
     "jsdom": "catalog:",

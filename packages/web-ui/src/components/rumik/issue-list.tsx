@@ -1,10 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronRight, Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { type UiCopy, useUiCopy } from "../../lib/copy/context";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { IssueListRows } from "./issue-list-rows";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 import { useVisibleIds } from "../../lib/selection/use-visible-ids";
 
@@ -78,14 +79,6 @@ const styles = stylex.create({
     justifyContent: "center",
     marginRight: "4px",
     width: "28px",
-  },
-  // One row of a group: a 38px band with a top rule (design List.dc.html `.lrow`); the row fills it.
-  // `minmax(0, 1fr)` keeps the track from stretching to a long title's intrinsic width and clipping the right edge.
-  item: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    minHeight: "38px",
-    minWidth: 0,
   },
   empty: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, padding: "24px 4px" },
   // Keep as CSS var to avoid breaking IssueRow memoization: docs/features/issues.md
@@ -213,8 +206,18 @@ type Props<T extends IssueListItem> = {
   /** Shown instead of the sections when no group has an item; omitted, empty statuses still show. */
   emptyText?: string | undefined;
   selecting?: boolean;
+  /** Every id in an open group, in order, also the rows a long list has not drawn. */
   onVisibleChange?: ((ids: readonly string[]) => void) | undefined;
+  /** The open issue: its row stays drawn, and keeps being drawn after it closes, to take focus. */
+  openId?: string | null | undefined;
+  /** An issue about to take focus, e.g. one just created: its row is drawn wherever it is. */
+  focusId?: string | null | undefined;
 };
+
+function issueIdOf(target: EventTarget): string | null {
+  const row = target instanceof Element ? target.closest("[data-issue-row]") : null;
+  return row?.getAttribute("data-issue-row") ?? null;
+}
 
 /** A completed or canceled status starts collapsed, like the board's Done strip. */
 function startsCollapsed<T extends IssueListItem>(group: IssueListGroup<T>): boolean {
@@ -234,8 +237,23 @@ function IssueListRoot<T extends IssueListItem>({
   emptyText,
   selecting = false,
   onVisibleChange,
+  openId = null,
+  focusId = null,
 }: Props<T>) {
   const copy = useUiCopy().issues;
+  const lastTouched = useRef<string | null>(null);
+  const lastOpen = useRef(openId);
+  if (openId !== null) lastOpen.current = openId;
+  const kept = useRef<ReadonlySet<string>>(new Set());
+  const keep = () => {
+    const ids = [lastTouched.current, lastOpen.current, focusId];
+    kept.current = new Set(ids.filter((id) => id !== null));
+  };
+  keep();
+  const touch = (event: SyntheticEvent) => {
+    lastTouched.current = issueIdOf(event.target) ?? lastTouched.current;
+    keep();
+  };
   const isEmpty = groups.every((group) => group.items.length === 0);
   const shown =
     isEmpty && emptyText !== undefined
@@ -257,7 +275,11 @@ function IssueListRoot<T extends IssueListItem>({
     onVisibleChange,
   );
   return (
-    <div {...stylex.props(styles.list, selecting && styles.selecting)}>
+    <div
+      onFocusCapture={touch}
+      onPointerDownCapture={touch}
+      {...stylex.props(styles.list, selecting && styles.selecting)}
+    >
       {shown.length === 0 && emptyText !== undefined ? (
         <p role="status" {...stylex.props(styles.empty)}>
           {emptyText}
@@ -279,11 +301,7 @@ function IssueListRoot<T extends IssueListItem>({
               onAdd === undefined || statusId === undefined ? undefined : () => onAdd(statusId)
             }
           >
-            {group.items.map((item) => (
-              <div key={item.id} data-issue-row={item.id} {...stylex.props(styles.item)}>
-                {renderRow(item)}
-              </div>
-            ))}
+            <IssueListRows items={group.items} renderRow={renderRow} kept={kept} />
           </IssueListSection>
         );
       })}
