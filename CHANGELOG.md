@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/niway-dev/rumik-workspace/compare/v0.8.0...v0.9.0) (2027-01-02)
+
+
+### Features
+
+* **cloud:** set the free plan limits and move early access to Rumik Cloud Pro ([#519](https://github.com/niway-dev/rumik-workspace/issues/519)) ([bb7ccdb](https://github.com/niway-dev/rumik-workspace/commit/bb7ccdb712a65face2b5d45b9e24d529b1c750a1))
+* **convex:** optional operator waitlist on niway-admin-kit 1.5 ([#513](https://github.com/niway-dev/rumik-workspace/issues/513)) ([769beac](https://github.com/niway-dev/rumik-workspace/commit/769beaccb0d45d0bd052e322835f85dfee4c6d5c))
+* **legal:** say how data is protected and where that stops ([#531](https://github.com/niway-dev/rumik-workspace/issues/531)) ([479e2d6](https://github.com/niway-dev/rumik-workspace/commit/479e2d6bf230c058eb217bc4d7c0dcca3adf092b))
+* **web:** report errors, server failures and product events to PostHog ([#522](https://github.com/niway-dev/rumik-workspace/issues/522)) ([8834496](https://github.com/niway-dev/rumik-workspace/commit/8834496e9955604073499d862e4f383d5d3d5dbd))
+
+
+### Bug Fixes
+
+* **auth:** cap auth mail per recipient and close unused password routes ([#527](https://github.com/niway-dev/rumik-workspace/issues/527)) ([7278a96](https://github.com/niway-dev/rumik-workspace/commit/7278a96ae4541305a618e65602cd18304c2b9a2b))
+* **auth:** give each web visitor their own sign-up and sign-in limit ([#518](https://github.com/niway-dev/rumik-workspace/issues/518)) ([49e8ba1](https://github.com/niway-dev/rumik-workspace/commit/49e8ba1591dd4c280bd3b4c530475c35e29d5a7d))
+
 ## [0.8.0](https://github.com/niway-dev/rumik-workspace/compare/v0.7.0...v0.8.0) (2027-01-02)
 
 
