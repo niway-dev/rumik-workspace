@@ -147,7 +147,6 @@ pub(super) struct Options {
     pub(super) retention: Retention,
     pub(super) queue_samples: Option<usize>,
     pub(super) texts: Vec<&'static str>,
-    /// Holds every decode until opened: a speech engine that is busy.
     pub(super) engine_gate: Option<Arc<Gate>>,
 }
 

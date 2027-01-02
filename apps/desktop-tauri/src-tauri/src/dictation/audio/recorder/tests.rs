@@ -156,7 +156,6 @@ fn config() -> RecorderConfig {
     }
 }
 
-/// Five seconds of frames, so a few pushes overflow the queue.
 const SHORT_QUEUE: usize = 5 * 16_000;
 
 fn short_queue(config: RecorderConfig) -> RecorderConfig {
