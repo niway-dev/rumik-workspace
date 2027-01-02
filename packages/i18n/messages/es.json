@@ -2935,6 +2935,7 @@
         "createNamed": "Crear «{title}» en {team}",
         "cannotAttach": "Este documento no se puede adjuntar a esta incidencia",
         "limitReached": "Una incidencia admite como máximo {count} documentos además de su spec.",
+        "ticksDropped": "{count, plural, one {Se desmarcó {count} documento para no pasar el límite.} other {Se desmarcaron {count} documentos para no pasar el límite.}}",
         "newIn": "Nuevo documento en {team}",
         "addNone": "Añadir documentos",
         "addCount": "{count, plural, one {Añadir {count} documento} other {Añadir {count} documentos}}",

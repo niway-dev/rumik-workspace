@@ -307,9 +307,15 @@ export function AddDocDialog(props: AddDocDialogProps) {
   });
 
   const readable = new Set(candidates.map((doc) => doc.id));
-  const liveTicks = ticked.filter((id) => readable.has(id) && !linkedIds.includes(id));
+  const heldTicks = ticked.filter((id) => readable.has(id) && !linkedIds.includes(id));
   const slots = freeIssueDocSlots(state);
+  const liveTicks = heldTicks.slice(0, slots);
+  const dropped = heldTicks.length - liveTicks.length;
   const full = liveTicks.length >= slots;
+  const tickCount = useRef(0);
+  tickCount.current = liveTicks.length;
+  const writing =
+    creation.step === "creating" || (creation.step === "unattached" && creation.attaching);
 
   const rows = view.groups.flatMap((group) => group.rows);
   const movable = rows.filter((row) => !row.attached).map((row) => row.doc.id);
@@ -336,7 +342,9 @@ export function AddDocDialog(props: AddDocDialogProps) {
   const close = () => {
     setOpen(false);
     reset();
+    setCreation((current) => (current.step === "failed" ? { step: "idle" } : current));
   };
+  if (disabled && open) close();
 
   const toggle = (row: AddDocsRow) => {
     if (row.attached) return;
@@ -346,14 +354,14 @@ export function AddDocDialog(props: AddDocDialogProps) {
   };
 
   const add = () => {
-    const patch = addIssueDocs(state, liveTicks.slice(0, slots));
+    if (writing) return;
+    const patch = addIssueDocs(state, liveTicks);
     if (patch === null) return;
     void Promise.resolve(props.onSave(patch)).catch(() => {});
     close();
   };
 
-  const attach = async (doc: CreatedDoc, hadTicks: boolean) => {
-    setCreation({ step: "unattached", doc, attaching: true });
+  const attach = async (doc: CreatedDoc) => {
     try {
       const now = latest.current;
       const patch = addIssueDocs(now.state, [doc.docId]);
@@ -364,11 +372,15 @@ export function AddDocDialog(props: AddDocDialogProps) {
       return;
     }
     setCreation({ step: "idle" });
-    if (!hadTicks) close();
+    if (tickCount.current === 0) close();
   };
 
-  const canCreate =
-    create !== undefined && create.disabledReason === null && creation.step !== "creating";
+  const attachAgain = (doc: CreatedDoc) => {
+    setCreation({ step: "unattached", doc, attaching: true });
+    void attach(doc);
+  };
+
+  const canCreate = create !== undefined && create.disabledReason === null && !writing;
   const searchedTitle = cleanNewDocTitle(newDocTitleFromSearch(search)).slice(0, MAX_NEW_DOC_TITLE);
 
   const createDoc = async () => {
@@ -376,7 +388,6 @@ export function AddDocDialog(props: AddDocDialogProps) {
     const title = searchedTitle;
     const intentId = intents.current.get(title) ?? newLogicalId();
     intents.current.set(title, intentId);
-    const hadTicks = liveTicks.length > 0;
     setCreation({ step: "creating" });
     let doc: CreatedDoc;
     try {
@@ -386,7 +397,7 @@ export function AddDocDialog(props: AddDocDialogProps) {
       return;
     }
     intents.current.delete(title);
-    await attach(doc, hadTicks);
+    await attach(doc);
   };
 
   const move = (step: 1 | -1) => {
@@ -553,7 +564,7 @@ export function AddDocDialog(props: AddDocDialogProps) {
 
   return (
     <Popover
-      open={open && !disabled}
+      open={open}
       onOpenChange={(next) => {
         if (next) setOpen(!disabled);
         else close();
@@ -622,9 +633,10 @@ export function AddDocDialog(props: AddDocDialogProps) {
             <p role="status" {...stylex.props(styles.hidden)}>
               {search.trim() === "" ? "" : copy.resultCount({ count: rows.length })}
             </p>
-            {full && rows.length > 0 ? (
+            {dropped > 0 || (full && rows.length > 0) ? (
               <p {...stylex.props(styles.notice)}>
                 {copy.limitReached({ count: MAX_ISSUE_DOC_IDS })}
+                {dropped > 0 ? ` ${copy.ticksDropped({ count: dropped })}` : null}
               </p>
             ) : null}
             {rows.length === 0 ? (
@@ -672,7 +684,7 @@ export function AddDocDialog(props: AddDocDialogProps) {
                     variant="outline"
                     size="sm"
                     disabled={creation.attaching}
-                    onClick={() => void attach(creation.doc, liveTicks.length > 0)}
+                    onClick={() => attachAgain(creation.doc)}
                   >
                     {copy.attachAgain}
                   </Button>
@@ -704,7 +716,7 @@ export function AddDocDialog(props: AddDocDialogProps) {
             )}
           </div>
           <div {...stylex.props(styles.footerEnd)}>
-            <Button size="sm" disabled={liveTicks.length === 0 || slots === 0} onClick={add}>
+            <Button size="sm" disabled={writing || liveTicks.length === 0} onClick={add}>
               {liveTicks.length === 0 ? copy.addNone : copy.addCount({ count: liveTicks.length })}
             </Button>
           </div>

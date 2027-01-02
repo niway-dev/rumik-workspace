@@ -31,7 +31,7 @@ const teamNames = { t1: "Dev" };
 
 const renderDialog = (props: Partial<AddDocDialogProps> = {}) => {
   const onSave = vi.fn();
-  const view = render(
+  const element = (next: Partial<AddDocDialogProps>) => (
     <AddDocDialog
       candidates={candidates}
       state={{ specDocId: null, docIds: [] }}
@@ -40,10 +40,21 @@ const renderDialog = (props: Partial<AddDocDialogProps> = {}) => {
       workspaceSlug="acme"
       onSave={onSave}
       {...props}
-    />,
+      {...next}
+    />
   );
-  return { ...view, onSave: props.onSave ?? onSave };
+  const view = render(element({}));
+  const update = (next: Partial<AddDocDialogProps>) => view.rerender(element(next));
+  return { ...view, update, onSave: props.onSave ?? onSave };
 };
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => (resolve = done));
+  return { promise, resolve };
+};
+
+const newInDev = () => screen.getByRole("button", { name: "New document in Dev" });
 
 const openDialog = async (user = userEvent.setup()) => {
   await user.click(screen.getByRole("button", { name: "Add document" }));
@@ -118,6 +129,50 @@ describe("AddDocDialog: choosing", () => {
     expect(option("Handbook")).toHaveAttribute("aria-selected", "false");
     await user.click(screen.getByRole("button", { name: "Add 1 document" }));
     expect(onSave).toHaveBeenCalledWith({ docIds: [...docIds, "d1"] });
+  });
+});
+
+describe("AddDocDialog: capacity and availability", () => {
+  const others = (length: number) => Array.from({ length }, (_, index) => `other${index}`);
+
+  it("unticks what no longer fits and says so", async () => {
+    const { update, onSave } = renderDialog({ state: { specDocId: "spec", docIds: others(18) } });
+    const { user } = await openDialog();
+    await user.click(option("Tiered sync"));
+    await user.click(option("Handbook"));
+
+    update({ state: { specDocId: "spec", docIds: others(19) } });
+    expect(option("Tiered sync")).toHaveAttribute("aria-selected", "true");
+    expect(option("Handbook")).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByText(/1 document was unticked/)).toHaveTextContent(/at most 20/);
+    await user.click(screen.getByRole("button", { name: "Add 1 document" }));
+    expect(onSave).toHaveBeenCalledWith({ docIds: [...others(19), "d1"] });
+  });
+
+  it("says why nothing is left to add, even with no row in sight", async () => {
+    const { update } = renderDialog({ state: { specDocId: "spec", docIds: others(19) } });
+    const { user, search } = await openDialog();
+    await user.click(option("Tiered sync"));
+    await user.type(search, "nothing like this");
+
+    update({ state: { specDocId: "spec", docIds: others(20) } });
+    expect(screen.getByText(/1 document was unticked/)).toHaveTextContent(/at most 20/);
+    expect(screen.getByRole("button", { name: "Add documents" })).toBeDisabled();
+  });
+
+  it("closes for good when it is disabled", async () => {
+    const { update } = renderDialog();
+    const { user, search } = await openDialog();
+    await user.click(option("Handbook"));
+    await user.type(search, "sync");
+
+    update({ disabled: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    update({ disabled: false });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const reopened = await openDialog(user);
+    expect(reopened.search).toHaveValue("");
+    expect(option("Handbook")).toHaveAttribute("aria-selected", "false");
   });
 });
 
@@ -309,6 +364,95 @@ describe("AddDocDialog: creating", () => {
     expect(run).not.toHaveBeenCalled();
     await user.click(option("Tiered sync"));
     expect(screen.getByRole("button", { name: "Add 1 document" })).toBeEnabled();
+  });
+
+  it("keeps Add off until the created document is attached", async () => {
+    const created = deferred<{ docId: string; title: string }>();
+    const saved = deferred<void>();
+    const onSave = vi.fn<AddDocDialogProps["onSave"]>(() => saved.promise);
+    renderDialog({
+      state: { specDocId: "d1" },
+      create: create({ run: () => created.promise }),
+      onSave,
+    });
+    const { user, search } = await openDialog();
+    await user.click(option("Handbook"));
+    await user.click(newInDev());
+    const add = () => screen.getByRole("button", { name: "Add 1 document" });
+    expect(add()).toBeDisabled();
+    await user.click(search);
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSave).not.toHaveBeenCalled();
+
+    created.resolve({ docId: "new", title: "" });
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ docIds: ["new"] }));
+    expect(add()).toBeDisabled();
+    expect(newInDev()).toBeDisabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    saved.resolve();
+    await waitFor(() => expect(add()).toBeEnabled());
+  });
+
+  it("keeps the ticks made while the document was being created", async () => {
+    const created = deferred<{ docId: string; title: string }>();
+    const { onSave } = renderDialog({
+      state: { specDocId: "d1" },
+      create: create({ run: () => created.promise }),
+    });
+    const { user } = await openDialog();
+    await user.click(newInDev());
+    await user.click(option("Handbook"));
+    created.resolve({ docId: "new", title: "" });
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ docIds: ["new"] }));
+    await waitFor(() => expect(newInDev()).toBeEnabled());
+    expect(option("Handbook")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("starts no second create while it attaches again", async () => {
+    const saved = deferred<void>();
+    const onSave = vi
+      .fn<AddDocDialogProps["onSave"]>()
+      .mockRejectedValueOnce(new Error("no"))
+      .mockImplementationOnce(() => saved.promise);
+    const run = vi.fn(async () => ({ docId: "new", title: "" }));
+    renderDialog({ state: { specDocId: "d1" }, create: create({ run }), onSave });
+    const { user } = await openDialog();
+    await user.click(option("Handbook"));
+    await user.click(newInDev());
+    await user.click(await screen.findByRole("button", { name: "Attach it again" }));
+    expect(newInDev()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add 1 document" })).toBeDisabled();
+    await user.click(newInDev());
+    expect(run).toHaveBeenCalledTimes(1);
+    saved.resolve();
+    await waitFor(() => expect(newInDev()).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Attach it again" })).toBeNull();
+  });
+
+  it("forgets a failed create once closed, but not a document left unattached", async () => {
+    const run = vi
+      .fn<IssueDocCreate["run"]>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ docId: "new", title: "" });
+    const onSave = vi.fn<AddDocDialogProps["onSave"]>().mockRejectedValue(new Error("no"));
+    renderDialog({ create: create({ run }), onSave });
+    const { user } = await openDialog();
+    await user.click(newInDev());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openDialog(user);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await user.click(newInDev());
+    await screen.findByRole("button", { name: "Attach it again" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openDialog(user);
+    expect(screen.getByRole("button", { name: "Attach it again" })).toBeInTheDocument();
   });
 
   it("closes the dialog with the X", async () => {

@@ -321,6 +321,10 @@ export const DOCS_COPY = {
     createNamed: msg("Create “{title}” in {team}"),
     cannotAttach: "This document can't be attached to this issue",
     limitReached: msg("An issue holds at most {count} documents besides its spec."),
+    ticksDropped: plural(
+      "{count} document was unticked to stay within the limit.",
+      "{count} documents were unticked to stay within the limit.",
+    ),
     newIn: msg("New document in {team}"),
     addNone: "Add documents",
     addCount: plural("Add {count} document", "Add {count} documents"),

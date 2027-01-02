@@ -36,6 +36,7 @@ const styles = stylex.create({
   header: {
     alignItems: "center",
     display: "flex",
+    flexWrap: "wrap",
     gap: "8px",
     justifyContent: "space-between",
     minHeight: "28px",

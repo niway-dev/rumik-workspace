@@ -2,6 +2,7 @@ import { useTranslations } from "@rumik/i18n";
 import { issueActionLabels, issueActionReasons } from "./issue-action-rules";
 import { useDocsExplorer, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { specDocCandidates } from "@rumik/domain/docs";
+import { scopeKey } from "@rumik/domain/scope";
 import {
   DraftBadge,
   IssueActionsMenu,
@@ -325,7 +326,7 @@ export function IssuePeek({
               const doc = await docActions.createLinkedDoc({
                 intentId,
                 title,
-                scopeKey: `team:${item.teamId}`,
+                scopeKey: scopeKey.team(item.teamId),
               });
               await engine.syncOnce().catch(() => undefined);
               return doc;

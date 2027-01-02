@@ -3319,6 +3319,7 @@
         "createNamed": "Create “{title}” in {team}",
         "cannotAttach": "This document can't be attached to this issue",
         "limitReached": "An issue holds at most {count} documents besides its spec.",
+        "ticksDropped": "{count, plural, one {{count} document was unticked to stay within the limit.} other {{count} documents were unticked to stay within the limit.}}",
         "newIn": "New document in {team}",
         "addNone": "Add documents",
         "addCount": "{count, plural, one {Add {count} document} other {Add {count} documents}}",

@@ -425,11 +425,22 @@ describe("IssueDocsSection", () => {
     const { rerender } = renderSection(props);
     await user.click(screen.getByRole("button", { name: "Add document" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await user.type(screen.getByRole("combobox"), "conflict");
+    await user.click(screen.getByRole("option", { name: /Conflict policy/ }));
 
     rerender(<IssueDocsSection {...props} candidates={[]} loading />);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(screen.getByRole("button", { name: "Add document" })).toBeDisabled();
+
+    rerender(<IssueDocsSection {...props} loading={false} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add document" }));
+    expect(await screen.findByRole("combobox")).toHaveValue("");
+    expect(screen.getByRole("option", { name: /Conflict policy/ })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
   });
 
   it("has no axe violations", async () => {

@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { DOCS_TOUR_MARKDOWN } from "@rumik/domain/docs";
+import { newLogicalId } from "@rumik/domain/scope";
 import { markdownToProsemirror } from "@rumik/markdown";
 import { resetDocsTour } from "@rumik/web-ui";
 import {
@@ -725,12 +726,16 @@ describe("images in the desktop doc editor", () => {
 const issueDocsSeed = (
   issueExtra: Record<string, unknown> = {},
   extraDocs: ReturnType<typeof doc>[] = [],
-  options: { cursors?: string[] } = {},
-) =>
-  seedStore({
-    scopes: SCOPES,
+  options: { cursors?: string[]; teamId?: string } = {},
+) => {
+  const inTeam = <T,>(value: T): T =>
+    options.teamId === undefined
+      ? value
+      : (JSON.parse(JSON.stringify(value).replace(/\bt1\b/g, options.teamId)) as T);
+  return seedStore({
+    scopes: inTeam(SCOPES),
     ...(options.cursors === undefined ? {} : { cursors: options.cursors }),
-    rows: [
+    rows: inTeam([
       ...ROWS.map((entry) =>
         entry.id === "i1"
           ? row("issues", "i1", "team:t1", { ...entry.data, ...issueExtra })
@@ -746,8 +751,9 @@ const issueDocsSeed = (
       }),
       doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft" }),
       ...extraDocs,
-    ],
+    ]),
   });
+};
 
 const activeLocation = (shell: Awaited<ReturnType<typeof renderShell>>) =>
   shell.tabs().active?.location;
@@ -843,7 +849,9 @@ describe("the Documents section in the desktop peek", () => {
   it("creates a document in the issue's team and attaches it after the server answers", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async (..._args: unknown[]) => ({ key: "DOC-7" }));
-    const { engine } = await renderShell({ store: await issueDocsSeed(), live, mutation });
+    const teamId = newLogicalId();
+    const store = await issueDocsSeed({}, [], { teamId });
+    const { engine } = await renderShell({ store, live, mutation, landing: { teamId } });
     const search = await openAddDialog(user);
 
     await user.type(search, "Retry policy");
@@ -855,7 +863,7 @@ describe("the Documents section in the desktop peek", () => {
     ) as [unknown, { docId: string }];
     expect(args).toMatchObject({
       workspaceId: WORKSPACE_ID,
-      scopeKey: "team:t1",
+      scopeKey: `team:${teamId}`,
       title: "Retry policy",
     });
     expect(writeCalls(engine)[0]).toMatchObject({
