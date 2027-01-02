@@ -122,9 +122,9 @@ type Check = { name: string; status: CheckStatus; detail: string };
 
 /** What each scope unlocks, for the doctor's report. */
 const SCOPE_UNLOCKS: Record<string, string> = {
-  read: "issues list/get/history/diff, comments list, docs list/get, workflow show, context",
+  read: "issues list/get/history/diff, comments list, docs list/get, projects list, workflow show, context",
   "drafts:write": "private drafts (issues create without publish, docs create)",
-  publish: "issues update, comments add, docs update/publish, drafts publish",
+  publish: "issues update, comments add, projects create, docs update/publish, drafts publish",
   lease: "issues start, leases renew/release",
   "workflow:write": "workflow apply (statuses and GitHub rules)",
 };

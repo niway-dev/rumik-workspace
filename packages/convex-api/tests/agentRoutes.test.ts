@@ -391,6 +391,7 @@ const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
   "statuses.list": () => ({ teamKey: "TMA" }),
   "labels.list": () => ({ teamKey: "TMA" }),
   "projects.list": () => ({ teamKey: "TMA" }),
+  "projects.create": () => ({ operationId: newLogicalId(), teamKey: "TMA", name: "Sample" }),
   "workflow.get": () => ({ teamKey: "TMA" }),
   "workflow.apply": () => ({ teamKey: "TMA", document: {} }),
   "leases.renew": () => ({

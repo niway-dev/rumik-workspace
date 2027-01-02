@@ -73,7 +73,7 @@ rumik link --team CORE --queue "Ready for Agent work"   # writes rumik.json at t
 ```
 
 Commit `rumik.json`: it names the workspace and the team and holds no secret. In that repository
-`issues list`, `issues create`, `issues next`, `docs create` and `workflow show` then need no `--team`,
+`issues list`, `issues create`, `issues next`, `projects list`, `projects create`, `docs create` and `workflow show` then need no `--team`,
 and `rumik issues next --start` takes the next issue of the queue. A key of another workspace is
 refused before anything is sent. `docs publish`, `workflow apply` and `import linear` still ask for
 `--team`.
@@ -120,6 +120,18 @@ rumik issues history CORE-11            # chronological activity log
 rumik issues finish CORE-11 --status "In Review" --comment "Implemented in the linked PR."
                                         # updates, comments, releases the lease; exit 4 if people changed it
 ```
+
+### Projects
+
+```bash
+rumik projects list --team CORE
+rumik projects create --team CORE --name "Trip Planner"    # needs the publish scope
+rumik issues create --team CORE --title "Places first" --project "Trip Planner"
+```
+
+`--project` takes a project that exists: an unknown name writes nothing and exits 2. Creating a name
+the team or the workspace already has returns that project and creates nothing. Documents belong to a
+team, not to a project, so `docs create` has no `--project`.
 
 ### Online docs and Git-style docs checkout
 

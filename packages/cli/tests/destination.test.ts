@@ -92,6 +92,8 @@ const COMMAND_ARGS: Record<string, string[]> = {
   "docs checkout": ["docs", "checkout", "docs", "--team", "CORE", "--json"],
   "docs push": ["docs", "push", "docs", "--team", "CORE", "--json"],
   "import linear": ["import", "linear", "ENG-1", "--team", "CORE", "--json"],
+  "projects list": ["projects", "list", "--team", "CORE", "--json"],
+  "projects create": ["projects", "create", "--team", "CORE", "--name", "Trip Planner", "--json"],
   "workflow show": ["workflow", "show", "--team", "CORE", "--json"],
   "workflow apply": [
     "workflow",

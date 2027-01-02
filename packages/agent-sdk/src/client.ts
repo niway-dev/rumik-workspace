@@ -31,6 +31,7 @@ import type {
   IssuePage,
   LabelRow,
   LeaseView,
+  ProjectCreateResult,
   ProjectRow,
   StartedIssue,
   StatusCategory,
@@ -624,6 +625,28 @@ export class RumikClient {
       await this.call<{ projects: ProjectRow[] }>("projects.list", {
         teamKey: await this.resolveTeamKey(teamKey),
       }),
+  };
+
+  readonly projects = {
+    /**
+     * Creates a project in the team. When the team or the workspace already has one of that name the
+     * server returns it with `created: false`.
+     */
+    create: async (input: {
+      teamKey: string;
+      name: string;
+      operationId?: string;
+    }): Promise<ProjectCreateResult & WithRequest> => {
+      const operationId = input.operationId ?? newUuidV7();
+      const teamKey = await this.resolveTeamKey(input.teamKey);
+      const result = await this.call<ProjectCreateResult>("projects.create", {
+        operationId,
+        teamKey,
+        name: input.name,
+      });
+      await this.clearContext();
+      return { ...result, operationId };
+    },
   };
 
   // ---- workflow -------------------------------------------------------------------------------

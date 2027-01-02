@@ -342,6 +342,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/agentTracker:listStatusesForAgent": "content",
   "model/agentTracker:listLabelsForAgent": "content",
   "model/agentTracker:listProjectsForAgent": "content",
+  "model/agentTracker:createProjectForAgent": "content",
   "model/agentTracker:listContextForAgent": "content",
   "model/children:getBody": "content",
   "model/children:requireBodySaveQuota": "content",

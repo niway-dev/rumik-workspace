@@ -75,6 +75,10 @@ export class FakeServer {
   };
   /** The changes `workflow.apply` answers with, dry run or not. */
   workflowChanges: Json[] = [];
+  /** The projects `projects.list` and the context return, by team key. */
+  teamProjects = new Map<string, Array<{ id: string; name: string; scopeKey: string }>>([
+    ["CORE", [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }]],
+  ]);
   /** The operations `drafts.create` appended, by changeset id. */
   proposals = new Map<string, Array<Record<string, any>>>();
   /** A canned answer for the next call of a route. */
@@ -378,10 +382,7 @@ export class FakeServer {
                 { id: "lb-api", name: "API", scopeKey: "team:team-core" },
               ]
             : [],
-        projects:
-          teamKey === "CORE"
-            ? [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }]
-            : [],
+        projects: this.teamProjects.get(teamKey) ?? [],
       })),
     };
   }
@@ -411,6 +412,28 @@ export class FakeServer {
           whoami.context = this.context();
         }
         return whoami;
+      }
+      case "projects.list": {
+        this.teamCheck(body.teamKey);
+        return { projects: this.teamProjects.get(body.teamKey as string) ?? [] };
+      }
+      case "projects.create": {
+        this.teamCheck(body.teamKey);
+        const teamKey = String(body.teamKey);
+        const name = String(body.name).trim();
+        const rows = this.teamProjects.get(teamKey) ?? [];
+        const existing = rows.find((row) => row.name.toLowerCase() === name.toLowerCase());
+        if (existing !== undefined) {
+          const { id, ...rest } = existing;
+          return { projectId: id, ...rest, created: false };
+        }
+        const row = {
+          id: `pr-${(this.seq += 1)}`,
+          name,
+          scopeKey: `team:${this.teamId(teamKey)}`,
+        };
+        this.teamProjects.set(teamKey, [...rows, row]);
+        return { projectId: row.id, name, scopeKey: row.scopeKey, created: true };
       }
       case "issues.list": {
         this.teamCheck(body.teamKey);

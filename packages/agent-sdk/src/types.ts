@@ -63,6 +63,13 @@ export type NamedRow = { id: string; name: string; [field: string]: unknown };
 export type StatusRow = NamedRow & { category: StatusCategory };
 export type LabelRow = NamedRow & { scopeKey: string };
 export type ProjectRow = NamedRow & { scopeKey: string };
+/** `created: false` means the team or the workspace already had a project of that name. */
+export type ProjectCreateResult = {
+  projectId: string;
+  name: string;
+  scopeKey: string;
+  created: boolean;
+};
 
 export type AgentTeamContext = {
   teamKey: string;

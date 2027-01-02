@@ -90,7 +90,7 @@ const get: Command = {
 const create: Command = {
   path: ["docs", "create"],
   summary:
-    "Create a document (a private draft when the key lacks publish); optionally make it an issue's spec.",
+    "Create a document (a private draft when the key lacks publish); optionally make it an issue's spec. Documents belong to a team, not to a project: there is no --project.",
   usage:
     "docs create [--team <KEY>] --title <t> [--file f.md] [--tags a,b] [--spec-for CORE-11] [--json]",
   example:

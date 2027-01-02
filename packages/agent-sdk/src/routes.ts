@@ -106,6 +106,11 @@ export const ROUTES = {
   "statuses.list": { kind: "read", scope: "read", args: { teamKey: true } },
   "labels.list": { kind: "read", scope: "read", args: { teamKey: true } },
   "projects.list": { kind: "read", scope: "read", args: { teamKey: true } },
+  "projects.create": {
+    kind: "write",
+    scope: "publish",
+    args: { ...OPERATION_ID, teamKey: true, name: true },
+  },
   "workflow.get": { kind: "read", scope: "read", args: { teamKey: true } },
   "workflow.apply": {
     kind: "write",

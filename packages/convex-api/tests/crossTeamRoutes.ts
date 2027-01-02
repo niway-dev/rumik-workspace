@@ -230,6 +230,10 @@ export const ROUTE_CASES: Record<string, RouteCase> = {
     delegator: "alice",
     body: async (w) => ({ key: await issueKey(w), ...op(), patch: { title: "Renamed" } }),
   },
+  "projects.create": {
+    delegator: "alice",
+    body: async () => ({ ...op(), teamKey: "TMA", name: "By agent" }),
+  },
   "workflow.apply": {
     delegator: "olivia",
     body: async () => ({
