@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Fails when a desktop release newer than <tag> is already published, so re-running the jobs of an
-# old release cannot take installed apps back to its version.
-#
 # Usage: GITHUB_REPOSITORY=<owner/repo> check-newest-release.sh <tag>
+# See docs/features/ci-and-release.md.
 set -euo pipefail
 
 tag="$1"

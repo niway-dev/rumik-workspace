@@ -515,18 +515,16 @@ jobs:
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
           apps/desktop-tauri/scripts/check-update-feed.sh "$TAG" feed/latest.json
 
-  # Merging the release pull request is the approval, so nothing waits for a person here. No status
-  # function in `if`: every job above must succeed, and a failed platform leaves the release a draft.
+  # Keep status functions out of this `if`: docs/features/ci-and-release.md.
   publish:
     name: Publish the release
     needs: [commit, verify, check, release-mac, release-win-linux, check-feed]
     if: ${{ github.event_name == 'push' && needs.commit.outputs.release_tag != '' }}
     runs-on: ubuntu-latest
     permissions:
-      contents: write # publish the draft
+      contents: write
     env:
-      # Not RELEASE_PLEASE_TOKEN: a release published with a personal access token would also start
-      # publish-desktop-update-feed.yml on its own, next to the `feed` job.
+      # Keep GITHUB_TOKEN here, not RELEASE_PLEASE_TOKEN: docs/features/ci-and-release.md.
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.commit.outputs.release_tag }}
     steps:
@@ -541,8 +539,7 @@ jobs:
       - name: Publish the draft
         run: gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
 
-  # Called, not left to the `release: published` event: GitHub starts no workflow for a release that
-  # GITHUB_TOKEN published.
+  # Keep this a called workflow: docs/features/ci-and-release.md.
   feed:
     name: Move the update feed
     needs: [commit, publish]

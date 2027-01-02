@@ -47,7 +47,7 @@ concurrency:
 jobs:
   publish-feed:
     name: Publish latest.json to desktop-tauri-latest
-    # In a call, `github` is the caller's: its event is the push that merged the release.
+    # See docs/features/ci-and-release.md.
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'desktop-tauri-v')
     runs-on: ubuntu-latest
     env:
@@ -71,7 +71,7 @@ jobs:
           fi
 
       - name: Check no newer version is published
-        # Re-running only this job of an old release must not move the feed back. A rollback is a dispatch.
+        # Keep the dispatch exempt, it is the rollback: docs/features/ci-and-release.md.
         if: github.event_name != 'workflow_dispatch'
         run: apps/desktop-tauri/scripts/check-newest-release.sh "$TAG"
 

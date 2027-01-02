@@ -252,7 +252,7 @@ describe("desktop release-please configuration", () => {
       expect(publish).toContain(
         "needs: [commit, verify, check, release-mac, release-win-linux, check-feed]",
       );
-      // A status function here would drop the implicit success() and publish after a failed build.
+      // See docs/features/ci-and-release.md.
       expect(publish.match(/^ {4}if: .+$/m)?.[0]).toBe(
         "    if: ${{ github.event_name == 'push' && needs.commit.outputs.release_tag != '' }}",
       );
@@ -274,7 +274,6 @@ describe("desktop release-please configuration", () => {
       expect(publish.indexOf(check)).toBeGreaterThan(-1);
       expect(publish.indexOf(check)).toBeLessThan(publish.indexOf("--draft=false"));
       const moves = jobOf(FEED_PATH, "publish-feed");
-      // A rollback is a manual dispatch, the one event that may serve an older version.
       const guard = moves.indexOf(`if: github.event_name != 'workflow_dispatch'\n        ${check}`);
       expect(guard).toBeGreaterThan(-1);
       expect(guard).toBeLessThan(moves.indexOf("gh release upload"));
