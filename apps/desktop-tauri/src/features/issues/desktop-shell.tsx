@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useTranslations } from "@rumik/i18n";
 import {
+  draftSummary,
   useOpenChangeset,
   useRejected,
   useReplicaRows,
@@ -79,7 +80,6 @@ import { DictationIndicator } from "@/features/notes/dictation/dictation-indicat
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
-import { DesktopGettingStartedReminder } from "@/features/home/getting-started";
 import { DesktopInboxScreen } from "@/features/inbox/desktop-inbox-screen";
 import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
 import { DesktopTrashScreen } from "@/features/trash/desktop-trash-screen";
@@ -95,6 +95,7 @@ import {
   areaPlace,
   panelTargetOfLocation,
   placeOfPanelTarget,
+  placeOfPin,
 } from "@/features/nav/desktop-nav";
 import { DesktopPrivateDraftEntry } from "@/features/nav/private-draft-entry";
 import { useDesktopAreaChords } from "@/features/nav/use-area-chords";
@@ -104,7 +105,7 @@ import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { warmTeamsOf } from "./replica-view";
 import { useOpenIssueCounts } from "./use-open-issue-counts";
-import { useErrorCopy } from "@rumik/i18n/ui";
+import { useErrorCopy, useHomeCopy } from "@rumik/i18n/ui";
 
 /** The sync state in the sidebar; with rejected changes it opens the shared rejected drawer. */
 function DesktopSyncFooter() {
@@ -311,10 +312,21 @@ function DesktopShellBody() {
   // request waits until that team's screen is the one mounted, so the old team's handler never
   // answers for it.
   const [issueTeamWanted, setIssueTeamWanted] = useState<string | null>(null);
+  // A team chosen in the New menu while Home is the active screen opens the form over Home.
+  const [homeNewIssueRequest, setHomeNewIssueRequest] = useState<{
+    teamId: string;
+    seq: number;
+  } | null>(null);
+  const [homeResetToken, setHomeResetToken] = useState(0);
+  const onHome = location?.kind === "home";
   const openNewIssue = useCallback(
     (teamId?: string) => {
       const target = teamId ?? newIssueTeamId;
       if (target === null) return;
+      if (onHome) {
+        setHomeNewIssueRequest((prev) => ({ teamId: target, seq: (prev?.seq ?? 0) + 1 }));
+        return;
+      }
       if (target === currentId) {
         // On that team's issues (maybe still loading): the request runs when its handler mounts.
         registry?.request("new-issue", { wait: true });
@@ -327,7 +339,7 @@ function DesktopShellBody() {
         id: createTabId(),
       });
     },
-    [registry, newIssueTeamId, currentId, dispatch],
+    [onHome, registry, newIssueTeamId, currentId, dispatch],
   );
   useEffect(() => {
     if (issueTeamWanted === null || currentId !== issueTeamWanted) return;
@@ -411,6 +423,12 @@ function DesktopShellBody() {
   // `C` creates an issue in the team on screen or the member's only warm team; with several
   // teams and none on screen (or no team) the rail's New menu is the team picker.
   const createIssue = useCallback(() => {
+    if (onHome) {
+      // Home registers its own `new-issue` handler: it opens the form over Home, or the New
+      // menu to pick a team, and the shell never navigates first.
+      registry?.request("new-issue", { wait: false });
+      return;
+    }
     const target = resolveNewIssueTarget(
       warmTeams.map((team) => ({
         id: team.id,
@@ -423,7 +441,7 @@ function DesktopShellBody() {
       return;
     }
     setNewMenuOpen(true);
-  }, [contextTeamId, openNewIssue, warmTeams]);
+  }, [contextTeamId, onHome, openNewIssue, registry, warmTeams]);
   useDesktopShortcuts({ openNewMenu, newNote: createNote, toggleCommandMenu });
 
   const docsPlace = (teamId?: string): DesktopLocation => ({
@@ -481,6 +499,7 @@ function DesktopShellBody() {
     menuTarget.kind === "team" && menuHasRunningSprint
       ? tNew("issueNoteSprint")
       : tNew("issueNoteSelf");
+  const homeCopy = useHomeCopy();
   const tShell = useTranslations("shellNav");
   const tShortcuts = useTranslations("shortcuts.inApp");
   const newMenuCopy: NewMenuCopy = {
@@ -557,6 +576,17 @@ function DesktopShellBody() {
   // A rail click is the sidebar's old `go`: focus the tab already there, else move this tab (a
   // pinned tab stays put and the place opens in another); a mod-click is one more tab.
   const resolveArea: AreaResolver = (id) => {
+    if (id === "home" && location?.kind === "home") {
+      // Home again while on Home: back to Today and close any open issue.
+      return {
+        onClick: (event) => {
+          // A mod-click opens one more tab and leaves this Home as it is.
+          if (!(event?.metaKey || event?.ctrlKey)) setHomeResetToken((token) => token + 1);
+          openPlace({ kind: "home" }, event);
+        },
+        onAuxClick: (event) => openInNewTab({ kind: "home" }, event),
+      };
+    }
     const place = areaPlace(id, navContext);
     return place === null ? {} : at(place);
   };
@@ -583,7 +613,10 @@ function DesktopShellBody() {
   };
   useDesktopAreaChords({
     "create-issue": createIssue,
-    "go-home": () => goToArea("home"),
+    "go-home": () => {
+      if (location?.kind === "home") setHomeResetToken((token) => token + 1);
+      goToArea("home");
+    },
     "go-inbox": () => goToArea("inbox"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
@@ -606,6 +639,17 @@ function DesktopShellBody() {
     count: changeset?.ops.length ?? 0,
     teamId: draftTeamId ?? "",
   };
+  const homeStaged =
+    changeset === null || changeset.ops.length === 0 || draftTeamId === null
+      ? undefined
+      : {
+          teamId: draftTeamId,
+          changes: {
+            id: changeset.changesetId,
+            title: changeset.name === "" ? tSidebar("privateDrafts") : changeset.name,
+            summary: draftSummary(changeset.ops).text,
+          },
+        };
 
   const activeDocId =
     location?.kind === "docs" && location.tab === "editor" ? location.docId : null;
@@ -627,11 +671,11 @@ function DesktopShellBody() {
       </ChromeTabBarSlot>
       <NavShell
         fill
+        panelHidden={location?.kind === "home"}
         footer={
           <DesktopUnpublishedStrip
             workspaceId={workspace?.id ?? ""}
             locationKey={JSON.stringify(location)}
-            onHome={location?.kind === "home"}
             activeDocId={activeDocId}
             onOpenDoc={(docId) =>
               dispatch({
@@ -665,6 +709,8 @@ function DesktopShellBody() {
           account: (
             <AccountMenu
               onOpenPreferences={() => openPlace({ kind: "settings", page: "preferences" })}
+              theme={settings.theme}
+              onThemeChange={(next) => void setTheme(next)}
             />
           ),
           newMenu: {
@@ -702,7 +748,6 @@ function DesktopShellBody() {
                 onOpen={(teamId, event) => openPlace(teamLocation(teamId), event)}
                 onAuxOpen={(teamId, event) => openInNewTab(teamLocation(teamId), event)}
               />
-              <DesktopGettingStartedReminder onShow={() => openPlace({ kind: "home" })} />
               <RumikSidebarFooter
                 trailing={
                   <RumikSidebarThemeToggle
@@ -743,7 +788,13 @@ function DesktopShellBody() {
               label: tShell("commands.newIssue"),
               icon: PLUS_GLYPH,
               keys: ["C"],
-              run: () => openNewIssue(),
+              ...(menuTarget.kind === "none" ? { disabled: true, path: tNew("noTeam") } : {}),
+              run: () => (onHome ? createIssue() : openNewIssue()),
+            },
+            {
+              id: "this-week",
+              label: homeCopy.thisWeek,
+              run: () => openPlace(myDay("this-week")),
             },
             {
               id: "new-note",
@@ -807,18 +858,23 @@ function DesktopShellBody() {
             />
           ) : location?.kind === "home" ? (
             <DesktopHomeScreen
+              key={active?.tab.id ?? ""}
               {...(location.filter === undefined ? {} : { filter: location.filter })}
-              workspaceName={
-                typeof workspace?.data.name === "string"
-                  ? workspace.data.name
-                  : tSidebar("workspace")
-              }
+              teams={warmTeams.map((team) => ({
+                id: team.id,
+                label: String(team.data.name ?? team.data.key ?? team.id),
+              }))}
+              pins={homePanel.pins}
+              {...(homeStaged === undefined ? {} : { stagedChanges: homeStaged })}
+              newIssueRequest={homeNewIssueRequest}
+              resetToken={homeResetToken}
+              draftState={draft}
+              webUrl={activeServer?.webUrl ?? webUrl}
               actions={{
-                search: toggleCommandMenu,
                 openTeam: (teamId, issueId) =>
                   dispatch({
                     type: "go",
-                    location: teamLocation(teamId, issueId ?? null),
+                    location: teamLocation(teamId, issueId),
                     id: createTabId(),
                   }),
                 openDoc: (docId, teamId) =>
@@ -832,24 +888,43 @@ function DesktopShellBody() {
                     },
                     id: createTabId(),
                   }),
-                openMyDay: () => openPlace(myDay("today")),
                 openDocs: () => openPlace(docsPlace()),
+                openIssues: () => goToArea("issues"),
                 openInbox: () => openPlace({ kind: "inbox" }),
+                openNotes: openNotes,
                 openSprints: (teamId) =>
                   dispatch({
                     type: "go",
                     location: { kind: "sprints", teamId },
                     id: createTabId(),
                   }),
+                openCalendar: (sprintId) => {
+                  setCalendarSprintId(sprintId);
+                  openPlace({ kind: "calendar" });
+                },
+                openThisWeek: () => openPlace(myDay("this-week")),
                 openNote: (noteId) =>
                   dispatch({
                     type: "go",
                     location: { kind: "notes", noteId },
                     id: createTabId(),
                   }),
-                newNote: createNote,
+                openStagedChanges: (teamId) => openPlace(teamLocation(teamId)),
+                openPin: (pinId) => {
+                  const pin = homePanel.pins.find((entry) => entry.id === pinId);
+                  if (pin === undefined) return;
+                  const place = placeOfPin(pin, navContext);
+                  if (place === null) return;
+                  if (place.kind === "home") setHomeResetToken((token) => token + 1);
+                  openPlace(place);
+                },
+                unpinPin: (pinId) => void prefs.removePin(pinId),
+                openNewMenu,
+                newDoc: () => privateDoc.create(""),
+                toggleRecord,
                 openGettingStarted: (place) =>
                   place === "issue" ? createIssue() : openPlace(GETTING_STARTED_PLACES[place]),
+                openTrash: () => openPlace({ kind: "trash" }),
               }}
             />
           ) : location?.kind === "inbox" ? (

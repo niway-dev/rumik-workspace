@@ -418,7 +418,29 @@
     "quickNotePlaceholder": "Quick note, only you see it",
     "quickNotePlaceholderBig": "Quick note, only you see it. Enter saves it.",
     "recordNote": "Record a note",
-    "peekLabel": "Issue"
+    "peekLabel": "Issue",
+    "setupProgress": "Setup {done}/{total}",
+    "agentWorking": "{name} is working",
+    "tookIssue": "Took {key}",
+    "undo": "Undo",
+    "startHereItems": {
+      "issue": {
+        "title": "Create the first issue",
+        "description": "Something to do, with or without a date"
+      },
+      "doc": {
+        "title": "Write a doc",
+        "description": "A plan, a spec or meeting notes"
+      },
+      "sprint": {
+        "title": "Plan a sprint",
+        "description": "Two weeks is a good start"
+      },
+      "invite": {
+        "title": "Invite someone",
+        "description": "Send a link to your team"
+      }
+    }
   },
   "inbox": {
     "title": "Inbox",

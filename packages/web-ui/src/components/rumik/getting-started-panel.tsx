@@ -85,8 +85,8 @@ function stonesOf(view: ChecklistView) {
 }
 
 /** Stores each newly derived set once, with one retry, so a refused write cannot loop. */
-function useLatch(view: ChecklistView, update: Update) {
-  const key = view.toLatch.join(",");
+export function useGettingStartedLatch(view: ChecklistView | null, update: Update) {
+  const key = view?.toLatch.join(",") ?? "";
   const sent = useRef("");
   const retries = useRef(0);
   useEffect(() => {
@@ -116,7 +116,7 @@ export function GettingStartedPanel({
 }: GettingStartedPanelProps) {
   const copy = useUiCopy().gettingStarted;
   const view = checklistView(progress, derived);
-  useLatch(view, update);
+  useGettingStartedLatch(view, update);
   const [practicing, setPracticing] = useState(false);
 
   if (progress.hidden && view.complete) return null;

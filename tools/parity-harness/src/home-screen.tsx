@@ -302,6 +302,7 @@ function HarnessHome({ copy, state }: { copy: HomeScreenCopy; state: string }) {
     notes: linkSlot("notes"),
     docs: linkSlot("docs"),
     thisWeek: linkSlot("this-week"),
+    planSprint: linkSlot("sprints"),
   };
 
   return (

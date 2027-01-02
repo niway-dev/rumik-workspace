@@ -5,7 +5,7 @@ import type { LocalRow } from "@rumik/domain/repositories";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
 import { saveTabs } from "@/features/tabs/tabs-storage";
-import { PROFILE, ROWS, panelOf, renderShell, row, seedStore } from "./harness";
+import { PROFILE, ROWS, renderShell, row, seedStore } from "./harness";
 
 // The menu primitive reads two pointer APIs jsdom lacks.
 beforeAll(() => {
@@ -310,14 +310,15 @@ describe("saved views in a team tab", () => {
     });
   });
 
-  it("unpins a pin from Home's panel", async () => {
+  it("unpins a pin from Home's Pinned tab", async () => {
     const user = userEvent.setup();
     const shell = await renderShell({
       store: await seed([], { prefs: { pins: [{ kind: "team", teamId: "t1" }] } }),
       landing: "home",
     });
-    const panel = await panelOf("home");
-    await user.click(await within(panel).findByRole("button", { name: "Unpin Engineering" }));
+    const main = await screen.findByRole("main");
+    await user.click(await within(main).findByRole("tab", { name: /Pinned/ }));
+    await user.click(await within(main).findByRole("button", { name: "Unpin Engineering" }));
     await waitFor(() => expect(shell.engine.write).toHaveBeenCalled());
     const call = vi.mocked(shell.engine.write).mock.calls[0]![0] as unknown as {
       fn: string;

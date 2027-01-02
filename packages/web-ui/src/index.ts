@@ -295,6 +295,8 @@ export {
   toastFailed,
   toastRemoved,
   toastUndoFailed,
+  toastWithUndo,
+  TAKE_UNDO_MS,
   UNDO_TOAST_MS,
 } from "./lib/removed-toast";
 export { toastUpdate, toastUpdateCheck } from "./lib/update-toast";
@@ -672,6 +674,7 @@ export type {
 export {
   GettingStartedPanel,
   GettingStartedReminder,
+  useGettingStartedLatch,
 } from "./components/rumik/getting-started-panel";
 export type {
   GettingStartedDerived,

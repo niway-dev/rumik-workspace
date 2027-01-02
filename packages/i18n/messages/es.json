@@ -418,7 +418,29 @@
     "quickNotePlaceholder": "Nota rápida, solo tú la ves",
     "quickNotePlaceholderBig": "Nota rápida, solo tú la ves. Enter la guarda.",
     "recordNote": "Grabar una nota",
-    "peekLabel": "Incidencia"
+    "peekLabel": "Incidencia",
+    "setupProgress": "Configuración {done}/{total}",
+    "agentWorking": "{name} está trabajando",
+    "tookIssue": "Tomaste {key}",
+    "undo": "Deshacer",
+    "startHereItems": {
+      "issue": {
+        "title": "Crea la primera incidencia",
+        "description": "Algo que hacer, con o sin fecha"
+      },
+      "doc": {
+        "title": "Escribe un documento",
+        "description": "Un plan, una especificación o notas de reunión"
+      },
+      "sprint": {
+        "title": "Planifica un sprint",
+        "description": "Dos semanas son un buen comienzo"
+      },
+      "invite": {
+        "title": "Invita a alguien",
+        "description": "Envía un enlace a tu equipo"
+      }
+    }
   },
   "inbox": {
     "title": "Bandeja de entrada",

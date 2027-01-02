@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe("Desktop unpublished reminder (badge, strip, Home and Docs handoff)", () => {
-  it("shows Docs badge with spoken label, shows strip on Issues, hides on Home and hides for today", async () => {
+  it("shows Docs badge with spoken label, shows strip on Issues, keeps it on Home and hides for today", async () => {
     const user = userEvent.setup();
     const store = await seedStore({
       scopes: SCOPES,
@@ -93,10 +93,9 @@ describe("Desktop unpublished reminder (badge, strip, Home and Docs handoff)", (
     expect(within(strip).getByText(/Plan Q1/)).toBeInTheDocument();
 
     await user.click(screen.getByTestId("rail-home"));
-    expect(
-      await screen.findByRole("region", { name: "Don't forget to publish" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
+    await screen.findByRole("heading", { name: /Good (morning|afternoon|evening)/ });
+    expect(screen.getByRole("complementary", { name: "Unpublished changes" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Don't forget to publish" })).toBeNull();
 
     await user.click(screen.getByTestId("rail-issues"));
     const backStrip = await screen.findByRole("complementary", { name: "Unpublished changes" });
@@ -122,7 +121,7 @@ describe("Desktop unpublished reminder (badge, strip, Home and Docs handoff)", (
     expect(consumeUnpublishedReview("w1", "missing")).toBeNull();
   });
 
-  it("publishes from Home cleanly and opens conflict review in DesktopDocsScreen without saving", async () => {
+  it("publishes from the strip on Home cleanly and opens conflict review in DesktopDocsScreen without saving", async () => {
     const user = userEvent.setup();
     const bodies: Record<string, { rev: number; content: unknown }> = {
       d1: { rev: 1, content: docBody("Base") },
@@ -217,18 +216,20 @@ describe("Desktop unpublished reminder (badge, strip, Home and Docs handoff)", (
       },
     });
 
-    const section = await screen.findByRole("region", { name: "Don't forget to publish" });
+    const strip = await screen.findByRole("complementary", { name: "Unpublished changes" });
+    await user.click(within(strip).getByRole("button", { name: /Review/ }));
+    const section = within(strip).getByRole("region", { name: /./ });
     const buttons = within(section).getAllByRole("button", { name: "Publish" });
     await user.click(buttons[0]!);
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(discardChangeset).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(within(section).getAllByRole("button", { name: "Publish" })).toHaveLength(1),
+      expect(within(strip).queryByRole("region", { name: /./ })).not.toBeInTheDocument(),
     );
 
     saveBody.mockClear();
     discardChangeset.mockClear();
-    await user.click(within(section).getByRole("button", { name: "Publish" }));
+    await user.click(within(strip).getByRole("button", { name: "Publish" }));
     await waitFor(() =>
       expect(shell.tabs().active?.location).toEqual({ kind: "docs", docId: "d2", tab: "editor" }),
     );
@@ -295,8 +296,8 @@ describe("Desktop unpublished reminder (badge, strip, Home and Docs handoff)", (
       },
     });
 
-    const section = await screen.findByRole("region", { name: "Don't forget to publish" });
-    await user.click(within(section).getByRole("button", { name: "Review" }));
+    const strip = await screen.findByRole("complementary", { name: "Unpublished changes" });
+    await user.click(within(strip).getByRole("button", { name: "Review" }));
     expect(await screen.findByText("Desktop review body")).toBeInTheDocument();
   });
 

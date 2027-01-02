@@ -526,7 +526,7 @@ function SprintStrip({
     return (
       <div {...stylex.props(styles.sprintStrip)} style={{ height: `${height}px` }}>
         <span {...stylex.props(styles.noSprint)}>{copy.noSprint}</span>
-        <HomeLink slot={links?.calendar} label={copy.planSprint} />
+        <HomeLink slot={links?.planSprint} label={copy.planSprint} />
       </div>
     );
   }

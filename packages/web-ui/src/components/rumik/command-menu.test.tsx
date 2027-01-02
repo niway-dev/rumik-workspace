@@ -45,6 +45,33 @@ describe("CommandMenu", () => {
     );
   });
 
+  it("shows a disabled action but never runs it", async () => {
+    const run = vi.fn();
+    const { user } = setup();
+    cleanup();
+    render(
+      <CommandMenu
+        open
+        onOpenChange={() => {}}
+        commands={[
+          {
+            id: "new-issue",
+            label: "Create new issue",
+            disabled: true,
+            path: "Create a team first",
+            run,
+          },
+        ]}
+        shortcuts={[]}
+      />,
+    );
+    const option = screen.getByRole("option", { name: /Create new issue/ });
+    expect(option).toHaveAttribute("aria-disabled", "true");
+    expect(option).toHaveTextContent("Create a team first");
+    await user.keyboard("{Enter}");
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("filters by typing and runs the match", async () => {
     const { user, openSettings, newIssue } = setup();
     await user.keyboard("settings");

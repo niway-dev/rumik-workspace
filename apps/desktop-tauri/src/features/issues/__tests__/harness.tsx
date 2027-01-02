@@ -234,7 +234,8 @@ export function fakeEngine(
         scopeKey?: string;
       }) => {
         if (input.fn?.startsWith("notes:") === true) {
-          // A note write is queued like the real engine does: the note screens read the outbox.
+          // A note write is queued like the real engine does: the note screens read the outbox,
+          // and the optimistic row shows at once.
           const args = (input.args ?? {}) as Record<string, unknown>;
           await store.enqueue(
             {
@@ -247,6 +248,9 @@ export function fakeEngine(
             },
             input.optimistic,
           );
+          if (input.optimistic !== undefined) {
+            await store.applyBatch({ upserts: [input.optimistic], deletes: [] });
+          }
         } else if (input.optimistic !== undefined) {
           await store.applyBatch({ upserts: [input.optimistic], deletes: [] });
         } else if (input.optimisticRows !== undefined) {

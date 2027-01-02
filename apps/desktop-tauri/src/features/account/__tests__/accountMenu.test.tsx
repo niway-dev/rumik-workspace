@@ -25,17 +25,22 @@ async function openMenu(store: MemoryLocalStore, pending = 0, onOpenPreferences 
     idle: async () => {},
   } as unknown as SyncEngine;
   const close = vi.fn(async () => {});
+  const onThemeChange = vi.fn();
   render(
     <SyncContextProvider engine={engine} store={store}>
       <AccountActionsContext.Provider value={close}>
-        <AccountMenu onOpenPreferences={onOpenPreferences} />
+        <AccountMenu
+          onOpenPreferences={onOpenPreferences}
+          theme="system"
+          onThemeChange={onThemeChange}
+        />
       </AccountActionsContext.Provider>
     </SyncContextProvider>,
   );
   await act(async () => {});
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Account" }));
-  return { close, user };
+  return { close, user, onThemeChange };
 }
 
 async function removeLocalData(store: MemoryLocalStore, pending = 0) {
@@ -50,6 +55,13 @@ describe("AccountMenu", () => {
     const { user } = await openMenu(new MemoryLocalStore(), 0, onOpenPreferences);
     await user.click(await screen.findByRole("menuitem", { name: "Preferences" }));
     expect(onOpenPreferences).toHaveBeenCalledOnce();
+  });
+
+  it("cycles the theme from a Theme row in the account menu", async () => {
+    const { user, onThemeChange } = await openMenu(new MemoryLocalStore());
+    const row = await screen.findByRole("menuitem", { name: "Theme: System" });
+    await user.click(row);
+    expect(onThemeChange).toHaveBeenCalledWith("light");
   });
 
   it("asks before removing a doc draft that is only on this device", async () => {

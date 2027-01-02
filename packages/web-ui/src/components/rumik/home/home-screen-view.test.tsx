@@ -104,6 +104,7 @@ function baseProps(extra: Partial<HomeScreenViewProps> = {}): HomeScreenViewProp
     links: {
       issues: link(),
       calendar: link(),
+      planSprint: link(),
       inbox: link(),
       notes: link(),
       docs: link(),
@@ -429,6 +430,7 @@ describe("HomeScreenView", () => {
 
   it("draws the sprint strip with its bar, other sprints and empty state", () => {
     const onCalendar = vi.fn();
+    const onPlanSprint = vi.fn();
     const sprint = {
       id: "sp1",
       label: "Sprint 12",
@@ -442,7 +444,7 @@ describe("HomeScreenView", () => {
       <HomeScreenView
         {...baseProps({
           sprint,
-          links: { calendar: link(onCalendar) },
+          links: { calendar: link(onCalendar), planSprint: link(onPlanSprint) },
         })}
       />,
     );
@@ -450,9 +452,20 @@ describe("HomeScreenView", () => {
     expect(screen.getByRole("img", { name: "9 done, 3 in progress, 2 to do" })).toBeInTheDocument();
     expect(screen.getByText("9 of 14 done, ends Wed 6")).toBeInTheDocument();
     expect(screen.getByText("+2")).toBeInTheDocument();
-    rerender(<HomeScreenView {...baseProps({ sprint: null })} />);
+    fireEvent.click(screen.getByRole("link", { name: "Calendar" }));
+    expect(onCalendar).toHaveBeenCalledTimes(1);
+    rerender(
+      <HomeScreenView
+        {...baseProps({
+          sprint: null,
+          links: { calendar: link(onCalendar), planSprint: link(onPlanSprint) },
+        })}
+      />,
+    );
     expect(screen.getByText("No sprint is running.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Plan a sprint/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: /Plan a sprint/ }));
+    expect(onPlanSprint).toHaveBeenCalledTimes(1);
+    expect(onCalendar).toHaveBeenCalledTimes(1);
   });
 
   it("draws Inbox, See all when cut, Agents, Private with staged changes, Pinned and docs", () => {
@@ -525,6 +538,46 @@ describe("HomeScreenView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Tiered sync/ }));
     expect(props.onOpenDoc).toHaveBeenCalledWith(props.docs[0]);
+  });
+
+  it("disables New issue when the app has no team to create it in", () => {
+    render(<HomeScreenView {...baseProps({ newIssueDisabled: true })} />);
+    expect(screen.getByRole("button", { name: /New issue/ })).toBeDisabled();
+  });
+
+  it("keeps the quick note text when saving fails and clears it once saving resolves", async () => {
+    box = { width: 900, height: 600 };
+    let rejectSave!: (error: unknown) => void;
+    let resolveSave!: () => void;
+    const onQuickNote = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          rejectSave = reject;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
+      );
+    render(<HomeScreenView {...baseProps({ onQuickNote })} />);
+    const input = screen.getByRole("textbox", { name: "Quick note, only you can see it" });
+    fireEvent.change(input, { target: { value: "Lost thought" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onQuickNote).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue("Lost thought");
+    await act(async () => {
+      rejectSave(new Error("refused"));
+    });
+    expect(input).toHaveValue("Lost thought");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("Lost thought");
+    await act(async () => {
+      resolveSave();
+    });
+    expect(input).toHaveValue("");
   });
 
   it("handles the quick note: Enter saves, Shift+Enter is a new line when tall, IME never submits", () => {
@@ -621,6 +674,21 @@ describe("HomeScreenView", () => {
     expect(screen.getByRole("dialog", { name: "Changes that need attention" })).toBeInTheDocument();
     expect(screen.getByText("Changed on the server")).toBeInTheDocument();
     expect(screen.getByText("RMK-11")).toBeInTheDocument();
+  });
+
+  it("leaves Escape to a menu or dialog drawn outside Home while the overlay is open", () => {
+    const onOverlayClose = vi.fn();
+    render(
+      <HomeScreenView
+        {...baseProps({ overlay: <button type="button">Inside peek</button>, onOverlayClose })}
+      />,
+    );
+    const popup = document.body.appendChild(document.createElement("button"));
+    fireEvent.keyDown(popup, { key: "Escape" });
+    expect(onOverlayClose).not.toHaveBeenCalled();
+    popup.remove();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Inside peek" }), { key: "Escape" });
+    expect(onOverlayClose).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the list clickable under the overlay and closes the overlay with Escape", () => {

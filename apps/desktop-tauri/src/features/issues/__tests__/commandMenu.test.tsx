@@ -6,7 +6,6 @@ import {
   ROWS,
   chooseNew,
   headerNewIssueButton,
-  panelOf,
   railButton,
   renderShell,
   seedStore,
@@ -61,7 +60,6 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
     await user.click(await railButton("home"));
-    await user.click(within(await panelOf("home")).getByRole("button", { name: "Today" }));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
     );
@@ -86,7 +84,7 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
       cursors: ["ws", "team:t1", "team:t2", "user:m1"],
     });
     await renderShell({ landing: "home", store });
-    await screen.findByText(/None of your issues is in a running sprint/);
+    await screen.findByRole("heading", { name: /Good (morning|afternoon|evening)/ });
 
     await user.keyboard("c");
     const dialog = await screen.findByRole("dialog", { name: /New issue/ });
