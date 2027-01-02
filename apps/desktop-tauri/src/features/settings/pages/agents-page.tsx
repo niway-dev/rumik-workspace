@@ -127,6 +127,9 @@ export function DesktopAgentsPage({
             expiresInDays: input.expiresInDays,
             ...(input.label === undefined ? {} : { label: input.label }),
             ...(input.teamIds === undefined ? {} : { teamIds: input.teamIds }),
+            ...(input.peopleNoticeVersion === undefined
+              ? {}
+              : { peopleNoticeVersion: input.peopleNoticeVersion }),
           }),
         );
         return { key, keyPrefix };

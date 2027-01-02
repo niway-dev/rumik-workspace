@@ -396,6 +396,20 @@ const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
   "projects.list": () => ({ teamKey: "TMA" }),
   "projects.create": () => ({ operationId: newLogicalId(), teamKey: "TMA", name: "Sample" }),
   "labels.create": () => ({ operationId: newLogicalId(), teamKey: "TMA", name: "Sample" }),
+  "import.record": () => ({
+    operationId: newLogicalId(),
+    teamKey: "TMA",
+    importSource: "linear",
+    issues: [],
+  }),
+  "import.people": () => ({ teamKey: "TMA" }),
+  "import.assign": () => ({
+    operationId: newLogicalId(),
+    teamKey: "TMA",
+    personId: newLogicalId(),
+    memberId: newLogicalId(),
+  }),
+  "import.forget": () => ({ operationId: newLogicalId(), teamKey: "TMA" }),
   "teams.create": () => ({ operationId: newLogicalId(), name: "Sample", key: "SMP" }),
   "workflow.get": () => ({ teamKey: "TMA" }),
   "workflow.apply": () => ({ teamKey: "TMA", document: {} }),
@@ -419,6 +433,7 @@ describe("AC7: each scoped route refuses a key that lacks only its scope", () =>
     "lease",
     "workflow:write",
     "structure:write",
+    "people:import",
   ] as const;
 
   for (const route of AGENT_ROUTES.filter((entry) => entry.scope !== "any")) {

@@ -227,7 +227,12 @@ async function validateStatusId(ctx: ReadCtx, access: Access, teamId: string, id
 }
 
 /** An active member who can read the team: a team member, or an owner or admin. */
-async function validateAssignee(ctx: ReadCtx, access: Access, teamId: string, memberId: string) {
+export async function validateAssignee(
+  ctx: ReadCtx,
+  access: Access,
+  teamId: string,
+  memberId: string,
+) {
   const member = await ctx.db
     .query("members")
     .withIndex("by_logical_id", (q) => q.eq("id", memberId))
@@ -527,7 +532,7 @@ export async function applyIssueUpdate(
   access: Access,
   input: { issueId: string; patch: IssuePatch },
   meta: OperationMeta,
-  options?: { take?: boolean },
+  options?: { take?: boolean; quiet?: boolean },
 ): Promise<{ rev: number }> {
   const issue = await loadIssue(ctx, access, input.issueId);
   if (!canWrite(access, issue.scopeKey))
@@ -702,7 +707,7 @@ export async function applyIssueUpdate(
     if (creator !== null) statusRecipients.add(creator);
     statusRecipients.delete(access.member.id);
   }
-  if (newAssignee !== null || statusRecipients.size > 0) {
+  if (options?.quiet !== true && (newAssignee !== null || statusRecipients.size > 0)) {
     const workspace = await workspaceOf(ctx, access);
     const key = formatIssueKey(workspace.issuePrefix, issue.number);
     const title = typeof set.title === "string" ? set.title : issue.title;

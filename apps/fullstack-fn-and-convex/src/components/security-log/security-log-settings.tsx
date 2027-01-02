@@ -72,6 +72,8 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   "account.exported": "Account exported",
   "account.deletion_requested": "Account deletion requested",
   "account.deleted": "Account deleted",
+  "imported_people.exported": "Imported person's data exported",
+  "imported_people.erased": "Imported person's data erased",
 };
 
 const TARGET_KIND_LABELS: Record<AuditTarget["kind"], string> = {

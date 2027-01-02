@@ -22,7 +22,8 @@ export type AgentRouteScope =
   | "publish"
   | "lease"
   | "workflow:write"
-  | "structure:write";
+  | "structure:write"
+  | "people:import";
 export type AgentRouteScopeSpec = AgentRouteScope | readonly Exclude<AgentRouteScope, "any">[];
 
 type QueryRef = FunctionReference<"query", "internal", any, AgentReadEnvelope>;
@@ -78,6 +79,11 @@ export type AgentRouteDef = {
   scope: AgentRouteScopeSpec;
   /** The request body cap in bytes; 64 KiB when absent (the doc routes carry whole bodies). */
   maxBodyBytes?: number;
+  /**
+   * The arguments hold personal data: the action refuses unknown and missing names itself and the
+   * handler takes `v.any()`, so no validator error can write the arguments to the server log.
+   */
+  personalData?: true;
   /** `<module>:<export>` of the internal handler, the form the AC7 test compares. */
   handlerName: string;
   /** The `model/*` functions the handler calls, as keys of `FUNCTION_CLASSES`; none may be governance. */
@@ -456,6 +462,90 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     ],
   },
   {
+    name: "import.record",
+    summary:
+      "Keeps where imported issues came from and, with people:import and an owner or admin behind the key, the name and email of their unmatched assignees. A retry is safe.",
+    args: [
+      OPERATION_ID,
+      TEAM_KEY,
+      required("importSource", '"linear"', "The tool the issues come from"),
+      required(
+        "issues",
+        "array (1-50)",
+        "[{ issueId, externalId, identifier, url, originalCreatedAt, personExternalId? }]",
+      ),
+      optional(
+        "people",
+        "array (1-50)",
+        "[{ externalId, name, email }], each named by a personExternalId; needs people:import. Show the consent notice and ask first",
+      ),
+    ],
+    kind: "write",
+    scope: "publish",
+    personalData: true,
+    handler: internal.agentApi.importRecord,
+    handlerName: "agentApi:importRecord",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentImport:recordImport",
+    ],
+  },
+  {
+    name: "import.people",
+    summary:
+      "The unmatched people of a team's imported issues: name, issue count and the member with the same email. Never an email. Owner or admin.",
+    args: [TEAM_KEY],
+    kind: "read",
+    scope: "people:import",
+    handler: internal.agentApi.importPeople,
+    handlerName: "agentApi:importPeople",
+    models: ["model/access:requireKeyScope", "model/agentImport:listImportedPeople"],
+  },
+  {
+    name: "import.assign",
+    summary:
+      "Assigns one imported person's issues of a team to a member, where nobody is assigned. Needs publish too. Owner or admin.",
+    args: [
+      required(
+        "operationId",
+        "string (UUIDv7)",
+        "You generate it; a retry is safe and does not repeat what the first call did",
+      ),
+      TEAM_KEY,
+      required("personId", "string", "personId from import.people"),
+      required("memberId", "string", "The member who gets the issues"),
+    ],
+    kind: "write",
+    scope: "people:import",
+    handler: internal.agentApi.importAssign,
+    handlerName: "agentApi:importAssign",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentImport:assignImportedPerson",
+    ],
+  },
+  {
+    name: "import.forget",
+    summary:
+      "Unlinks the imported people from a team's issues (one person, or all); a person with no issue left is deleted. Owner or admin.",
+    args: [
+      required("operationId", "string (UUIDv7)", "You generate it; a retry is safe"),
+      TEAM_KEY,
+      optional("personId", "string", "Only this person; all of the team's without it"),
+    ],
+    kind: "write",
+    scope: "publish",
+    handler: internal.agentApi.importForget,
+    handlerName: "agentApi:importForget",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentImport:forgetImportedPeople",
+    ],
+  },
+  {
     name: "projects.list",
     summary: "The projects of a team and of the workspace.",
     args: [TEAM_KEY],
@@ -687,6 +777,28 @@ export function requireRouteScope(access: Access, name: string): void {
   requireKeyScope(access, matched ?? def.scope[0]!);
 }
 
+const SAFE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+function requireArgumentNames(def: AgentRouteDef, body: Record<string, unknown>): void {
+  const unknown = Object.keys(body).find((name) => !def.args.some((arg) => arg.name === name));
+  if (unknown !== undefined) {
+    const field = SAFE_NAME.test(unknown) ? unknown : undefined;
+    const message =
+      field === undefined ? "An unknown argument was sent." : `Unknown argument "${field}".`;
+    throw appError("VALIDATION", message, {
+      reason: "unknown_field",
+      ...(field === undefined ? {} : { field }),
+    });
+  }
+  const missing = def.args.find((arg) => arg.required && body[arg.name] === undefined);
+  if (missing !== undefined) {
+    throw appError("VALIDATION", `Missing required argument "${missing.name}".`, {
+      reason: "missing_field",
+      field: missing.name,
+    });
+  }
+}
+
 /**
  * Registers `POST /agent/v1/<name>`. The action authorizes nothing and never touches the platform
  * auth context: it checks the request's shape, hashes the key, debits a write (its own mutation, so
@@ -712,6 +824,7 @@ export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
             if (debit.hardCap) throw appError("QUOTA_EXCEEDED", errorCopy("QUOTA_EXCEEDED", ""));
             return rateLimitedResponse(debit.retryAfterMs, debit.reason);
           }
+          if (def.personalData === true) requireArgumentNames(def, body);
           return okResponse(await ctx.runMutation(def.handler, args));
         }
         const result = await ctx.runQuery(def.handler, args);

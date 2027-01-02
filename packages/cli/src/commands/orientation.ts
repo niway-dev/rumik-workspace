@@ -128,9 +128,10 @@ const SCOPE_UNLOCKS: Record<string, string> = {
   lease: "issues start, leases renew/release",
   "workflow:write": "workflow apply (statuses and GitHub rules)",
   "structure:write": "creating labels and teams (never deleting, renaming or inviting)",
+  "people:import": "keeping names and emails of imported people (an owner or admin ticks it)",
 };
 
-const OPTIONAL_SCOPES = new Set(["workflow:write", "structure:write"]);
+const OPTIONAL_SCOPES = new Set(["workflow:write", "structure:write", "people:import"]);
 
 const doctor: Command = {
   path: ["doctor"],

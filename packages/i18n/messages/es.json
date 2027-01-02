@@ -1798,7 +1798,8 @@
         "lease": "tomar un issue y empezarlo",
         "publish": "escribe en vivo sin revisión",
         "workflowWrite": "edita estados y reglas de GitHub en tus equipos",
-        "structureWrite": "crea etiquetas y equipos; nunca borra, renombra ni invita"
+        "structureWrite": "crea etiquetas y equipos; nunca borra, renombra ni invita",
+        "peopleImport": "guarda nombres y correos de personas importadas; lee el aviso de abajo"
       },
       "teams": "Equipos",
       "allTeams": "Todos mis equipos",

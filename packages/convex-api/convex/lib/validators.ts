@@ -140,6 +140,9 @@ export const notificationBucketValidator = v.union(v.literal("waiting"), v.liter
 export const rootKindValidator = v.union(v.literal("issue"), v.literal("doc"));
 export const agentStatusValidator = v.union(v.literal("active"), v.literal("archived"));
 /** What an agent key may do; a call needs the scope of the route it hits. */
+/** The tool an issue or a person was imported from. */
+export const importSourceValidator = v.literal("linear");
+
 export const agentKeyScopeValidator = v.union(
   v.literal("read"),
   v.literal("drafts:write"),
@@ -147,6 +150,7 @@ export const agentKeyScopeValidator = v.union(
   v.literal("lease"),
   v.literal("workflow:write"),
   v.literal("structure:write"),
+  v.literal("people:import"),
 );
 /**
  * The public part of an issue lease: who holds it and until when. `agentName` is a snapshot (team

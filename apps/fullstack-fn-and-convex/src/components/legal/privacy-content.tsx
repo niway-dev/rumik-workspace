@@ -8,7 +8,7 @@ export function PrivacyPolicyContent() {
     <LegalPageShell
       title="Privacy Policy"
       lead="How Rumik Cloud (rumik.dev) handles account, workspace, and authentication data — and how self-hosted deployments differ."
-      lastUpdated="December 2026"
+      lastUpdated="January 2027"
       current="privacy"
     >
       <section {...stylex.props(legalStyles.section)}>
@@ -72,6 +72,22 @@ export function PrivacyPolicyContent() {
             not run third-party advertising trackers.
           </li>
         </ul>
+        <p {...stylex.props(legalStyles.p)}>
+          <strong {...stylex.props(legalStyles.strong)}>
+            People named in an import from another tool:
+          </strong>{" "}
+          when a workspace owner or admin imports issues from a tool such as Linear and agrees to
+          it, we store the name and email address of the people those issues were assigned to, even
+          if they have no Rumik account. We use them only to assign those issues to the same people
+          once they join that workspace. The email address is never shown to AI agents or synced to
+          apps. We delete both once those issues are assigned or removed, or when the workspace asks
+          us to forget them, and after 12 months at the latest. You do not need an account to ask
+          for a copy or for erasure: email{" "}
+          <a href="mailto:contacto@niway.dev" {...stylex.props(legalStyles.link)}>
+            contacto@niway.dev
+          </a>{" "}
+          from the address concerned.
+        </p>
       </section>
 
       <section {...stylex.props(legalStyles.section)}>

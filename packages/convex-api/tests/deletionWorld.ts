@@ -465,6 +465,29 @@ export async function fillWorkspace(
       returnPath: "/",
       expiresAt: now + FAR,
     });
+    await db.insert("importedPeople", {
+      workspaceId: ws,
+      id: newLogicalId(),
+      source: "linear",
+      externalId: `imported-user-${slug}`,
+      name: "Imported Person",
+      email: `imported@${slug}.example`,
+      noticeVersion: "invented",
+      actor: { kind: "agent", id: ids.agent },
+      onBehalfOf: by,
+      createdAt: now,
+      expiresAt: now + FAR,
+    });
+    await db.insert("importedIssues", {
+      workspaceId: ws,
+      teamId: ids.team,
+      issueId: ids.issue,
+      source: "linear",
+      externalId: `imported-issue-${slug}`,
+      identifier: "ENG-1",
+      url: "https://linear.app/invented/issue/ENG-1",
+      originalCreatedAt: now,
+    });
     await db.insert("githubInstallations", {
       id: ids.installation,
       workspaceId: ws,

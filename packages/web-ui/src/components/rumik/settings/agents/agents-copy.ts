@@ -1,3 +1,4 @@
+import { PEOPLE_IMPORT_NOTICE, PEOPLE_NOTICE_VERSION } from "@rumik/domain/people";
 import { CLI_COMMENTS, type CliComments } from "../../onboarding/commands";
 /**
  * The shapes and words of Settings → Agents and keys, shared by the web and the desktop. The
@@ -10,7 +11,8 @@ export type AgentScope =
   | "publish"
   | "lease"
   | "workflow:write"
-  | "structure:write";
+  | "structure:write"
+  | "people:import";
 
 export type AgentView = {
   id: string;
@@ -44,6 +46,8 @@ export type MintInput = {
   personalScope: boolean;
   /** `null`: the key never expires. */
   expiresInDays: 30 | 90 | 365 | null;
+  /** With `people:import`: the version of the notice the dialog showed. */
+  peopleNoticeVersion?: string;
 };
 
 export type MintedKey = { key: string; keyPrefix: string };
@@ -104,6 +108,10 @@ export type MintCopy = {
   scopes: string;
   /** What each scope lets the agent do; the scope names themselves are not translated. */
   scopeHints: Record<AgentScope, string>;
+  /** Shown beside `people:import`: ticking it is the consent to store people. */
+  peopleNotice: { title: string; lines: readonly string[]; consent: string };
+  /** The version of `peopleNotice`, sent with the key; see `@rumik/domain/people`. */
+  peopleNoticeVersion: string;
   teams: string;
   allTeams: string;
   personalScope: string;
@@ -204,7 +212,10 @@ export const DEFAULT_AGENTS_COPY: AgentsCopy = {
       publish: "writes live without review",
       "workflow:write": "edits statuses and GitHub rules in your teams",
       "structure:write": "creates labels and teams; never deletes, renames or invites",
+      "people:import": "keeps names and emails of imported people; read the notice below",
     },
+    peopleNotice: PEOPLE_IMPORT_NOTICE.en,
+    peopleNoticeVersion: PEOPLE_NOTICE_VERSION,
     teams: "Teams",
     allTeams: "All my teams",
     personalScope: "Personal scope",
