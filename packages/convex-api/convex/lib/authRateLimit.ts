@@ -19,7 +19,7 @@ export type AuthRateLimitedRoute = {
   perAccount?: true;
 };
 
-export type SignedInUserId = (ctx: unknown, headers: Headers) => Promise<string | null>;
+export type RequestUserId = (ctx: unknown, headers: Headers) => Promise<string | null>;
 
 const BASE = "/api/auth";
 
@@ -89,7 +89,8 @@ type RunnableAction = {
 export function registerAuthRateLimits(
   http: HttpRouter,
   configuredOrigins: readonly string[],
-  signedInUserId: SignedInUserId,
+  signedInUserId: RequestUserId,
+  pendingTwoStepUserId: RequestUserId,
 ): void {
   // A trailing slash on `SITE_URL` must not drop the CORS headers of a 429 (a browser would see a
   // network failure instead of the status): compare origins without one.
@@ -107,8 +108,10 @@ export function registerAuthRateLimits(
       path: route.path,
       method: "POST",
       handler: httpActionGeneric(async (ctx, request) => {
-        const take = (name: AuthLimitName | "authTwoFactorAccount", key: string) =>
-          ctx.runMutation(internal.authRateLimit.consume, { name, key });
+        const take = (
+          name: AuthLimitName | "authTwoFactorAccount" | "authTwoFactorSignIn",
+          key: string,
+        ) => ctx.runMutation(internal.authRateLimit.consume, { name, key });
         let verdict: Awaited<ReturnType<typeof take>> = { ok: true };
         if (process.env.AUTH_RATE_LIMIT_DISABLED !== "true") {
           verdict = await take(route.limit, await addressKey(clientAddress(request.headers)));
@@ -116,6 +119,10 @@ export function registerAuthRateLimits(
         if (verdict.ok && route.perAccount) {
           const userId = await signedInUserId(ctx, request.headers);
           if (userId !== null) verdict = await take("authTwoFactorAccount", userId);
+          else if (route.limit === "authTwoFactor") {
+            const pending = await pendingTwoStepUserId(ctx, request.headers);
+            if (pending !== null) verdict = await take("authTwoFactorSignIn", pending);
+          }
         }
         if (verdict.ok) return inner._handler(ctx, request);
         const headers = new Headers({

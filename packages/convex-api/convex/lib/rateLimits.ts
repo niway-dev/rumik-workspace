@@ -25,6 +25,7 @@ export const PRUNED_BUCKET_NAMES = [
   "adminKitJoin",
   "adminKitStatus",
   "adminKitAuthFailures",
+  "authTwoFactorSignIn",
 ] as const;
 
 /**
@@ -83,6 +84,8 @@ export const RATE_LIMIT_CONFIGS = {
   adminKitJoin: { kind: "token bucket", rate: 5, period: MINUTE, capacity: 5 },
   adminKitStatus: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },
   adminKitAuthFailures: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },
+  // Keep the capacity above Better Auth's lockout: docs/features/auth.md
+  authTwoFactorSignIn: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 11 },
 } as const satisfies Record<string, RateLimitConfig>;
 
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits(RATE_LIMIT_CONFIGS);

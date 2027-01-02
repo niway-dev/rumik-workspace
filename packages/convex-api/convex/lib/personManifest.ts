@@ -566,6 +566,7 @@ export const PERSON_MANIFEST = {
     few<"account", RateLimit>("account", {
       rows: (ctx, on) =>
         bucketRows(ctx, async () => [
+          { name: "authTwoFactorSignIn", key: on.userId },
           { name: "workspaceCreates", key: on.tokenIdentifier },
           { name: "authTwoFactorAccount", key: on.userId },
         ]),

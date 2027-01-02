@@ -398,6 +398,7 @@ async function makeThePersonOwnIt(
       .withIndex("by_workspace", (q) => q.eq("workspaceId", ws))
       .first();
     await db.patch(state!._id, { userId: tid });
+    await db.insert("rateLimits", { name: "authTwoFactorSignIn", key: userId, value: 1, ts: now });
     await db.insert("rateLimits", { name: "workspaceCreates", key: tid, value: 1, ts: now });
     await db.insert("rateLimits", { name: "authTwoFactorAccount", key: userId, value: 1, ts: now });
     for (const name of ["bodySaves", "commentCreates"] as const) {

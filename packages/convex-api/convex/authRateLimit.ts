@@ -23,6 +23,7 @@ export const consume = internalMutation({
       v.literal("adminKitJoin"),
       v.literal("adminKitStatus"),
       v.literal("adminKitAuthFailures"),
+      v.literal("authTwoFactorSignIn"),
     ),
     key: v.string(),
   },

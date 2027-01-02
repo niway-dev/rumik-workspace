@@ -7,7 +7,7 @@ import { FILE_ROUTES, fileRoute } from "./lib/fileRoutes";
 import { OPS_ROUTES, opsRoute } from "./lib/opsRoutes";
 import { PUBLIC_META_ROUTES, publicMetaRoute } from "./lib/wellKnownRoutes";
 import { registerAuthRateLimits } from "./lib/authRateLimit";
-import { authComponent, createAuth, signedInUserId } from "./auth";
+import { authComponent, createAuth, pendingTwoStepUserId, signedInUserId } from "./auth";
 
 const http = httpRouter();
 
@@ -25,6 +25,7 @@ registerAuthRateLimits(
   http,
   Array.isArray(staticTrustedOrigins) ? staticTrustedOrigins : [],
   signedInUserId,
+  pendingTwoStepUserId,
 );
 
 // The agent API: `POST /agent/v1/<name>`, one entry per route in `AGENT_ROUTES`. No CORS, and no
