@@ -48,8 +48,8 @@ describe("rumik capabilities", () => {
     expect(needs.get("comments.create")).toEqual(["publish"]);
     expect(needs.get("docs.update")).toEqual(["drafts:write", "publish"]);
     expect(needs.get("workflow.apply")).toEqual(["workflow:write"]);
-    expect(r.json.personOnly).toContain("Create a team");
-    expect(r.json.personOnly).toContain("Create a label");
+    const inApp = r.json.needsScope.map((row: { inApp?: string }) => row.inApp);
+    expect(inApp).toEqual(expect.arrayContaining(["Create a team", "Create a label"]));
     expect(r.json.personOnly).not.toContain("Create a project");
     expect(r.json.notes.join(" ")).toContain("needs the drafts:write scope(s)");
   });
@@ -83,24 +83,40 @@ describe("rumik capabilities", () => {
     );
   });
 
-  it("lists a route this CLI cannot call apart, and keeps that action a person's", async () => {
+  it("lists a route this CLI cannot call apart, and says where a person does it", async () => {
     const env = setup((server) => (server.scopes = ["read", "publish", "people:import"]));
     const r = await env.rumik(["capabilities", "--json"]);
-    expect(r.json.personOnly).toContain("Create a label");
-    expect(r.json.personOnly).toContain("Create a team");
     expect(r.json.needsScope).toContainEqual({
       route: "labels.create",
       command: null,
       summary: "Summary of labels.create.",
       scopes: ["structure:write"],
+      inApp: "Create a label",
     });
     expect(r.json.notes.join(" ")).toContain("Never call the HTTP API");
     const text = (await env.rumik(["capabilities"])).out;
     const section = (title: string) => text.split("\n\n").find((part) => part.startsWith(title))!;
-    expect(section("NO RUMIK COMMAND YET")).toMatch(/labels\.create +needs structure:write/);
-    expect(section("NO RUMIK COMMAND YET")).toMatch(/import\.people +the key has its scope/);
+    expect(section("NO RUMIK COMMAND YET")).toMatch(
+      /labels\.create +needs structure:write; a person does it in the app for now/,
+    );
+    expect(section("NO RUMIK COMMAND YET")).toMatch(/import\.people +the key has its scope\n/);
     expect(section("THIS KEY CAN")).not.toMatch(/import\.|labels\.create|teams\.create/);
     expect(section("NEEDS ANOTHER SCOPE")).not.toMatch(/labels\.create|teams\.create/);
+  });
+
+  it.each([
+    ["with the scope", [...ALL_SCOPES]],
+    ["without it", ["read"]],
+  ])("lists creating a label and a team once each, %s", async (_, scopes) => {
+    const env = setup((server) => (server.scopes = scopes));
+    const r = await env.rumik(["capabilities", "--json"]);
+    expect(r.json.personOnly).not.toContain("Create a label");
+    expect(r.json.personOnly).not.toContain("Create a team");
+    const text = (await env.rumik(["capabilities"])).out;
+    for (const route of ["labels.create", "teams.create"]) {
+      expect(text.split(route)).toHaveLength(2);
+    }
+    expect(text).not.toMatch(/Create a (label|team)/);
   });
 
   it("lists a route only a newer server has, with no CLI release", async () => {

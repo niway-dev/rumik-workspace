@@ -40,9 +40,7 @@ export function shellQuote(value: string): string | undefined {
 }
 
 export type CommandContext = {
-  /** The words of the command that failed, `["issues", "get"]`; empty for an unknown command. */
   path: readonly string[];
-  /** The first positional argument, when it looks like an issue or document key. */
   key?: string;
 };
 

@@ -9,7 +9,9 @@ With `--json` a failure is one object on stdout:
 go to stderr.
 
 - Exit 2: read `options` for the valid names, or `line` for the Markdown that was refused.
-- Exit 3: run `rumik capabilities`; a missing scope needs a person to mint another key.
+- Exit 3: not a retry. For `FORBIDDEN` run `rumik capabilities`; a missing scope needs a person to
+  mint another key. For `UNAUTHENTICATED` or `MEMBER_REVOKED` run `rumik doctor`: the key does not
+  work, so `capabilities` would fail the same way.
 - Exit 4: someone else changed it. Read it again, merge, retry. Never add `--force` unasked.
 - `RATE_LIMITED`: a key writes 60 times a minute. Wait, then retry.
 - `NETWORK`: run `rumik doctor`.

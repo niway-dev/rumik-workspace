@@ -81,7 +81,6 @@ export type ImportReport = {
   issues: IssueOutcome[];
   /** Notes about the whole run rather than one issue. */
   warnings: string[];
-  /** Every warning once, with what to do and the issues it names (none: the whole run). */
   nextSteps: ReportStep[];
 };
 

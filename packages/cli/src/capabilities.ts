@@ -50,17 +50,15 @@ export const PERSON_ACTIONS: readonly { action: string; route?: string }[] = [
   { action: "Change workspace settings, and export or delete an account" },
 ];
 
-export type Capability = { route: string; command: string | null; summary: string };
+export type Capability = { route: string; command: string | null; summary: string; inApp?: string };
 
 export type Capabilities = {
   workspace: { id: string; slug: string };
   teams: string[];
   scopes: string[];
   can: Capability[];
-  /** Any one of `scopes` is enough. */
   needsScope: (Capability & { scopes: string[] })[];
   personOnly: string[];
-  /** Commands of this CLI that the server is too old to answer. */
   notOnServer: { route: string; command: string }[];
   notes: string[];
 };
@@ -82,10 +80,13 @@ export function capabilitiesOf(who: WhoAmI, routes: readonly CatalogRoute[]): Ca
   const can: Capabilities["can"] = [];
   const needsScope: Capabilities["needsScope"] = [];
   for (const route of routes) {
+    const command = ROUTE_COMMANDS[route.name] ?? null;
+    const inApp = PERSON_ACTIONS.find((entry) => entry.route === route.name)?.action;
     const row = {
       route: route.name,
-      command: ROUTE_COMMANDS[route.name] ?? null,
+      command,
       summary: route.summary,
+      ...(command === null && inApp !== undefined ? { inApp } : {}),
     };
     if (route.callable) can.push(row);
     else needsScope.push({ ...row, scopes: [route.scope].flat() });
@@ -121,8 +122,7 @@ export function capabilitiesOf(who: WhoAmI, routes: readonly CatalogRoute[]): Ca
     can,
     needsScope,
     personOnly: PERSON_ACTIONS.filter(
-      ({ route }) =>
-        route === undefined || !offered.has(route) || ROUTE_COMMANDS[route] === undefined,
+      (entry) => entry.route === undefined || !offered.has(entry.route),
     ).map((entry) => entry.action),
     notOnServer: Object.entries(ROUTE_COMMANDS)
       .filter(([route]) => !offered.has(route))
@@ -167,16 +167,21 @@ export function renderCapabilities(value: Capabilities): string {
   const noCommand = [
     ...value.can
       .filter((row) => !hasCommand(row))
-      .map((row) => [row.route, "the key has its scope"]),
+      .map((row) => ({ row, scope: "the key has its scope" })),
     ...value.needsScope
       .filter((row) => !hasCommand(row))
-      .map((row) => [row.route, needs(row.scopes)]),
+      .map((row) => ({ row, scope: needs(row.scopes) })),
   ];
   if (noCommand.length > 0) {
     lines.push(
       "",
       "NO RUMIK COMMAND YET",
-      table(noCommand.map(([route, scope]) => [`  ${route}`, scope!])),
+      table(
+        noCommand.map(({ row, scope }) => [
+          `  ${row.route}`,
+          row.inApp === undefined ? scope : `${scope}; a person does it in the app for now`,
+        ]),
+      ),
     );
   }
   lines.push("", "ONLY A PERSON, IN THE APP", ...value.personOnly.map((action) => `  - ${action}`));
