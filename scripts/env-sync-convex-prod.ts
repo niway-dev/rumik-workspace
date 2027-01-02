@@ -56,6 +56,8 @@ export const R2_VARIABLES = [
 const SUPPORTED_ATTACHMENT_STORES = ["convex", "r2"] as const;
 /** Must match `MIN_OPS_SECRET_LENGTH` in `packages/convex-api/convex/lib/opsRoutes.ts`. */
 export const MIN_OPS_API_SECRET_LENGTH = 32;
+/** The floor of `convex/lib/adminKitConfig.ts`. */
+export const MIN_ADMIN_KIT_SECRET_LENGTH = 32;
 
 export type ProdSyncOptions = {
   convex: Runner;
@@ -305,6 +307,9 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("EMAIL_PROVIDER", rawProvider);
   }
 
+  const adminKit = planAdminKit(env, desired, notices);
+  if (adminKit !== null) return { error: adminKit };
+
   const signup = planSignupGate(env, desired, remove, notices);
   if (signup !== null) return { error: signup };
 
@@ -357,6 +362,64 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   }
 
   return { desired, requireOnDeployment, remove, notices };
+}
+
+/** An https URL; an origin alone when `originOnly`. */
+function isHttpsUrl(value: string, originOnly = false): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" && (!originOnly || url.origin === value.replace(/\/$/, ""));
+}
+
+/**
+ * Adds the optional operator waitlist settings to `desired`; returns an error message, or `null`.
+ * An unset variable keeps the deployment's value.
+ */
+function planAdminKit(
+  env: Record<string, string | undefined>,
+  desired: Map<string, string>,
+  notices: string[],
+): string | null {
+  const secret = trimmed(env, "ADMIN_KIT_SECRET");
+  const webhookUrl = trimmed(env, "ADMIN_KIT_APPROVAL_WEBHOOK_URL");
+  const webhookSecret = trimmed(env, "ADMIN_KIT_APPROVAL_WEBHOOK_SECRET");
+  const issuer = trimmed(env, "ADMIN_KIT_ACCESS_ISSUER");
+  for (const [name, value] of [
+    ["ADMIN_KIT_SECRET", secret],
+    ["ADMIN_KIT_APPROVAL_WEBHOOK_SECRET", webhookSecret],
+  ] as const) {
+    if (value !== undefined && value.length < MIN_ADMIN_KIT_SECRET_LENGTH) {
+      return `${name} must be at least ${MIN_ADMIN_KIT_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`;
+    }
+  }
+  if (issuer !== undefined && !isHttpsUrl(issuer, true)) {
+    return "ADMIN_KIT_ACCESS_ISSUER must be an https origin, such as https://<team>.cloudflareaccess.com.";
+  }
+  if (webhookUrl !== undefined && !isHttpsUrl(webhookUrl)) {
+    return "ADMIN_KIT_APPROVAL_WEBHOOK_URL must be an https URL.";
+  }
+  if ((webhookUrl === undefined) !== (webhookSecret === undefined)) {
+    return "Set ADMIN_KIT_APPROVAL_WEBHOOK_URL and ADMIN_KIT_APPROVAL_WEBHOOK_SECRET together.";
+  }
+  const before = desired.size;
+  for (const [name, value] of [
+    ["ADMIN_KIT_ACCESS_ISSUER", issuer],
+    ["ADMIN_KIT_ACCESS_AUDIENCE", trimmed(env, "ADMIN_KIT_ACCESS_AUDIENCE")],
+    ["ADMIN_KIT_OPERATOR_EMAILS", trimmed(env, "ADMIN_KIT_OPERATOR_EMAILS")],
+    ["ADMIN_KIT_TURNSTILE_SECRET", trimmed(env, "ADMIN_KIT_TURNSTILE_SECRET")],
+    ["ADMIN_KIT_APPROVAL_WEBHOOK_SECRET", webhookSecret],
+    ["ADMIN_KIT_APPROVAL_WEBHOOK_URL", webhookUrl],
+    // Last: it turns the routes on, so their settings are already there.
+    ["ADMIN_KIT_SECRET", secret],
+  ] as const) {
+    if (value !== undefined) desired.set(name, value);
+  }
+  if (secret === undefined && desired.size > before) {
+    notices.push(
+      "ADMIN_KIT_SECRET is not set in GitHub Environment production, but other ADMIN_KIT_ settings are: keeping the existing Convex deployment value. The operator waitlist answers 404 while the deployment has none.",
+    );
+  }
+  return null;
 }
 
 /** Adds the invite-only sign-up and operator settings to `desired` (docs/features/env-config.md). */

@@ -346,6 +346,8 @@ const HTTP_FAMILIES: Record<string, string> = {
   "/integrations/github/": "below",
   "/ops/v1/": "below",
   "/files/v1/": "below",
+  "/api/admin-kit/":
+    "the operator waitlist: its tables live in the adminKit component, no team data (adminKitRoutes.test.ts)",
   "/api/auth/": "Better Auth's own sign-up, sign-in and email routes: no team data",
   "/auth/desktop/": "relays a one-time token to the app; no database access",
   "/.well-known/": "read-only public metadata",

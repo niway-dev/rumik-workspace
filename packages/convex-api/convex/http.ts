@@ -1,4 +1,5 @@
 import { httpRouter } from "convex/server";
+import { registerAdminKitRoutes } from "./lib/adminKitRoutes";
 import { AGENT_ROUTES, agentRoute } from "./lib/agentRoutes";
 import { GITHUB_ROUTES, githubRoute } from "./lib/githubRoutes";
 import { DESKTOP_AUTH_ROUTES, desktopAuthRoute } from "./lib/desktopRoutes";
@@ -45,6 +46,9 @@ for (const route of DESKTOP_AUTH_ROUTES) desktopAuthRoute(http, route);
 
 // Operator API: POST /ops/v1/<name> (docs/features/auth.md).
 for (const route of OPS_ROUTES) opsRoute(http, route);
+
+// Optional operator waitlist: GET and POST /api/admin-kit/* (docs/features/operator-waitlist.md).
+registerAdminKitRoutes(http);
 
 // Public deployment metadata for clients before sign-in (docs/features/auth.md).
 for (const route of PUBLIC_META_ROUTES) publicMetaRoute(http, route);

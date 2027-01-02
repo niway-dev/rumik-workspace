@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
+import { MIN_ADMIN_KIT_SECRET_LENGTH as KIT_MINIMUM } from "../packages/convex-api/convex/lib/adminKitConfig";
 import { MIN_OPS_SECRET_LENGTH } from "../packages/convex-api/convex/lib/opsRoutes";
 import { DEFAULT_TRIAL_LIMITS } from "../packages/convex-api/convex/lib/trialQuotas";
 import {
   buildProdEnvPlan,
+  MIN_ADMIN_KIT_SECRET_LENGTH,
   MIN_OPS_API_SECRET_LENGTH,
   parseEnvNames,
   syncProd,
@@ -369,10 +371,58 @@ const R2_ENV = {
 describe("the operator secret floor", () => {
   it("equals the length below which the route treats the secret as unset", () => {
     expect(MIN_OPS_API_SECRET_LENGTH).toBe(MIN_OPS_SECRET_LENGTH);
+    expect(MIN_ADMIN_KIT_SECRET_LENGTH).toBe(KIT_MINIMUM);
   });
 });
 
 describe("buildProdEnvPlan: the invite-only sign-up gate", () => {
+  it("writes the operator waitlist settings before the secret that turns it on", () => {
+    const values = {
+      ADMIN_KIT_SECRET: "k".repeat(32),
+      ADMIN_KIT_ACCESS_ISSUER: "https://team.example.com",
+      ADMIN_KIT_ACCESS_AUDIENCE: "aud",
+      ADMIN_KIT_OPERATOR_EMAILS: "ops@example.com",
+      ADMIN_KIT_TURNSTILE_SECRET: "turnstile",
+      ADMIN_KIT_APPROVAL_WEBHOOK_URL: "https://hooks.example.com/approved",
+      ADMIN_KIT_APPROVAL_WEBHOOK_SECRET: "w".repeat(32),
+    };
+    const res = buildProdEnvPlan({ ...BASE_ENV, ...values });
+    if (!("desired" in res)) throw new Error(res.error);
+    const written = [...res.desired].filter(([name]) => name.startsWith("ADMIN_KIT_"));
+    expect(Object.fromEntries(written)).toEqual(values);
+    expect(written.at(-1)?.[0]).toBe("ADMIN_KIT_SECRET");
+
+    const unset = buildProdEnvPlan(BASE_ENV);
+    if (!("desired" in unset)) throw new Error(unset.error);
+    expect([...unset.desired.keys()].some((name) => name.startsWith("ADMIN_KIT_"))).toBe(false);
+    expect(unset.notices.join(" ")).not.toContain("ADMIN_KIT_SECRET");
+    const half = buildProdEnvPlan({ ...BASE_ENV, ADMIN_KIT_OPERATOR_EMAILS: "ops@example.com" });
+    expect("notices" in half && half.notices.join(" ")).toContain("ADMIN_KIT_SECRET is not set");
+  });
+
+  it("refuses a broken operator waitlist setting without printing it", () => {
+    const secret = "w".repeat(32);
+    const url = "https://hooks.example.com/approved";
+    const cases: Record<string, string>[] = [
+      { ADMIN_KIT_SECRET: "too-short" },
+      { ADMIN_KIT_APPROVAL_WEBHOOK_URL: url, ADMIN_KIT_APPROVAL_WEBHOOK_SECRET: "too-short" },
+      { ADMIN_KIT_APPROVAL_WEBHOOK_URL: url },
+      { ADMIN_KIT_APPROVAL_WEBHOOK_SECRET: secret },
+      {
+        ADMIN_KIT_APPROVAL_WEBHOOK_URL: "http://hooks.example.com",
+        ADMIN_KIT_APPROVAL_WEBHOOK_SECRET: secret,
+      },
+      { ADMIN_KIT_ACCESS_ISSUER: "http://team.example.com" },
+      { ADMIN_KIT_ACCESS_ISSUER: "https://team.example.com/path" },
+    ];
+    for (const env of cases) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, ...env });
+      const error = "error" in res ? res.error : "";
+      expect(error, JSON.stringify(env)).toContain("ADMIN_KIT_");
+      for (const value of Object.values(env)) expect(error).not.toContain(value);
+    }
+  });
+
   it("leaves SIGNUP_INVITE_ONLY and OPS_API_SECRET untouched when unset, with a notice for each", () => {
     const res = buildProdEnvPlan(BASE_ENV);
     expect("desired" in res && res.desired.has("SIGNUP_INVITE_ONLY")).toBe(false);
