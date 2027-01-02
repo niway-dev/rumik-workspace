@@ -298,8 +298,7 @@ export async function createProjectForAgent(
   const wanted = name.toLowerCase();
   const { projects } = await listProjectsForAgent(ctx, access, { teamKey: input.teamKey });
   const sameName = projects.filter((row) => row.name.toLowerCase() === wanted);
-  // The team's wins over the workspace's, as in the SDK. Members can create two with one name; no name
-  // picks between those, so the answer is their ids.
+  // See docs/features/agents.md (Decisions, projects.create).
   const inTeam = sameName.filter((row) => row.scopeKey === scope);
   const matches = inTeam.length > 0 ? inTeam : sameName;
   if (matches.length > 1) {

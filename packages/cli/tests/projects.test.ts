@@ -81,6 +81,13 @@ describe("projects create", () => {
     });
   });
 
+  it("sends nothing after the write, so no later failure can hide a created project", async () => {
+    const env = makeEnv();
+    const made = await env.rumik(["projects", "create", "--team", "CORE", "--name", "Site"]);
+    expect(made.code).toBe(0);
+    expect(env.server.calls.at(-1)!.route).toBe("projects.create");
+  });
+
   it("prints the team's key when --team is its id", async () => {
     const env = makeEnv();
     const made = await env.rumik(["projects", "create", "--team", "team-core", "--name", "Site"]);

@@ -19,7 +19,6 @@ const list: Command = {
   async run(ctx) {
     const { team } = await resolveTeam(ctx, "rumik projects list --team CORE");
     const { projects } = await ctx.client().teams.projects(team);
-    // `--team` also takes an id; what is printed is always the key.
     const { key } = (await resolveMeta(ctx, team)).team;
     const lines = projects.map(
       (project) => `${project.name}${project.scopeKey === "ws" ? " (workspace)" : ""}`,
@@ -51,8 +50,8 @@ const create: Command = {
     }
     const { team } = await resolveTeam(ctx, example);
     const workspace = await ctx.workspace();
-    const result = await ctx.client().projects.create({ teamKey: team, name });
     const { key } = (await resolveMeta(ctx, team)).team;
+    const result = await ctx.client().projects.create({ teamKey: team, name });
     const where = result.scopeKey === "ws" ? "for every team" : `team ${key}`;
     ctx.print(
       {
