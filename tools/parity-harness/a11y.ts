@@ -22,6 +22,10 @@ const ROUTES = [
   "reading-doc",
   "docs",
   "controls",
+  "gallery-home-screen",
+  "gallery-home-screen-busy",
+  "gallery-home-screen-empty",
+  "gallery-home-screen-new",
 ];
 const THEMES = ["dark", "paper"];
 const MAX_TABS = 60;

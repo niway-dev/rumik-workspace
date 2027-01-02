@@ -707,6 +707,30 @@ export type {
 } from "./components/rumik/inbox-view";
 export { firstNameSuffix, greetingPeriod, longDateLabel } from "./components/rumik/home-intro";
 export type { GreetingPeriod } from "./components/rumik/home-intro";
+export { fitHome, fitOwnList } from "./components/rumik/home/fit-home";
+export type { HomeFit, HomeFitCounts, HomeFitInput } from "./components/rumik/home/fit-home";
+export { HOME_SCREEN_COPY } from "./components/rumik/home/home-screen-copy";
+export type { HomeScreenCopy } from "./components/rumik/home/home-screen-copy";
+export { HomeScreenView } from "./components/rumik/home/home-screen-view";
+export type {
+  HomeScreenDoc,
+  HomeScreenInboxItem,
+  HomeScreenIssue,
+  HomeScreenIssueSection,
+  HomeScreenLinkSlot,
+  HomeScreenLinks,
+  HomeScreenPinnedItem,
+  HomeScreenPrivateItem,
+  HomeScreenPrivateTab,
+  HomeScreenSetup,
+  HomeScreenSprint,
+  HomeScreenStagedChanges,
+  HomeScreenStartItem,
+  HomeScreenSync,
+  HomeScreenTab,
+  HomeScreenTake,
+  HomeScreenViewProps,
+} from "./components/rumik/home/home-screen-types";
 export type {
   IssuesScreenContentProps,
   IssuesScreenHeaderProps,

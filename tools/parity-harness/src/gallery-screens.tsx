@@ -50,6 +50,7 @@ import {
 } from "@rumik/web-ui";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import es from "../../../packages/i18n/messages/es.json";
+import { NewHome } from "./home-screen";
 
 type Explorer = Extract<ComponentProps<typeof DocsLanding>["explorer"], { state: "ready" }>;
 type DocRow = Explorer["docs"][number];
@@ -1106,6 +1107,10 @@ function CodeBlocks() {
 
 export const GALLERY = {
   "gallery-parts": Parts,
+  "gallery-home-screen": () => <NewHome />,
+  "gallery-home-screen-busy": () => <NewHome state="busy" />,
+  "gallery-home-screen-empty": () => <NewHome state="empty" />,
+  "gallery-home-screen-new": () => <NewHome state="new" />,
   "gallery-home": Home,
   "gallery-inbox": Inbox,
   "gallery-auth": Auth,

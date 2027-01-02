@@ -436,6 +436,10 @@ export const EXCEPTIONS: Exceptions = {
     counts: { fontSize: 2, field: 2 },
     reason: "An input with a fixed prefix, a native select and tiny mono glyph text.",
   },
+  "packages/web-ui/src/components/rumik/home/home-right.tsx": {
+    counts: { field: 2 },
+    reason: "The quick note is a borderless input and textarea drawn by its amber frame.",
+  },
   "packages/web-ui/src/components/rumik/onboarding/step-forms.tsx": {
     counts: { fontSize: 1 },
     reason: "The price figure, 18px.",
