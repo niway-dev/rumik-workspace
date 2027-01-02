@@ -74,7 +74,7 @@ The owner answered no question while this was built, so each choice that a quest
 
 ## Out of scope
 
-- Public waitlist form UI, lead/CRM storage, Turnstile verification, operator web dashboard UI, and commercial marketing email templates (these live outside this open-source repository).
+- Public waitlist form UI, operator web dashboard UI, and commercial marketing email templates (these live outside this open-source repository). Lead storage and Turnstile verification were out of scope here too, and were added later: see [operator waitlist](../features/operator-waitlist.md).
 - Automated billing, Stripe/checkout integration, and commercial pricing tiers (still gated on Log Streams metering benchmarks in `docs/specs/2026-12-16-cloud-first-three-track-strategy.md`).
 - BYOC CLI (`@rumik/server`) and `system:getMeta` versioning contract (Phase 2).
 - Changes to `apps/web` landing copy or removal of `apps/web` from this repository (handled in a separate migration PR after the external public site deploy is verified).
