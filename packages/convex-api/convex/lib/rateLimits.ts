@@ -3,8 +3,8 @@ import { defineRateLimits, type RateLimitConfig } from "convex-helpers/server/ra
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** One bucket per client IP (hashed) is kept this long: longer than any bucket refills (max 10 min). */
-export const AUTH_BUCKET_RETENTION_MS = 15 * MINUTE;
+/** One bucket per client IP (hashed) is kept this long: as long as the slowest bucket takes to refill. */
+export const AUTH_BUCKET_RETENTION_MS = HOUR;
 
 /** The buckets of the unauthenticated auth routes. */
 export const AUTH_RATE_LIMIT_NAMES = [
@@ -48,8 +48,9 @@ export const PRUNED_BUCKET_NAMES = [
  * `authSignUp`, `authVerificationEmail`, `authPasswordReset`, `authSignInEmail`, `authTwoFactor` and
  * `authTwoFactorPassword`: one bucket per client address (pass the SHA-256 of the address as `key`)
  * for the Better Auth routes on `*.convex.site/api/auth/*` (`lib/authRateLimit.ts`).
- * Sign-up 5 per 10 minutes, the two email-sending routes 3 per 10 minutes, email sign-in 10 per 5
- * minutes, the two second-step code routes share 10 per 5 minutes, and the four two-step settings
+ * Sign-up: burst 30, refills 5 per 10 minutes. The two email-sending routes: burst 10, refills 3 per
+ * 10 minutes. Email sign-in: burst 30, refills 10 per 5 minutes. The bursts let people who share one
+ * address in together (docs/features/auth.md). The two second-step code routes share 10 per 5 minutes, and the four two-step settings
  * routes that check the password share another 10 per 5 minutes.
  * `authTwoFactorAccount`: one bucket per user (pass the Better Auth user id as `key`) shared by the
  * two-step routes when the caller is signed in, 10 per 5 minutes, whatever the address.
@@ -70,10 +71,10 @@ export const RATE_LIMIT_CONFIGS = {
   testEmailSends: { kind: "token bucket", rate: 5, period: HOUR, capacity: 3 },
   githubRepoRefresh: { kind: "token bucket", rate: 10, period: HOUR, capacity: 5 },
   attachmentUploads: { kind: "token bucket", rate: 120, period: HOUR, capacity: 30 },
-  authSignUp: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 5 },
-  authVerificationEmail: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
-  authPasswordReset: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
-  authSignInEmail: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
+  authSignUp: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 30 },
+  authVerificationEmail: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 10 },
+  authPasswordReset: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 10 },
+  authSignInEmail: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 30 },
   authTwoFactor: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authTwoFactorPassword: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authTwoFactorAccount: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
