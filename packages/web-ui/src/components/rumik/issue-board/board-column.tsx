@@ -1,12 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
 import { Plus } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import { useRef, type ReactNode, type Ref } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph } from "../status-glyph";
 import { useUiCopy } from "../../../lib/copy/context";
 import type { BoardStatus } from "./board-model";
+import { CardWindowContext, useCardWindow } from "./card-window";
 
 const styles = stylex.create({
   column: {
@@ -177,6 +178,8 @@ export function BoardColumn({
   const copy = useUiCopy().issues.board;
   const list = useUiCopy().issues.list;
   const specReview = status.name === "Spec Review";
+  const scroller = useRef<HTMLDivElement>(null);
+  const cardWindow = useCardWindow(count + drafts, strip, scroller);
   const addButton =
     onAdd === undefined ? null : (
       <button
@@ -234,8 +237,8 @@ export function BoardColumn({
         </button>
         {addButton}
       </div>
-      <div data-board-cards {...stylex.props(styles.cards)}>
-        {children}
+      <div ref={scroller} data-board-cards {...stylex.props(styles.cards)}>
+        <CardWindowContext value={cardWindow}>{children}</CardWindowContext>
       </div>
     </section>
   );

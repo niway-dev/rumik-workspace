@@ -11,9 +11,11 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { BoardGhost, BoardCard, type BoardCardHandlers } from "./board-card";
 import { BoardColumn, InsertionLine } from "./board-column";
+import { useFarHeight } from "./card-window";
 import {
   DRAG_THRESHOLD,
   applyPendingMoves,
@@ -149,6 +151,19 @@ type Press = {
 /** Places the drag ghost with one GPU transform; the stylesheet keeps its scale. */
 function placeGhost(element: HTMLDivElement, ghost: Pick<Ghost, "x" | "y">): void {
   element.style.transform = `translate3d(${ghost.x}px, ${ghost.y}px, 0) scale(1.02)`;
+}
+
+/** One card's place: only a card near the screen, or a kept one, gets content and a menu. */
+function BoardSlot({
+  id,
+  keep,
+  children,
+}: {
+  id: string;
+  keep: boolean;
+  children(farHeight: number | null): ReactNode;
+}) {
+  return children(useFarHeight(id, keep));
 }
 
 /** `pending` without the given moves; the same map when none of them is the card's current one. */
@@ -817,7 +832,7 @@ export function IssueBoard({
       pointerDown: (item, event) => cardHandlersRef.current!.pointerDown(item, event),
       keyDown: (item, event) => cardHandlersRef.current!.keyDown(item, event),
       contextMenu: (item, event) => cardHandlersRef.current!.contextMenu(item, event),
-      focus: (item) => cardHandlersRef.current!.focus(item),
+      focus: (item, far) => cardHandlersRef.current!.focus(item, far),
       blur: (item) => cardHandlersRef.current!.blur(item),
     }),
     [],
@@ -838,7 +853,10 @@ export function IssueBoard({
       event.preventDefault();
       openMenu(item, { left: event.clientX - 12, top: event.clientY - 12 });
     },
-    focus: (item) => setRovingId(item.id),
+    focus: (item, far) => {
+      if (far) pendingFocus.current = item.id;
+      setRovingId(item.id);
+    },
     blur: (item) => {
       if (lifted === item.id && !pointerDrag) {
         setLift(null);
@@ -890,7 +908,7 @@ export function IssueBoard({
                 : items.map((item) => {
                     const isLifted = lift !== null && item.id === lift.id;
                     const here = isLifted ? -1 : slot++;
-                    const card = (
+                    const card = (farHeight: number | null) => (
                       <BoardCard
                         item={item}
                         selected={item.id === selectedId}
@@ -901,31 +919,37 @@ export function IssueBoard({
                         placeholderHeight={isLifted && pointerDrag ? (ghost?.height ?? 0) : null}
                         describedBy={helpId}
                         handlers={cardHandlers}
+                        farHeight={farHeight}
                       />
                     );
                     return (
                       <Fragment key={item.id}>
                         {showLine && here === lift!.index ? <InsertionLine /> : null}
-                        {cardActions === undefined ? (
-                          card
-                        ) : (
-                          <RowContextMenu
-                            label={menuText.menu}
-                            entries={() =>
-                              cardEntries(item, cardActions(item), cardLabelBase.current)
-                            }
-                            onOpenChange={(open) => {
-                              if (open) {
-                                dropPress();
-                                cardLabelBase.current = cardActions(item).properties?.labels?.value;
-                              } else {
-                                cardLabelBase.current = undefined;
-                              }
-                            }}
-                          >
-                            {card}
-                          </RowContextMenu>
-                        )}
+                        <BoardSlot id={item.id} keep={item.id === activeId || isLifted}>
+                          {(farHeight) =>
+                            cardActions === undefined || farHeight !== null ? (
+                              card(farHeight)
+                            ) : (
+                              <RowContextMenu
+                                label={menuText.menu}
+                                entries={() =>
+                                  cardEntries(item, cardActions(item), cardLabelBase.current)
+                                }
+                                onOpenChange={(open) => {
+                                  if (open) {
+                                    dropPress();
+                                    cardLabelBase.current =
+                                      cardActions(item).properties?.labels?.value;
+                                  } else {
+                                    cardLabelBase.current = undefined;
+                                  }
+                                }}
+                              >
+                                {card(null)}
+                              </RowContextMenu>
+                            )
+                          }
+                        </BoardSlot>
                       </Fragment>
                     );
                   })}
