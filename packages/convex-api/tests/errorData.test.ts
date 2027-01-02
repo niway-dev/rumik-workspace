@@ -132,7 +132,6 @@ describe("errorData", () => {
       ),
     ).toMatch(/50 docs/i);
 
-    // An empty message with no resource falls back to the generic plan copy, not BYOC.
     const fallback = errorCopy("TRIAL_LIMIT_REACHED", "");
     expect(fallback).toMatch(/limit of its plan/i);
     expect(fallback).not.toMatch(/own Rumik server/i);

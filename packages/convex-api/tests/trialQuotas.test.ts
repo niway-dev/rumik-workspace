@@ -166,15 +166,15 @@ describe("uncapped deployment (TRIAL_SANDBOX_MODE unset)", () => {
   });
 
   it("reactivates a suspended member past the default member cap", async () => {
-    const x = await setup(); // 4 active members, over the trial default of 3
+    const x = await setup();
     await x.olivia.mutation(api.members.suspendMember, { ...x.w, memberId: x.s.alice.memberId });
     await x.olivia.mutation(api.members.reactivateMember, { ...x.w, memberId: x.s.alice.memberId });
   });
 });
 
 describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
-  it("refuses a team past the cap, and an operator can raise it for one workspace", async () => {
-    const x = await setup(); // the seeded workspace already has two teams
+  it("refuses a team past the cap in a workspace seeded with two, and an operator can raise it", async () => {
+    const x = await setup();
     const createTeam = (name: string, key: string) =>
       x.olivia.mutation(api.teams.createTeam, { ...x.w, name, key });
     await createTeam("Uncapped", "UNC");
@@ -218,7 +218,7 @@ describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
   });
 
   it("lets a trial workspace invite past the old cap of 3, unless the operator caps it", async () => {
-    const x = await setup(); // 4 active members
+    const x = await setup();
     trialOn();
     await expect(x.invite("dave@example.com")).resolves.toBeDefined();
     await x.t.run((ctx) =>
