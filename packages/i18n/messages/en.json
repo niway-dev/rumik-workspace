@@ -3511,8 +3511,6 @@
       "skippedBadge": "Skipped in setup",
       "hide": "Hide Getting started",
       "mark": "{done} of {total} done",
-      "hidden": "Getting started is hidden. It stays in the sidebar until every item is done.",
-      "showAgain": "Show it again",
       "then": " then ",
       "items": {
         "workspace": {

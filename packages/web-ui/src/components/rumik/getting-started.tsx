@@ -156,26 +156,6 @@ export function GettingStartedCard(props: GettingStartedCardProps) {
   );
 }
 
-/** What Home shows in the card's place once it is hidden. */
-export function GettingStartedHidden({
-  text,
-  action,
-  onShow,
-}: {
-  text: string;
-  action: string;
-  onShow: () => void;
-}) {
-  return (
-    <div {...stylex.props(styles.hidden)}>
-      {text}
-      <Button variant="ghost" size="sm" style={styles.accentAction} onClick={onShow}>
-        {action}
-      </Button>
-    </div>
-  );
-}
-
 export type CoachMarkProps = {
   /** "Tip 1 of 2": the caption and the group's accessible name. */
   step: string;
@@ -358,20 +338,6 @@ const styles = stylex.create({
     color: v5.ink,
     whiteSpace: "nowrap",
   },
-  hidden: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: "8px 12px",
-    padding: "10px 14px",
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: v5.line2,
-    borderRadius: radii.card,
-    color: v5.ink2,
-    fontSize: typeScale.label,
-  },
-  accentAction: { color: v5Accent.acc },
   coach: {
     position: "absolute",
     zIndex: layers.sticky,

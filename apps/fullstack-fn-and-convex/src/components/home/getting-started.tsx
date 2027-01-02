@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   GettingStartedPanel,
+  useGettingStartedLatch,
   useUiCopy,
   type GettingStartedDerived,
   type GettingStartedPlace,
@@ -81,6 +82,7 @@ export function useWebSetup({
   );
   const navigate = useNavigate();
   const view = progress === null ? null : checklistView(progress, derived);
+  useGettingStartedLatch(view, update);
   const shown = progress !== null && view !== null && !progress.hidden && !view.complete;
   const [open, setOpen] = useState(false);
   useEffect(() => {

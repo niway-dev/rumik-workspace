@@ -3454,8 +3454,6 @@
       "skippedBadge": "Omitido en la configuración",
       "hide": "Ocultar Primeros pasos",
       "mark": "{done} de {total} listos",
-      "hidden": "Primeros pasos está oculto. Sigue en la barra lateral hasta completar todos los puntos.",
-      "showAgain": "Mostrar de nuevo",
       "then": " y luego ",
       "items": {
         "workspace": {

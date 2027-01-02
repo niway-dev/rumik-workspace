@@ -58,7 +58,6 @@ import { useOpenDraft } from "@/hooks/use-draft";
 import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
 
-/** The private block lists this many notes after the drafts. */
 const HOME_NOTES = 5;
 
 const START_ITEMS = [
@@ -80,15 +79,13 @@ type TakeEntry = {
   previousSprintId: string | null;
   holderName?: string;
   attempt: number;
-  /** Where the row sat in Unassigned, so a lost Take is put back there. */
   index: number;
   undoing?: boolean;
-  /** The replica has shown an assignee (or the issue gone): from then on it is the truth. */
   synced?: boolean;
 };
 type TakeCall = { done: boolean; undo: boolean };
 
-/** "Wed 6": a civil date as a weekday and day, never shifted by a local time zone. */
+// See docs/features/home.md#how-it-works
 function civilDayLabel(civil: string): string {
   const date = new Date(`${civil}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return civil;
@@ -167,7 +164,6 @@ export function HomeScreen({
   const callsRef = useRef(new Map<number, TakeCall>());
   const issueRows = useReplicaRows("issues");
 
-  // Whether the replica has moved past the state the Take started from.
   const replicaMoved = (issueId: string): boolean => {
     if (issueRows === undefined) return false;
     const row = issueRows.find((entry) => entry.id === issueId);
@@ -224,11 +220,10 @@ export function HomeScreen({
       setNewIssue({ teamId: target.teamId });
       return;
     }
-    if (target.kind === "choose") shell.openNewMenu();
+    shell.openNewMenu();
   };
   useCommandHandler("new-issue", requestNewIssue, true, { runPending: false });
 
-  // A team chosen in the New menu while Home is on screen opens the form over Home.
   const seenRequest = useRef(shell.newIssueRequest?.seq ?? 0);
   useEffect(() => {
     const request = shell.newIssueRequest;
@@ -285,8 +280,7 @@ export function HomeScreen({
     setPeek({ teamId, issueId });
   };
 
-  // The optimistic take: Today at once, Unassigned pending while the call is in flight, and the
-  // lost state with who holds the issue when someone was faster.
+  // See docs/features/home.md#take
   const dropTake = (issueId: string, attempt: number) =>
     setTakes((prev) => {
       if (prev[issueId]?.attempt !== attempt) return prev;
@@ -304,7 +298,6 @@ export function HomeScreen({
     const issueId = entry.issue.id;
     const row = await store.getRow("issues", issueId);
     const assignee = row?.data.assigneeMemberId;
-    // Undo sends nothing if the issue is gone or someone else has it by now.
     if (
       row === null ||
       row.data.archivedAt !== undefined ||
@@ -344,7 +337,7 @@ export function HomeScreen({
     const runningSprintId =
       ready.sprintCards.find((card) => card.teamId === base.teamId)?.id ?? null;
     setTakes((prev) => ({ ...prev, [base.id]: entry }));
-    // The call and its Undo outlive this render, and this screen: they read refs, not state.
+    // Keep these reads on refs, or Undo acts on a stale state: docs/features/home.md#take
     const undo = () => {
       if (call.done) {
         void releaseTake(entry);
@@ -564,7 +557,6 @@ export function HomeScreen({
     )),
   };
 
-  // Lists with the optimistic Take entries applied.
   const ownTakes = Object.values(takes).filter(
     (entry) => entry.phase !== "lost" && entry.undoing !== true,
   );
@@ -575,7 +567,6 @@ export function HomeScreen({
   const assigned: HomeScreenIssue[] = (ready?.assignedIssues ?? []).map(listed);
   for (const entry of ownTakes) {
     const mine = ready?.assignedIssues.find((issue) => issue.id === entry.issue.id);
-    // Ahead of the replica the snapshot stands in; after it, only what the replica says is mine.
     const shown = mine ?? (superseded(entry) ? undefined : entry.issue);
     if (shown === undefined) continue;
     if (!today.some((issue) => issue.id === shown.id)) {
@@ -609,7 +600,6 @@ export function HomeScreen({
             : ({ state: "offline", reason: needsConnection } as const);
     unassignedItems.push({ ...peeked(issue), take });
   }
-  // The winner's assignment takes a lost row out of the replica's list; it stays to say who.
   let lostKept = 0;
   for (const entry of Object.values(takes)) {
     if (entry.phase !== "lost") continue;

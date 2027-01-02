@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { CommandRegistryProvider, useCommandRegistry } from "@rumik/web-ui";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import type { ReactNode } from "react";
 import { Toaster, toast } from "sonner";
@@ -36,6 +37,7 @@ vi.mock("@/components/issues/issue-overlays", () => ({
 }));
 
 import { HomeScreen } from "../home-screen";
+import { HomeShellContext } from "../home-shell-context";
 
 // Wednesday 2026-12-16 09:00 UTC. Only `Date` is faked so the replica reads keep real timers.
 const NOW = Date.UTC(2026, 11, 16, 9, 0, 0);
@@ -277,5 +279,43 @@ describe("Take on the web Home", () => {
     expect(screen.queryByRole("button", { name: "Take RMK-9" })).toBeNull();
     const today = screen.getByRole("tabpanel", { name: /Today/ });
     expect(within(today).queryByRole("button", { name: "Nobody has this" })).toBeNull();
+  });
+});
+
+function Press() {
+  const registry = useCommandRegistry();
+  return (
+    <button type="button" onClick={() => registry?.request("new-issue", { wait: false })}>
+      press C
+    </button>
+  );
+}
+
+describe("C on Home with no team", () => {
+  it("opens the New menu, which says why", async () => {
+    const openNewMenu = vi.fn();
+    const store = new MemoryLocalStore();
+    await seed(store);
+    renderInSync(
+      <HomeShellContext.Provider
+        value={{
+          teams: [],
+          pins: [],
+          resetToken: 0,
+          newIssueRequest: null,
+          openNewMenu,
+          openPin: () => {},
+        }}
+      >
+        <CommandRegistryProvider>
+          <HomeScreen slug="acme" workspaceId="w1" />
+          <Press />
+        </CommandRegistryProvider>
+      </HomeShellContext.Provider>,
+      store,
+    );
+    await screen.findByRole("heading", { level: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "press C" }));
+    expect(openNewMenu).toHaveBeenCalledOnce();
   });
 });

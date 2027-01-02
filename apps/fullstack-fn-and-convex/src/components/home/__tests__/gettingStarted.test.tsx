@@ -123,7 +123,7 @@ describe("Getting started on Home", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("latches what live data shows as done once the list is open", async () => {
+  it("latches what live data shows as done without opening the list", async () => {
     state = { status: "ready", progress: seeded() };
     queryData = {
       "members:listMembers": [{ memberId: "m1" }],
@@ -132,7 +132,6 @@ describe("Getting started on Home", () => {
     };
     agents = [{ agentId: "a1" }];
     const { rerender } = render(section({ hasIssues: true }));
-    openSetup();
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith({ done: ["invite", "issue", "agent", "github"] }),
     );

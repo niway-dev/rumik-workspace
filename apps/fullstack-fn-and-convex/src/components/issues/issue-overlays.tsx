@@ -22,6 +22,13 @@ import {
 } from "./use-issue-overlay-host";
 
 const styles = stylex.create({
+  peekBox: {
+    display: "flex",
+    flex: "1 1 0",
+    flexDirection: "column",
+    minHeight: 0,
+    minWidth: 0,
+  },
   unavailable: {
     backgroundColor: v5.bg,
     borderLeftColor: v5.line,
@@ -73,7 +80,6 @@ export type IssueOverlaysProps = {
   returnFocusTo?: IssueOverlayReturnTarget;
   draftMode?: boolean;
   onOpenTrash?: () => void;
-  /** Where a copied issue link points when the screen is not the issue's team screen. */
   issuePageUrl?: WebIssueOverlayHostOptions["issuePageUrl"];
 };
 
@@ -365,7 +371,7 @@ function IssueOverlaysInner({
   return (
     <>
       {!peekMounted ? null : (
-        <div onFocus={onPeekFocus} onBlur={onBoxBlur}>
+        <div {...stylex.props(styles.peekBox)} onFocus={onPeekFocus} onBlur={onBoxBlur}>
           <IssuePeekPanel
             host={host}
             onClose={onClosePeek}

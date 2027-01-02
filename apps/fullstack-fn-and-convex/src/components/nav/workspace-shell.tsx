@@ -204,7 +204,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     teamId: string;
     seq: number;
   } | null>(null);
-  // Home again while on Home: back to Today and close any open issue.
   const resetHome = () => {
     if (isHomePage) setHomeResetToken((token) => token + 1);
   };
@@ -312,7 +311,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   // `C` creates an issue in the team on screen or the member's only team; with several teams and
   // none on screen (or no team at all) the rail's New menu is the team picker.
   const createIssue = useCallback(() => {
-    // Home registers its own `new-issue` handler and opens the form over itself.
+    // See docs/features/home.md#how-it-works
     if (isHomePage) {
       registry?.request("new-issue", { wait: false });
       return;

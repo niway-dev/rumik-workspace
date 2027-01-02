@@ -658,12 +658,7 @@ export type { PreferencesFormProps } from "./components/rumik/preferences-form";
 export { setReadingFont, setReadingSize, useReadingPreferences } from "./lib/reading-preferences";
 export { applyColorScheme, PAPER_CLASSES } from "./lib/color-scheme";
 export { IssuesScreenLayout } from "./components/rumik/issues-screen-layout";
-export {
-  CoachCode,
-  CoachMark,
-  GettingStartedCard,
-  GettingStartedHidden,
-} from "./components/rumik/getting-started";
+export { CoachCode, CoachMark, GettingStartedCard } from "./components/rumik/getting-started";
 export type {
   CoachMarkProps,
   GettingStartedCardProps,

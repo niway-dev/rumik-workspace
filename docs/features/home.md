@@ -20,9 +20,9 @@ paths:
 Home (`/w/$slug` on the web, the `home` tab on the desktop) answers "what do I do next". An issue can be opened, taken and written without leaving it. It has no area panel. It has:
 
 - **Header:** greeting and date, sync state with the rejected-changes drawer, **Setup done/total** while [Getting started](workspace-and-teams.md#getting-started) has items left, New doc and New issue (`C`).
-- **Issues:** the tabs **Today**, **Assigned to me** and **Created by me**. Under them, **Unassigned** (with Take), **Updated in your teams**, and one sprint strip that opens the Calendar on that sprint or offers to plan one.
+- **Issues:** the tabs **Today**, **Assigned** and **Created**. Under them, **Unassigned** (with Take), **Updated in your teams**, and one sprint strip that opens the Calendar on that sprint or offers to plan one.
 - **Inbox:** the [Inbox](inbox.md) items that need the member and changes in what they follow, unread first, and the agent leases.
-- **Private:** the quick note, **Notes** (staged changes first, then private drafts and notes), **Recent docs** and **Pinned** (the member's pins, with Unpin).
+- **Private and Pinned:** the quick note; the **Private** tab (staged changes first, then private drafts and notes, at most 5 notes) with a link to Notes; **Recent docs**; and the **Pinned** tab (the member's pins, with Unpin).
 - **Start here** replaces the issue lists only when there are no issues and no list to show.
 
 ## How it works
@@ -32,11 +32,15 @@ Everything is read from the local replica (`useHome`); there is no Home query or
 - **Today:** open issues assigned to me that are in a running sprint, due today or earlier, or taken today in my time zone. Order: due date (none last), priority (none last), id.
 - **Unassigned:** issues of my teams with no assignee and an unstarted status. Order: priority, then oldest.
 - **Updated in your teams:** issues of my teams last changed by someone else or by an agent, newest first.
-- **Sprint strip:** one running sprint, the one with the most of my Today issues, then the earliest end date.
+- **Sprint strip:** one running sprint, the one with the most of my Today issues, then the earliest end date. A sprint end date is a civil date: it is formatted in UTC so a local time zone never shifts the day.
 
-**Take** calls `issues:takeIssue` online. The row moves to Today at once with a 5 second Undo, and **taken** counts from the server's time. If someone else got there first, the row goes back and says who has it. Undo writes nothing when the issue is no longer mine. An Undo pressed while the call is still in flight is sent once the server answers.
+## Take
 
-A row opens the peek over Home; New issue opens the form over Home. With several teams the New menu picks the team first. Clicking Home in the rail while on Home returns to Today and closes the peek. An Inbox item is marked read and opened; one from a team that is not loaded opens the Inbox screen.
+**Take** calls `issues:takeIssue` online. The row moves to Today at once with a 5 second Undo, and **taken** counts from the server's time. If someone else got there first, the row goes back and says who has it. Undo writes nothing when the issue is no longer mine. An Undo pressed while the call is still in flight is sent once the server answers. Until the replica shows an assignee, a local entry stands in: the row is in Today, is pending in Unassigned, or stays there naming who has it. The call and its Undo outlive the render and the screen, so they read refs, never state.
+
+## Opening and creating
+
+A row opens the peek over Home; New issue opens the form over Home, and Home registers its own `new-issue` handler for `C` and the command menu. With several teams the New menu picks the team first; with no team it opens and says why an issue cannot be created. Clicking Home in the rail while on Home returns to Today and closes the peek. An Inbox item is marked read and opened; one from a team that is not loaded opens the Inbox screen.
 
 `?filter=assigned|created` (web) and `home.filter` (a desktop tab) open that tab, and so does the My active work pin. Changing tabs does not write it back.
 

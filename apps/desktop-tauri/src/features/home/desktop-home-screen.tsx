@@ -329,7 +329,7 @@ export function DesktopHomeScreen({
       setNewIssue({ teamId: target.teamId });
       return;
     }
-    if (target.kind === "choose") actions.openNewMenu();
+    actions.openNewMenu();
   };
   useCommandHandler("new-issue", requestNewIssue, true, { runPending: false });
 

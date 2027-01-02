@@ -12,8 +12,6 @@ export const GETTING_STARTED_COPY = {
   skippedBadge: "Skipped in setup",
   hide: "Hide Getting started",
   mark: msg("{done} of {total} done"),
-  hidden: "Getting started is hidden. It stays in the sidebar until every item is done.",
-  showAgain: "Show it again",
   then: " then ",
   items: {
     workspace: { label: "Create your workspace", where: "Workspace settings", cta: "Open" },

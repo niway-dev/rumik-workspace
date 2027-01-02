@@ -13,6 +13,13 @@ import {
 
 const styles = stylex.create({
   peekMotion: { display: "flex", flex: "1 1 0", minWidth: 0 },
+  peekBox: {
+    display: "flex",
+    flex: "1 1 0",
+    flexDirection: "column",
+    minHeight: 0,
+    minWidth: 0,
+  },
   unavailable: {
     backgroundColor: v5.bg,
     borderLeftColor: v5.line,
@@ -274,7 +281,7 @@ function IssueOverlaysInner({
   return (
     <>
       {peekVisible ? (
-        <div onFocus={onPeekFocus} onBlur={onBoxBlur}>
+        <div {...stylex.props(styles.peekBox)} onFocus={onPeekFocus} onBlur={onBoxBlur}>
           <IssuePeekPanel
             host={host}
             onClose={onClosePeek}
