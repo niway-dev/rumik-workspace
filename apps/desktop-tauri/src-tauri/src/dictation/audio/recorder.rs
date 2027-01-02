@@ -1,7 +1,7 @@
 //! The bounded queue between the dictation worker and the audio encoder.
 //!
 //! Transcription must never wait for the disk. [`AudioRecorder::push`] copies the chunk into a
-//! queue that holds at most five seconds of audio and returns at once. When the encoder thread
+//! queue that holds at most two minutes of audio and returns at once. When the encoder thread
 //! falls more than that behind, the chunk is dropped instead and recorded as a gap; the encoder
 //! writes silence for the gap, so the file's timeline still matches the dictation's.
 //!
@@ -29,10 +29,9 @@ use super::ogg_opus::{random_serial, AudioChannels, OggOpusWriter, WriterStats, 
 use super::peaks::PeakTracker;
 use crate::dictation::{DictationError, DictationResult};
 
-/// How much audio may wait for the encoder before chunks are dropped.
-const QUEUE_SECONDS: usize = 5;
-/// Upper bound on queued chunks, whatever their size.
-const QUEUE_CHUNKS: usize = 2_048;
+/// Queue bounds: docs/features/desktop-tauri.md, "Local audio".
+const QUEUE_SECONDS: usize = 120;
+const QUEUE_CHUNKS: usize = 8_192;
 /// Sample-frames per ms, for gap arithmetic.
 const SAMPLES_PER_MS: u64 = SAMPLE_RATE as u64 / 1000;
 /// Silence is encoded in pieces of this many frames, so a long gap never allocates its whole length.
@@ -48,7 +47,7 @@ pub type GapCallback = Arc<dyn Fn(u64, u64) + Send + Sync>;
 pub type FailureCallback = Arc<dyn Fn(String) + Send + Sync>;
 
 pub struct RecorderConfig {
-    /// Most sample-frames that may wait in the queue. Five seconds by default.
+    /// Most sample-frames that may wait in the queue. Two minutes by default.
     pub queue_samples: usize,
     /// The channel layout of the pushed chunks. Mono by default.
     pub channels: AudioChannels,

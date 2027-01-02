@@ -41,7 +41,7 @@ pub struct AudioSaving {
     pub paths: AudioPaths,
     pub fs: Arc<dyn AudioFileSystem>,
     pub clock: Clock,
-    /// Samples the recorder queue may hold; the recorder's default (five seconds) when `None`.
+    /// Samples the recorder queue may hold; the recorder's default (two minutes) when `None`.
     pub queue_samples: Option<usize>,
     /// How long ending a recording waits for the encoder.
     pub finish_timeout: Duration,

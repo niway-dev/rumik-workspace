@@ -77,8 +77,8 @@ impl Shared {
                         generation,
                         &gap_session,
                         "gap",
-                        "The disk could not keep up: a stretch of the saved audio is silent. \
-                         The transcript is not affected.",
+                        "A stretch of the saved audio is silent because the computer could not \
+                         keep up.",
                     );
                 }
             }),

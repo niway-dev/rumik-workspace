@@ -147,6 +147,7 @@ pub(super) struct Options {
     pub(super) retention: Retention,
     pub(super) queue_samples: Option<usize>,
     pub(super) texts: Vec<&'static str>,
+    pub(super) engine_gate: Option<Arc<Gate>>,
 }
 
 impl Default for Options {
@@ -158,6 +159,7 @@ impl Default for Options {
             retention: Retention::Days30,
             queue_samples: None,
             texts: Vec::new(),
+            engine_gate: None,
         }
     }
 }
@@ -167,24 +169,23 @@ pub(super) fn audio_rig(options: Options) -> AudioRig {
     let root_slot = Arc::new(Mutex::new(PathBuf::new()));
     let (c, slot, fs) = (catalog.clone(), Arc::clone(&root_slot), options.fs);
     let (store, queue_samples) = (options.store, options.queue_samples);
-    let rig = rig_build(
-        FakeTranscriber::says(&options.texts),
-        true,
-        ServiceConfig::default(),
-        move |dir| {
-            let root = dir.join("note-audio");
-            *slot.lock().unwrap() = root.clone();
-            let now = Arc::new(AtomicI64::new(CREATED_AT));
-            store.then(|| AudioSaving {
-                catalog: Arc::new(c),
-                paths: AudioPaths::new(root),
-                fs: Arc::new(fs),
-                clock: Arc::new(move || now.load(Ordering::SeqCst)),
-                queue_samples,
-                finish_timeout: Duration::from_secs(5),
-            })
-        },
-    );
+    let stt = match &options.engine_gate {
+        Some(gate) => FakeTranscriber::blocked(&options.texts, gate),
+        None => FakeTranscriber::says(&options.texts),
+    };
+    let rig = rig_build(stt, true, ServiceConfig::default(), move |dir| {
+        let root = dir.join("note-audio");
+        *slot.lock().unwrap() = root.clone();
+        let now = Arc::new(AtomicI64::new(CREATED_AT));
+        store.then(|| AudioSaving {
+            catalog: Arc::new(c),
+            paths: AudioPaths::new(root),
+            fs: Arc::new(fs),
+            clock: Arc::new(move || now.load(Ordering::SeqCst)),
+            queue_samples,
+            finish_timeout: Duration::from_secs(5),
+        })
+    });
     rig.service
         .update_settings(DictationSettingsPatch {
             save_audio: Some(options.save_audio),
