@@ -50,6 +50,8 @@ its original text, with a warning.
 - Labels and projects with no match in Rumik.
 - Cycles, relations between issues, history and reactions are not read.
 - HTML comments in a description are removed, with a warning.
+- A link or image whose URL is not `http`, `https`, `mailto` or relative keeps only its text, with a
+  warning.
 - An estimate that is not a whole number, a start date after the due date, and a sub-issue link
   whose parent is not part of the run are dropped, each with a warning.
 

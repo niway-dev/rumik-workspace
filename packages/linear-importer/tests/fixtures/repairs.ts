@@ -1,4 +1,3 @@
-/** Invented descriptions, one per construct the import repairs. `syntax` lists the markup words. */
 export type RepairFixture = { lines: string[]; syntax?: string[] };
 
 export const FIXTURES = {

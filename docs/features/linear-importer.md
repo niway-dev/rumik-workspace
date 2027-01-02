@@ -47,23 +47,24 @@ Both run from `packages/linear-importer`. The first command reads Linear and wri
 
 ## Markdown repairs
 
-Linear accepts Markdown that Rumik's editor does not hold. `toDocument` (`src/convert.ts`, `src/repair.ts`) first runs the strict converter; input it accepts gives the same document as before. Otherwise it changes the syntax tree and converts one block at a time.
+Linear accepts Markdown that Rumik's editor does not hold. `toDocument` (`src/convert.ts`, `src/repair.ts`) first runs the strict converter; input it accepts, with no refused URL, gives the same document as before. Otherwise it changes the syntax tree and converts one block at a time.
 
-| In Linear                                        | In Rumik                                                                                                                        |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `<date>`, `<hub page>`, `Promise<User>` in prose | The same text                                                                                                                   |
-| HTML comment                                     | Removed                                                                                                                         |
-| `<br>`, `<kbd>`, `<img src>`, `<details>`        | Line break (a space in a table cell or heading), inline code, image, a level 3 heading from the summary followed by the content |
-| Bold, italic, strike or link on inline code      | The mark stays on the words around the code; a link with no other words adds `(url)` after it                                   |
-| Bullets and checkboxes in one list               | Separate bullet and task lists, same order, nesting kept                                                                        |
-| Table alignment, a row longer than its header    | No alignment; empty header cells                                                                                                |
-| Footnotes, reference links and images            | Written inline; a footnote goes in parentheses                                                                                  |
-| `[!note]`, `[!INFO]`, a table in a callout       | `[!NOTE]`; the table moves below the callout                                                                                    |
-| Anything else                                    | Only that block becomes a code block with its original text, plus any definition it points at                                   |
+| In Linear                                                              | In Rumik                                                                                                                        |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `<date>`, `<hub page>`, `Promise<User>` in prose                       | The same text                                                                                                                   |
+| HTML comment                                                           | Removed                                                                                                                         |
+| `<br>`, `<kbd>`, `<img src>`, `<details>`                              | Line break (a space in a table cell or heading), inline code, image, a level 3 heading from the summary followed by the content |
+| Bold, italic, strike or link on inline code                            | The mark stays on the words around the code; a link with no other words adds `(url)` after it                                   |
+| Bullets and checkboxes in one list                                     | Separate bullet and task lists, same order, nesting kept                                                                        |
+| A link or image whose URL is not `http`, `https`, `mailto` or relative | The link text or alt text, without the URL                                                                                      |
+| Table alignment, a row longer than its header                          | No alignment; empty header cells                                                                                                |
+| Footnotes, reference links and images                                  | Written inline; a footnote goes in parentheses                                                                                  |
+| `[!note]`, `[!INFO]`, a table in a callout                             | `[!NOTE]`; the table moves below the callout                                                                                    |
+| Anything else                                                          | Only that block becomes a code block with its original text, plus any definition it points at                                   |
 
 Each change is a `{ line, construct, action }`, with the line counted in the text `toDocument` received. Code blocks, inline code, autolinks and `a < b` never change. The dropped words are markup only: comments, tag names, attributes other than `src`, `alt` and `title`, and the labels of footnotes and references.
 
-A tag is markup when its lower-case name is an HTML element and it is paired, carries an attribute, or is `<br>`, `<hr>` or `<wbr>`. Anything else, such as a lone `<label>`, is a placeholder and stays as text.
+A tag is markup when its name, in any case, is an HTML element and it is paired, carries an attribute, or is `<br>`, `<hr>` or `<wbr>`. Anything else, such as a lone `<label>` or an `<img>` with no `src`, is a placeholder and stays as text. A link written as `<a href>` inside a `<summary>` stays a link in the heading.
 
 ## What an import keeps on the server
 
@@ -140,6 +141,7 @@ Retention, erasure and export: [data export and deletion](data-export-and-deleti
 - **`import.assign` and `import.people` page with a cursor:** each call's reads are bounded however large the import is. _Rejected:_ reading every link in one call (passes Convex's read limits on a large import), and marking skipped links so they are not read again (every archive, Trash and restore path would have to keep the mark right). _Reopen when:_ a caller cannot carry a cursor.
 - **Imported origins and people are two tables, not issue fields:** they are server-only data with their own retention, and an issue row is synced to every device. _Reopen when:_ members need to see an issue's source link in the app.
 - **An import-only repair of the syntax tree; the editor dialect stays strict:** one refused construct used to turn a whole description into plain text. `@rumik/markdown` only exposes its parser and block converter (`parseMarkdownTree`, `mdastToProsemirrorBlocks`). _Rejected:_ relaxing the converter (authors would lose the line-numbered refusal) and editing the source text (an inserted break or a moved mark changes how the neighboring Markdown parses). _Reopen when:_ the editor holds more of GitHub's Markdown.
+- **Only `http`, `https`, `mailto` and relative URLs are imported:** Linear text is outside data. The strict converter accepts `javascript:` and `data:`, and so did the import; in the app they are inert on screen (the link renders with an empty `href`, and an image view never loads a non-web `src`), but they stayed in the stored document and in Markdown exports. The filter runs in the import, on every path, including input the converter accepts. An `attachment:` link is refused too: a Linear text cannot hold a Rumik attachment. _Rejected:_ changing the converter (authors keep the dialect as it is). _Reopen when:_ the import copies Linear files into attachments.
 - **A second parse reads HTML as inline:** CommonMark reads a line that opens with a tag as raw HTML up to the next blank line, so a placeholder there would swallow the list under it. Comment-only and unrepairable HTML blocks are set aside first, one line each, so line numbers hold. _Reopen when:_ the parser can report the Markdown inside an HTML block.
 
 ## Gotchas
@@ -150,7 +152,8 @@ Retention, erasure and export: [data export and deletion](data-export-and-deleti
 - `toDocument` converts `\n` plus the text: without the newline a text that opens with `---` is read as frontmatter. A `<kbd>` that spans lines becomes one line, because a code span with a newline does not survive saving as Markdown.
 - `@rumik/markdown` keeps `mdast` out of its bundled types (`tsdown.config.ts`): the exported tree is typed with it, and `mdast.d.ts` augments it, which the bundler refuses to inline.
 - A description repair reaches issue bodies only. Comments are stored as text and rendered leniently.
-- The CLI's import warns only when a block was kept as code or a comment was removed; the developer script lists every repair.
+- The CLI's import warns only when a block was kept as code, a URL was refused or a comment was removed; the developer script lists every repair.
+- Thousands of unclosed `<!--` in one description take seconds: the parser scans to the end for each one, in the strict converter too.
 - A comment's Rumik creation time is the import time; the original date is in the header text.
 - `convex run` takes the arguments as one command-line argument, so an item over about 90 KB of JSON cannot be sent: the run lists it under failed items without calling Convex, and the rest goes on.
 - `bun run import` goes through Varlock, which reads `LINEAR_API_KEY` from the shell or `packages/linear-importer/.env.local` (git-ignored). Only `prepare` needs the key, so the schema does not require it and `upload` runs without it. Never create `.dev.vars`.

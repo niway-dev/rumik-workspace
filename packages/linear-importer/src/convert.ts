@@ -21,10 +21,7 @@ export function bodyMarkdown(issue: {
   return description === "" ? footer : `${description}\n\n${footer}`;
 }
 
-/**
- * Converts Markdown to the stored ProseMirror document with `@rumik/markdown`, repairing what the
- * converter refuses and saying what was repaired. See docs/features/linear-importer.md.
- */
+// See docs/features/linear-importer.md#markdown-repairs
 export function toDocument(markdown: string): { content: ProseDoc; repairs: Repair[] } {
   return repairMarkdown(markdown);
 }

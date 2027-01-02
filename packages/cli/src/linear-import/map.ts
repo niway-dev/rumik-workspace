@@ -92,6 +92,15 @@ export function mapIssue(
       ),
     );
   }
+  if (converted.repairs.some((repair) => repair.construct.startsWith("url:"))) {
+    warnings.push(
+      importWarning(
+        "Links or images whose URL is not http, https, mailto or relative were removed from the description; their text stays",
+        undefined,
+        "markdown",
+      ),
+    );
+  }
   if (converted.repairs.some((repair) => repair.construct === "htmlComment")) {
     warnings.push(
       importWarning("HTML comments were removed from the description", undefined, "markdown"),

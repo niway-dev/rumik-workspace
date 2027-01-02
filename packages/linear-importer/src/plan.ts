@@ -86,7 +86,6 @@ export type Plan = {
   gaps: Gap[];
   /** Linear objects left out on purpose, by reason (not an error). */
   skipped: { reason: string; count: number }[];
-  /** What was changed in a description so it could convert. */
   repairs: (Repair & { issue: string })[];
 };
 

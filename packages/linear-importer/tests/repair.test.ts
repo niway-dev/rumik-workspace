@@ -170,8 +170,8 @@ describe("toDocument: each repair", () => {
     ]);
     expect(textOf(blocks[2]!)).toBe("Closing bullet");
     expect(repairs).toEqual([
-      { line: 1, construct: "taskListMixed", action: "split into two lists" },
-      { line: 5, construct: "taskListMixed", action: "split into two lists" },
+      { line: 1, construct: "taskListMixed", action: "split into 3 lists" },
+      { line: 5, construct: "taskListMixed", action: "split into 2 lists" },
     ]);
   });
 
@@ -302,7 +302,10 @@ describe("toDocument: input that needs no repair", () => {
     dirname(fileURLToPath(import.meta.url)),
     "../../markdown/src/__tests__/fixtures",
   );
-  const files = readdirSync(folder).filter((name) => name.endsWith(".md"));
+  // file-block.md uses a refused scheme: docs/features/linear-importer.md
+  const files = readdirSync(folder).filter(
+    (name) => name.endsWith(".md") && name !== "file-block.md",
+  );
 
   it.each(files)("%s gives the same document as the strict converter", (name) => {
     const markdown = readFileSync(join(folder, name), "utf8");
@@ -395,4 +398,176 @@ describe("toDocument: losses that only show in the edges", () => {
     expect(repairs.length).toBeGreaterThan(500);
     expect(elapsed).toBeLessThan(8000);
   }, 20_000);
+});
+
+const urlsOf = (content: ProseDoc) =>
+  all((content as Json).content!).flatMap((node) => [
+    ...(node.type === "image" ? [node.attrs!.src as string] : []),
+    ...(node.marks ?? [])
+      .filter((mark) => mark.type === "link")
+      .map((mark) => mark.attrs!.href as string),
+  ]);
+const textsOf = (content: ProseDoc) => (content as Json).content!.map(textOf);
+const checked = (...lines: string[]) => {
+  const result = toDocument(lines.join("\n"));
+  check(result.content);
+  return result;
+};
+
+describe("toDocument: URLs", () => {
+  const refused: [string, string, string][] = [
+    ["a link the strict converter accepts", "[label](javascript:alert(1))", "javascript"],
+    ["an autolink", "<javascript:alert(1)>", "javascript"],
+    ["an upper-case scheme", "[label](JavaScript:alert(1))", "javascript"],
+    ["a character reference", "[label](&#106;avascript:alert(1))", "javascript"],
+    ["a data image", "![label](data:text/html,x)", "data"],
+    ["vbscript", "[label](vbscript:msgbox)", "vbscript"],
+    ["an attachment link", "[label](attachment:abc)", "attachment"],
+    ["an img tag", '<img src="javascript:alert(1)" alt="label">', "javascript"],
+    ["an encoded img tag", '<img src="jav&#x09;ascript&colon;alert(1)" alt="label">', "javascript"],
+    ["a reference link", "[label][r]\n\n[r]: javascript:alert(1)", "javascript"],
+    ["a reference image", "![label][r]\n\n[r]: data:text/html,x", "data"],
+    ["a link on inline code", "[`label`](javascript:alert(1))", "javascript"],
+    ["a footnote", "x[^f]\n\n[^f]: [label](javascript:alert(1))", "javascript"],
+    ["a table cell", "| a |\n|:-:|\n| [label](javascript:alert(1)) |", "javascript"],
+    [
+      "a summary anchor",
+      '<details><summary><a href="javascript:alert(1)">label</a></summary>\n\nbody\n\n</details>',
+      "javascript",
+    ],
+    ["a callout", "> [!NOTE]\n> [label](javascript:alert(1))", "javascript"],
+  ];
+
+  it.each(refused)("refuses %s and keeps its text", (_, markdown, scheme) => {
+    const { content, repairs } = checked(markdown);
+    expect(urlsOf(content)).toEqual([]);
+    expect(words(heldBy((content as Json).content!).join(" "))).toEqual(
+      expect.arrayContaining([expect.stringMatching(/label|javascript/)]),
+    );
+    expect(repairs.map((repair) => repair.construct)).toContain(`url:${scheme}`);
+  });
+
+  it("keeps http, https, mailto and relative URLs untouched", () => {
+    const urls = [
+      "http://example.com",
+      "HTTPS://example.com",
+      "mailto:a@example.com",
+      "/docs/a:b",
+      "../notes",
+      "#part",
+      "//example.com/x",
+    ];
+    const { content, repairs } = checked(urls.map((url) => `[x](${url})`).join(" "));
+    expect(repairs).toEqual([]);
+    expect(urlsOf(content)).toEqual(urls);
+  });
+
+  it("decodes character references in an img attribute", () => {
+    const { content } = checked('<img src="https://example.com/a?b=1&amp;c=2" alt="A &amp; B">');
+    expect(urlsOf(content)).toEqual(["https://example.com/a?b=1&c=2"]);
+    expect(all((content as Json).content!).find((n) => n.type === "image")!.attrs!.alt).toBe(
+      "A & B",
+    );
+  });
+});
+
+describe("toDocument: review cases", () => {
+  it("reports nothing for a repair that ends as a code block", () => {
+    const { content, repairs } = checked("[<!-- hi -->](https://example.com)");
+    expect(textsOf(content)).toEqual(["[<!-- hi -->](https://example.com)"]);
+    expect(repairs).toEqual([{ line: 1, construct: "emptyLink", action: KEPT_AS_CODE }]);
+  });
+
+  it.each([
+    ["after a removed comment", "<!-- c -->\n\n# \uE0000\uE000", "\uE0000\uE000"],
+    ["naming a block that does not exist", "<date>\n\n# \uE0009\uE000", "\uE0009\uE000"],
+    ["written as references", "<!-- c -->\n\n# &#xE000;0&#xE000;", "\uE0000\uE000"],
+  ])("keeps a heading that looks like a placeholder, %s", (_, markdown, heading) => {
+    const { content, repairs } = checked(markdown);
+    expect((content as Json).content!.at(-1)).toMatchObject({ type: "heading" });
+    expect(textsOf(content).at(-1)).toBe(heading);
+    expect(repairs.some((repair) => repair.construct === "conversionError")).toBe(false);
+  });
+
+  it("removes many comment blocks and keeps every line number", () => {
+    const { content, repairs } = checked(
+      ...Array.from({ length: 200 }, (_, i) => `> <!-- a ${i}\n> b -->\n> kept ${i}\n`),
+      "<date>",
+    );
+    expect(repairs.filter((repair) => repair.construct === "htmlComment")).toHaveLength(200);
+    expect(repairs.at(-2)).toMatchObject({ line: 199 * 4 + 1 });
+    expect(repairs.at(-1)).toMatchObject({ line: 801, construct: "html" });
+    expect(textsOf(content)).toHaveLength(201);
+  });
+
+  it("stays fast with thousands of unclosed tags", () => {
+    const started = performance.now();
+    const { repairs } = toDocument(`${"<kbd> x ".repeat(8000)}</kbd>`);
+    expect(performance.now() - started).toBeLessThan(8000);
+    expect(repairs.map((repair) => repair.construct)).not.toContain("conversionError");
+  }, 20_000);
+
+  it("keeps the URL of a link written as HTML in a summary", () => {
+    const { content } = checked(
+      '<details><summary><b><a href="https://example.com/docs" title="T">Docs</a></b></summary>',
+      "",
+      "body",
+      "",
+      "</details>",
+    );
+    expect((content as Json).content![0]).toMatchObject({
+      type: "heading",
+      content: [
+        {
+          text: "Docs",
+          marks: [{ type: "link", attrs: { href: "https://example.com/docs", title: "T" } }],
+        },
+      ],
+    });
+  });
+
+  it.each([
+    '<summary><a href="https://example.com/open">Docs</summary>',
+    '<summary><video src="https://example.com/clip">Clip</video></summary>',
+  ])("keeps %s as code rather than lose its URL", (summary) => {
+    const { content } = checked(`<details>${summary}`, "", "body", "", "</details>");
+    expect(textsOf(content).join("\n")).toContain("https://example.com/");
+  });
+
+  it("leaves an empty img as text, and reports no code or heading for empty tags", () => {
+    expect(textsOf(checked('<img src="">').content)).toEqual(['<img src="">']);
+    expect(checked("a <kbd></kbd> b").repairs).toEqual([
+      { line: 1, construct: "html:kbd", action: "removed the tags" },
+    ]);
+    const summary = checked("<details><summary></summary>", "", "body", "", "</details>");
+    expect((summary.content as Json).content!.map((node) => node.type)).toEqual(["paragraph"]);
+    expect(summary.repairs).toContainEqual({
+      line: 1,
+      construct: "html:summary",
+      action: "removed the tags",
+    });
+  });
+
+  it("reads tag names in any case", () => {
+    const { content } = checked(
+      "Press <KBD>K</kbd>.",
+      "",
+      '<DIV align="center">',
+      "x",
+      "</DIV>",
+      "",
+      "<Details><Summary>More</Summary>",
+      "",
+      "body",
+      "",
+      "</Details>",
+    );
+    expect((content as Json).content!.map((node) => node.type)).toEqual([
+      "paragraph",
+      "codeBlock",
+      "heading",
+      "paragraph",
+    ]);
+    expect(marked((content as Json).content!, "code").map(textOf)).toEqual(["K"]);
+  });
 });

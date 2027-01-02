@@ -11,6 +11,8 @@ import type {
   FootnoteDefinition,
   Heading,
   Html,
+  Image,
+  Link,
   List,
   Nodes,
   Paragraph,
@@ -42,15 +44,15 @@ const REPAIRED_TAGS = new Set(["br", "kbd", "img", "details", "summary"]);
 const TAG = /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s[^<>]*)?)\/?>/g;
 const ONE_TAG = /^<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s[\s\S]*?)?)\s*\/?>$/;
 const COMMENT = /<!--[\s\S]*?-->/g;
-const SUMMARY = /<summary[^<>]*>[\s\S]*?<\/summary>/g;
-const MARKER = "\uE000";
-const TOKEN = new RegExp(`^${MARKER}(\\d+)${MARKER}$`);
-const LEAKED_TOKEN = new RegExp(`# ${MARKER}(\\d+)${MARKER}`, "g");
+const SUMMARY = /<summary[^<>]*>[\s\S]*?<\/summary>/gi;
+const URL_ATTRIBUTE = /(?:^|\s)(?:href|src|srcset|cite|data|action|poster)\s*=/i;
+const ENTITY = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi;
+const SAFE_SCHEMES = new Set(["http", "https", "mailto"]);
 
 type Tags = { opens: Set<string>; closes: Set<string> };
 type Tag = { name: string; closing: boolean; attributes: string };
 
-type Masked = { raw: string; html: string | null; comments: number };
+type Masked = { offset: number; raw: string; html: string | null; comments: number };
 
 type Context = {
   lines: string[];
@@ -58,6 +60,8 @@ type Context = {
   definitions: Map<string, RootContent>;
   footnotes: Map<string, FootnoteDefinition>;
   used: Set<RootContent>;
+  consumed: RootContent[];
+  marker: string;
   masked: Masked[];
   pulledOut: WeakSet<object>;
   inlining: Set<string>;
@@ -85,25 +89,38 @@ function walk(node: Nodes, visit: (node: Nodes, parent: Nodes | undefined) => vo
 
 const FLOW_PARENTS = new Set(["root", "blockquote", "listItem", "callout", "footnoteDefinition"]);
 
+const toTag = (match: RegExpMatchArray): Tag => ({
+  closing: match[1] === "/",
+  name: match[2]!.toLowerCase(),
+  attributes: match[3] ?? "",
+});
+
 function parseTag(html: string): Tag | null {
   const match = ONE_TAG.exec(html);
-  return match === null
-    ? null
-    : { closing: match[1] === "/", name: match[2]!, attributes: match[3] ?? "" };
+  return match === null ? null : toTag(match);
 }
+
+const tagOf = (node: PhrasingContent): Tag | null =>
+  node.type === "html" ? parseTag(node.value) : null;
+
+const decodeEntities = (value: string): string =>
+  value.replace(ENTITY, (entity) => {
+    const block = parseMarkdownTree(entity).children[0];
+    return block?.type === "paragraph" ? plainText(block.children) : "";
+  });
 
 function attribute(tag: Tag, name: string): string | undefined {
   const match = new RegExp(
     `(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`,
     "i",
   ).exec(tag.attributes);
-  return match === null ? undefined : (match[1] ?? match[2] ?? match[3]);
+  return match === null ? undefined : decodeEntities(match[1] ?? match[2] ?? match[3]!);
 }
 
 function isMarkup(tag: Tag, tags: Tags): boolean {
-  if (tag.name.toLowerCase() === "br") return true;
+  if (tag.name === "br") return true;
   if (!HTML_ELEMENTS.has(tag.name)) return false;
-  if (tag.name === "img") return attribute(tag, "src") !== undefined;
+  if (tag.name === "img") return !!attribute(tag, "src")?.trim();
   if (tag.name === "hr" || tag.name === "wbr") return true;
   if (tags.opens.has(tag.name) && tags.closes.has(tag.name)) return true;
   return !REPAIRED_TAGS.has(tag.name) && /[A-Za-z-]\s*=/.test(tag.attributes);
@@ -114,7 +131,8 @@ function collectTags(tree: Root): Tags {
   walk(tree, (node) => {
     if (node.type !== "html") return;
     for (const match of node.value.replace(COMMENT, "").matchAll(TAG)) {
-      (match[1] === "/" ? tags.closes : tags.opens).add(match[2]!);
+      const tag = toTag(match);
+      (tag.closing ? tags.closes : tags.opens).add(tag.name);
     }
   });
   return tags;
@@ -124,37 +142,56 @@ function isForeignBlock(value: string, tags: Tags): boolean {
   const rest = value.replace(COMMENT, "").replace(SUMMARY, "").trimStart();
   if (/^<(?:\?|![A-Za-z[])/.test(rest)) return true;
   return [...rest.matchAll(TAG)].some((match) => {
-    const tag = { closing: match[1] === "/", name: match[2]!, attributes: match[3] ?? "" };
-    return !REPAIRED_TAGS.has(tag.name.toLowerCase()) && isMarkup(tag, tags);
+    const tag = toTag(match);
+    return !REPAIRED_TAGS.has(tag.name) && isMarkup(tag, tags);
   });
 }
 
+const unusedMarker = (source: string): string => {
+  let code = 0xe000;
+  while (source.includes(String.fromCharCode(code))) code += 1;
+  return String.fromCharCode(code);
+};
+
 // Keep every line where it was: docs/features/linear-importer.md
 function maskBlocks(source: string, blocks: Html[], context: Context): string {
-  let out = source;
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    const node = blocks[i]!;
+  const out: string[] = [];
+  let copied = 0;
+  let length = 0;
+  for (const node of blocks) {
     const start = node.position!.start.offset!;
     const end = node.position!.end.offset!;
-    const raw = out.slice(start, end);
-
     const comments = node.value.match(COMMENT)?.length ?? 0;
     const onlyComments = comments > 0 && node.value.replace(COMMENT, "").trim() === "";
     if (!onlyComments && !isForeignBlock(node.value, context.tags)) continue;
 
-    const id = context.masked.push({ raw, html: onlyComments ? null : node.value, comments }) - 1;
-    const prefix = out.slice(out.lastIndexOf("\n", start - 1) + 1, start).replace(/[^>]/g, " ");
-    const rest = `\n${prefix}`.repeat(raw.split("\n").length - 1);
-    out = `${out.slice(0, start)}# ${MARKER}${id}${MARKER}${rest}${out.slice(end)}`;
+    const raw = source.slice(start, end);
+    const prefix = source
+      .slice(source.lastIndexOf("\n", start - 1) + 1, start)
+      .replace(/[^>]/g, " ");
+    const before = source.slice(copied, start);
+    const offset = length + before.length;
+    const html = onlyComments ? null : node.value;
+    const id = context.masked.push({ offset, raw, html, comments }) - 1;
+    const token = `# ${context.marker}${id}${context.marker}`;
+    const padding = `\n${prefix}`.repeat(raw.split("\n").length - 1);
+    out.push(before, token, padding);
+    length = offset + token.length + padding.length;
+    copied = end;
   }
-  return out;
+  out.push(source.slice(copied));
+  return out.join("");
 }
 
 // Without this a code fence can swallow a placeholder and its text: docs/features/linear-importer.md
 function restoreTokens(tree: Root, context: Context): void {
+  const leaked = new RegExp(`# ${context.marker}(\\d+)${context.marker}`, "g");
   walk(tree, (node) => {
-    if ("value" in node && node.value.includes(MARKER)) {
-      node.value = node.value.replace(LEAKED_TOKEN, (_, id) => context.masked[Number(id)]!.raw);
+    if ("value" in node && node.value.includes(context.marker)) {
+      node.value = node.value.replace(
+        leaked,
+        (token, id) => context.masked[Number(id)]?.raw ?? token,
+      );
     }
   });
 }
@@ -171,16 +208,16 @@ function plainText(nodes: readonly PhrasingContent[]): string {
     .join("");
 }
 
-function closingIndex(nodes: readonly PhrasingContent[], from: number, name: string): number {
-  let depth = 0;
-  for (let i = from; i < nodes.length; i++) {
-    const node = nodes[i]!;
-    const tag = node.type === "html" ? parseTag(node.value) : null;
-    if (tag?.name !== name) continue;
-    depth += tag.closing ? -1 : 1;
-    if (depth === 0) return i;
-  }
-  return -1;
+function pairsOf(nodes: readonly PhrasingContent[], name: string): Map<number, number> {
+  const open: number[] = [];
+  const pairs = new Map<number, number>();
+  nodes.forEach((node, index) => {
+    const tag = tagOf(node);
+    if (tag?.name !== name) return;
+    if (!tag.closing) open.push(index);
+    else if (open.length > 0) pairs.set(open.pop()!, index);
+  });
+  return pairs;
 }
 
 type Marked = Extract<PhrasingContent, { type: "emphasis" | "strong" | "delete" | "link" }>;
@@ -222,6 +259,32 @@ function pullCodeOut(mark: Marked, context: Context): PhrasingContent[] {
   return out;
 }
 
+// Only these reach a stored document: docs/features/linear-importer.md
+function unsafeScheme(url: string): string | null {
+  const read = url.replace(/[\t\n\r]/g, "").replace(/^[\p{Cc}\s]+/u, "");
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(read)?.[1]?.toLowerCase();
+  return scheme === undefined || SAFE_SCHEMES.has(scheme) ? null : scheme;
+}
+
+const hasUnsafeUrl = (tree: Root): boolean => {
+  let found = false;
+  walk(tree, (node) => {
+    if ((node.type === "link" || node.type === "image") && unsafeScheme(node.url) !== null) {
+      found = true;
+    }
+  });
+  return found;
+};
+
+function withoutUnsafeUrl(node: Link | Image, context: Context): PhrasingContent[] | null {
+  const scheme = unsafeScheme(node.url);
+  if (scheme === null) return null;
+  const kind = node.type === "link" ? "removed the link" : "removed the image";
+  record(context, lineOf(node), `url:${scheme}`, kind);
+  if (node.type === "link") return node.children;
+  return node.alt ? [text(node.alt)] : [];
+}
+
 function inlineFootnote(
   node: Extract<PhrasingContent, { type: "footnoteReference" }>,
   context: Context,
@@ -238,6 +301,7 @@ function inlineFootnote(
     return [text(label)];
   }
   record(context, lineOf(node), "footnoteReference", "written inline");
+  context.consumed.push(definition);
   const content = definition.children.flatMap((child, index) => {
     const copy = structuredClone((child as Paragraph).children);
     walk({ type: "paragraph", children: copy }, (inner) => {
@@ -257,6 +321,7 @@ function repairInline(
   inCell: boolean,
 ): PhrasingContent[] {
   const out: PhrasingContent[] = [];
+  let keyPairs: Map<number, number> | undefined;
   for (let i = 0; i < nodes.length; i++) {
     let node = nodes[i]!;
 
@@ -264,6 +329,7 @@ function repairInline(
       const definition = context.definitions.get(node.identifier);
       if (definition?.type === "definition") {
         context.used.add(definition);
+        context.consumed.push(definition);
         record(context, lineOf(node), node.type, "written inline");
         const { url, title } = definition;
         node =
@@ -279,7 +345,17 @@ function repairInline(
       case "delete":
       case "link":
         node.children = repairInline(node.children, context, inCell);
+        if (node.type === "link") {
+          const refused = withoutUnsafeUrl(node, context);
+          if (refused !== null) {
+            out.push(...refused);
+            break;
+          }
+        }
         out.push(...pullCodeOut(node, context));
+        break;
+      case "image":
+        out.push(...(withoutUnsafeUrl(node, context) ?? [node]));
         break;
       case "footnoteReference":
         out.push(...inlineFootnote(node, context, inCell));
@@ -296,7 +372,7 @@ function repairInline(
         } else if (!isMarkup(tag, context.tags)) {
           record(context, line, "html", "escaped as text");
           out.push(text(node.value));
-        } else if (tag.name.toLowerCase() === "br") {
+        } else if (tag.name === "br") {
           record(context, line, "html:br", inCell ? "made a space" : "made a line break");
           const previous = out[out.length - 1];
           if (previous?.type === "text") {
@@ -304,26 +380,30 @@ function repairInline(
           }
           out.push(inCell ? text(" ") : { type: "break" });
         } else if (tag.name === "img") {
-          record(context, line, "html:img", "made an image");
-          out.push({
+          const image: Image = {
             type: "image",
             url: attribute(tag, "src")!,
             alt: attribute(tag, "alt") ?? "",
             title: attribute(tag, "title") ?? null,
-          });
+            position: node.position,
+          };
+          const refused = withoutUnsafeUrl(image, context);
+          if (refused === null) record(context, line, "html:img", "made an image");
+          out.push(...(refused ?? [image]));
         } else if (tag.name === "kbd") {
-          const end = tag.closing ? -1 : closingIndex(nodes, i, "kbd");
-          if (end === -1) {
+          keyPairs ??= pairsOf(nodes, "kbd");
+          const end = keyPairs.get(i);
+          if (end === undefined) {
             out.push(node);
             break;
           }
           const inner = repairInline(nodes.slice(i + 1, end), context, inCell);
           if (inner.every((child) => child.type === "text" || child.type === "inlineCode")) {
-            record(context, line, "html:kbd", "made inline code");
             const value = plainText(inner)
               .replace(/\s*\n\s*/g, " ")
               .trim();
-            if (value !== "") out.push({ type: "inlineCode", value, position: node.position });
+            record(context, line, "html:kbd", value ? "made inline code" : "removed the tags");
+            if (value) out.push({ type: "inlineCode", value, position: node.position });
           } else {
             record(context, line, "html:kbd", "removed the tags");
             out.push(...inner);
@@ -363,11 +443,41 @@ function trimSegment(nodes: PhrasingContent[]): PhrasingContent[] {
   return kept;
 }
 
+function summaryContent(nodes: readonly PhrasingContent[], context: Context): PhrasingContent[] {
+  const links = pairsOf(nodes, "a");
+  const out: PhrasingContent[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    const tag = tagOf(node);
+    const end = links.get(i);
+    const url = tag && end !== undefined ? attribute(tag, "href") : undefined;
+    if (url) {
+      const inner = summaryContent(nodes.slice(i + 1, end), context);
+      const link: Link = {
+        type: "link",
+        url,
+        title: attribute(tag!, "title") ?? null,
+        children: inner.length > 0 ? inner : [text(url)],
+        position: node.position,
+      };
+      out.push(...(withoutUnsafeUrl(link, context) ?? pullCodeOut(link, context)));
+      i = end!;
+    } else if (
+      node.type !== "html" ||
+      (!tag?.closing && URL_ATTRIBUTE.test(tag?.attributes ?? ""))
+    ) {
+      out.push(node);
+    }
+  }
+  return out;
+}
+
 function splitDetails(paragraph: Paragraph, context: Context): RootContent[] {
   const nodes = paragraph.children;
   const out: RootContent[] = [];
   let segment: PhrasingContent[] = [];
   let split = false;
+  const summaries = pairsOf(nodes, "summary");
   const flush = () => {
     const children = trimSegment(segment);
     if (children.length > 0) {
@@ -378,7 +488,7 @@ function splitDetails(paragraph: Paragraph, context: Context): RootContent[] {
 
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]!;
-    const tag = node.type === "html" ? parseTag(node.value) : null;
+    const tag = tagOf(node);
     if (tag?.name !== "details" && tag?.name !== "summary") {
       segment.push(node);
       continue;
@@ -389,9 +499,9 @@ function splitDetails(paragraph: Paragraph, context: Context): RootContent[] {
       if (!tag.closing) record(context, lineOf(node), "html:details", "removed the tags");
       continue;
     }
-    const end = tag.closing ? -1 : closingIndex(nodes, i, "summary");
-    if (end === -1) continue;
-    const title = trimSegment(nodes.slice(i + 1, end).filter((child) => child.type !== "html"));
+    const end = summaries.get(i);
+    if (end === undefined) continue;
+    const title = trimSegment(summaryContent(nodes.slice(i + 1, end), context));
     const oneLine = title.map((child) =>
       child.type === "break"
         ? text(" ")
@@ -399,8 +509,11 @@ function splitDetails(paragraph: Paragraph, context: Context): RootContent[] {
           ? { ...child, value: child.value.replace(/\s*\n\s*/g, " ") }
           : child,
     );
-    record(context, lineOf(node), "html:summary", "made a heading");
-    out.push({ type: "heading", depth: 3, children: oneLine, position: paragraph.position });
+    const empty = oneLine.length === 0;
+    record(context, lineOf(node), "html:summary", empty ? "removed the tags" : "made a heading");
+    if (!empty) {
+      out.push({ type: "heading", depth: 3, children: oneLine, position: paragraph.position });
+    }
     i = end;
   }
   if (!split) return [paragraph];
@@ -430,12 +543,12 @@ function splitList(list: List, context: Context): List[] {
   for (const item of list.children) item.children = repairBlocks(item.children, context) as never;
   const checked = list.children.map((item) => typeof item.checked === "boolean");
   if (list.ordered || checked.every(Boolean) || !checked.some(Boolean)) return [list];
-  record(context, lineOf(list), "taskListMixed", "split into two lists");
   const runs: List["children"][] = [];
   list.children.forEach((item, index) => {
     if (index === 0 || checked[index] !== checked[index - 1]) runs.push([]);
     runs[runs.length - 1]!.push(item);
   });
+  record(context, lineOf(list), "taskListMixed", `split into ${runs.length} lists`);
   return runs.map((children) => ({ ...list, children }));
 }
 
@@ -465,12 +578,13 @@ function repairCallout(callout: CalloutMdastNode, context: Context): RootContent
 
 function repairHeading(heading: Heading, context: Context): RootContent[] {
   const [only] = heading.children;
-  const token = only?.type === "text" ? TOKEN.exec(only.value) : null;
-  if (token === null) {
+  const value = only?.type === "text" ? only.value : "";
+  const id = value.startsWith(context.marker) ? Number(value.slice(1, -1)) : Number.NaN;
+  const masked = context.masked[id];
+  if (masked === undefined || masked.offset !== heading.position?.start.offset) {
     heading.children = repairInline(heading.children, context, true);
     return [heading];
   }
-  const masked = context.masked[Number(token[1])]!;
   if (masked.html === null) {
     for (let i = 0; i < masked.comments; i++) {
       record(context, lineOf(heading), "htmlComment", "removed");
@@ -519,26 +633,6 @@ function originalText(node: Nodes, context: Context): string {
     .join("\n");
 }
 
-function definitionsOf(node: Nodes, context: Context): RootContent[] {
-  const found = new Set<RootContent>();
-  const visit = (current: Nodes) => {
-    walk(current, (inner) => {
-      const definition =
-        inner.type === "linkReference" || inner.type === "imageReference"
-          ? context.definitions.get(inner.identifier)
-          : inner.type === "footnoteReference"
-            ? context.footnotes.get(inner.identifier)
-            : undefined;
-      if (definition !== undefined && !found.has(definition)) {
-        found.add(definition);
-        visit(definition);
-      }
-    });
-  };
-  visit(node);
-  return [...found];
-}
-
 function refusedConstruct(node: RootContent): string | null {
   try {
     mdastToProsemirrorBlocks([node]);
@@ -552,11 +646,14 @@ function refusedConstruct(node: RootContent): string | null {
 function repairBlocks(nodes: readonly RootContent[], context: Context): RootContent[] {
   return nodes.flatMap((node) => {
     if (context.used.has(node)) return [];
-    const definitions = definitionsOf(node, context);
+    const recorded = context.repairs.length;
+    const consumed = context.consumed.length;
     const repaired = repairNode(node, context);
     const construct = repaired.map(refusedConstruct).find((refused) => refused !== null);
     if (construct === undefined) return repaired;
+    context.repairs.length = recorded;
     record(context, lineOf(node), construct!, KEPT_AS_CODE);
+    const definitions = new Set(context.consumed.slice(consumed));
     return [
       codeBlock([node, ...definitions].map((part) => originalText(part, context)).join("\n\n")),
     ];
@@ -590,6 +687,8 @@ const doc = (content: Block[]): ProseDoc => ({
 function repairTree(tree: Root, source: string, lines: string[]): [ProseDoc, Repair[]] {
   const context: Context = {
     lines,
+    consumed: [],
+    marker: unusedMarker(source),
     tags: collectTags(tree),
     definitions: new Map(),
     footnotes: new Map(),
@@ -632,10 +731,12 @@ export function repairMarkdown(markdown: string): { content: ProseDoc; repairs: 
   const source = `\n${normalized}`;
   try {
     const tree = parseMarkdownTree(source);
-    try {
-      return { content: doc(mdastToProsemirrorBlocks(tree.children)), repairs: [] };
-    } catch (error) {
-      if (!(error instanceof UnsupportedMarkdownError)) throw error;
+    if (!hasUnsafeUrl(tree)) {
+      try {
+        return { content: doc(mdastToProsemirrorBlocks(tree.children)), repairs: [] };
+      } catch (error) {
+        if (!(error instanceof UnsupportedMarkdownError)) throw error;
+      }
     }
     const [content, repairs] = repairTree(tree, source, normalized.split("\n"));
     return { content, repairs };

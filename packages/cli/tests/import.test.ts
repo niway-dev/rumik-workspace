@@ -133,6 +133,15 @@ describe("rumik import linear: Markdown the editor does not hold", () => {
     expect(warnings.join()).not.toContain("code block");
   });
 
+  it("drops a URL it does not import, keeps the text and says so", async () => {
+    const { warnings, blocks } = await importDescription("Read [the note](javascript:alert(1)).");
+    expect(docText(blocks)).toContain("Read the note.");
+    expect(docText(blocks)).not.toContain("javascript:");
+    expect(warnings).toContain(
+      "Links or images whose URL is not http, https, mailto or relative were removed from the description; their text stays",
+    );
+  });
+
   it("keeps one block as code and says so", async () => {
     const { warnings, blocks } = await importDescription(
       "## Release\n\n<span>Draft</span> notes.\n\n- kept",
