@@ -32,7 +32,7 @@ describe("trialLimitsFromEnv", () => {
   it("uses the documented defaults in trial mode", () => {
     expect(trialLimitsFromEnv({ TRIAL_SANDBOX_MODE: "true" })).toEqual({
       maxWorkspaces: 1,
-      maxMembersPerWorkspace: 3,
+      maxMembersPerWorkspace: null,
       maxIssuesPerWorkspace: 500,
       maxDocsPerWorkspace: 50,
       allowAgentKeys: false,
@@ -68,6 +68,19 @@ describe("trialLimitsFromEnv", () => {
       expect(limits?.maxIssuesPerWorkspace).toBe(DEFAULT_TRIAL_LIMITS.maxIssuesPerWorkspace);
       expect(limits?.allowAgentKeys).toBe(false);
     }
+  });
+});
+
+describe("the member cap of a trial", () => {
+  const cap = (value: string) =>
+    trialLimitsFromEnv({
+      TRIAL_SANDBOX_MODE: "true",
+      TRIAL_MAX_MEMBERS_PER_WORKSPACE: value,
+    })?.maxMembersPerWorkspace;
+
+  it("is off when unset or unlimited, and a typo still caps", () => {
+    for (const none of ["", " ", "unlimited"]) expect(cap(none)).toBeNull();
+    for (const bad of ["0", "-1", "1.5", "Unlimited", "1e9"]) expect(cap(bad)).toBe(3);
   });
 });
 
@@ -185,6 +198,22 @@ describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
     trialOn({ TRIAL_MAX_DOCS_PER_WORKSPACE: "1" });
     await x.createDoc();
     await expect(x.createDoc()).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+  });
+
+  it("lets a trial workspace invite past the old cap of 3, unless the operator caps it", async () => {
+    const x = await setup(); // 4 active members
+    trialOn();
+    await expect(x.invite("dave@example.com")).resolves.toBeDefined();
+    await x.t.run((ctx) =>
+      ctx.db.insert("workspaceQuotas", {
+        ...x.w,
+        tier: "normal",
+        budgetUsedPct: 0,
+        maxMembers: 5,
+        updatedAt: Date.now(),
+      } as never),
+    );
+    await expect(x.invite("erin@example.com")).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
   });
 
   it("refuses an invitation when active members and pending invitations fill the cap", async () => {

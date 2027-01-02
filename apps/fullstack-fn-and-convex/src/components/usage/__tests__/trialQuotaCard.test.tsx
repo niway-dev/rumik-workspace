@@ -48,6 +48,15 @@ describe("TrialQuotaCard", () => {
     expect(level("Docs created")).toBe("ok");
   });
 
+  it("shows a meter with no limit as a plain count, never near or full", () => {
+    render(<TrialQuotaCard usage={{ ...usage, members: { used: 40, limit: null } }} />);
+    expect(screen.getByText("40, no limit")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("progressbar", { name: "Members and pending invitations" }),
+    ).not.toBeInTheDocument();
+    expect(meterLevel({ used: 40, limit: null })).toBe("ok");
+  });
+
   it("says archiving frees nothing while no cap is reached", () => {
     render(<TrialQuotaCard usage={{ ...usage, issues: { used: 10, limit: 250 } }} />);
     expect(screen.queryByText(/A cap is reached/)).not.toBeInTheDocument();

@@ -125,8 +125,8 @@ const env = () => {
 };
 
 describe("decision 10: plans are configuration", () => {
-  it("keeps one table in decimal units: free 512 MB, pro 250 GB, enterprise unlimited", () => {
-    expect(STORAGE_PLANS.free.bytes).toBe(512_000_000);
+  it("keeps one table in decimal units: free 1 GB, pro 250 GB, enterprise unlimited", () => {
+    expect(STORAGE_PLANS.free.bytes).toBe(1_000_000_000);
     expect(STORAGE_PLANS.pro.bytes).toBe(250_000_000_000);
     expect(STORAGE_PLANS.enterprise.bytes).toBeNull();
     expect(formatBytes(512_000_000)).toBe("512 MB");
@@ -167,11 +167,11 @@ describe("AC11: the plan quota is reserved at generateUploadUrl", () => {
       code("QUOTA_EXCEEDED", {
         reason: "storage",
         plan: "free",
-        limitBytes: 512_000_000,
+        limitBytes: 1_000_000_000,
         usedBytes: STORAGE_PLANS.free.bytes - 36,
       }),
     );
-    expect((refused as { data: { message: string } }).data.message).toContain("512 MB");
+    expect((refused as { data: { message: string } }).data.message).toContain("1 GB");
     // The refusal moved nothing: no row, and the counter is where the first request left it.
     expect(await x.rows()).toHaveLength(1);
     expect(await x.counter()).toEqual({ bytes: STORAGE_PLANS.free.bytes - 36, files: 2 });
@@ -249,7 +249,7 @@ describe("AC11: the plan quota is reserved at generateUploadUrl", () => {
 describe("AC12: with the variable unset, no quota is read or enforced", () => {
   env();
 
-  it("lets a free workspace far past 512 MB upload, while still counting", async () => {
+  it("lets a free workspace far past 1 GB upload, while still counting", async () => {
     const x = await setup();
     await x.setCounter(10 ** 12);
     await expect(x.ask(64)).resolves.toBeDefined();
@@ -468,7 +468,7 @@ describe("the operator's view of files and bytes per workspace", () => {
     await x.ask(100);
     await x.setPlan("pro");
     const all = await x.t.query(internal.workspaceStorage.usage, {});
-    expect(all.plans).toEqual({ free: 512_000_000, pro: 250_000_000_000, enterprise: null });
+    expect(all.plans).toEqual({ free: 1_000_000_000, pro: 250_000_000_000, enterprise: null });
     expect(all.workspaces).toEqual([
       {
         workspaceId: x.s.workspaceId,

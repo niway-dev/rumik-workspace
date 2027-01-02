@@ -56,7 +56,7 @@ attachment storage and its estimated cost.
 ## Storage quota
 
 Files have their own budget, separate from the agent write ladder above. A workspace has a plan
-(`free` 512 MB, `pro` 250 GB, `enterprise` unlimited; decimal units, one table in
+(`free` 1 GB, `pro` 250 GB, `enterprise` unlimited; decimal units, one table in
 `lib/storagePlans.ts`) stored as the optional `workspaceQuotas.plan` (no row, or no `plan`, reads as
 `free`). `workspaceStorage` (`serverOnly`, one row per workspace) holds the reserved bytes and the
 file count. `generateUploadUrl` reserves the declared size in the same mutation that inserts the
@@ -106,7 +106,7 @@ workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter fr
   from the metering Worker's D1, and computing them in Convex would add reads to every agent write.
   _Rejected:_ computing from usage on each write. _Reopen when:_ the metering Worker can call Convex
   on a schedule (the sync itself is not built yet).
-- **Plans are configuration in one table, set at the market's level and not above it:** `free` 512 MB (Notion's free figure), `pro` 250 GB (Jira Standard's, at most about $3.75 a month per full workspace on R2) and `enterprise` unlimited, in decimal units so the product page and the enforced number agree; a workspace with no `plan` reads as `free`, and `STORAGE_QUOTA_ENFORCED` unset means a self-hosted server inherits no cap. Rumik encourages members to run their own Convex backend, so the hosted plans must look reasonable beside that choice. The counter measures the logical bytes of rows, not the bytes physically still in R2 (a failed R2 delete is retried by garbage collection, so the two can differ for a day). _Rejected:_ enforcing whenever a `workspaceStorage` row exists (a restored workspace on a self-hosted server would inherit the hosted cap). _Reopen when:_ a billing system becomes the source of the plan.
+- **Plans are configuration in one table, set at the market's level and not above it:** `free` 1 GB (room for about ten videos at the 100 MB file limit; it was 512 MB before the public launch), `pro` 250 GB (Jira Standard's, at most about $3.75 a month per full workspace on R2) and `enterprise` unlimited, in decimal units so the product page and the enforced number agree; a workspace with no `plan` reads as `free`, and `STORAGE_QUOTA_ENFORCED` unset means a self-hosted server inherits no cap. Rumik encourages members to run their own Convex backend, so the hosted plans must look reasonable beside that choice. The counter measures the logical bytes of rows, not the bytes physically still in R2 (a failed R2 delete is retried by garbage collection, so the two can differ for a day). _Rejected:_ enforcing whenever a `workspaceStorage` row exists (a restored workspace on a self-hosted server would inherit the hosted cap). _Reopen when:_ a billing system becomes the source of the plan.
 - **The usage screen is for owners and admins and reads through the server:** the metering read token
   is one secret for every workspace, so the app is what checks the workspace. _Rejected:_ a browser
   call to the metering API (a shared token in the bundle), and member-level access (it shows spend

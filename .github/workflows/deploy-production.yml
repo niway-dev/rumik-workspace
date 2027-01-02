@@ -66,10 +66,11 @@ name: Deploy web app and Convex to production
 #   SITE_URL                         optional override (defaults to repository var VITE_WEB_URL)
 #   TRIAL_SANDBOX_MODE               optional — `true` (Rumik Cloud caps on) | `false` (uncapped); unset keeps deployment value (required if any TRIAL_* override is set)
 #   TRIAL_MAX_WORKSPACES             optional positive int override (default 1 when TRIAL_SANDBOX_MODE=true)
-#   TRIAL_MAX_MEMBERS_PER_WORKSPACE  optional positive int override (default 3 when TRIAL_SANDBOX_MODE=true)
+#   TRIAL_MAX_MEMBERS_PER_WORKSPACE  optional positive int or `unlimited` (default `unlimited` when TRIAL_SANDBOX_MODE=true)
 #   TRIAL_MAX_ISSUES_PER_WORKSPACE   optional positive int override (default 500 when TRIAL_SANDBOX_MODE=true)
 #   TRIAL_MAX_DOCS_PER_WORKSPACE     optional positive int override (default 50 when TRIAL_SANDBOX_MODE=true)
 #   TRIAL_ALLOW_AGENT_KEYS           optional — `true` | `false` (default `false` when TRIAL_SANDBOX_MODE=true)
+#   STORAGE_QUOTA_ENFORCED           optional — `true` turns on the file storage cap of each plan, `false` turns it off; unset keeps the deployment value
 # Repository variables:
 #   VITE_CONVEX_URL        production Convex cloud URL (@public in the app schema)
 #   VITE_CONVEX_SITE_URL   production Convex site URL (@public in the app schema)
@@ -181,6 +182,7 @@ jobs:
           TRIAL_MAX_ISSUES_PER_WORKSPACE: ${{ vars.TRIAL_MAX_ISSUES_PER_WORKSPACE || secrets.TRIAL_MAX_ISSUES_PER_WORKSPACE }}
           TRIAL_MAX_DOCS_PER_WORKSPACE: ${{ vars.TRIAL_MAX_DOCS_PER_WORKSPACE || secrets.TRIAL_MAX_DOCS_PER_WORKSPACE }}
           TRIAL_ALLOW_AGENT_KEYS: ${{ vars.TRIAL_ALLOW_AGENT_KEYS || secrets.TRIAL_ALLOW_AGENT_KEYS }}
+          STORAGE_QUOTA_ENFORCED: ${{ vars.STORAGE_QUOTA_ENFORCED || secrets.STORAGE_QUOTA_ENFORCED }}
           SIGNUP_INVITE_ONLY: ${{ vars.SIGNUP_INVITE_ONLY || secrets.SIGNUP_INVITE_ONLY }}
           OPS_REQUIRE_OPERATOR: ${{ vars.OPS_REQUIRE_OPERATOR || secrets.OPS_REQUIRE_OPERATOR }}
           RUMIK_INSTANCE_NAME: ${{ vars.RUMIK_INSTANCE_NAME || secrets.RUMIK_INSTANCE_NAME }}

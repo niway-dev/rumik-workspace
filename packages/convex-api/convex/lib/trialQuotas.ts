@@ -16,8 +16,8 @@ import { appError, trialLimitCopy, type TrialLimitResource } from "./errors";
 export type TrialLimits = {
   /** Workspaces one person may own (active owner memberships). */
   maxWorkspaces: number;
-  /** Active members of one workspace, pending invitations included when inviting. */
-  maxMembersPerWorkspace: number;
+  /** Active members of one workspace, pending invitations included when inviting; `null`: no cap. */
+  maxMembersPerWorkspace: number | null;
   maxIssuesPerWorkspace: number;
   maxDocsPerWorkspace: number;
   /** Creating an agent or minting an agent key. */
@@ -26,7 +26,7 @@ export type TrialLimits = {
 
 export const DEFAULT_TRIAL_LIMITS: TrialLimits = {
   maxWorkspaces: 1,
-  maxMembersPerWorkspace: 3,
+  maxMembersPerWorkspace: null,
   maxIssuesPerWorkspace: 500,
   maxDocsPerWorkspace: 50,
   allowAgentKeys: false,
@@ -42,20 +42,28 @@ function positiveInt(value: string | undefined, fallback: number): number {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+/** `TRIAL_MAX_MEMBERS_PER_WORKSPACE` as the production sync writes "no member cap". */
+export const UNLIMITED = "unlimited";
+/** A member cap nobody can read still caps: a typo must not open what someone meant to close. */
+const UNREADABLE_MEMBER_CAP = 3;
+
+function memberCap(value: string | undefined): number | null {
+  const trimmed = value?.trim() ?? "";
+  if (trimmed === "" || trimmed === UNLIMITED) return null;
+  return positiveInt(trimmed, UNREADABLE_MEMBER_CAP);
+}
+
 /**
  * Pure. `null` (uncapped) unless `TRIAL_SANDBOX_MODE` is exactly `"true"`. Optional overrides:
  * `TRIAL_MAX_WORKSPACES`, `TRIAL_MAX_MEMBERS_PER_WORKSPACE`, `TRIAL_MAX_ISSUES_PER_WORKSPACE`,
- * `TRIAL_MAX_DOCS_PER_WORKSPACE` (positive integers) and `TRIAL_ALLOW_AGENT_KEYS` (`"true"`).
+ * `TRIAL_MAX_DOCS_PER_WORKSPACE` (positive integers; members also take `unlimited`) and `TRIAL_ALLOW_AGENT_KEYS` (`"true"`).
  */
 export function trialLimitsFromEnv(env: Env): TrialLimits | null {
   if (env.TRIAL_SANDBOX_MODE !== "true") return null;
   const d = DEFAULT_TRIAL_LIMITS;
   return {
     maxWorkspaces: positiveInt(env.TRIAL_MAX_WORKSPACES, d.maxWorkspaces),
-    maxMembersPerWorkspace: positiveInt(
-      env.TRIAL_MAX_MEMBERS_PER_WORKSPACE,
-      d.maxMembersPerWorkspace,
-    ),
+    maxMembersPerWorkspace: memberCap(env.TRIAL_MAX_MEMBERS_PER_WORKSPACE),
     maxIssuesPerWorkspace: positiveInt(env.TRIAL_MAX_ISSUES_PER_WORKSPACE, d.maxIssuesPerWorkspace),
     maxDocsPerWorkspace: positiveInt(env.TRIAL_MAX_DOCS_PER_WORKSPACE, d.maxDocsPerWorkspace),
     allowAgentKeys: env.TRIAL_ALLOW_AGENT_KEYS === "true",
@@ -80,7 +88,10 @@ export function assertUnderTrialCap(
 type Db = GenericDatabaseReader<DataModel>;
 
 /** Positive safe integer from a stored override, else `fallback`: a corrupt row never lifts a cap. */
-function positiveOverride(value: number | undefined, fallback: number): number {
+function positiveOverride<F extends number | null>(
+  value: number | undefined,
+  fallback: F,
+): number | F {
   return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
@@ -139,13 +150,14 @@ export async function requireTrialMemberQuota(
   baseLimits: TrialLimits | null = currentTrialLimits(),
 ): Promise<void> {
   const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
-  if (limits === null) return;
+  const cap = limits?.maxMembersPerWorkspace ?? null;
+  if (cap === null) return;
   const active = await membersDb
     .query("members")
     .withIndex("by_ws_status", (q) => q.eq("workspaceId", workspaceId).eq("status", "active"))
-    .take(limits.maxMembersPerWorkspace);
+    .take(cap);
   let total = active.length;
-  if (options.countPendingInvitations === true && total < limits.maxMembersPerWorkspace) {
+  if (options.countPendingInvitations === true && total < cap) {
     const now = Date.now();
     const invitations = await sysDb
       .query("invitations")
@@ -155,7 +167,7 @@ export async function requireTrialMemberQuota(
       (row) => row.acceptedAt === undefined && row.revokedAt === undefined && row.expiresAt >= now,
     ).length;
   }
-  assertUnderTrialCap("members", total, limits.maxMembersPerWorkspace);
+  assertUnderTrialCap("members", total, cap);
 }
 
 /**
@@ -221,7 +233,7 @@ export type TrialQuotaUsage =
         /** Workspaces the caller owns (active owner memberships), against `maxWorkspaces`. */
         workspaces: TrialQuotaMeter;
         /** Active members plus live pending invitations, as an invitation is checked. */
-        members: TrialQuotaMeter;
+        members: { used: number; limit: number | null };
         /** Issue numbers ever allocated; archiving does not free quota. */
         issues: TrialQuotaMeter;
         docs: TrialQuotaMeter;

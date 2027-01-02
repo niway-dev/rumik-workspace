@@ -22,10 +22,11 @@ const styles = stylex.create({
   barFull: { accentColor: v5.danger },
 });
 
-type Meter = { used: number; limit: number };
+type Meter = { used: number; limit: number | null };
 
 /** The state of one meter: `full` is the cap, `near` is from 80% on. Pure, so the card and its test agree. */
 export function meterLevel({ used, limit }: Meter): "ok" | "near" | "full" {
+  if (limit === null) return "ok";
   if (limit <= 0 || used >= limit) return "full";
   return used / limit >= 0.8 ? "near" : "ok";
 }
@@ -61,15 +62,20 @@ export function TrialQuotaCard({ usage }: TrialQuotaCardProps) {
               <div {...stylex.props(styles.head)}>
                 <span>{label}</span>
                 <span {...stylex.props(styles.figure)}>
-                  {meter.used.toLocaleString("en-US")} of {meter.limit.toLocaleString("en-US")}
+                  {meter.used.toLocaleString("en-US")}
+                  {meter.limit === null
+                    ? ", no limit"
+                    : ` of ${meter.limit.toLocaleString("en-US")}`}
                 </span>
               </div>
-              <progress
-                {...stylex.props(styles.bar, level === "full" && styles.barFull)}
-                aria-label={label}
-                value={Math.min(meter.used, meter.limit)}
-                max={Math.max(meter.limit, 1)}
-              />
+              {meter.limit !== null && (
+                <progress
+                  {...stylex.props(styles.bar, level === "full" && styles.barFull)}
+                  aria-label={label}
+                  value={Math.min(meter.used, meter.limit)}
+                  max={Math.max(meter.limit, 1)}
+                />
+              )}
             </div>
           );
         })}

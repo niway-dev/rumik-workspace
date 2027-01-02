@@ -11,6 +11,7 @@ import {
   MIN_OPS_API_SECRET_LENGTH,
   parseEnvNames,
   syncProd,
+  UNLIMITED,
 } from "./env-sync-convex-prod";
 import type { RunResult, Runner } from "./infisical";
 
@@ -221,7 +222,7 @@ describe("buildProdEnvPlan", () => {
     if (!("desired" in res)) return;
     expect([...res.desired.entries()].slice(-6)).toEqual([
       ["TRIAL_MAX_WORKSPACES", String(DEFAULT_TRIAL_LIMITS.maxWorkspaces)],
-      ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxMembersPerWorkspace)],
+      ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", DEFAULT_TRIAL_LIMITS.maxMembersPerWorkspace ?? UNLIMITED],
       ["TRIAL_MAX_ISSUES_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxIssuesPerWorkspace)],
       ["TRIAL_MAX_DOCS_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxDocsPerWorkspace)],
       ["TRIAL_ALLOW_AGENT_KEYS", String(DEFAULT_TRIAL_LIMITS.allowAgentKeys)],
@@ -249,6 +250,27 @@ describe("buildProdEnvPlan", () => {
       ["TRIAL_ALLOW_AGENT_KEYS", "true"],
       ["TRIAL_SANDBOX_MODE", "true"],
     ]);
+  });
+
+  it("takes unlimited for members only", () => {
+    const plan = (name: string) =>
+      buildProdEnvPlan({ ...BASE_ENV, TRIAL_SANDBOX_MODE: "true", [name]: "unlimited" });
+    const members = plan("TRIAL_MAX_MEMBERS_PER_WORKSPACE");
+    expect("desired" in members && members.desired.get("TRIAL_MAX_MEMBERS_PER_WORKSPACE")).toBe(
+      "unlimited",
+    );
+    expect("error" in plan("TRIAL_MAX_DOCS_PER_WORKSPACE")).toBe(true);
+  });
+
+  it("syncs the storage quota switch only when it is true or false", () => {
+    const value = (raw?: string) => {
+      const res = buildProdEnvPlan({ ...BASE_ENV, STORAGE_QUOTA_ENFORCED: raw });
+      return "error" in res ? res.error : res.desired.get("STORAGE_QUOTA_ENFORCED");
+    };
+    expect(value("true")).toBe("true");
+    expect(value("false")).toBe("false");
+    expect(value()).toBeUndefined();
+    expect(value("yes")).toContain("STORAGE_QUOTA_ENFORCED");
   });
 
   it("fails closed on invalid trial quota env values without leaking the value", () => {

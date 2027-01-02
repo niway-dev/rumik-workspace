@@ -28,10 +28,11 @@ import { spawnRunner, type Runner } from "./infisical";
 
 export const CONVEX_PACKAGE = "packages/convex-api";
 const SUPPORTED_EMAIL_PROVIDERS = ["none", "cloudflare", "resend"] as const;
+export const UNLIMITED = "unlimited";
 /** Must match `DEFAULT_TRIAL_LIMITS` in `packages/convex-api/convex/lib/trialQuotas.ts`. */
 const TRIAL_INT_DEFAULTS = [
   ["TRIAL_MAX_WORKSPACES", "1"],
-  ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", "3"],
+  ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", UNLIMITED],
   ["TRIAL_MAX_ISSUES_PER_WORKSPACE", "500"],
   ["TRIAL_MAX_DOCS_PER_WORKSPACE", "50"],
 ] as const;
@@ -337,6 +338,10 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   const storage = planAttachmentStorage(env, desired, notices);
   if (storage !== null) return { error: storage };
 
+  const quota = parseStrictBool(env, "STORAGE_QUOTA_ENFORCED");
+  if (!quota.ok) return { error: quota.error };
+  if (quota.value !== undefined) desired.set("STORAGE_QUOTA_ENFORCED", quota.value);
+
   // Validate all trial quota vars fail-closed regardless of mode so a bad override is caught at
   // deploy time instead of silently falling back or waiting until sandbox mode flips on.
   const trialMode = parseStrictBool(env, "TRIAL_SANDBOX_MODE");
@@ -344,7 +349,10 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   let hasTrialOverride = false;
   const trialCaps: [string, string][] = [];
   for (const [name, fallback] of TRIAL_INT_DEFAULTS) {
-    const parsed = parsePositiveInt(env, name);
+    const unlimited = fallback === UNLIMITED && trimmed(env, name) === UNLIMITED;
+    const parsed = unlimited
+      ? { ok: true as const, value: UNLIMITED }
+      : parsePositiveInt(env, name);
     if (!parsed.ok) return { error: parsed.error };
     if (parsed.value !== undefined) hasTrialOverride = true;
     trialCaps.push([name, parsed.value ?? fallback]);
