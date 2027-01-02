@@ -1,11 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronRight, Plus } from "lucide-react";
-import { useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { type UiCopy, useUiCopy } from "../../lib/copy/context";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { IssueListRows } from "./issue-list-rows";
+import { IssueListRows, useKeptRows } from "./issue-list-rows";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 import { useVisibleIds } from "../../lib/selection/use-visible-ids";
 
@@ -214,11 +214,6 @@ type Props<T extends IssueListItem> = {
   focusId?: string | null | undefined;
 };
 
-function issueIdOf(target: EventTarget): string | null {
-  const row = target instanceof Element ? target.closest("[data-issue-row]") : null;
-  return row?.getAttribute("data-issue-row") ?? null;
-}
-
 /** A completed or canceled status starts collapsed, like the board's Done strip. */
 function startsCollapsed<T extends IssueListItem>(group: IssueListGroup<T>): boolean {
   return group.category === "completed" || group.category === "canceled";
@@ -241,19 +236,9 @@ function IssueListRoot<T extends IssueListItem>({
   focusId = null,
 }: Props<T>) {
   const copy = useUiCopy().issues;
-  const lastTouched = useRef<string | null>(null);
   const lastOpen = useRef(openId);
   if (openId !== null) lastOpen.current = openId;
-  const kept = useRef<ReadonlySet<string>>(new Set());
-  const keep = () => {
-    const ids = [lastTouched.current, lastOpen.current, focusId];
-    kept.current = new Set(ids.filter((id) => id !== null));
-  };
-  keep();
-  const touch = (event: SyntheticEvent) => {
-    lastTouched.current = issueIdOf(event.target) ?? lastTouched.current;
-    keep();
-  };
+  const { kept, touch } = useKeptRows([lastOpen.current, focusId]);
   const isEmpty = groups.every((group) => group.items.length === 0);
   const shown =
     isEmpty && emptyText !== undefined
