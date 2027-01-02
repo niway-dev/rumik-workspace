@@ -61,7 +61,8 @@ export type BoardCardHandlers = {
   pointerDown(item: BoardCardItem, event: PointerEvent<HTMLDivElement>): void;
   keyDown(item: BoardCardItem, event: KeyboardEvent<HTMLDivElement>): void;
   contextMenu(item: BoardCardItem, event: MouseEvent<HTMLDivElement>): void;
-  focus(item: BoardCardItem): void;
+  /** `far`: the card had no content yet, and it is replaced once it is built. */
+  focus(item: BoardCardItem, far: boolean): void;
   blur(item: BoardCardItem): void;
 };
 
@@ -79,6 +80,8 @@ type Props = {
   placeholderHeight: number | null;
   describedBy: string;
   handlers: BoardCardHandlers;
+  /** The height to keep while the card is far from the screen; `null` builds its content. */
+  farHeight: number | null;
 };
 
 /** Everything `IssueCard` draws, plus the handles the board needs to find, focus and drag it. */
@@ -91,6 +94,7 @@ export const BoardCard = memo(function BoardCard({
   placeholderHeight,
   describedBy,
   handlers,
+  farHeight,
   checked = false,
 }: Props) {
   const copy = useUiCopy().issues.board;
@@ -134,9 +138,10 @@ export const BoardCard = memo(function BoardCard({
           event.currentTarget.focus({ preventScroll: true });
           return;
         }
-        handlers.focus(item);
+        handlers.focus(item, farHeight !== null);
       }}
       onBlur={() => handlers.blur(item)}
+      style={farHeight === null ? undefined : { height: farHeight }}
       {...stylex.props(
         styles.wrap,
         item.issueKey !== null || item.unsynced ? styles.clickable : null,
@@ -146,12 +151,14 @@ export const BoardCard = memo(function BoardCard({
         checked && styles.checked,
       )}
     >
-      <CardFace
-        item={item}
-        selected={selected}
-        onOpen={(event) => handlers.open(item, event)}
-        onAuxClick={(event) => handlers.auxClick(item, event)}
-      />
+      {farHeight === null ? (
+        <CardFace
+          item={item}
+          selected={selected}
+          onOpen={(event) => handlers.open(item, event)}
+          onAuxClick={(event) => handlers.auxClick(item, event)}
+        />
+      ) : null}
     </div>
   );
 });
