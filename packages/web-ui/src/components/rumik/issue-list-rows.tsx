@@ -1,5 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  type SyntheticEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import { ROW_HEIGHT, drawnRuns, rowWindow, type RowWindow } from "./issue-list-window";
 
@@ -25,19 +32,51 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
   return null;
 }
 
+function issueIdOf(target: EventTarget): string | null {
+  const row = target instanceof Element ? target.closest("[data-issue-row]") : null;
+  return row?.getAttribute("data-issue-row") ?? null;
+}
+
+/** The ids to keep drawn. See "The list draws only the rows near the screen" in docs/features/issues.md. */
+export function useKeptRows(always: readonly (string | null | undefined)[]) {
+  const lastTouched = useRef<string | null>(null);
+  const kept = useRef<ReadonlySet<string>>(new Set());
+  const keep = () => {
+    const ids = [lastTouched.current, ...always];
+    kept.current = new Set(ids.filter((id) => typeof id === "string"));
+  };
+  keep();
+  const touch = (event: SyntheticEvent) => {
+    lastTouched.current = issueIdOf(event.target) ?? lastTouched.current;
+    keep();
+  };
+  return { kept, touch };
+}
+
 type Props<T extends { id: string }> = {
   items: readonly T[];
   renderRow(item: T): ReactNode;
   /** Ids that stay drawn wherever the list is scrolled: the focused row and the open issue. */
   kept: RefObject<ReadonlySet<string>>;
+  /** See "The expanded list draws only the rows near the screen" in docs/features/home.md. */
+  rowHeight?: number;
 };
 
 /** The rows of one group. See "The list draws only the rows near the screen" in docs/features/issues.md. */
-export function IssueListRows<T extends { id: string }>({ items, renderRow, kept }: Props<T>) {
+export function IssueListRows<T extends { id: string }>({
+  items,
+  renderRow,
+  kept,
+  rowHeight,
+}: Props<T>) {
   const body = useRef<HTMLDivElement>(null);
   const count = items.length;
   const windowed = count > DRAW_ALL_UP_TO;
-  const [drawn, setDrawn] = useState<RowWindow>({ from: 0, to: FIRST_ROWS, height: ROW_HEIGHT });
+  const [drawn, setDrawn] = useState<RowWindow>({
+    from: 0,
+    to: FIRST_ROWS,
+    height: rowHeight ?? ROW_HEIGHT,
+  });
 
   const measure = useRef(() => {});
   measure.current = () => {
@@ -49,7 +88,10 @@ export function IssueListRows<T extends { id: string }>({ items, renderRow, kept
       count,
       top: element.getBoundingClientRect().top,
       view: view === undefined ? null : { top: view.top, bottom: view.bottom },
-      height: element.querySelector<HTMLElement>("[data-issue-row]")?.offsetHeight || ROW_HEIGHT,
+      // Keep the given height over the measured one: docs/features/home.md
+      height:
+        rowHeight ??
+        (element.querySelector<HTMLElement>("[data-issue-row]")?.offsetHeight || ROW_HEIGHT),
     });
     setDrawn((current) =>
       current.from === next.from && current.to === next.to && current.height === next.height
@@ -77,7 +119,12 @@ export function IssueListRows<T extends { id: string }>({ items, renderRow, kept
   }, [windowed]);
 
   const row = (item: T) => (
-    <div key={item.id} data-issue-row={item.id} {...stylex.props(styles.item)}>
+    <div
+      key={item.id}
+      data-issue-row={item.id}
+      {...stylex.props(styles.item)}
+      style={rowHeight === undefined ? undefined : { minHeight: `${rowHeight}px` }}
+    >
       {renderRow(item)}
     </div>
   );

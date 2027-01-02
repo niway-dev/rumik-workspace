@@ -758,3 +758,137 @@ describe("HomeScreenView", () => {
     expect(screen.getByText("No hay ningún sprint en curso.")).toBeInTheDocument();
   });
 });
+
+describe("HomeScreenView with a long expanded list", () => {
+  const COUNT = 2000;
+  const ROW = 32;
+  const VIEW = 480;
+  const assigned = Array.from({ length: COUNT }, (_, index) =>
+    issue(String(index), { title: `Long issue ${index}` }),
+  );
+  let scrollTop = 0;
+
+  beforeEach(() => {
+    scrollTop = 0;
+    const styleOf = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+      element.hasAttribute("data-home-list-scroll")
+        ? ({ overflowY: "auto" } as CSSStyleDeclaration)
+        : styleOf(element, pseudo),
+    );
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const top = this.hasAttribute("data-home-list-scroll") ? 0 : -scrollTop;
+      return { top, bottom: top + VIEW } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const panel = () => screen.getByRole("region", { name: "Assigned" });
+  const scroller = () => panel().querySelector<HTMLElement>("[data-home-list-scroll]")!;
+  const titles = () => within(panel()).queryAllByRole("button", { name: /^Long issue/ });
+  const title = (index: number) =>
+    within(panel()).queryByRole("button", { name: `Long issue ${index}` });
+  const emptyHeight = () =>
+    [...scroller().querySelectorAll<HTMLElement>("div[aria-hidden]:empty[style*=height]")].reduce(
+      (sum, gap) => sum + parseFloat(gap.style.height),
+      0,
+    );
+  const fullHeight = () => emptyHeight() + titles().length * ROW;
+  const wrapperHeights = () => [
+    ...new Set(
+      [...scroller().querySelectorAll<HTMLElement>("[data-issue-row]")].map(
+        (row) => row.style.minHeight,
+      ),
+    ),
+  ];
+  const scrollToRow = (index: number) => {
+    scrollTop = index * ROW;
+    act(() => void fireEvent.scroll(scroller()));
+  };
+
+  function expand(extra: Partial<HomeScreenViewProps> = {}) {
+    const props = baseProps({
+      initialTab: "assigned",
+      lists: { today: [], assigned, created: [] },
+      ...extra,
+    });
+    const view = render(<HomeScreenView {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /\d+ more/ }));
+    return { ...view, props };
+  }
+
+  it("mounts only the rows near the screen and keeps the full height", () => {
+    expand();
+    expect(titles().length).toBeGreaterThan(VIEW / ROW);
+    expect(titles().length).toBeLessThan(100);
+    expect(fullHeight()).toBe(COUNT * ROW);
+    expect(wrapperHeights()).toEqual([`${ROW}px`]);
+    scrollToRow(1000);
+    expect(title(1000)).toBeInTheDocument();
+    expect(titles().length).toBeLessThan(100);
+    expect(fullHeight()).toBe(COUNT * ROW);
+  });
+
+  it("draws the rows at the height Home uses when the root font is larger", () => {
+    const style = document.documentElement.style;
+    const before = style.fontSize;
+    style.fontSize = "20px";
+    box = { width: 1125, height: 750 };
+    try {
+      expand();
+      const row = ROW * 1.25;
+      expect(emptyHeight() + titles().length * row).toBe(COUNT * row);
+      expect(wrapperHeights()).toEqual([`${row}px`]);
+    } finally {
+      style.fontSize = before;
+    }
+  });
+
+  it("tabs past the rows it first mounted, and enters from either end", async () => {
+    const user = userEvent.setup();
+    expand();
+    const first = titles().length;
+    scroller().addEventListener("focusin", (event) => {
+      const name = (event.target as HTMLElement).textContent ?? "";
+      const index = Number(name.replace("Long issue ", ""));
+      if (Number.isNaN(index)) return;
+      if (index * ROW < scrollTop) scrollToRow(index);
+      else if ((index + 1) * ROW > scrollTop + VIEW) scrollToRow(index + 1 - VIEW / ROW);
+    });
+    await user.tab();
+    expect(within(panel()).getByRole("button", { name: "Show less" })).toHaveFocus();
+    for (let index = 0; index <= first + 30; index += 1) {
+      await user.tab();
+      expect(title(index)).toHaveFocus();
+    }
+    expect(titles().length).toBeLessThan(100);
+
+    scrollToRow(1000);
+    within(panel()).getByRole("button", { name: "Show less" }).focus();
+    await user.tab();
+    expect(title(0)).toHaveFocus();
+    expect(title(COUNT - 1)).toBeInTheDocument();
+  });
+
+  it("keeps the focused row mounted when the list scrolls away, and opens it", () => {
+    const { props } = expand();
+    act(() => title(5)!.focus());
+    const row = title(5);
+    scrollToRow(1000);
+    expect(title(5)).toBe(row);
+    expect(title(5)).toHaveFocus();
+    expect(title(6)).toBeInTheDocument();
+    fireEvent.click(title(5)!);
+    expect(props.onOpenIssue).toHaveBeenCalledWith(assigned[5]);
+  });
+
+  it("keeps a pressed row mounted where a press does not focus it", () => {
+    expand();
+    fireEvent.pointerDown(title(7)!);
+    const row = title(7);
+    scrollToRow(1000);
+    expect(title(7)).toBe(row);
+  });
+});

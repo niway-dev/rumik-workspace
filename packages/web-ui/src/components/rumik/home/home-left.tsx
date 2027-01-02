@@ -8,6 +8,7 @@ import {
 import { layers } from "@rumik/tokens/layers.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Chip } from "../chip";
+import { IssueListRows, useKeptRows } from "../issue-list-rows";
 import { PriorityIcon, type Priority } from "../priority-icon";
 import { StatusGlyph } from "../status-glyph";
 import { HomeLink } from "./home-link";
@@ -701,6 +702,8 @@ export function HomeLeft({
   const panelRef = useRef<HTMLElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const wasExpanded = useRef(false);
+  // Keep the first and last row drawn: docs/features/home.md
+  const { kept, touch } = useKeptRows([lists[tab][0]?.id, lists[tab].at(-1)?.id]);
 
   useLayoutEffect(() => {
     if (expanded) {
@@ -931,24 +934,33 @@ export function HomeLeft({
               {copy.showLess}
             </button>
           </div>
-          <div {...stylex.props(styles.expandedScroll)}>
+          <div
+            data-home-list-scroll
+            onFocusCapture={touch}
+            onPointerDownCapture={touch}
+            {...stylex.props(styles.expandedScroll)}
+          >
             {list.length === 0 ? (
               <div {...stylex.props(styles.empty)} style={{ height: `${fit.sizes.emptyLine}px` }}>
                 {emptyText}
               </div>
             ) : (
-              list.map((issue) => (
-                <IssueRow
-                  key={issue.id}
-                  issue={issue}
-                  mode="own"
-                  fit={fit}
-                  copy={copy}
-                  nowMs={nowMs}
-                  formatAgo={formatAgo}
-                  onOpen={onOpenIssue}
-                />
-              ))
+              <IssueListRows
+                items={list}
+                kept={kept}
+                rowHeight={fit.rowHeight}
+                renderRow={(issue) => (
+                  <IssueRow
+                    issue={issue}
+                    mode="own"
+                    fit={fit}
+                    copy={copy}
+                    nowMs={nowMs}
+                    formatAgo={formatAgo}
+                    onOpen={onOpenIssue}
+                  />
+                )}
+              />
             )}
           </div>
         </section>
