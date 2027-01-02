@@ -54,6 +54,17 @@ describe("the packaged skill", () => {
     expect(SKILL).not.toContain("`--profile <name>` ignores the environment");
   });
 
+  it("tells an agent to stop and ask when a named project or label does not exist", () => {
+    for (const needle of [
+      "**stop before you write**",
+      "`[Project]` title prefix",
+      "rumik projects create",
+      "**never to a project**",
+    ]) {
+      expect(SKILL, needle).toContain(needle);
+    }
+  });
+
   it("only names commands and flags that exist", () => {
     const known = new Set(COMMANDS.map((c) => c.path.join(" ")));
     const mentioned = [...SKILL.matchAll(/\brumik ([a-z]+)(?: ([a-z]+))?/g)];

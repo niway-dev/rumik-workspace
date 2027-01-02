@@ -729,6 +729,99 @@ describe("AC24: statuses.list, labels.list and projects.list", () => {
   });
 });
 
+describe("projects.create", () => {
+  const create = (x: Awaited<ReturnType<typeof setup>>, body: Json, key = x.agent.key) =>
+    call(x.t, "projects.create", key, { operationId: newLogicalId(), teamKey: "TMA", ...body });
+  const projectsNamed = (x: Awaited<ReturnType<typeof setup>>, name: string) =>
+    x.t.run(async (ctx) =>
+      (await ctx.db.query("projects").collect()).filter((row) => row.name === name),
+    );
+
+  it("creates a planned project in the team, by the agent, that an issue can use at once", async () => {
+    const x = await setup();
+    const made = await create(x, { name: "  Trip Planner " });
+    expect(made.status).toBe(200);
+    expect(made.json.data).toEqual({
+      projectId: expect.any(String),
+      name: "Trip Planner",
+      scopeKey: `team:${x.s.teamA}`,
+      created: true,
+    });
+    const [row] = await projectsNamed(x, "Trip Planner");
+    expect(row).toMatchObject({ state: "planned", createdBy: { kind: "agent" } });
+
+    const issue = await call(x.t, "issues.create", x.agent.key, {
+      operationId: newLogicalId(),
+      issueId: newLogicalId(),
+      teamKey: "TMA",
+      title: "Places first",
+      projectId: made.json.data.projectId,
+    });
+    expect(issue.status).toBe(200);
+  });
+
+  it("replays the same operationId, and refuses one another actor used", async () => {
+    const x = await setup();
+    const operationId = newLogicalId();
+    const first = await create(x, { name: "Once", operationId });
+    const again = await create(x, { name: "Once", operationId });
+    expect(again.json.data).toEqual(first.json.data);
+    expect(await projectsNamed(x, "Once")).toHaveLength(1);
+
+    const memberOperation = newLogicalId();
+    await x.olivia.mutation(api.projects.createProject, {
+      ...x.w,
+      operationId: memberOperation,
+      scopeKey: `team:${x.s.teamA}`,
+      name: "By a member",
+    });
+    const stolen = await create(x, { name: "By a member", operationId: memberOperation });
+    expect(stolen.status).toBe(409);
+  });
+
+  it("returns the team's or the workspace's project of that name instead of a second one", async () => {
+    const x = await setup();
+    const inTeam = await x.projectIn(`team:${x.s.teamA}`, "Trip Planner");
+    const inWorkspace = await x.projectIn("ws", "Company");
+    const team = await create(x, { name: "trip planner" });
+    expect(team.json.data).toEqual({
+      projectId: inTeam,
+      name: "Trip Planner",
+      scopeKey: `team:${x.s.teamA}`,
+      created: false,
+    });
+    const workspace = await create(x, { name: "COMPANY" });
+    expect(workspace.json.data).toMatchObject({
+      projectId: inWorkspace,
+      scopeKey: "ws",
+      created: false,
+    });
+  });
+
+  it("ignores another team's project of that name", async () => {
+    const x = await setup();
+    const other = await x.projectIn(`team:${x.s.teamB}`, "Shared name");
+    const made = await create(x, { name: "Shared name" });
+    expect(made.json.data.created).toBe(true);
+    expect(made.json.data.projectId).not.toBe(other);
+  });
+
+  it("needs publish, a team inside the key's cut and a name", async () => {
+    const x = await setup({ teamIds: [] });
+    expect((await create(x, { name: "No team" })).status).toBe(404);
+
+    const y = await setup({ scopes: ["read", "drafts:write", "lease"] });
+    const refused = await create(y, { name: "No scope" });
+    expect(refused.status).toBe(403);
+    expect(refused.json.error.data).toMatchObject({ reason: "scope" });
+
+    const z = await setup();
+    const blank = await create(z, { name: "   " });
+    expect(blank.status).toBe(400);
+    expect(blank.json.error.code).toBe("VALIDATION");
+  });
+});
+
 describe("AC25: issues.list text filter", () => {
   const keysOf = (json: Json) => json.data.issues.map((issue: Json) => issue.key);
 

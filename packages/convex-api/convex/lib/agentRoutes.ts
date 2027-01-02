@@ -419,6 +419,21 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     models: ["model/access:requireKeyScope", "model/agentTracker:listProjectsForAgent"],
   },
   {
+    name: "projects.create",
+    summary:
+      "Creates a project in a team; returns the existing one (created: false) when the team or the workspace already has that name.",
+    args: [OPERATION_ID, TEAM_KEY, required("name", "string", "The project's name")],
+    kind: "write",
+    scope: "publish",
+    handler: internal.agentApi.projectsCreate,
+    handlerName: "agentApi:projectsCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentTracker:createProjectForAgent",
+    ],
+  },
+  {
     name: "workflow.get",
     summary:
       "A team's statuses and GitHub rules as a workflow document, plus rules whose repository was unlinked.",

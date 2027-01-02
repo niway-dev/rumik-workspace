@@ -8,6 +8,7 @@ import { finishCommands } from "./commands/finish";
 import { issueCommands } from "./commands/issues";
 import { linkCommands } from "./commands/link";
 import { orientationCommands } from "./commands/orientation";
+import { projectCommands } from "./commands/projects";
 import { skillCommands } from "./commands/skill";
 import { workflowCommands } from "./commands/workflow";
 import { workCommands } from "./commands/work";
@@ -33,6 +34,7 @@ export const COMMANDS: Command[] = [
   ...docCommands,
   ...checkoutCommands,
   ...importCommands,
+  ...projectCommands,
   ...workflowCommands,
   ...skillCommands,
 ];

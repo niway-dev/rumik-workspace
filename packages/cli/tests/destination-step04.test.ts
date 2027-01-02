@@ -480,6 +480,10 @@ const WRITE_CASES: WriteCase[] = [
     args: ["workflow", "apply", "--team", "CORE", "--preset", "agentic"],
   },
   {
+    name: "projects create",
+    args: ["projects", "create", "--team", "CORE", "--name", "Trip Planner"],
+  },
+  {
     name: "link",
     args: ["link", "--team", "CORE"],
     setup: async (env) => {
@@ -505,6 +509,7 @@ const NON_WRITE_COMMANDS = new Set([
   "docs get",
   "docs checkout",
   "docs status",
+  "projects list",
   "workflow show",
   "skill install",
   "skill print",

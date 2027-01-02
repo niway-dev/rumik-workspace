@@ -125,6 +125,21 @@ describe("the SDK against /agent/v1", () => {
     expect(listed.issues.map((issue) => issue.key)).toContain(created.key);
   });
 
+  it("creates a project and uses it by name in the next issue", async () => {
+    const x = await setup();
+    await x.client.context();
+    const project = await x.client.projects.create({ teamKey: "tma", name: "Trip Planner" });
+    expect(project).toMatchObject({ name: "Trip Planner", created: true });
+    const created = await x.client.issues.create({
+      teamKey: "TMA",
+      title: "Places first",
+      project: "trip planner",
+    });
+    if (created.draft) throw new Error("expected a live issue");
+    const { issue } = await x.client.issues.get(created.key);
+    expect(issue.projectId).toBe(project.projectId);
+  });
+
   it("replays a write with the same operationId", async () => {
     const x = await setup();
     const first = await x.client.issues.create({ teamKey: "TMA", title: "Once" });

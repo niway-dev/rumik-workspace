@@ -121,6 +121,18 @@ rumik issues finish CORE-11 --status "In Review" --comment "Implemented in the l
                                         # updates, comments, releases the lease; exit 4 if people changed it
 ```
 
+### Projects
+
+```bash
+rumik projects list --team CORE
+rumik projects create --team CORE --name "Trip Planner"    # needs the publish scope
+rumik issues create --team CORE --title "Places first" --project "Trip Planner"
+```
+
+`--project` takes a project that exists: an unknown name writes nothing and exits 2. Creating a name
+the team or the workspace already has returns that project and creates nothing. Documents belong to a
+team, not to a project, so `docs create` has no `--project`.
+
 ### Online docs and Git-style docs checkout
 
 ```bash

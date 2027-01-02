@@ -33,6 +33,7 @@ import {
 } from "./model/agentIssues";
 import {
   createCommentForAgent,
+  createProjectForAgent,
   listActivityForAgent,
   listCommentsForAgent,
   listLabelsForAgent,
@@ -391,6 +392,16 @@ export const projectsList = agentQuery({
   handler: async (ctx, args) => {
     requireRouteScope(ctx.access, "projects.list");
     return await listProjectsForAgent(ctx, ctx.access, args);
+  },
+});
+
+/** A project in the team, or the existing one of that name. Writes live, so it needs `publish`. */
+export const projectsCreate = agentMutation({
+  args: { operationId: v.string(), teamKey: v.string(), name: v.string() },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "projects.create");
+    requireLogicalId(args.operationId, "operationId");
+    return await createProjectForAgent(ctx as WriteCtx, ctx.access, args);
   },
 });
 

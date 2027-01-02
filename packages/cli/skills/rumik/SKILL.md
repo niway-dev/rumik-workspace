@@ -42,8 +42,11 @@ Without one, when the person says which team the repository belongs to, run
 `rumik link --team CORE --queue "Ready for Agent work"` once and commit it (no secret). The examples
 below show `--team CORE` without a link. `docs publish`, `workflow apply`, `import linear` need `--team`.
 
-A wrong name is not a dead end: `--team`, `--status`, `--labels` and `--project` errors list
-the valid values, so read the error and retry with one of them.
+A wrong name is not a dead end: errors list the valid values, so fix a typo and retry. But when the
+person named a project or label that is not in `rumik context --json`, **stop before you write**. Say
+it does not exist and ask: create it, or go on without it? Never drop it in silence, pick another
+one or fake it with a `[Project]` title prefix. `rumik projects create --team CORE --name "Trip Planner"`
+makes the project (needs `publish`); labels are created in the app.
 
 ## 2. Work on an issue
 
@@ -128,7 +131,9 @@ rumik docs update DOC-3 --file design.md
 ```
 
 `--spec-for CORE-11` creates the doc and sets it as the issue's spec doc. Put `[[CORE-11]]` in
-the doc body to link back, so the issue and the doc point at each other.
+the doc body to link back. A doc belongs to a team, **never to a project** (no `--project`): say so
+when the person wants docs in one, and link them to its issues. A new doc's `status: draft` is its
+editing stage; only `draft: true` in the `docs create` answer means private and unpublished.
 
 Many documents, like Git (real `.md` files you edit with your normal tools):
 
@@ -141,8 +146,7 @@ rumik docs push ./docs --dry-run         # check first, then push without --dry-
 Edit only the `.md` files. Leave `.rumik-checkout.json` and `.rumik-base/` alone. A new `.md`
 file without an id in its frontmatter becomes a new document on push. Exit 4 means a conflict:
 nothing was overwritten; read `.rumik-conflicts/<KEY>/`, merge, push again.
-This is how an agent works on many documents locally and sends them all at once. `push
---draft` parks every change as a proposal a member reviews instead of writing it live.
+`push --draft` parks every change as a proposal a member reviews instead of writing it live.
 
 ## 6. Import from Linear
 
@@ -151,12 +155,11 @@ LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 --team CORE --dry-run
 LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 ENG-13 --team CORE
 ```
 
-It copies the description, status, labels, project and every comment, and is safe to run twice.
-The Linear key stays on this machine.
+It copies the description, status, labels, project and every comment; safe to run twice.
 
 ## 7. The Markdown dialect (five rules)
 
-The editor's dialect is strict. Anything else is refused with its line number and nothing is sent.
+Anything else is refused with its line number and nothing is sent: fix that line, never work around it.
 
 1. No raw HTML (`<br>`, `<details>`, comments), footnotes or reference-style links. Write `[text](url)`.
 2. Tables are plain GFM: no alignment colons (`:---:`), no row longer than the header.
@@ -166,8 +169,6 @@ The editor's dialect is strict. Anything else is refused with its line number an
    `[!note]` and `[!INFO]` fail. No table inside a callout.
 5. Link issues and docs with backlinks: `[[CORE-11]]`, `[[DOC-3]]`, or `[[CORE-11|label]]`. Lower case
    keys stay plain text. No YAML frontmatter in an issue body (`docs --file` strips it).
-
-If a push says `unsupported construct`, fix that line; do not try to work around the parser.
 
 ## 8. Permissions
 
@@ -195,5 +196,4 @@ rumik workflow apply --team CORE --preset agentic
 
 Edit `workflow.json` (statuses by name and category, rules by `on`, `moveTo`, `repo`, `branch`)
 before applying. Statuses adds missing ones and renames with `renameFrom`; nothing is deleted.
-When `rules` is present it replaces the team's rules. `--dry-run` lists changes and writes nothing;
-applying the same document again says "No changes".
+When `rules` is present it replaces the team's rules. `--dry-run` lists changes and writes nothing.

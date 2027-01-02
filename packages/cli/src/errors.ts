@@ -39,6 +39,9 @@ export function normalizeError(error: unknown): RumikApiError {
 
 /** One line telling the caller what to do next, from the error alone. `undefined` when there is none. */
 export function hintFor(error: RumikApiError): string | undefined {
+  if (error.reason === "unknown_name" && error.field === "project") {
+    return "Nothing was written. Tell the person the project does not exist and ask: create it with `rumik projects create --team <KEY> --name <name>`, or go on without a project. Never drop it or put its name in the title instead.";
+  }
   switch (error.reason) {
     case "destination_required":
       return "Repeat with --workspace <slug>. If you do not know which one the person means, ask.";

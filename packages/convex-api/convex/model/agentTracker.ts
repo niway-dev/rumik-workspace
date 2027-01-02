@@ -2,7 +2,7 @@ import { scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
-import { canWrite } from "../lib/policy";
+import { canWrite, canWriteProject } from "../lib/policy";
 import { readableTeamByKey } from "../lib/teamByKey";
 import { addComment, listComments, saveBody, type CommentView } from "./children";
 import { requireDocByKey } from "./agentDocs";
@@ -14,14 +14,15 @@ import {
   type IssueView,
 } from "./issues";
 import { listLabels } from "./labels";
-import { listProjects } from "./projects";
+import { createProject, listProjects, loadProject } from "./projects";
 import { listStatuses } from "./statuses";
 import { findReplay, type ReadCtx, type WriteCtx } from "./shared";
+import { validateName } from "./validation";
 
 // The model functions behind the 8a.1b tracker routes: `comments.list`, `comments.create`,
-// `issues.update`, `statuses.list`, `labels.list` and `projects.list`. Each runs the function a
-// member's public function runs; what it adds is the lookup by issue or team key, the 404 for
-// anything outside the key's cut, and the actor check on a replay.
+// `issues.update`, `statuses.list`, `labels.list`, `projects.list` and `projects.create`. Each runs
+// the function a member's public function runs; what it adds is the lookup by issue or team key, the
+// 404 for anything outside the key's cut, and the actor check on a replay.
 
 /** The team behind `teamKey`; unknown, or outside the key's cut, is `NOT_FOUND` (the same answer). */
 export async function requireTeamByKey(
@@ -51,20 +52,24 @@ async function writableIssue(ctx: ReadCtx, access: Access, key: string): Promise
   return issue;
 }
 
-/** `CONFLICT` when `operationId` already belongs to another actor's `kind` operation on `rootId`. */
+/**
+ * The caller's own earlier operation under `operationId`, or `null`; `CONFLICT` when the id belongs
+ * to another actor or to another kind of operation.
+ */
 async function requireOwnOperation(
   ctx: ReadCtx,
   access: Access,
   operationId: string,
-  expected: { kind: string; rootId: string },
-): Promise<void> {
-  const earlier = await findReplay(ctx, access, operationId, { ...expected, rootKind: "issue" });
+  expected: { kind: string; rootKind: string; rootId?: string; scopeKey?: string },
+): Promise<Doc<"operations"> | null> {
+  const earlier = await findReplay(ctx, access, operationId, expected);
   if (
     earlier !== null &&
     (earlier.actor.kind !== access.actor.kind || earlier.actor.id !== access.actor.id)
   ) {
     throw appError("CONFLICT", "operationId was used by another operation", { operationId });
   }
+  return earlier;
 }
 
 /** `comments.list`: the comments of the issue behind `key`, oldest first. */
@@ -212,6 +217,7 @@ export async function updateIssueForAgent(
   if (input.patch !== undefined) {
     await requireOwnOperation(ctx, access, input.operationId, {
       kind: "update",
+      rootKind: "issue",
       rootId: issue.id,
     });
     ({ rev } = await updateIssue(ctx, access, {
@@ -261,6 +267,51 @@ export async function listProjectsForAgent(
   const keep = new Set<string>([scopeKey.ws(), scopeKey.team(team.id)]);
   const projects = (await listProjects(ctx, access)).filter((row) => keep.has(row.scopeKey));
   return { projects };
+}
+
+/**
+ * `projects.create`: a planned project in the team, or the one that already has this name there or in
+ * the workspace (`created: false`). Agents pick a project by name, so a second one with the same name
+ * would make that name ambiguous for every later write. Never creates in the `ws` scope.
+ */
+export async function createProjectForAgent(
+  ctx: WriteCtx,
+  access: Access,
+  input: { teamKey: string; operationId: string; name: string },
+): Promise<{ projectId: string; name: string; scopeKey: string; created: boolean }> {
+  const team = await requireTeamByKey(ctx, access, input.teamKey);
+  const scope = scopeKey.team(team.id);
+  if (!canWriteProject(access, scope)) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
+  const replay = await requireOwnOperation(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "project",
+    scopeKey: scope,
+  });
+  if (replay !== null) {
+    const row = await loadProject(ctx, access, replay.entityId);
+    return { projectId: row.id, name: row.name, scopeKey: row.scopeKey, created: true };
+  }
+  const name = validateName(input.name, "name");
+  const wanted = name.toLowerCase();
+  const { projects } = await listProjectsForAgent(ctx, access, { teamKey: input.teamKey });
+  const sameName = projects.filter((row) => row.name.toLowerCase() === wanted);
+  const existing = sameName.find((row) => row.scopeKey === scope) ?? sameName[0];
+  if (existing !== undefined) {
+    return {
+      projectId: existing.id,
+      name: existing.name,
+      scopeKey: existing.scopeKey,
+      created: false,
+    };
+  }
+  const { projectId } = await createProject(ctx, access, {
+    operationId: input.operationId,
+    scopeKey: scope,
+    name,
+  });
+  return { projectId, name, scopeKey: scope, created: true };
 }
 
 export type AgentTeamContext = {
