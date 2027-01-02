@@ -1,4 +1,5 @@
 import { RumikClient, RumikApiError, exitCodeFor, normalizeBaseUrl } from "@rumik/agent-sdk";
+import { capabilitiesOf, renderCapabilities } from "../capabilities";
 import type { Command } from "../ctx";
 import {
   formatWorkspaces,
@@ -9,11 +10,22 @@ import {
 } from "../config";
 import { fmtTime } from "../format";
 import { GUIDE } from "../guide";
+import { GUIDE_TOPICS, isGuideTopic, readGuide } from "../guides";
 import { normalizeError, usageError } from "../errors";
+import { describeError, nextStepFor, type NextStep } from "../nextStep";
 import { findLink, type FoundLink } from "../link";
 import { doctorVersionCheck } from "../updateCheck";
 
 const KEY_SHAPE = /^rmk_[A-Za-z0-9_-]{43}$/;
+
+function mismatchNote(mismatch: RumikApiError): string {
+  const { next, guide } = nextStepFor(mismatch, { path: [] });
+  return [
+    `warning: ${mismatch.message}`,
+    ...(next === undefined ? [] : [`next: ${next}`]),
+    `guide: rumik guide ${guide}`,
+  ].join("\n");
+}
 
 const whoami: Command = {
   path: ["whoami"],
@@ -30,7 +42,7 @@ const whoami: Command = {
       slug: who.workspace.slug,
     });
     const mismatch = ctx.resolution?.mismatch ?? null;
-    if (mismatch !== null) ctx.note(`warning: ${mismatch.message}`);
+    if (mismatch !== null) ctx.note(mismatchNote(mismatch));
     const workspaces = listWorkspaces(ctx.rt);
     const text = [
       `agent:     ${who.agent.name} (${who.agent.id})`,
@@ -44,8 +56,37 @@ const whoami: Command = {
       ...(mismatch === null ? [] : [`mismatch:  ${mismatch.message}`]),
     ].join("\n");
     ctx.print(
-      { ...who, workspaces, ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }) },
+      {
+        ...who,
+        workspaces,
+        ...(mismatch === null ? {} : { mismatch: describeError(mismatch, { path: [] }) }),
+      },
       text,
+    );
+  },
+};
+
+const capabilities: Command = {
+  path: ["capabilities"],
+  summary: "What this key can do, what needs another scope, and what only a person can do.",
+  usage: "capabilities [--json]",
+  example: "rumik capabilities --json",
+  destination: "report",
+  options: {},
+  positionals: [],
+  async run(ctx) {
+    const client = ctx.client();
+    const who = await client.whoami();
+    const { routes } = await client.catalog();
+    const mismatch = ctx.resolution?.mismatch ?? null;
+    if (mismatch !== null) ctx.note(mismatchNote(mismatch));
+    const value = capabilitiesOf(who, routes);
+    ctx.print(
+      {
+        ...value,
+        ...(mismatch === null ? {} : { mismatch: describeError(mismatch, { path: [] }) }),
+      },
+      renderCapabilities(value),
     );
   },
 };
@@ -69,7 +110,7 @@ const context: Command = {
       slug: who.workspace.slug,
     });
     const mismatch = ctx.resolution?.mismatch ?? null;
-    if (mismatch !== null) ctx.note(`warning: ${mismatch.message}`);
+    if (mismatch !== null) ctx.note(mismatchNote(mismatch));
     let teams = who.context.teams;
     const only = ctx.opts.str("team");
     if (only !== undefined) {
@@ -81,7 +122,7 @@ const context: Command = {
       workspace: who.context.workspace,
       teams,
       workspaces,
-      ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }),
+      ...(mismatch === null ? {} : { mismatch: describeError(mismatch, { path: [] }) }),
     };
     const lines: string[] = [];
     for (const team of teams) {
@@ -106,19 +147,43 @@ const context: Command = {
 
 const guide: Command = {
   path: ["guide"],
-  summary: "Print a compact reference: the workflow, the commands and the Markdown rules.",
-  usage: "guide",
-  example: "rumik guide",
+  summary: "Print a compact reference, or the document of one topic.",
+  usage: "guide [<topic>] [--json]",
+  example: "rumik guide import",
   destination: "local",
   options: {},
-  positionals: [],
+  positionals: ["topic?"],
   async run(ctx) {
-    ctx.print({ guide: GUIDE }, GUIDE);
+    const topic = ctx.args[0];
+    if (topic === undefined) {
+      ctx.print({ guide: GUIDE, topics: GUIDE_TOPICS }, GUIDE);
+      return;
+    }
+    if (!isGuideTopic(topic)) {
+      throw usageError(`No guide topic "${topic}". Topics: ${GUIDE_TOPICS.join(", ")}.`, {
+        field: "topic",
+        reason: "unknown_name",
+        options: GUIDE_TOPICS,
+      });
+    }
+    const text = readGuide(topic);
+    ctx.print({ topic, guide: text }, text);
   },
 };
 
 type CheckStatus = "ok" | "warn" | "fail" | "skipped";
-type Check = { name: string; status: CheckStatus; detail: string };
+type Check = { name: string; status: CheckStatus; detail: string } & Partial<NextStep>;
+
+const CHECK_STEPS: Record<string, NextStep> = {
+  link: { guide: "issues", next: "rumik link" },
+  credentials: { guide: "permissions", next: "rumik auth status" },
+  url: { guide: "permissions", next: "rumik auth status" },
+  key: { guide: "permissions", next: "rumik auth status" },
+  connection: { guide: "errors", next: "rumik auth status" },
+  scopes: { guide: "permissions", next: "rumik capabilities" },
+  expiry: { guide: "permissions" },
+  context: { guide: "permissions", next: "rumik capabilities" },
+};
 
 /** What each scope unlocks, for the doctor's report. */
 const SCOPE_UNLOCKS: Record<string, string> = {
@@ -301,14 +366,29 @@ const doctor: Command = {
     }
 
     checks.push({ name: "version", ...(await version) });
+    for (const check of checks) {
+      if (check.status === "warn" || check.status === "fail") {
+        Object.assign(check, CHECK_STEPS[check.name]);
+      }
+    }
     const ok = firstFailure === undefined;
     const mismatch = ctx.resolution?.mismatch ?? null;
     ctx.print(
-      { ok, checks, workspaces, ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }) },
+      {
+        ok,
+        checks,
+        workspaces,
+        ...(mismatch === null ? {} : { mismatch: describeError(mismatch, { path: [] }) }),
+      },
       [
-        ...checks.map(
-          (c) => `${c.status.toUpperCase().padEnd(7)} ${c.name.padEnd(11)} ${c.detail}`,
-        ),
+        ...checks.flatMap((c) => [
+          `${c.status.toUpperCase().padEnd(7)} ${c.name.padEnd(11)} ${c.detail}`,
+          ...(c.guide === undefined
+            ? []
+            : [
+                `        ${c.next === undefined ? "" : `next: ${c.next}   `}guide: rumik guide ${c.guide}`,
+              ]),
+        ]),
         `workspaces: ${formatWorkspaces(workspaces)}`,
         ...(mismatch === null ? [] : [`mismatch: ${mismatch.message}`]),
         ok ? "All checks passed." : "Fix the failed checks above, then run `rumik doctor` again.",
@@ -318,4 +398,4 @@ const doctor: Command = {
   },
 };
 
-export const orientationCommands: Command[] = [whoami, context, guide, doctor];
+export const orientationCommands: Command[] = [whoami, capabilities, context, guide, doctor];

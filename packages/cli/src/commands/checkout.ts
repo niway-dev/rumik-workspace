@@ -7,6 +7,7 @@ import { countByStatus, scanCheckout, type FileStatus, type ScanItem } from "../
 import type { Command, Ctx } from "../ctx";
 import { usageError } from "../errors";
 import { indent, table, truncate } from "../format";
+import { nextStepFor, shellQuote, type NextStep } from "../nextStep";
 
 const dirArg = (ctx: Ctx): string => ctx.args[0] ?? "";
 
@@ -76,6 +77,42 @@ const STATUS_MARK: Record<FileStatus, string> = {
   invalid: "! ",
 };
 
+// See docs/features/cli.md (How it works), next steps.
+const invalidGuide = (line: number): NextStep => ({ guide: line > 0 ? "markdown" : "docs" });
+
+function fileStep(item: ScanItem): NextStep | undefined {
+  if (item.invalid !== undefined) return invalidGuide(item.invalid.line);
+  return item.conflicted === true ? { guide: "docs" } : undefined;
+}
+
+function pushStep(result: PushResult, dir: string): NextStep | undefined {
+  if (result.action === "invalid") return invalidGuide(result.invalid?.line ?? 0);
+  if (result.action === "conflict") {
+    const quoted = shellQuote(dir.startsWith("-") ? `./${dir}` : dir);
+    return {
+      guide: "docs",
+      ...(quoted === undefined ? {} : { next: `rumik docs status ${quoted}` }),
+    };
+  }
+  if (result.error === undefined) return undefined;
+  const { guide, next } = nextStepFor(
+    new RumikApiError({
+      code: result.error.code as RumikApiError["code"],
+      message: result.error.message,
+      status: 0,
+      reason: result.error.reason,
+      field: result.error.field,
+    }),
+    { path: ["docs", "push"] },
+  );
+  return { guide, ...(next === undefined || result.error.code === "VALIDATION" ? {} : { next }) };
+}
+
+const guideLines = (steps: readonly (NextStep | undefined)[]): string[] =>
+  [...new Set(steps.flatMap((step) => (step === undefined ? [] : [step.guide])))].map(
+    (guide) => `guide: rumik guide ${guide}`,
+  );
+
 function scanRecord(item: ScanItem) {
   return {
     path: item.path,
@@ -84,6 +121,7 @@ function scanRecord(item: ScanItem) {
     ...(item.conflicted === true ? { conflicted: true } : {}),
     ...(item.invalid === undefined ? {} : item.invalid),
     ...(item.note === undefined ? {} : { note: item.note }),
+    ...fileStep(item),
   };
 }
 
@@ -111,6 +149,7 @@ const status: Command = {
               : (item.note ?? "");
         return `${STATUS_MARK[item.status]}${item.path}${detail === "" ? "" : `  ${detail}`}`;
       }),
+      ...guideLines(shown.map(fileStep)),
     ];
     ctx.print({ dir: dirArg(ctx), counts, files: items.map(scanRecord) }, lines.join("\n"));
   },
@@ -248,6 +287,7 @@ const push: Command = {
             `${outcome.deleted.length} file(s) deleted locally (${outcome.deleted.join(", ")}); their documents stay on the server, push never deletes.`,
           ]),
       outcome.results.length === 0 ? "Nothing to push." : `${dryRun ? "Dry run: " : ""}${summary}.`,
+      ...guideLines(outcome.results.map((result) => pushStep(result, dirArg(ctx)))),
       `Workspace: ${workspace.slug}.`,
     ];
     ctx.print(
@@ -255,7 +295,10 @@ const push: Command = {
         dir: dirArg(ctx),
         dryRun,
         counts,
-        results: outcome.results,
+        results: outcome.results.map((result) => ({
+          ...result,
+          ...pushStep(result, dirArg(ctx)),
+        })),
         deleted: outcome.deleted,
         workspace: { id: workspace.id, slug: workspace.slug },
       },

@@ -120,6 +120,29 @@ function commentsCell(outcome: IssueOutcome): string {
   return `${posted}/${total} comment(s)${failed > 0 ? `, ${failed} failed` : ""}`;
 }
 
+function nextLines(report: ImportReport): string[] {
+  const commands = new Map<string, Set<string>>();
+  const guides = new Set<string>();
+  const failures = report.issues.flatMap((outcome) =>
+    outcome.error === undefined ? [] : [{ ...outcome.error, issues: [outcome.linear] }],
+  );
+  for (const row of [...report.nextSteps, ...failures]) {
+    guides.add(row.guide);
+    if (row.next === undefined) continue;
+    const issues = commands.get(row.next) ?? new Set<string>();
+    for (const issue of row.issues) issues.add(issue);
+    commands.set(row.next, issues);
+  }
+  if (guides.size === 0) return [];
+  return [
+    ...[...commands].map(
+      ([next, issues]) =>
+        `next: ${next}${issues.size === 0 ? "" : `   (${truncate([...issues].join(", "), 60)})`}`,
+    ),
+    ...[...guides].map((guide) => `guide: rumik guide ${guide}`),
+  ];
+}
+
 function render(report: ImportReport, workspaceSlug: string): string {
   const count = (result: IssueOutcome["result"]) =>
     report.issues.filter((i) => i.result === result).length;
@@ -148,6 +171,7 @@ function render(report: ImportReport, workspaceSlug: string): string {
       lines.push(`  ${outcome.linear}: ${outcome.error.code}: ${outcome.error.message}`);
   }
   for (const warning of report.warnings) lines.push(`Note: ${warning}`);
+  lines.push(...nextLines(report));
   if (report.dryRun)
     lines.push(
       "Run the same command without --dry-run to write it. Running it twice does not duplicate anything.",

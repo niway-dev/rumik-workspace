@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeServer, makeEnv, type Env } from "./harness";
@@ -237,5 +244,136 @@ describe("the session folder", () => {
     writeFileSync(ignore, "sessions/\n");
     await env.rumik(["leases", "renew", "CORE-11"]);
     expect(readFileSync(ignore, "utf8")).toBe("sessions/\n");
+  });
+});
+
+describe("rumik link --agents-md", () => {
+  const agents = (env: Env) => join(env.cwd, "AGENTS.md");
+  const read = (env: Env) => readFileSync(agents(env), "utf8");
+  const link = ["link", "--team", "CORE"];
+
+  it("writes nothing without the flag, and says in one line that it exists", async () => {
+    const env = repo();
+    const r = await env.rumik(link);
+    expect(existsSync(agents(env))).toBe(false);
+    expect(r.out.split("\n").filter((line) => line.includes("--agents-md"))).toHaveLength(1);
+  });
+
+  it("creates the block, and a second run changes nothing", async () => {
+    const env = repo();
+    const first = await env.rumik([...link, "--agents-md", "--json"]);
+    expect(first.code).toBe(0);
+    expect(first.json.agentsMd).toEqual({ path: agents(env), status: "created" });
+    const text = read(env);
+    expect(text).toContain("<!-- rumik:start");
+    expect(text).toContain("rumik guide");
+    const second = await env.rumik(["link", "--agents-md", "--json"]);
+    expect(second.json.agentsMd.status).toBe("unchanged");
+    expect(read(env)).toBe(text);
+    expect((await env.rumik(["link"])).out).not.toContain("--agents-md");
+  });
+
+  it("keeps the person's text and replaces only the block", async () => {
+    const env = repo();
+    writeFileSync(agents(env), "# Mine\n\nKeep this.");
+    await env.rumik([...link, "--agents-md"]);
+    expect(read(env).startsWith("# Mine\n\nKeep this.\n\n<!-- rumik:start")).toBe(true);
+
+    writeFileSync(
+      agents(env),
+      "before\n<!-- rumik:start -->\nold words\n<!-- rumik:end -->\nafter\n",
+    );
+    const r = await env.rumik(["link", "--agents-md", "--json"]);
+    expect(r.json.agentsMd.status).toBe("updated");
+    expect(read(env)).not.toContain("old words");
+    expect(read(env).startsWith("before\n<!-- rumik:start")).toBe(true);
+    expect(read(env).endsWith("<!-- rumik:end -->\nafter\n")).toBe(true);
+  });
+
+  it("keeps Windows line endings", async () => {
+    const env = repo();
+    writeFileSync(agents(env), "# Mine\r\n");
+    await env.rumik([...link, "--agents-md"]);
+    expect(read(env).replaceAll("\r\n", "")).not.toContain("\n");
+  });
+
+  it("writes beside rumik.json from a subfolder", async () => {
+    const env = repo();
+    const sub = join(env.cwd, "src");
+    mkdirSync(sub);
+    await env.rumik([...link, "--agents-md"], { cwd: sub });
+    expect(existsSync(agents(env))).toBe(true);
+    expect(existsSync(join(sub, "AGENTS.md"))).toBe(false);
+  });
+
+  it.each([
+    ["unpaired", "<!-- rumik:start -->\nhalf"],
+    ["reversed", "<!-- rumik:end -->\n<!-- rumik:start -->"],
+  ])("refuses %s markers and writes nothing", async (_name, text) => {
+    const env = repo();
+    writeFileSync(agents(env), text);
+    const r = await env.rumik([...link, "--agents-md"]);
+    expect(r.code).toBe(2);
+    expect(read(env)).toBe(text);
+    expect(existsSync(linkPath(env))).toBe(false);
+  });
+
+  it("never writes through a symbolic link", async () => {
+    const env = repo();
+    const outside = join(env.root, "outside.md");
+    writeFileSync(outside, "keep\n");
+    symlinkSync(outside, agents(env));
+    const r = await env.rumik([...link, "--agents-md"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("symbolic link");
+    expect(readFileSync(outside, "utf8")).toBe("keep\n");
+    expect(existsSync(linkPath(env))).toBe(false);
+  });
+
+  it("writes nothing when AGENTS.md is read-only", async () => {
+    const env = repo();
+    writeFileSync(agents(env), "# Mine\n");
+    chmodSync(agents(env), 0o400);
+    const r = await env.rumik([...link, "--agents-md", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({ field: "agents-md" });
+    expect(r.json.error.message).toContain("nothing was written");
+    expect(existsSync(join(env.cwd, "rumik.json"))).toBe(false);
+    expect(read(env)).toBe("# Mine\n");
+  });
+
+  it("keeps rumik.json when the folder cannot take a new AGENTS.md", async () => {
+    const env = repo();
+    await env.rumik(link);
+    const before = readFileSync(join(env.cwd, "rumik.json"), "utf8");
+    chmodSync(env.cwd, 0o500);
+    try {
+      const r = await env.rumik(["link", "--team", "WEB", "--agents-md", "--json"]);
+      expect(r.code).toBe(2);
+      expect(r.json.error.field).toBe("agents-md");
+      expect(readFileSync(join(env.cwd, "rumik.json"), "utf8")).toBe(before);
+      expect(existsSync(agents(env))).toBe(false);
+    } finally {
+      chmodSync(env.cwd, 0o700);
+    }
+  });
+
+  it("refuses cleanly on a repository that is already linked", async () => {
+    const env = repo();
+    await env.rumik(link);
+    writeFileSync(agents(env), "# Mine\n");
+    chmodSync(agents(env), 0o400);
+    const r = await env.rumik(["link", "--agents-md", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error.field).toBe("agents-md");
+    expect(read(env)).toBe("# Mine\n");
+  });
+
+  it("accepts a read-only AGENTS.md that already holds the block", async () => {
+    const env = repo();
+    await env.rumik([...link, "--agents-md"]);
+    chmodSync(agents(env), 0o400);
+    const r = await env.rumik(["link", "--agents-md", "--json"]);
+    expect(r.json.agentsMd.status).toBe("unchanged");
   });
 });

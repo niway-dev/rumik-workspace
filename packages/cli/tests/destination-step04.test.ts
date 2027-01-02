@@ -497,6 +497,7 @@ const NON_WRITE_COMMANDS = new Set([
   "auth logout",
   "auth status",
   "whoami",
+  "capabilities",
   "context",
   "guide",
   "doctor",

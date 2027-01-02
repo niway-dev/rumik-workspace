@@ -16,6 +16,7 @@ import {
 } from "../config";
 import { probeProfile } from "../destination";
 import { authError, usageError } from "../errors";
+import { describeError } from "../nextStep";
 
 const PROFILE_NAME = /^[\w.-]+$/;
 
@@ -310,6 +311,7 @@ const status: Command = {
       ) {
         const text = [
           `Active: none (${error.message})`,
+          "guide: rumik guide errors",
           `Config file: ${configPath(ctx.rt)}`,
           `Profiles: ${profiles.map((p) => `${p.name}${p.default ? " (default)" : ""} [${p.workspace}]`).join(", ")}`,
           `Workspaces: ${formatWorkspaces(workspaces)}`,
@@ -320,6 +322,7 @@ const status: Command = {
             active: null,
             reason: error.reason,
             message: error.message,
+            guide: "errors",
             ...(error.candidates === undefined ? {} : { candidates: error.candidates }),
             profiles,
             workspaces,
@@ -345,7 +348,7 @@ const status: Command = {
       },
       profiles,
       workspaces,
-      ...(mismatch === null ? {} : { mismatch: mismatch.toJSON() }),
+      ...(mismatch === null ? {} : { mismatch: describeError(mismatch, { path: [] }) }),
     };
     const lines = [
       `Active: ${creds.url}, key ${keyPrefix(creds.apiKey)}`,

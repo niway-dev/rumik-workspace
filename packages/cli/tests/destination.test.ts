@@ -68,6 +68,7 @@ const COMMAND_ARGS: Record<string, string[]> = {
   "auth status": ["auth", "status", "--json"],
   link: ["link", "--json"],
   whoami: ["whoami", "--json"],
+  capabilities: ["capabilities", "--json"],
   context: ["context", "--json"],
   doctor: ["doctor", "--json"],
   "issues list": ["issues", "list", "--json"],

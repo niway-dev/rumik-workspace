@@ -14,11 +14,12 @@ import { workflowCommands } from "./commands/workflow";
 import { workCommands } from "./commands/work";
 import { makeCtx, type Command, type Ctx } from "./ctx";
 import { findTeamElsewhere, resolveDestination, type DestinationResolution } from "./destination";
-import { hintFor, normalizeError, usageError } from "./errors";
+import { normalizeError, usageError } from "./errors";
 import { withNewline } from "./format";
 import { commandHelp, groupHelp, topHelp } from "./help";
 import { findLink } from "./link";
 import { stableStringify } from "./json";
+import { describeError, type CommandContext } from "./nextStep";
 import type { Runtime } from "./runtime";
 import { missingFlag } from "./suggest";
 import { startUpdateCheck } from "./updateCheck";
@@ -47,18 +48,27 @@ export async function run(argv: string[], rt: Runtime): Promise<number> {
   try {
     code = await dispatch(argv, rt);
   } catch (error) {
-    code = report(rt, normalizeError(error), json);
+    code = report(rt, normalizeError(error), argv, json);
   }
   await updateCheck?.finish();
   return code;
 }
 
-function report(rt: Runtime, error: RumikApiError, json: boolean): number {
-  const hint = hintFor(error);
+function commandContext(argv: string[]): CommandContext {
+  const found = find(leadingWords(argv));
+  if (found === null) return { path: [] };
+  const key = argv[found.consumed];
+  return {
+    path: found.command.path,
+    ...(key !== undefined && /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(key) ? { key } : {}),
+  };
+}
+
+function report(rt: Runtime, error: RumikApiError, argv: string[], json: boolean): number {
+  const described = describeError(error, commandContext(argv));
+  const { hint, next, guide } = described as { hint?: string; next?: string; guide: string };
   if (json) {
-    rt.stdout.write(
-      `${stableStringify({ error: { ...error.toJSON(), ...(hint === undefined ? {} : { hint }) } })}\n`,
-    );
+    rt.stdout.write(`${stableStringify({ error: described })}\n`);
   } else {
     const candidates = error.candidates ?? [];
     const candidateLine =
@@ -72,7 +82,12 @@ function report(rt: Runtime, error: RumikApiError, json: boolean): number {
             )
             .join(", ")}\n`;
     rt.stderr.write(
-      `error [${error.code}]: ${error.message}\n${candidateLine}${hint === undefined ? "" : `hint: ${hint}\n`}`,
+      [
+        `error [${error.code}]: ${error.message}\n${candidateLine}`,
+        hint === undefined ? "" : `hint: ${hint}\n`,
+        next === undefined ? "" : `next: ${next}\n`,
+        `guide: rumik guide ${guide}\n`,
+      ].join(""),
     );
   }
   return exitCodeFor(error);
@@ -153,6 +168,15 @@ async function withTeamElsewhere(
   return elsewhere ?? error;
 }
 
+function leadingWords(argv: string[]): string[] {
+  const words: string[] = [];
+  for (const token of argv) {
+    if (token.startsWith("-") || words.length === 2) break;
+    words.push(token);
+  }
+  return words;
+}
+
 function find(words: string[]): { command: Command; consumed: number } | null {
   for (const length of [2, 1]) {
     if (words.length < length) continue;
@@ -182,11 +206,7 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
     return 0;
   }
 
-  const words: string[] = [];
-  for (const token of argv) {
-    if (token.startsWith("-") || words.length === 2) break;
-    words.push(token);
-  }
+  const words = leadingWords(argv);
   const found = find(words);
   if (found === null) {
     const head = words[0];

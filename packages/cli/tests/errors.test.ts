@@ -173,12 +173,13 @@ describe("self-correcting errors", () => {
     expect(env.server.callsTo("issues.create")).toHaveLength(0);
   });
 
-  it("a missing scope names the scope and points at whoami", async () => {
+  it("a missing scope names the scope and points at capabilities", async () => {
     const server = new FakeServer();
     server.scopes = ["read"];
     const env = makeEnv({ server });
     const r = await env.rumik(["comments", "add", "CORE-11", "--body", "x"]);
-    expect(r.err).toContain("rumik whoami");
+    expect(r.err).toContain("next: rumik capabilities");
+    expect(r.err).toContain("guide: rumik guide permissions");
   });
 });
 

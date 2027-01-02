@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -768,6 +769,18 @@ describe("docs push", () => {
     expect(byKey["DOC-4"].error).toMatchObject({ code: "CONFLICT", reason: "MERGE_CONFLICT" });
     expect(JSON.stringify(server.docs.get("DOC-4")!.content)).not.toContain("recency");
     expect(read(dir, SEARCH)).toContain("Rank by recency.");
+  });
+
+  it("suggests a status command that accepts a folder named like a flag", async () => {
+    const { env, server, dir } = await setup();
+    server.docs.get("DOC-4")!.doc.live = true;
+    write(dir, SEARCH, read(dir, SEARCH).replace("Rank later.", "Rank by recency."));
+    server.editDoc("DOC-4", "# Search\n\nIndex first.\n\nRank by popularity.\n\nShip it.");
+    renameSync(dir, join(env.cwd, "-docs"));
+    const push = await env.rumik(["docs", "push", "--json", "--", "-docs"]);
+    const row = push.json.results.find((x: { key: string }) => x.key === "DOC-4");
+    expect(row.next).toBe("rumik docs status './-docs'");
+    expect((await env.rumik(["docs", "status", "./-docs"])).code).toBe(0);
   });
 
   it("lets the server merge into a live session and refreshes the file", async () => {

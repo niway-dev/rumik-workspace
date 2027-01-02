@@ -16,8 +16,16 @@ import {
 } from "@rumik/linear-importer/linear";
 import { deriveId } from "../checkout/paths";
 import { usageError } from "../errors";
+import { nextStepFor, type NextStep } from "../nextStep";
 import type { Runtime } from "../runtime";
-import { commentBody, mapIssue, parentsFirst, type MappedIssue } from "./map";
+import {
+  commentBody,
+  importWarning,
+  mapIssue,
+  parentsFirst,
+  type ImportWarning,
+  type MappedIssue,
+} from "./map";
 
 export type ImportSource =
   | { kind: "issues"; identifiers: string[] }
@@ -61,7 +69,7 @@ export type IssueOutcome = {
   };
   comments: CommentTotals;
   warnings: string[];
-  error?: { code: string; message: string };
+  error?: { code: string; message: string } & NextStep;
 };
 
 export type ImportReport = {
@@ -73,7 +81,36 @@ export type ImportReport = {
   issues: IssueOutcome[];
   /** Notes about the whole run rather than one issue. */
   warnings: string[];
+  nextSteps: ReportStep[];
 };
+
+export type ReportStep = NextStep & { warning: string; issues: string[] };
+
+function addStep(report: ImportReport, found: ImportWarning, issue?: string): void {
+  const { warning, guide, beforeWriteOnly } = found;
+  let row = report.nextSteps.find((step) => step.warning === warning);
+  if (row === undefined) {
+    const next = beforeWriteOnly === true && !report.dryRun ? undefined : found.next;
+    row = { warning, guide, issues: [], ...(next === undefined ? {} : { next }) };
+    report.nextSteps.push(row);
+  }
+  if (issue !== undefined && !row.issues.includes(issue)) row.issues.push(issue);
+}
+
+function warnRun(report: ImportReport, found: ImportWarning): void {
+  report.warnings.push(found.warning);
+  addStep(report, found);
+}
+
+function errorOf(error: RumikApiError): NonNullable<IssueOutcome["error"]> {
+  const { guide, next } = nextStepFor(error, { path: ["import", "linear"] });
+  return {
+    code: error.code,
+    message: error.message,
+    guide,
+    ...(next === undefined || error.code === "VALIDATION" ? {} : { next }),
+  };
+}
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 
@@ -183,14 +220,26 @@ export async function importFromLinear(options: ImportOptions): Promise<ImportRe
     draftsOnly,
     issues: [],
     warnings: [],
+    nextSteps: [],
   };
   if (draftsOnly && !options.dryRun) {
-    report.warnings.push(
-      "The key has no publish scope: issues are staged as private drafts and comments are not posted. Mint a key with publish to import for real.",
+    warnRun(
+      report,
+      importWarning(
+        "The key has no publish scope: issues are staged as private drafts and comments are not posted. Mint a key with publish to import for real.",
+        "rumik capabilities",
+        "permissions",
+      ),
     );
   }
   if (issues.some((i) => i.assigneeEmail !== null)) {
-    report.warnings.push("Assignees are not imported (the agent API cannot look up members).");
+    warnRun(
+      report,
+      importWarning(
+        "Assignees are not imported (the agent API cannot look up members).",
+        "rumik capabilities",
+      ),
+    );
   }
   for (const identifier of missing) {
     report.issues.push({
@@ -200,7 +249,7 @@ export async function importFromLinear(options: ImportOptions): Promise<ImportRe
       result: "failed",
       comments: { total: 0, posted: 0, failed: 0 },
       warnings: [],
-      error: { code: "NOT_FOUND", message: `Linear has no issue ${identifier}.` },
+      error: { code: "NOT_FOUND", message: `Linear has no issue ${identifier}.`, guide: "import" },
     });
   }
 
@@ -214,13 +263,15 @@ export async function importFromLinear(options: ImportOptions): Promise<ImportRe
 
   for (const [index, issue] of ordered.entries()) {
     const mapped = mapIssue(issue, reference, whoami.context, team);
-    const warnings = [...mapped.warnings];
+    const found = [...mapped.warnings];
     let parent: LinearIssue | undefined;
     if (issue.parentId !== null) {
       parent = ordered.find((candidate) => candidate.id === issue.parentId);
       if (parent === undefined || !available.has(parent.id)) {
-        warnings.push(
-          "The parent issue is not part of this import; the sub-issue link was dropped",
+        found.push(
+          importWarning(
+            "The parent issue is not part of this import; the sub-issue link was dropped",
+          ),
         );
         parent = undefined;
       }
@@ -239,9 +290,10 @@ export async function importFromLinear(options: ImportOptions): Promise<ImportRe
         parent: parent?.identifier ?? null,
       },
       comments: emptyComments(issue),
-      warnings,
+      warnings: found.map((row) => row.warning),
     };
     report.issues.push(outcome);
+    for (const row of found) addStep(report, row, issue.identifier);
     if (options.dryRun) {
       if (draftsOnly) outcome.comments.skipped = "the key has no publish scope";
       else available.add(issue.id);
@@ -250,6 +302,9 @@ export async function importFromLinear(options: ImportOptions): Promise<ImportRe
     options.note(`[${index + 1}/${ordered.length}] ${issue.identifier} ${issue.title}`);
     try {
       await writeIssue({ client, team, issue, mapped, parent, outcome, draftsOnly, issueIds });
+      for (const warning of outcome.warnings.slice(found.length)) {
+        addStep(report, importWarning(warning), issue.identifier);
+      }
       // A draft is not an issue yet, so it cannot be a parent.
       if (outcome.result === "created") available.add(issue.id);
     } catch (error) {
@@ -261,7 +316,7 @@ export async function importFromLinear(options: ImportOptions): Promise<ImportRe
         throw error;
       }
       outcome.result = "failed";
-      outcome.error = { code: error.code, message: error.message };
+      outcome.error = errorOf(error);
     }
   }
   return report;

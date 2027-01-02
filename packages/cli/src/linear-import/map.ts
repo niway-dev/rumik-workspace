@@ -1,6 +1,19 @@
 import type { AgentContext, AgentTeamContext, StatusRow } from "@rumik/agent-sdk";
 import { bodyMarkdown, toDocument, type ProseDoc } from "@rumik/linear-importer/convert";
 import type { LinearIssue, LinearReference } from "@rumik/linear-importer/linear";
+import { shellQuote, type NextStep } from "../nextStep";
+
+export type ImportWarning = NextStep & {
+  warning: string;
+  // See docs/features/cli.md (How it works), next steps.
+  beforeWriteOnly?: boolean;
+};
+
+export const importWarning = (
+  warning: string,
+  next?: string,
+  guide: NextStep["guide"] = "import",
+): ImportWarning => (next === undefined ? { warning, guide } : { warning, guide, next });
 
 /** Linear state type to Rumik status category. `triage` has no counterpart and is reported. */
 const STATE_CATEGORY: Record<string, StatusRow["category"]> = {
@@ -24,7 +37,7 @@ export type MappedIssue = {
   estimate?: number;
   startDate?: string;
   dueDate?: string;
-  warnings: string[];
+  warnings: ImportWarning[];
 };
 
 /**
@@ -36,7 +49,7 @@ function mapStatus(
   issue: LinearIssue,
   reference: LinearReference,
   team: AgentTeamContext,
-  warnings: string[],
+  warnings: ImportWarning[],
 ): string | undefined {
   const state = reference.states.find((s) => s.id === issue.stateId);
   const byName =
@@ -47,7 +60,10 @@ function mapStatus(
     category === undefined ? undefined : team.statuses.find((s) => s.category === category);
   if (byCategory !== undefined) return byCategory.name;
   warnings.push(
-    `Linear state "${state?.name ?? issue.stateType}" has no Rumik status; the team's default status was used`,
+    importWarning(
+      `Linear state "${state?.name ?? issue.stateType}" has no Rumik status; the team's default status was used`,
+      `rumik context --team ${team.teamKey}`,
+    ),
   );
   return undefined;
 }
@@ -59,31 +75,40 @@ export function mapIssue(
   context: AgentContext,
   team: AgentTeamContext,
 ): MappedIssue {
-  const warnings: string[] = [];
+  const warnings: ImportWarning[] = [];
 
   const converted = toDocument(bodyMarkdown(issue));
   if (converted.fallback) {
     warnings.push(
-      "The description could not be converted from Markdown and was kept as plain text",
+      importWarning(
+        "The description could not be converted from Markdown and was kept as plain text",
+        undefined,
+        "markdown",
+      ),
     );
   }
 
   let priority = issue.priority;
   if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
-    warnings.push(`Priority ${issue.priority} is outside 0 to 4; 0 (none) was used`);
+    warnings.push(importWarning(`Priority ${issue.priority} is outside 0 to 4; 0 (none) was used`));
     priority = 0;
   }
 
   let estimate: number | undefined;
   if (issue.estimate !== null) {
     if (Number.isInteger(issue.estimate) && issue.estimate >= 0) estimate = issue.estimate;
-    else warnings.push(`Estimate ${issue.estimate} is not a whole number; it was dropped`);
+    else
+      warnings.push(
+        importWarning(`Estimate ${issue.estimate} is not a whole number; it was dropped`),
+      );
   }
   const dueDate = issue.dueDate ?? undefined;
   // Linear has no planned start on an issue; the day it moved to a started state is the closest value.
   let startDate = issue.startedAt === null ? undefined : issue.startedAt.slice(0, 10);
   if (startDate !== undefined && dueDate !== undefined && startDate > dueDate) {
-    warnings.push("The issue started after its due date; the start date was dropped");
+    warnings.push(
+      importWarning("The issue started after its due date; the start date was dropped"),
+    );
     startDate = undefined;
   }
 
@@ -94,7 +119,12 @@ export function mapIssue(
     if (linear === undefined) continue;
     const row = labelRows.find((l) => same(l.name, linear.name));
     if (row === undefined) {
-      warnings.push(`Label "${linear.name}" does not exist in Rumik; it was left off`);
+      warnings.push(
+        importWarning(
+          `Label "${linear.name}" does not exist in Rumik; it was left off`,
+          "rumik capabilities",
+        ),
+      );
     } else if (!labels.some((l) => l.id === row.id)) {
       labels.push({ id: row.id, name: row.name });
     }
@@ -108,9 +138,16 @@ export function mapIssue(
         ? undefined
         : [...team.projects, ...context.workspace.projects].find((p) => same(p.name, linear.name));
     if (row === undefined) {
-      warnings.push(
-        `Project "${linear?.name ?? issue.projectId}" does not exist in Rumik; the project was left empty`,
-      );
+      const quoted = linear === undefined ? undefined : shellQuote(linear.name);
+      warnings.push({
+        ...importWarning(
+          `Project "${linear?.name ?? issue.projectId}" does not exist in Rumik; the project was left empty`,
+          quoted === undefined
+            ? undefined
+            : `rumik projects create --team ${team.teamKey} --name=${quoted}`,
+        ),
+        beforeWriteOnly: true,
+      });
     } else project = row.name;
   }
 
