@@ -431,6 +431,8 @@ export async function commitBody(
     contentJson: string;
     content: unknown;
     source: "save" | "agent" | "ot_snapshot";
+    /** Default true. `false` logs no pointer for an existing body: docs/features/docs-bank.md */
+    advanceHead?: boolean;
     /** See `appendPointer`; set by `applyIssueCreate` only. */
     envelope?: { source: OperationSource; onBehalfOf: Actor | undefined };
     /** Default true; the OT materialization skips a revision while people are still typing. */
@@ -447,13 +449,18 @@ export async function commitBody(
 ): Promise<{ rev: number }> {
   const { existing, contentJson } = input;
   const rev = (existing?.rev ?? 0) + 1;
-  const { seq } = await appendPointer(ctx, rootKind, root, {
-    operationId: input.operationId,
-    entityKind: "body",
-    entityId: root.id,
-    patch: { child: "body" },
-    ...(input.envelope === undefined ? {} : { envelope: input.envelope }),
-  });
+  const headRev =
+    existing !== null && input.advanceHead === false
+      ? existing.headRev
+      : (
+          await appendPointer(ctx, rootKind, root, {
+            operationId: input.operationId,
+            entityKind: "body",
+            entityId: root.id,
+            patch: { child: "body" },
+            ...(input.envelope === undefined ? {} : { envelope: input.envelope }),
+          })
+        ).seq;
   const now = Date.now();
   if (existing === null) {
     await ctx.db.insert("bodies", {
@@ -462,7 +469,7 @@ export async function commitBody(
       rootKind,
       rootId: root.id,
       rev,
-      headRev: seq,
+      headRev,
       schemaVersion: 1,
       contentJson,
       updatedAt: now,
@@ -471,7 +478,7 @@ export async function commitBody(
   } else {
     await ctx.db.patch(existing._id, {
       rev,
-      headRev: seq,
+      headRev,
       contentJson,
       updatedAt: now,
       updatedBy: who.actor,
@@ -494,6 +501,21 @@ export async function commitBody(
     }
   }
   return { rev };
+}
+
+/** Logs the pointer that `commitBody` held back: docs/features/docs-bank.md */
+export async function advanceDocHead(
+  ctx: BodyWriteCtx,
+  doc: Doc<"docs">,
+  existing: Doc<"bodies">,
+): Promise<void> {
+  const { seq } = await appendPointer(ctx, "doc", doc, {
+    operationId: newLogicalId(),
+    entityKind: "body",
+    entityId: doc.id,
+    patch: { child: "body" },
+  });
+  await ctx.db.patch(existing._id, { headRev: seq });
 }
 
 /**

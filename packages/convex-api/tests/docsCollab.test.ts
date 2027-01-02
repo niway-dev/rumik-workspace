@@ -1,4 +1,5 @@
 import { newLogicalId } from "@rumik/domain/scope";
+import { splitSections } from "@rumik/domain/docs";
 import { mentionTextNode, neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { editorSchema } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
@@ -8,7 +9,7 @@ import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, components } from "../convex/_generated/api";
-import { requireMember } from "../convex/lib/docOt";
+import { OT_REVISION_EVERY_MS, requireMember } from "../convex/lib/docOt";
 import type { Access } from "../convex/lib/guard";
 import { MAX_DOC_REVISIONS } from "../convex/model/docBodies";
 import schema from "../convex/schema";
@@ -1900,5 +1901,386 @@ describe("oversized OT session parking, waking and recovery", () => {
     expect(draftRow?.scopeKey).toBe(`user:${x.s.alice.memberId}`);
     expect(draftRow?.otSession).toMatchObject({ epoch: draftGrow.otEpoch, oversized: true });
     expect(await x.body(x.alice, draftId)).toBeNull();
+  });
+});
+
+// See docs/features/docs-bank.md, "A live session advances the scope head only with a revision".
+describe("the scope head during a live session", () => {
+  const headed = {
+    type: "doc",
+    content: ["Alpha", "Beta", "Gamma"].map((text) => ({
+      type: "heading",
+      attrs: { level: 1 },
+      content: [{ type: "text", text }],
+    })),
+  };
+
+  type LiveOptions = { private?: boolean; published?: boolean; content?: typeof headed };
+
+  async function live(options: LiveOptions = {}) {
+    vi.useFakeTimers();
+    const x = await setup();
+    const mine = `user:${x.s.alice.memberId}`;
+    const scopeKey = options.private === true ? mine : x.scopeA;
+    const docId = await x.create(x.alice, options.published === true ? mine : scopeKey, "one");
+    if (options.content !== undefined) {
+      await x.alice.mutation(api.bodies.saveBody, {
+        ...x.w,
+        operationId: newLogicalId(),
+        rootKind: "doc",
+        rootId: docId,
+        baseRev: 1,
+        content: options.content,
+      });
+    }
+    if (options.published === true) {
+      await x.alice.mutation(api.docs.publishDoc, {
+        ...x.w,
+        operationId: newLogicalId(),
+        docId,
+        toScopeKey: scopeKey,
+      });
+    }
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    let current: { type: string; content: unknown[] } = options.content ?? doc("one");
+    let version = 1;
+    const type = async (line: string) => {
+      const steps = appendParagraph(current, line);
+      await x.alice.mutation(api.docsCollab.submitSteps, {
+        ...x.w,
+        docId,
+        otEpoch,
+        version,
+        clientId: "a",
+        steps,
+      });
+      version += steps.length;
+      current = { ...current, content: [...current.content, ...doc(line).content] };
+    };
+    const materialize = async () => {
+      await vi.advanceTimersByTimeAsync(6_000);
+      await x.t.finishInProgressScheduledFunctions();
+    };
+    const idle = async () => {
+      await vi.advanceTimersByTimeAsync(70_000);
+      await x.t.finishAllScheduledFunctions(vi.runAllTimers);
+    };
+    const pointers = () =>
+      x.t.run(async (ctx) =>
+        (
+          await ctx.db
+            .query("operations")
+            .withIndex("by_ws_root", (q) =>
+              q.eq("workspaceId", x.s.workspaceId).eq("rootId", docId),
+            )
+            .collect()
+        ).filter((op) => op.entityKind === "body"),
+      );
+    const stored = () =>
+      x.t.run((ctx) =>
+        ctx.db
+          .query("bodies")
+          .withIndex("by_root", (q) => q.eq("rootId", docId))
+          .first(),
+      );
+    const head = async (scope: string) =>
+      (await x.alice.query(api.sync.syncHeads, x.w)).heads[scope]!;
+    const session = async () =>
+      (await x.alice.query(api.docs.getDoc, { ...x.w, docId }))?.otSession;
+    const stayOpen = async (ms: number) => {
+      for (let waited = 0; waited < ms; waited += 6_000) {
+        if (waited % 30_000 === 0) {
+          await x.alice.mutation(api.docsPresence.heartbeat, {
+            ...x.w,
+            docId,
+            sessionId: "session-aaaa1",
+          });
+        }
+        await materialize();
+      }
+    };
+    return {
+      ...x,
+      scopeKey,
+      docId,
+      type,
+      materialize,
+      idle,
+      stayOpen,
+      pointers,
+      stored,
+      head,
+      session,
+    };
+  }
+
+  it("does not advance while people type, until a revision is due", async () => {
+    const x = await live();
+    const pointersBefore = (await x.pointers()).length;
+    const headBefore = await x.head(x.scopeA);
+    const headRevBefore = (await x.stored())?.headRev;
+
+    for (const line of ["two", "three", "four"]) {
+      await x.type(line);
+      await x.materialize();
+    }
+    expect((await x.stored())?.rev).toBe(4);
+    expect((await x.stored())?.contentJson).toContain("four");
+    expect(await x.pointers()).toHaveLength(pointersBefore);
+    expect(await x.head(x.scopeA)).toBe(headBefore);
+    expect((await x.stored())?.headRev).toBe(headRevBefore);
+
+    vi.setSystemTime(Date.now() + 300_000);
+    await x.type("five");
+    await x.materialize();
+    const after = await x.pointers();
+    expect(after).toHaveLength(pointersBefore + 1);
+    expect(await x.head(x.scopeA)).toBe(after.at(-1)?.seq);
+    expect((await x.stored())?.headRev).toBe(after.at(-1)?.seq);
+  });
+
+  it("catches up when typing stops and the session stays open", async () => {
+    const x = await live();
+    const pointersBefore = (await x.pointers()).length;
+    const headBefore = await x.head(x.scopeA);
+    await x.type("the final text");
+    await x.materialize();
+    expect(await x.pointers()).toHaveLength(pointersBefore);
+
+    await x.stayOpen(OT_REVISION_EVERY_MS);
+    expect(await x.session()).toBeDefined();
+    const after = await x.pointers();
+    expect(after).toHaveLength(pointersBefore + 1);
+    expect((await x.stored())?.headRev).toBe(after.at(-1)?.seq);
+    expect(await x.head(x.scopeA)).toBe(after.at(-1)?.seq);
+    expect(await x.head(x.scopeA)).toBeGreaterThan(headBefore);
+
+    await x.stayOpen(2 * OT_REVISION_EVERY_MS);
+    expect(await x.session()).toBeDefined();
+    expect(await x.pointers()).toHaveLength(pointersBefore + 1);
+  });
+
+  it("logs at most one pointer per revision interval under stop-and-go typing", async () => {
+    const x = await live();
+    const pointersBefore = (await x.pointers()).length;
+    for (let minute = 1; minute <= 20; minute += 1) {
+      await x.type(`line ${minute}`);
+      await x.stayOpen(60_000);
+    }
+    const logged = (await x.pointers()).length - pointersBefore;
+    const elapsedIntervals = (20 * 66_000) / OT_REVISION_EVERY_MS;
+    expect(logged).toBeGreaterThanOrEqual(3);
+    expect(logged).toBeLessThanOrEqual(Math.floor(elapsedIntervals));
+  });
+
+  it("logs a pointer for the first body of a doc that was never saved", async () => {
+    const x = await setup();
+    vi.useFakeTimers();
+    const docId = newLogicalId();
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: x.scopeA,
+      title: "New",
+    });
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph({ type: "doc", content: [{ type: "paragraph" }] }, "first"),
+    });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const body = await x.t.run((ctx) =>
+      ctx.db
+        .query("bodies")
+        .withIndex("by_root", (q) => q.eq("rootId", docId))
+        .first(),
+    );
+    const pointer = await x.t.run(async (ctx) =>
+      (await ctx.db.query("operations").collect()).find(
+        (op) => op.rootId === docId && op.entityKind === "body",
+      ),
+    );
+    expect(body?.contentJson).toContain("first");
+    expect(pointer?.seq).toBe(body?.headRev);
+  });
+
+  type Live = Awaited<ReturnType<typeof live>>;
+
+  const endings: {
+    name: string;
+    options?: LiveOptions;
+    finalScope?: (x: Live) => string;
+    end: (x: Live) => Promise<unknown>;
+  }[] = [
+    {
+      name: "the last editor leaves and the session goes idle",
+      end: async (x) => {
+        const beat = await x.alice.mutation(api.docsPresence.heartbeat, {
+          ...x.w,
+          docId: x.docId,
+          sessionId: "session-aaaa1",
+        });
+        await x.alice.mutation(api.docsPresence.leave, {
+          ...x.w,
+          sessionToken: beat.sessionToken,
+        });
+        await x.idle();
+      },
+    },
+    {
+      name: "the doc is archived",
+      end: async (x) => {
+        await x.alice.mutation(api.docs.archiveDoc, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+        });
+        await x.materialize();
+      },
+    },
+    {
+      name: "publish mode is turned on",
+      end: (x) =>
+        x.alice.mutation(api.docs.setDocEditMode, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+          mode: "publish",
+        }),
+    },
+    {
+      name: "the doc goes to the trash",
+      end: (x) =>
+        x.alice.mutation(api.docs.deleteDoc, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+        }),
+    },
+    {
+      name: "the doc moves to another scope",
+      finalScope: () => "ws",
+      end: (x) =>
+        x.alice.mutation(api.docs.moveDoc, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+          folderId: null,
+          toScopeKey: "ws",
+        }),
+    },
+    {
+      name: "a private draft is published",
+      options: { private: true },
+      finalScope: (x) => x.scopeA,
+      end: (x) =>
+        x.alice.mutation(api.docs.publishDoc, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+          toScopeKey: x.scopeA,
+        }),
+    },
+    {
+      name: "the publish is undone",
+      options: { published: true },
+      finalScope: (x) => `user:${x.s.alice.memberId}`,
+      end: (x) =>
+        x.alice.mutation(api.docs.undoPublish, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+        }),
+    },
+    {
+      name: "its first sections are split off",
+      options: { content: headed },
+      end: async (x) => {
+        const body = (await x.body(x.alice, x.docId))!;
+        await x.alice.mutation(api.docs.splitDoc, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+          baseRev: body.rev,
+          folderId: newLogicalId(),
+          sections: splitSections(body.content)
+            .slice(0, 2)
+            .map((section) => ({
+              from: section.from,
+              to: section.to,
+              heading: section.heading,
+              docId: newLogicalId(),
+              title: section.heading,
+            })),
+        });
+      },
+    },
+  ];
+
+  describe.each(endings)("when $name", (ending) => {
+    it.each([
+      { pending: "every step is already written", written: true },
+      { pending: "the last steps are not written yet", written: false },
+    ])("advances the head to the final text and $pending", async ({ written }) => {
+      const x = await live(ending.options);
+      await x.type("the final text");
+      if (written) await x.materialize();
+      const pointersBefore = (await x.pointers()).length;
+      const headBefore = await x.head(x.scopeKey);
+
+      await ending.end(x);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await x.session()).toBeUndefined();
+      const body = await x.stored();
+      expect(body?.contentJson).toContain("the final text");
+      const after = await x.pointers();
+      expect(after.length).toBeGreaterThan(pointersBefore);
+      const last = after.at(-1)!;
+      expect(body?.headRev).toBe(last.seq);
+      const finalScope = ending.finalScope?.(x) ?? x.scopeKey;
+      expect(last.scopeKey).toBe(finalScope);
+      expect(await x.head(finalScope)).toBeGreaterThanOrEqual(last.seq);
+      if (finalScope === x.scopeKey) expect(last.seq).toBeGreaterThan(headBefore);
+    });
+  });
+
+  it("advances the head when it closes a session it cannot read any more", async () => {
+    const x = await live();
+    await x.type("the final text");
+    await x.materialize();
+    expect((await x.stored())?.contentJson).toContain("the final text");
+    const pointersBefore = (await x.pointers()).length;
+    const otEpoch = (await x.session())!.epoch;
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: x.docId,
+      otEpoch,
+      version: 2,
+      clientId: "a",
+      steps: [
+        JSON.stringify({
+          stepType: "replace",
+          from: 9_000,
+          to: 9_000,
+          slice: { content: [{ type: "text", text: "x" }] },
+        }),
+      ],
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await x.materialize();
+    errors.mockRestore();
+
+    expect(await x.session()).toBeUndefined();
+    const after = await x.pointers();
+    expect(after).toHaveLength(pointersBefore + 1);
+    expect((await x.stored())?.headRev).toBe(after.at(-1)?.seq);
+    expect(await x.head(x.scopeA)).toBe(after.at(-1)?.seq);
   });
 });
