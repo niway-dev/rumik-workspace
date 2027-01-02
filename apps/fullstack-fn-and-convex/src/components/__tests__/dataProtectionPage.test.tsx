@@ -34,6 +34,9 @@ const BANNED = [
   /\bnever\b/i,
   /\bcan\s?not\b/i,
   /\bcan['’]t\b/i,
+  /guarantee/i,
+  /\bsecure(ly)?\b/i,
+  /\bfully\b/i,
 ];
 
 /** Every text node apart, so two blocks do not merge into one word and hide a match. */
@@ -65,6 +68,14 @@ describe("Data protection page", () => {
       "href",
       "/data-protection",
     );
+  });
+
+  it("says in the privacy notice where an emailed invitation token goes", () => {
+    const { container } = render(<PrivacyPolicyContent />);
+    const text = (container.textContent ?? "").replace(/\s+/g, " ");
+
+    expect(text).toContain("goes to our email provider");
+    expect(text).toContain("the scheduled job that sends it holds the token");
   });
 
   it("makes no certification or absolute claim, in the page or its metadata", () => {

@@ -88,13 +88,13 @@ The web app (`apps/fullstack-fn-and-convex`) shows this model in these routes: `
 
 `/data-protection` (`components/legal/data-protection-content.tsx`, English like the other legal pages) tells a non-technical reader how Rumik Cloud protects data, topic by topic, each with its limits. It is a public promise: **a change to any behaviour below changes the page in the same pull request.**
 
-| Topic                         | What the page relies on                                                                                                                                        |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Signing in                    | `convex/auth.ts` (email verification, reset revokes sessions), `convex/lib/twoStepGuardPlugin.ts`, `convex/lib/authRateLimit.ts`                               |
-| Workspaces, agent keys, files | `convex/lib/guard.ts`, `convex/model/members.ts`, `convex/model/agents.ts`, `urlExpiry` in `convex/lib/attachmentFiles.ts`, `convex/lib/r2FileStorage.ts`      |
-| Browser                       | `apps/fullstack-fn-and-convex/src/lib/security/headers.ts` and `public/_headers`, `hooks/use-session.ts`, `lib/sync/web-sqlite-sign-out.ts`                    |
-| Computer                      | `apps/desktop-tauri/src-tauri/src/auth_session.rs` and `ai/store.rs`, [notes](notes.md), `packages/cli/src/config.ts`                                          |
-| Records and deletion          | [security-log](security-log.md), `convex/trashRetention.ts`, `.github/workflows/dependency-audit.yml`, [data export and deletion](data-export-and-deletion.md) |
+| Topic                         | What the page relies on                                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Signing in                    | `convex/auth.ts` (email verification, reset revokes sessions), `convex/lib/twoStepGuardPlugin.ts`, `convex/lib/authRateLimit.ts`                                               |
+| Workspaces, agent keys, files | `convex/lib/guard.ts`, `convex/model/members.ts`, `convex/model/agents.ts`, `urlExpiry` in `convex/lib/attachmentFiles.ts`, `convex/lib/r2FileStorage.ts`                      |
+| Browser                       | `apps/fullstack-fn-and-convex/src/lib/security/headers.ts` and `public/_headers`, `hooks/use-session.ts`, `lib/sync/web-sqlite-sign-out.ts`                                    |
+| Computer                      | `apps/desktop-tauri/src-tauri/src/auth_session.rs` and `ai/store.rs`, [notes](notes.md), [desktop sign-out and offline launch](desktop-tauri.md), `packages/cli/src/config.ts` |
+| Records and deletion          | [security-log](security-log.md), `convex/trashRetention.ts`, `.github/workflows/dependency-audit.yml`, [data export and deletion](data-export-and-deletion.md)                 |
 
 ## First-run flow (`/onboarding`)
 

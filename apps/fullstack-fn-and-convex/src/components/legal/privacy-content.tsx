@@ -61,7 +61,8 @@ export function PrivacyPolicyContent() {
             <strong {...stylex.props(legalStyles.strong)}>Local-first client cache:</strong> the web
             app and Tauri desktop app store an on-device SQLite replica of the scopes you can access
             for instant reads and offline work. Signing out from the workspace menu ends your
-            session and clears that workspace&apos;s local browser replica.
+            session and, in the web app, clears the offline copy of your workspaces kept in that
+            browser.
           </li>
           <li>
             <strong {...stylex.props(legalStyles.strong)}>
@@ -145,10 +146,10 @@ export function PrivacyPolicyContent() {
         <p {...stylex.props(legalStyles.p)}>
           Workspace, team, and private-draft boundaries are enforced on the server for every query
           and mutation. Invitation links use single-use tokens, and the invitation record stores
-          only a SHA-256 hash of the token. When we email an invitation, the scheduled job that
-          sends it also holds the token itself until that job&apos;s record is cleared. Delegated AI
-          agent keys are scoped to their delegating member and revoked immediately if that member is
-          suspended or removed.
+          only a SHA-256 hash of the token. When we email an invitation, the link, which contains
+          the token, goes to our email provider, and the scheduled job that sends it holds the token
+          until that job&apos;s record is cleared. Delegated AI agent keys are scoped to their
+          delegating member and revoked immediately if that member is suspended or removed.
         </p>
       </section>
 
