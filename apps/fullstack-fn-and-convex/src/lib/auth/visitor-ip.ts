@@ -3,11 +3,7 @@ import {
   VISITOR_IP_HEADER,
 } from "@rumik/convex-api/convex/lib/visitorAddress";
 
-/**
- * The auth request to proxy, naming the visitor to Convex so each one has their own rate limit.
- * Cloudflare writes `cf-connecting-ip` on the way in, so a visitor cannot choose it; whatever they
- * sent in our two headers is dropped. With no secret (self-hosted, local) nothing is named.
- */
+// See docs/features/auth.md.
 export function withVisitorIp(request: Request, secret: string | undefined): Request {
   const headers = new Headers(request.headers);
   headers.delete(VISITOR_IP_HEADER);
