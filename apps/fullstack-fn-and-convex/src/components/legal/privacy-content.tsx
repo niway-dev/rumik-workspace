@@ -144,9 +144,11 @@ export function PrivacyPolicyContent() {
         <h2 {...stylex.props(legalStyles.h2)}>5. Security and Access Controls</h2>
         <p {...stylex.props(legalStyles.p)}>
           Workspace, team, and private-draft boundaries are enforced on the server for every query
-          and mutation. Invitation links use single-use tokens stored only as SHA-256 hashes in the
-          database, and delegated AI agent keys are scoped to their delegating member and revoked
-          immediately if that member is suspended or removed.
+          and mutation. Invitation links use single-use tokens, and the invitation record stores
+          only a SHA-256 hash of the token. When we email an invitation, the scheduled job that
+          sends it also holds the token itself until that job&apos;s record is cleared. Delegated AI
+          agent keys are scoped to their delegating member and revoked immediately if that member is
+          suspended or removed.
         </p>
       </section>
 

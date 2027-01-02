@@ -163,6 +163,13 @@ export const legalStyles = stylex.create({
     lineHeight: 1.3,
     margin: 0,
   },
+  h3: {
+    color: v5.ink,
+    fontSize: "14.5px",
+    fontWeight: 600,
+    margin: 0,
+    marginTop: "4px",
+  },
   p: {
     color: v5.ink2,
     fontSize: "14.5px",
@@ -238,11 +245,17 @@ export const legalStyles = stylex.create({
   },
 });
 
+const LEGAL_PAGES = [
+  { id: "privacy", to: "/privacy", label: "Privacy Policy" },
+  { id: "terms", to: "/terms", label: "Terms of Service" },
+  { id: "data-protection", to: "/data-protection", label: "Data Protection" },
+] as const;
+
 export type LegalPageShellProps = {
   title: string;
   lead: string;
   lastUpdated: string;
-  current: "privacy" | "terms";
+  current: (typeof LEGAL_PAGES)[number]["id"];
   children: ReactNode;
 };
 
@@ -304,15 +317,11 @@ export function LegalPageShell({
               <Link to="/" {...stylex.props(legalStyles.footerLink)}>
                 Home
               </Link>
-              {current === "privacy" ? (
-                <Link to="/terms" {...stylex.props(legalStyles.footerLink)}>
-                  Terms of Service
+              {LEGAL_PAGES.filter((page) => page.id !== current).map((page) => (
+                <Link key={page.id} to={page.to} {...stylex.props(legalStyles.footerLink)}>
+                  {page.label}
                 </Link>
-              ) : (
-                <Link to="/privacy" {...stylex.props(legalStyles.footerLink)}>
-                  Privacy Policy
-                </Link>
-              )}
+              ))}
               <a
                 href={`${GITHUB_URL}/blob/main/LICENSE`}
                 target="_blank"
