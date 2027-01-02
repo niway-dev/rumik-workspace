@@ -14,9 +14,10 @@ import type { ActionCtx } from "../_generated/server";
 import { httpAction } from "../_generated/server";
 import { type AdminKitAccess, type AdminKitConfig, readAdminKitConfig } from "./adminKitConfig";
 import { MAX_AGENT_BODY_BYTES, readLimited } from "./agentTransport";
-import { addressKey, clientAddress, retryAfterSeconds } from "./authRateLimit";
+import { addressKey, retryAfterSeconds } from "./authRateLimit";
 import { authorizeOpsRequest } from "./opsRoutes";
 import { normalizeAllowlistEmail } from "./signupGate";
+import { clientAddress, countedAddress } from "./visitorAddress";
 
 // Optional operator panel API: see docs/features/operator-waitlist.md.
 
@@ -208,7 +209,7 @@ async function handle(ctx: ActionCtx, request: Request): Promise<Response> {
   // The deployment's proxy makes every visitor arrive from one address, so it names the real one.
   const proxied = request.headers.get(CLIENT_IP_HEADER)?.trim() ?? "";
   const trusted = proxied !== "" && (await authorizeOpsRequest(request)) === null;
-  const address = trusted ? proxied : clientAddress(request.headers);
+  const address = trusted ? countedAddress(proxied) : clientAddress(request.headers);
 
   const kitRequest = new Request(request.url, {
     method: request.method,

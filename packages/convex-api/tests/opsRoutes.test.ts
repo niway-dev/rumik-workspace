@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../convex/_generated/api";
-import { OPS_ROUTES, timingSafeEqualText } from "../convex/lib/opsRoutes";
+import { OPS_ROUTES } from "../convex/lib/opsRoutes";
+import { timingSafeEqualText } from "../convex/lib/tokens";
 import { hashToken } from "../convex/lib/tokens";
 import { newTest, seedWorkspace, type TestConvex } from "./helpers";
 

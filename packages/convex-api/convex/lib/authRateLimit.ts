@@ -4,6 +4,7 @@ declare const process: { env: Record<string, string | undefined> };
 import { httpActionGeneric, type HttpRouter } from "convex/server";
 import { internal } from "../_generated/api";
 import { hashToken } from "./tokens";
+import { visitorAddress } from "./visitorAddress";
 
 export type AuthLimitName =
   | "authSignUp"
@@ -49,21 +50,6 @@ export const AUTH_RATE_LIMITED_ROUTES: readonly AuthRateLimitedRoute[] = [
   { path: `${BASE}/two-factor/get-totp-uri`, limit: "authTwoFactorPassword", perAccount: true },
 ];
 
-/**
- * The address the request came from, or `unknown`: the last `x-forwarded-for` hop, the one the
- * platform's own proxy appended (the first hop is whatever the client wrote, and so is any header
- * the platform does not set, such as `cf-connecting-ip` on a direct call). Without it, all such
- * requests share one bucket, which fails closed instead of letting a missing header switch the
- * limit off.
- */
-export function clientAddress(headers: Headers): string {
-  const hops = (headers.get("x-forwarded-for") ?? "")
-    .split(",")
-    .map((hop) => hop.trim())
-    .filter((hop) => hop !== "");
-  return hops.length > 0 ? hops[hops.length - 1]! : "unknown";
-}
-
 /** The SHA-256 of the address in hex: the bucket key, so the table never holds an address. */
 export const addressKey = hashToken;
 
@@ -82,8 +68,7 @@ type RunnableAction = {
  * adds CORS and normalizes the origin). A refused call is a `429` with `Retry-After` and a neutral
  * body; it echoes the CORS headers for `trustedOrigins` so a browser or the desktop webview can
  * read it. Preflight stays with the prefix route. `AUTH_RATE_LIMIT_DISABLED="true"` on the
- * deployment switches the address limit off: the way out if the address turns out not to identify
- * the person (every web user behind one proxy address), with no deploy needed. A `perAccount` route
+ * deployment switches the address limit off with no deploy, if it ever stops telling people apart. A `perAccount` route
  * also takes a token for the signed-in user, which the switch leaves on: docs/features/auth.md.
  */
 export function registerAuthRateLimits(
@@ -111,7 +96,10 @@ export function registerAuthRateLimits(
           ctx.runMutation(internal.authRateLimit.consume, { name, key });
         let verdict: Awaited<ReturnType<typeof take>> = { ok: true };
         if (process.env.AUTH_RATE_LIMIT_DISABLED !== "true") {
-          verdict = await take(route.limit, await addressKey(clientAddress(request.headers)));
+          verdict = await take(
+            route.limit,
+            await addressKey(await visitorAddress(request.headers)),
+          );
         }
         if (verdict.ok && route.perAccount) {
           const userId = await signedInUserId(ctx, request.headers);

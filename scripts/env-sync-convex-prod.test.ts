@@ -1,11 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import { MIN_ADMIN_KIT_SECRET_LENGTH as KIT_MINIMUM } from "../packages/convex-api/convex/lib/adminKitConfig";
+import { MIN_AUTH_PROXY_SECRET_LENGTH as PROXY_MINIMUM } from "../packages/convex-api/convex/lib/visitorAddress";
 import { MIN_OPS_SECRET_LENGTH } from "../packages/convex-api/convex/lib/opsRoutes";
 import { DEFAULT_TRIAL_LIMITS } from "../packages/convex-api/convex/lib/trialQuotas";
 import {
   buildProdEnvPlan,
   MIN_ADMIN_KIT_SECRET_LENGTH,
+  MIN_AUTH_PROXY_SECRET_LENGTH,
   MIN_OPS_API_SECRET_LENGTH,
   parseEnvNames,
   syncProd,
@@ -170,6 +172,7 @@ describe("buildProdEnvPlan", () => {
       RUMIK_INSTANCE_NAME: "Rumik Cloud",
       RUMIK_INSTANCE_MODE: "cloud",
       RUMIK_INSTANCE_LOGO_URL: "/logo.png",
+      AUTH_PROXY_SECRET: "p".repeat(32),
     });
     expect("desired" in explicit && explicit.desired.get("EMAIL_PROVIDER")).toBe("none");
     expect("desired" in explicit && explicit.desired.has("MAIL_REPLY_TO")).toBe(false);
@@ -372,6 +375,21 @@ describe("the operator secret floor", () => {
   it("equals the length below which the route treats the secret as unset", () => {
     expect(MIN_OPS_API_SECRET_LENGTH).toBe(MIN_OPS_SECRET_LENGTH);
     expect(MIN_ADMIN_KIT_SECRET_LENGTH).toBe(KIT_MINIMUM);
+  });
+});
+
+describe("buildProdEnvPlan: the auth proxy secret", () => {
+  it("writes it, keeps the deployment value when unset, and refuses a short one unprinted", () => {
+    expect(MIN_AUTH_PROXY_SECRET_LENGTH).toBe(PROXY_MINIMUM);
+    const secret = "p".repeat(32);
+    const set = buildProdEnvPlan({ ...BASE_ENV, AUTH_PROXY_SECRET: secret });
+    expect("desired" in set && set.desired.get("AUTH_PROXY_SECRET")).toBe(secret);
+    const unset = buildProdEnvPlan(BASE_ENV);
+    expect("desired" in unset && unset.desired.has("AUTH_PROXY_SECRET")).toBe(false);
+    expect("notices" in unset && unset.notices.join(" ")).toContain("AUTH_PROXY_SECRET");
+    const short = buildProdEnvPlan({ ...BASE_ENV, AUTH_PROXY_SECRET: "too-short" });
+    expect("error" in short && short.error).toContain("AUTH_PROXY_SECRET");
+    expect("error" in short && short.error).not.toContain("too-short");
   });
 });
 

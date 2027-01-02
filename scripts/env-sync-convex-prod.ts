@@ -58,6 +58,8 @@ const SUPPORTED_ATTACHMENT_STORES = ["convex", "r2"] as const;
 export const MIN_OPS_API_SECRET_LENGTH = 32;
 /** The floor of `convex/lib/adminKitConfig.ts`. */
 export const MIN_ADMIN_KIT_SECRET_LENGTH = 32;
+/** The floor of `packages/convex-api/convex/lib/visitorAddress.ts`. */
+export const MIN_AUTH_PROXY_SECRET_LENGTH = 32;
 
 export type ProdSyncOptions = {
   convex: Runner;
@@ -226,6 +228,19 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
       };
     }
     desired.set("BETTER_AUTH_SECRETS", authSecrets);
+  }
+
+  const proxySecret = trimmed(env, "AUTH_PROXY_SECRET");
+  if (proxySecret === undefined) {
+    notices.push(
+      "AUTH_PROXY_SECRET is not set in GitHub Environment production: every visitor of the web app shares one sign-up and sign-in limit.",
+    );
+  } else if (proxySecret.length < MIN_AUTH_PROXY_SECRET_LENGTH) {
+    return {
+      error: `AUTH_PROXY_SECRET must be at least ${MIN_AUTH_PROXY_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`,
+    };
+  } else {
+    desired.set("AUTH_PROXY_SECRET", proxySecret);
   }
 
   const googleId = trimmed(env, "GOOGLE_CLIENT_ID");

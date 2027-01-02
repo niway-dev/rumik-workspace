@@ -3,9 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addressKey,
   AUTH_RATE_LIMITED_ROUTES,
-  clientAddress,
   retryAfterSeconds,
 } from "../convex/lib/authRateLimit";
+import {
+  clientAddress,
+  countedAddress,
+  PROXY_SECRET_HEADER,
+  VISITOR_IP_HEADER,
+} from "../convex/lib/visitorAddress";
 import { newTest } from "./helpers";
 
 afterEach(() => {
@@ -44,6 +49,16 @@ const signUp = (t: Fetcher, ip: string, n: number) =>
     name: "Test",
   });
 
+/** What one address may sign up at once: an office joining together fits in it. */
+const SIGN_UP_BURST = 30;
+
+/** Takes sign-up tokens with a body Better Auth refuses, so no password is hashed. */
+async function spendSignUps(t: Fetcher, ip: string, count: number): Promise<void> {
+  for (let n = 0; n < count; n += 1) {
+    expect((await post(t, "/api/auth/sign-up/email", ip, {})).status).not.toBe(429);
+  }
+}
+
 describe("the client address", () => {
   it("takes the last x-forwarded-for hop, never a client-writable header, else one shared bucket", () => {
     expect(
@@ -54,6 +69,18 @@ describe("the client address", () => {
     expect(clientAddress(new Headers({ "cf-connecting-ip": "198.51.100.7" }))).toBe("unknown");
     expect(clientAddress(new Headers({ "x-forwarded-for": "1.1.1.1, 2.2.2.2 " }))).toBe("2.2.2.2");
     expect(clientAddress(new Headers())).toBe("unknown");
+  });
+
+  it("counts an IPv6 visitor by their /64, and an IPv4 one by the address", () => {
+    const home = countedAddress("2001:db8:0:7::1");
+    expect(home).toBe("2001:db8:0:7::/64");
+    for (const same of ["2001:0db8:0000:0007:aaaa:bbbb:cccc:dddd", "2001:DB8:0:7:1::"]) {
+      expect(countedAddress(same)).toBe(home);
+    }
+    expect(countedAddress("2001:db8:0:8::1")).not.toBe(home);
+    expect(countedAddress("::1")).toBe("0:0:0:0::/64");
+    expect(countedAddress("198.51.100.7")).toBe("198.51.100.7");
+    expect(countedAddress("::ffff:198.51.100.7")).toBe("198.51.100.7");
   });
 
   it("keys a bucket by a SHA-256 hex, never the address", async () => {
@@ -72,11 +99,10 @@ describe("the client address", () => {
 });
 
 describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
-  it("answers the sixth sign-up from one address with 429, Retry-After and a neutral body", async () => {
+  it("lets 30 sign-ups from one address in, then answers 429, Retry-After and a neutral body", async () => {
     const t = setup();
-    for (let n = 0; n < 5; n += 1) {
-      expect((await signUp(t, "198.51.100.1", n)).status).toBe(200);
-    }
+    await spendSignUps(t, "198.51.100.1", SIGN_UP_BURST - 1);
+    expect((await signUp(t, "198.51.100.1", 0)).status).toBe(200);
     const blocked = await signUp(t, "198.51.100.1", 5);
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
@@ -90,7 +116,7 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
 
   it("keeps the count in the database, so another address is unaffected and the blocked one stays blocked", async () => {
     const t = setup();
-    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.1", n);
+    await spendSignUps(t, "198.51.100.1", SIGN_UP_BURST);
     expect((await signUp(t, "198.51.100.1", 6)).status).toBe(429);
     expect((await signUp(t, "198.51.100.2", 7)).status).toBe(200);
     const buckets = await t.run((ctx) => ctx.db.query("rateLimits").collect());
@@ -102,9 +128,9 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
   it("passes every call through while AUTH_RATE_LIMIT_DISABLED is true, and only then", async () => {
     const t = setup();
     vi.stubEnv("AUTH_RATE_LIMIT_DISABLED", "true");
-    for (let n = 0; n < 7; n += 1) expect((await signUp(t, "198.51.100.9", n)).status).toBe(200);
+    await spendSignUps(t, "198.51.100.9", SIGN_UP_BURST + 2);
     vi.stubEnv("AUTH_RATE_LIMIT_DISABLED", "yes");
-    for (let n = 7; n < 12; n += 1) await signUp(t, "198.51.100.9", n);
+    await spendSignUps(t, "198.51.100.9", SIGN_UP_BURST);
     expect((await signUp(t, "198.51.100.9", 12)).status).toBe(429);
   });
 
@@ -125,14 +151,15 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
           name: "Test",
         }),
       });
-    for (let n = 0; n < 5; n += 1) expect((await spoofed(n)).status).toBe(200);
-    expect((await spoofed(5)).status).toBe(429);
+    await spendSignUps(t, "198.51.100.8", SIGN_UP_BURST - 1);
+    expect((await spoofed(1)).status).toBe(200);
+    expect((await spoofed(2)).status).toBe(429);
   });
 
   it("refills with time", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const t = setup();
-    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.1", n);
+    await spendSignUps(t, "198.51.100.1", SIGN_UP_BURST);
     expect((await signUp(t, "198.51.100.1", 5)).status).toBe(429);
     vi.advanceTimersByTime(3 * 60_000);
     expect((await signUp(t, "198.51.100.1", 6)).status).toBe(200);
@@ -140,6 +167,7 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
 
   it("lets a CORS preflight to a limited path reach the prefix route without spending a token", async () => {
     const t = setup();
+    await spendSignUps(t, "198.51.100.77", SIGN_UP_BURST - 1);
     for (let n = 0; n < 8; n += 1) {
       const preflight = await t.fetch("/api/auth/sign-up/email", {
         method: "OPTIONS",
@@ -152,16 +180,16 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
       expect(preflight.status).toBeLessThan(300);
       expect(preflight.headers.get("access-control-allow-origin")).toBe(ORIGIN);
     }
-    // Eight preflights spent nothing: the address still has all five sign-ups.
+    // Eight preflights spent nothing: the address still has its last sign-up.
     expect((await signUp(t, "198.51.100.77", 1)).status).toBe(200);
   });
 
-  it("limits the two email senders to three, and sign-in and code checks to ten", async () => {
+  it("limits the email senders to 10, sign-in to 30 and the code checks to 10", async () => {
     const t = setup();
     const allowedByRoute: Record<string, number> = {
-      "/api/auth/send-verification-email": 3,
-      "/api/auth/request-password-reset": 3,
-      "/api/auth/sign-in/email": 10,
+      "/api/auth/send-verification-email": 10,
+      "/api/auth/request-password-reset": 10,
+      "/api/auth/sign-in/email": 30,
       "/api/auth/two-factor/verify-totp": 10,
       "/api/auth/two-factor/verify-backup-code": 10,
       "/api/auth/two-factor/enable": 10,
@@ -186,7 +214,7 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
 
   it("gives each limited route its own bucket", async () => {
     const t = setup();
-    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.4", n);
+    await spendSignUps(t, "198.51.100.4", SIGN_UP_BURST);
     expect((await signUp(t, "198.51.100.4", 9)).status).toBe(429);
     const other = await post(t, "/api/auth/sign-in/email", "198.51.100.4", {
       email: "nobody@example.com",
@@ -214,7 +242,7 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
 
   it("does not echo CORS headers for an origin that is not trusted", async () => {
     const t = setup();
-    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.6", n);
+    await spendSignUps(t, "198.51.100.6", SIGN_UP_BURST);
     const res = await t.fetch("/api/auth/sign-up/email", {
       method: "POST",
       headers: {
@@ -230,5 +258,50 @@ describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
     });
     expect(res.status).toBe(429);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
+describe("visitors of the web app, who all arrive from the Worker's address", () => {
+  const SECRET = "p".repeat(32);
+  const WORKER = "198.51.100.200";
+
+  const viaWeb = (t: Fetcher, visitor: string, n: number, secret = SECRET, valid = true) =>
+    t.fetch("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: ORIGIN,
+        "x-forwarded-for": WORKER,
+        [VISITOR_IP_HEADER]: visitor,
+        [PROXY_SECRET_HEADER]: secret,
+      },
+      body: JSON.stringify(
+        valid
+          ? { email: `web${n}@example.com`, password: "correct horse battery", name: "Test" }
+          : {},
+      ),
+    });
+
+  it("limits each visitor alone: one over the limit does not stop the next person", async () => {
+    const t = setup();
+    vi.stubEnv("AUTH_PROXY_SECRET", SECRET);
+    for (let n = 0; n < SIGN_UP_BURST; n += 1) {
+      expect((await viaWeb(t, "192.0.2.1", n, SECRET, false)).status).not.toBe(429);
+    }
+    expect((await viaWeb(t, "192.0.2.1", 5)).status).toBe(429);
+    expect((await viaWeb(t, "192.0.2.2", 6)).status).toBe(200);
+  });
+
+  it.each([
+    ["a wrong secret", SECRET, "x".repeat(32)],
+    ["a deployment with no secret", "", ""],
+    ["a deployment whose secret is too short", "short", "short"],
+  ])("ignores the named address with %s", async (_case, deployed, sent) => {
+    const t = setup();
+    vi.stubEnv("AUTH_PROXY_SECRET", deployed);
+    for (let n = 0; n < SIGN_UP_BURST; n += 1) {
+      await viaWeb(t, `192.0.2.${n}`, n, sent, false);
+    }
+    expect((await viaWeb(t, "192.0.2.99", 5, sent)).status).toBe(429);
   });
 });

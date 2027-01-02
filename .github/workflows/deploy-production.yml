@@ -24,6 +24,8 @@ name: Deploy web app and Convex to production
 #   BETTER_AUTH_SECRET     Better Auth signing secret (or already set in Convex); never changed once set
 #   BETTER_AUTH_SECRETS    optional — `<version>:<secret>` entries, newest first, used to rotate the
 #                          secret (docs/features/auth.md, "Rotating the auth secret")
+#   AUTH_PROXY_SECRET      optional — at least 32 characters, sent to Convex and the web Worker; gives
+#                          each web visitor their own sign-up and sign-in limit (docs/features/auth.md)
 #   GOOGLE_CLIENT_ID       optional — Google OAuth web client id (pair with secret)
 #   GOOGLE_CLIENT_SECRET   optional — Google OAuth web client secret
 #   CF_EMAIL_API_TOKEN     required when EMAIL_PROVIDER=cloudflare (Email Sending: Edit)
@@ -150,6 +152,7 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL || secrets.SITE_URL || vars.VITE_WEB_URL }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           BETTER_AUTH_SECRETS: ${{ secrets.BETTER_AUTH_SECRETS }}
+          AUTH_PROXY_SECRET: ${{ secrets.AUTH_PROXY_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           EMAIL_PROVIDER: ${{ vars.EMAIL_PROVIDER || secrets.EMAIL_PROVIDER }}
@@ -214,6 +217,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AUTH_PROXY_SECRET: ${{ secrets.AUTH_PROXY_SECRET }}
           VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
           VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
           VITE_WAITLIST_URL: ${{ vars.VITE_WAITLIST_URL }}
