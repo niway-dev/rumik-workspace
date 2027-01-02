@@ -233,7 +233,6 @@ const importBody = async (w: World) => ({
   people: [{ externalId: "user-1", name: "Invented Person", email: "invented@example.invalid" }],
 });
 
-/** One imported person linked to an issue of team A. */
 async function importedPerson(w: World, legit: Legit) {
   await accepted(w, "import.record", legit.key, await importBody(w));
   return await w.t.run(async (ctx) => (await ctx.db.query("importedPeople").first())!.id);

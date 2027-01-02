@@ -716,8 +716,6 @@ export class RumikClient {
     },
   };
 
-  // ---- imports --------------------------------------------------------------------------------
-
   readonly import = {
     /**
      * Records where up to 50 imported issues came from. `people` needs the `people:import` scope
@@ -742,14 +740,22 @@ export class RumikClient {
       return { ...result, operationId };
     },
 
-    people: async (input: { teamKey: string }): Promise<{ people: ImportedPerson[] }> =>
-      await this.call("import.people", { teamKey: await this.resolveTeamKey(input.teamKey) }),
+    /** One page; call again with `cursor` until the answer has none. */
+    people: async (input: {
+      teamKey: string;
+      cursor?: string;
+    }): Promise<{ people: ImportedPerson[]; cursor?: string }> =>
+      await this.call("import.people", {
+        teamKey: await this.resolveTeamKey(input.teamKey),
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+      }),
 
     /** Fills empty assignees only. Also needs the `publish` scope. */
     assign: async (input: {
       teamKey: string;
       personId: string;
       memberId: string;
+      cursor?: string;
       operationId?: string;
     }): Promise<ImportAssignResult & WithRequest> => {
       const operationId = input.operationId ?? newUuidV7();
@@ -759,6 +765,7 @@ export class RumikClient {
         teamKey,
         personId: input.personId,
         memberId: input.memberId,
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
       });
       return { ...result, operationId };
     },

@@ -335,7 +335,6 @@ export const exportAccount = internalAction({
       }
     }
 
-    // By email, also from workspaces where this person is not a member.
     let after: string | null = null;
     for (;;) {
       const result: { people: object[]; cursor: string; isDone: boolean } = await ctx.runQuery(

@@ -5,7 +5,7 @@ import { newLogicalId } from "@rumik/domain/scope";
 import { CONVEX_SITE_URL, FUNCTION_LOG } from "../src/config";
 import { expect, test } from "../src/fixtures";
 
-// Only a real backend writes function logs (docs/features/linear-importer.md, "Consent").
+// See docs/features/linear-importer.md, "Consent".
 
 test("a broken import.record leaves no imported email in the deployment's logs", async ({
   workspace,
@@ -40,7 +40,7 @@ test("a broken import.record leaves no imported email in the deployment's logs",
 
   await record({ surprise: email });
   await record({ operationId: undefined });
-  // Last: the handler itself refuses this one, which marks the end of the calls in the log.
+  // Keep this call last: docs/features/linear-importer.md, "Consent".
   await record({ importSource: "unknown" });
 
   await expect

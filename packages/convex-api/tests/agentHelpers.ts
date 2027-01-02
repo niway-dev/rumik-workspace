@@ -19,7 +19,6 @@ export type SeedAgentOptions = {
   personalScope?: boolean;
   expiresAt?: number;
   revokedAt?: number;
-  /** With `people:import`, the notice the key accepted: the current one unless set. */
   peopleNoticeVersion?: string;
 };
 

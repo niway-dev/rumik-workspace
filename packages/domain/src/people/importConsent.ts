@@ -1,12 +1,6 @@
-// The consent notice for keeping imported people. See docs/features/linear-importer.md.
-
-/**
- * Change it with every change of the text below: a key stores the version its owner saw, and the
- * server keeps people only for a key whose version is this one.
- */
+// Change the version with every change of the text: docs/features/linear-importer.md, "Consent".
 export const PEOPLE_NOTICE_VERSION = "2027-01-02";
 
-/** An imported person is deleted this many days after it was first stored, matched or not. */
 export const PEOPLE_RETENTION_DAYS = 365;
 
 export type PeopleNotice = {

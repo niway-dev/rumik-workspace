@@ -139,10 +139,9 @@ export const notificationBucketValidator = v.union(v.literal("waiting"), v.liter
 /** The roots a body, a comment or a changeset op can hang off. */
 export const rootKindValidator = v.union(v.literal("issue"), v.literal("doc"));
 export const agentStatusValidator = v.union(v.literal("active"), v.literal("archived"));
-/** What an agent key may do; a call needs the scope of the route it hits. */
-/** The tool an issue or a person was imported from. */
 export const importSourceValidator = v.literal("linear");
 
+/** What an agent key may do; a call needs the scope of the route it hits. */
 export const agentKeyScopeValidator = v.union(
   v.literal("read"),
   v.literal("drafts:write"),

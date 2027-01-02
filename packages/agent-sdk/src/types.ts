@@ -107,16 +107,22 @@ export type ImportedPerson = {
   personId: string;
   name: string;
   issueCount: number;
+  /** `issueCount` is a lower bound: this person has more issues than one call counts. */
+  moreIssues?: true;
   /** The active member with the same email. */
   member?: { id: string; displayName: string };
 };
 
-/** `more: true`: call again. `skipped` issues are archived or in the Trash and stay linked. */
+/**
+ * `more: true`: call again with `cursor`. `skipped` issues are archived or in the Trash and stay
+ * linked.
+ */
 export type ImportAssignResult = {
   assigned: number;
   kept: number;
   skipped: number;
   more: boolean;
+  cursor?: string;
 };
 
 export type ImportForgetResult = { issues: number; people: number; more: boolean };

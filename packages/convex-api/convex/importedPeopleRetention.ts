@@ -4,7 +4,6 @@ import { erasePersonBatch } from "./lib/importedPeople";
 
 // See docs/features/data-export-and-deletion.md.
 
-/** Expired people one run looks at, and links one run unlinks. */
 export const PEOPLE_PRUNE_BATCH_SIZE = 20;
 export const PEOPLE_PRUNE_LINKS = 200;
 

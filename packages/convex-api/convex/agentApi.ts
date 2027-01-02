@@ -441,9 +441,9 @@ export const teamsCreate = agentMutation({
   },
 });
 
-// ---- Imports. What an import keeps about its issues and people: docs/features/linear-importer.md.
+// ---- Imports. See docs/features/linear-importer.md.
 
-/** Every argument is `v.any()` and checked by the model: `personalData` in `lib/agentRoutes.ts`. */
+// Keep every argument `v.any()`: docs/features/linear-importer.md, "Consent".
 export const importRecord = agentMutation({
   args: {
     operationId: v.any(),
@@ -460,7 +460,7 @@ export const importRecord = agentMutation({
 });
 
 export const importPeople = agentQuery({
-  args: teamArgs,
+  args: { ...teamArgs, cursor: v.optional(v.string()) },
   handler: async (ctx, args) => {
     requireRouteScope(ctx.access, "import.people");
     return await listImportedPeople(ctx, ctx.access, args);
@@ -473,6 +473,7 @@ export const importAssign = agentMutation({
     teamKey: v.string(),
     personId: v.string(),
     memberId: v.string(),
+    cursor: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     requireRouteScope(ctx.access, "import.assign");

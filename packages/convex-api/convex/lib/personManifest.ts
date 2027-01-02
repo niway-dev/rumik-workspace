@@ -389,7 +389,6 @@ export const PERSON_MANIFEST = {
       erase: deleted,
     }),
   ),
-  // By email, in every workspace: the person needs no membership there.
   importedPeople: erased(
     each<"account", Doc<"importedPeople">>("account", {
       rows: (ctx, on) =>

@@ -46,7 +46,6 @@ export type MintInput = {
   personalScope: boolean;
   /** `null`: the key never expires. */
   expiresInDays: 30 | 90 | 365 | null;
-  /** With `people:import`: the version of the notice the dialog showed. */
   peopleNoticeVersion?: string;
 };
 
@@ -108,9 +107,7 @@ export type MintCopy = {
   scopes: string;
   /** What each scope lets the agent do; the scope names themselves are not translated. */
   scopeHints: Record<AgentScope, string>;
-  /** Shown beside `people:import`: ticking it is the consent to store people. */
   peopleNotice: { title: string; lines: readonly string[]; consent: string };
-  /** The version of `peopleNotice`, sent with the key; see `@rumik/domain/people`. */
   peopleNoticeVersion: string;
   teams: string;
   allTeams: string;

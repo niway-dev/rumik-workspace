@@ -184,7 +184,7 @@ export const WORKSPACE_MANIFEST = {
   importedIssues: indexed("all", (db, ws) =>
     db.query("importedIssues").withIndex("by_ws_team_person", (q) => q.eq("workspaceId", ws)),
   ),
-  // Never exported: it holds the emails of people who are not members.
+  // Keep it out of the export: docs/features/data-export-and-deletion.md
   importedPeople: indexed("none", (db, ws) =>
     db.query("importedPeople").withIndex("by_ws_source_external", (q) => q.eq("workspaceId", ws)),
   ),

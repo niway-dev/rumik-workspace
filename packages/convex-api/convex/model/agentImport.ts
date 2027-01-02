@@ -16,17 +16,19 @@ import { requireTeamByKey } from "./agentTracker";
 import { applyIssueUpdate, operationMeta, validateAssignee } from "./issues";
 import { requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
-// `import.record`, `import.people`, `import.assign` and `import.forget`. The route arguments arrive
-// unchecked (`v.any()`), and no message here repeats a value. See docs/features/linear-importer.md.
+// See docs/features/linear-importer.md.
 
 export const MAX_RECORD_ISSUES = 50;
-const ASSIGN_BATCH = 50;
+export const ASSIGN_BATCH = 50;
+export const ASSIGN_SCAN = 500;
+export const PEOPLE_PAGE = 100;
+export const PEOPLE_LINK_BUDGET = 2000;
 const FORGET_BATCH = 500;
 const MAX_NAME_LENGTH = 200;
 const MAX_EMAIL_LENGTH = 254;
 const MAX_URL_LENGTH = 2048;
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** An id or identifier of the source tool; it cannot hold an email address. */
+// Keep "@" out of it: docs/features/linear-importer.md
 const SOURCE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const EMAIL = /^[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+$/;
 
@@ -118,12 +120,11 @@ function parsePerson(value: unknown, index: number): PersonInput {
   if (name === "" || name.length > MAX_NAME_LENGTH) throw invalid(`${at}.name`);
   return {
     externalId: requireText(row.externalId, `${at}.externalId`, SOURCE_ID),
-    name: withoutEmails(name, email),
+    name: withoutEmails(name),
     email,
   };
 }
 
-/** The live owner or admin check: a key has no role of its own. */
 function requireAdminDelegator(access: Access): void {
   if (access.member.role !== "owner" && access.member.role !== "admin") {
     throw appError("FORBIDDEN", "The person behind the key must be a workspace owner or admin", {
@@ -132,10 +133,7 @@ function requireAdminDelegator(access: Access): void {
   }
 }
 
-/**
- * The consent to store people: the `people:import` scope, ticked next to the current notice, on a
- * key of someone who is an owner or admin now. Keep all three: docs/features/linear-importer.md.
- */
+// Keep all three checks: docs/features/linear-importer.md, "Consent".
 function requirePeopleConsent(access: Access): void {
   requireKeyScope(access, "people:import");
   if (access.agentKey?.peopleNoticeVersion !== PEOPLE_NOTICE_VERSION) {
@@ -148,7 +146,6 @@ function requirePeopleConsent(access: Access): void {
   requireAdminDelegator(access);
 }
 
-/** A live issue of a team the key writes. */
 async function requireCoveredIssue(
   ctx: ReadCtx,
   access: Access,
@@ -196,7 +193,7 @@ async function upsertPerson(
   };
   const term = { createdAt: now, expiresAt: now + PEOPLE_RETENTION_DAYS * DAY_MS };
   if (existing !== null) {
-    // Keep the first term: a second run must not stretch the 12 months.
+    // Keep the first term: docs/features/linear-importer.md
     await ctx.sys.db.patch(existing._id, { ...consent, ...(isExpired(existing, now) ? term : {}) });
     return existing.id;
   }
@@ -224,7 +221,7 @@ export async function recordImport(
 ): Promise<{ recorded: number; people: number }> {
   const hasPeople =
     input.people !== undefined && !(Array.isArray(input.people) && input.people.length === 0);
-  // First, so a refused key learns nothing from the rest of the call and stores none of it.
+  // Keep this order: docs/features/linear-importer.md, "Consent".
   if (hasPeople) requirePeopleConsent(access);
   if (input.importSource !== "linear")
     throw invalid("importSource", 'importSource must be "linear"');
@@ -295,7 +292,7 @@ export type UnmatchedPerson = {
   personId: string;
   name: string;
   issueCount: number;
-  /** The active member with the same email. */
+  moreIssues?: true;
   member?: { id: string; displayName: string };
 };
 
@@ -307,64 +304,87 @@ async function memberWithEmail(ctx: ReadCtx, access: Access, email: string) {
   return rows.find((row) => row.workspaceId === access.workspaceId && row.status === "active");
 }
 
-/** The people linked to the team's issues. Never an email. */
+// Keep the reads bounded: docs/features/linear-importer.md, "Large imports".
 export async function listImportedPeople(
   ctx: ReadCtx,
   access: Access,
-  input: { teamKey: unknown },
-): Promise<{ people: UnmatchedPerson[] }> {
+  input: { teamKey: unknown; cursor?: unknown },
+): Promise<{ people: UnmatchedPerson[]; cursor?: string }> {
   requireKeyScope(access, "people:import");
   requireAdminDelegator(access);
   if (typeof input.teamKey !== "string") throw invalid("teamKey");
+  if (input.cursor !== undefined && typeof input.cursor !== "string") throw invalid("cursor");
+  if (input.cursor !== undefined) requireLogicalId(input.cursor, "cursor");
+  const after = input.cursor ?? "";
   const team = await requireTeamByKey(ctx, access, input.teamKey);
   const links = await ctx.sys.db
     .query("importedIssues")
     .withIndex("by_ws_team_person", (q) =>
-      q.eq("workspaceId", access.workspaceId).eq("teamId", team.id).gt("personId", ""),
+      q.eq("workspaceId", access.workspaceId).eq("teamId", team.id).gt("personId", after),
     )
-    .collect();
+    .take(PEOPLE_LINK_BUDGET + 1);
   const counts = new Map<string, number>();
-  for (const link of links) counts.set(link.personId!, (counts.get(link.personId!) ?? 0) + 1);
+  for (const { personId } of links.slice(0, PEOPLE_LINK_BUDGET)) {
+    counts.set(personId!, (counts.get(personId!) ?? 0) + 1);
+  }
+  const groups = [...counts];
+  const beyond = links[PEOPLE_LINK_BUDGET]?.personId;
+  const cut = beyond !== undefined && beyond === groups.at(-1)?.[0];
+  const complete = cut && groups.length > 1 ? groups.slice(0, -1) : groups;
+  const page = complete.slice(0, PEOPLE_PAGE);
+  const more = beyond !== undefined || page.length < groups.length;
 
   const now = Date.now();
   const people: UnmatchedPerson[] = [];
-  for (const [personId, issueCount] of counts) {
+  for (const [personId, issueCount] of page) {
     const person = await findPerson(ctx.sys.db, access.workspaceId, personId);
     if (person === null || isExpired(person, now)) continue;
     const member = await memberWithEmail(ctx, access, person.email);
     people.push({
       personId,
-      name: withoutEmails(person.name, person.email),
+      name: withoutEmails(person.name),
       issueCount,
+      ...(cut && personId === beyond ? { moreIssues: true as const } : {}),
       ...(member === undefined
         ? {}
         : {
             member: {
               id: member.id,
-              displayName: withoutEmails(member.displayName, person.email),
+              displayName: withoutEmails(member.displayName),
             },
           }),
     });
   }
   people.sort((a, b) => a.name.localeCompare(b.name) || a.personId.localeCompare(b.personId));
-  return { people };
+  return { people, ...(more ? { cursor: page.at(-1)![0] } : {}) };
 }
 
 export type AssignResult = {
-  /** Issues that now have the member as assignee. */
   assigned: number;
-  /** Issues that already had an assignee, which they keep. */
   kept: number;
-  /** Archived issues and issues in the Trash: still linked. */
   skipped: number;
-  /** Call again: more issues of this person wait. */
   more: boolean;
+  cursor?: string;
 };
 
+function parseCursor(cursor: unknown): number {
+  if (cursor === undefined) return 0;
+  const after = typeof cursor === "string" ? Number(cursor) : Number.NaN;
+  if (!Number.isFinite(after) || after <= 0) throw invalid("cursor");
+  return after;
+}
+
+// Keep the reads bounded: docs/features/linear-importer.md, "Large imports".
 export async function assignImportedPerson(
   ctx: WriteCtx,
   access: Access,
-  input: { operationId: string; teamKey: unknown; personId: unknown; memberId: unknown },
+  input: {
+    operationId: string;
+    teamKey: unknown;
+    personId: unknown;
+    memberId: unknown;
+    cursor?: unknown;
+  },
 ): Promise<AssignResult> {
   requireKeyScope(access, "people:import");
   requireKeyScope(access, "publish");
@@ -372,22 +392,30 @@ export async function assignImportedPerson(
   if (typeof input.teamKey !== "string") throw invalid("teamKey");
   if (typeof input.personId !== "string") throw invalid("personId");
   if (typeof input.memberId !== "string") throw invalid("memberId");
+  const after = parseCursor(input.cursor);
   const team = await requireTeamByKey(ctx, access, input.teamKey);
   await validateAssignee(ctx, access, team.id, input.memberId);
 
   const personId = input.personId;
   const result: AssignResult = { assigned: 0, kept: 0, skipped: 0, more: false };
   const person = await findPerson(ctx.sys.db, access.workspaceId, personId);
-  // The same answer for an unknown person and one of another team, and for a retry that finds none.
+  // See docs/features/linear-importer.md, "What an import keeps on the server".
   if (person === null || isExpired(person, Date.now())) return result;
   const links = await ctx.sys.db
     .query("importedIssues")
     .withIndex("by_ws_team_person", (q) =>
-      q.eq("workspaceId", access.workspaceId).eq("teamId", team.id).eq("personId", personId),
+      q
+        .eq("workspaceId", access.workspaceId)
+        .eq("teamId", team.id)
+        .eq("personId", personId)
+        .gt("_creationTime", after),
     )
-    .collect();
+    .take(ASSIGN_SCAN + 1);
 
-  for (const link of links) {
+  let read = 0;
+  for (const link of links.slice(0, ASSIGN_SCAN)) {
+    if (result.assigned + result.kept >= ASSIGN_BATCH) break;
+    read += 1;
     const issue = await ctx.db
       .query("issues")
       .withIndex("by_logical_id", (q) => q.eq("id", link.issueId))
@@ -400,10 +428,6 @@ export async function assignImportedPerson(
     ) {
       result.skipped += 1;
       continue;
-    }
-    if (result.assigned + result.kept >= ASSIGN_BATCH) {
-      result.more = true;
-      break;
     }
     if (issue.assigneeMemberId === undefined) {
       await applyIssueUpdate(
@@ -420,13 +444,15 @@ export async function assignImportedPerson(
     await ctx.sys.db.patch(link._id, { personId: undefined });
   }
   await deletePersonIfUnlinked(ctx.sys.db, access.workspaceId, personId);
+  if (read < links.length) {
+    result.more = true;
+    result.cursor = String(links[read - 1]!._creationTime);
+  }
   return result;
 }
 
 export type ForgetResult = {
-  /** Issues unlinked from a person. */
   issues: number;
-  /** People deleted because no issue links to them any more. */
   people: number;
   more: boolean;
 };

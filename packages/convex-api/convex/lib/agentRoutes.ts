@@ -79,10 +79,7 @@ export type AgentRouteDef = {
   scope: AgentRouteScopeSpec;
   /** The request body cap in bytes; 64 KiB when absent (the doc routes carry whole bodies). */
   maxBodyBytes?: number;
-  /**
-   * The arguments hold personal data: the action refuses unknown and missing names itself and the
-   * handler takes `v.any()`, so no validator error can write the arguments to the server log.
-   */
+  // Keep the name check before the handler: docs/features/linear-importer.md, "Consent".
   personalData?: true;
   /** `<module>:<export>` of the internal handler, the form the AC7 test compares. */
   handlerName: string;
@@ -495,12 +492,19 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     name: "import.people",
     summary:
       "The unmatched people of a team's imported issues: name, issue count and the member with the same email. Never an email. Owner or admin.",
-    args: [TEAM_KEY],
+    args: [
+      TEAM_KEY,
+      optional("cursor", "string", "The cursor of the previous answer, for the next batch"),
+    ],
     kind: "read",
     scope: "people:import",
     handler: internal.agentApi.importPeople,
     handlerName: "agentApi:importPeople",
-    models: ["model/access:requireKeyScope", "model/agentImport:listImportedPeople"],
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentImport:listImportedPeople",
+    ],
   },
   {
     name: "import.assign",
@@ -515,6 +519,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
       TEAM_KEY,
       required("personId", "string", "personId from import.people"),
       required("memberId", "string", "The member who gets the issues"),
+      optional("cursor", "string", "The cursor of the previous answer, for the next batch"),
     ],
     kind: "write",
     scope: "people:import",

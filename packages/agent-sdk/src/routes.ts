@@ -135,11 +135,15 @@ export const ROUTES = {
     scope: "publish",
     args: { ...OPERATION_ID, teamKey: true, importSource: true, issues: true, people: false },
   },
-  "import.people": { kind: "read", scope: "people:import", args: { teamKey: true } },
+  "import.people": {
+    kind: "read",
+    scope: "people:import",
+    args: { teamKey: true, cursor: false },
+  },
   "import.assign": {
     kind: "write",
     scope: "people:import",
-    args: { ...OPERATION_ID, teamKey: true, personId: true, memberId: true },
+    args: { ...OPERATION_ID, teamKey: true, personId: true, memberId: true, cursor: false },
   },
   "import.forget": {
     kind: "write",

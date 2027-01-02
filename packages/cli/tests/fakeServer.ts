@@ -65,13 +65,10 @@ export class FakeServer {
     "structure:write",
     "people:import",
   ];
-  /** The active members `import.people` matches by email and `import.assign` accepts. */
   members: Array<{ id: string; displayName: string; email: string }> = [
     { id: "member-ana", displayName: "Ana", email: "ana@acme.example" },
   ];
-  /** What `import.record` kept, by issue id. */
   importedIssues = new Map<string, Json & { teamKey: string; personId?: string }>();
-  /** The unmatched people of the imports, by person id. */
   importedPeople = new Map<string, { externalId: string; name: string; email: string }>();
   /** The team keys this key covers, as `agent.whoami` reports them. */
   coveredTeams: string[];
@@ -458,7 +455,6 @@ export class FakeServer {
     return [...this.issues.values()].find((row) => row.issue.id === issueId);
   }
 
-  /** Drops a person no issue links to. */
   private dropUnlinked(personId: string): boolean {
     if ([...this.importedIssues.values()].some((link) => link.personId === personId)) return false;
     return this.importedPeople.delete(personId);
@@ -488,12 +484,16 @@ export class FakeServer {
           });
         }
         const issues = body.issues as Json[];
+        const teamOf = new Map<string, string>();
         issues.forEach((issue, index) => {
-          if (this.issueById(issue.issueId) === undefined) {
+          const scopeKey = this.issueById(issue.issueId)?.issue.scopeKey;
+          const teamKey = this.coveredTeams.find((key) => scopeKey === `team:${this.teamId(key)}`);
+          if (teamKey === undefined) {
             throw this.error(404, "NOT_FOUND", "No such issue.", {
               field: `issues[${index}].issueId`,
             });
           }
+          teamOf.set(String(issue.issueId), teamKey);
         });
         const ids = new Map<string, string>();
         for (const person of people) {
@@ -508,7 +508,7 @@ export class FakeServer {
           const personId = ids.get(personExternalId);
           this.importedIssues.set(String(issue.issueId), {
             ...issue,
-            teamKey: String(body.teamKey),
+            teamKey: teamOf.get(String(issue.issueId))!,
             ...(personId === undefined ? {} : { personId }),
           });
         }

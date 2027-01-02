@@ -6,11 +6,9 @@ import { operatorAuditActor, writeAuditEvent } from "./lib/auditLog";
 import { appError } from "./lib/errors";
 import { erasePersonBatch, toPersonalData } from "./lib/importedPeople";
 
-// Operator functions for a person an import kept, who may have no account. See
-// docs/features/data-export-and-deletion.md.
+// See docs/features/data-export-and-deletion.md.
 
 const EXPORT_PAGE = 50;
-/** People and links one erase mutation handles. */
 const ERASE_PEOPLE = 20;
 const ERASE_LINKS = 200;
 
@@ -91,7 +89,6 @@ export const exportByEmail = internalAction({
   },
 });
 
-/** Without `confirmEmail` it only counts. */
 export const eraseByEmail = internalAction({
   args: {
     email: v.string(),

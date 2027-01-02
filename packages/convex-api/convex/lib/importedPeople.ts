@@ -1,25 +1,23 @@
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 
-// The rows of `importedIssues` and `importedPeople`, over the raw database or `ctx.sys.db`. See
-// docs/features/linear-importer.md.
+// See docs/features/linear-importer.md.
 
 type Reader = GenericDatabaseReader<DataModel>;
 type Writer = GenericDatabaseWriter<DataModel>;
 
 const EMAIL_IN_TEXT = /[^\s<>()[\]"',;:]+@[^\s<>()[\]"',;:]+/g;
 
-/**
- * `text` without any email address, so a name can be shown to an agent: a source tool often puts the
- * address in the name. With nothing left, the part of `email` before the `@`.
- */
-export function withoutEmails(text: string, email: string): string {
+export const UNNAMED_PERSON = "Unnamed person";
+
+// Keep every part of an address out of the result: docs/features/linear-importer.md, "Consent".
+export function withoutEmails(text: string): string {
   const left = text
     .replace(EMAIL_IN_TEXT, "")
     .replace(/<\s*>|\(\s*\)/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  return left === "" ? email.split("@")[0]! : left;
+  return left === "" ? UNNAMED_PERSON : left;
 }
 
 export async function findPerson(db: Reader, workspaceId: string, personId: string) {
@@ -39,7 +37,6 @@ export async function firstImportedIssue(db: Reader, workspaceId: string, issueI
     .first();
 }
 
-/** Deletes the person once no issue links to it; `true` when it did. */
 export async function deletePersonIfUnlinked(
   db: Writer,
   workspaceId: string,
@@ -73,10 +70,6 @@ export async function moveImportedIssue(
   if (row !== null) await db.patch(row._id, { teamId });
 }
 
-/**
- * Unlinks up to `limit` issues from the person and, once none is left, deletes the person. Returns
- * the links it read and whether the person is gone.
- */
 export async function erasePersonBatch(
   db: Writer,
   person: Doc<"importedPeople">,
@@ -94,7 +87,7 @@ export async function erasePersonBatch(
   return { links, done };
 }
 
-/** One person as an account export or an operator export shows it: no id of another person. */
+// Keep ids of other people out: docs/features/data-export-and-deletion.md
 export function toPersonalData(person: Doc<"importedPeople">) {
   const { workspaceId, source, externalId, name, email } = person;
   const { noticeVersion, createdAt, expiresAt } = person;

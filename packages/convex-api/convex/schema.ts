@@ -90,11 +90,9 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_ws_kind_linear", ["workspaceId", "kind", "linearId"]),
 
-  // serverOnly, never synced: what an import kept about an issue it created, and the people of the
-  // source tool who are not matched yet. See docs/features/linear-importer.md.
+  // See docs/features/linear-importer.md.
   importedIssues: defineTable({
     workspaceId: v.string(),
-    /** The issue's current team: `moveIssue` rewrites it. */
     teamId: v.string(),
     issueId: v.string(),
     source: importSourceValidator,
@@ -102,7 +100,6 @@ export default defineSchema({
     identifier: v.string(),
     url: v.string(),
     originalCreatedAt: v.number(),
-    /** `importedPeople.id`, while a person is linked. */
     personId: v.optional(v.string()),
   })
     .index("by_ws_issue", ["workspaceId", "issueId"])
@@ -115,9 +112,8 @@ export default defineSchema({
     source: importSourceValidator,
     externalId: v.string(),
     name: v.string(),
-    /** Lowercase. Personal data: no agent response, feed row, log line or workspace export. */
+    // Keep it off every answer, log and export: docs/features/linear-importer.md, "Consent".
     email: v.string(),
-    /** The version of the consent notice the key's owner accepted. */
     noticeVersion: v.string(),
     actor: actorValidator,
     onBehalfOf: actorValidator,
@@ -562,7 +558,6 @@ export default defineSchema({
     teamIds: v.optional(v.array(v.string())),
     /** Read-only: also read the delegator's other drafts in their `user:` scope. */
     personalScope: v.boolean(),
-    /** With `people:import`: the version of the consent notice the minting member saw. */
     peopleNoticeVersion: v.optional(v.string()),
     createdAt: v.number(),
     expiresAt: v.optional(v.number()),

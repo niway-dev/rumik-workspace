@@ -4,12 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { AGENT_ROUTES } from "../convex/lib/agentRoutes";
+import {
+  ASSIGN_BATCH,
+  ASSIGN_SCAN,
+  PEOPLE_LINK_BUDGET,
+  PEOPLE_PAGE,
+} from "../convex/model/agentImport";
 import { seedAgent } from "./agentHelpers";
 import { allRows, drain, newDeletionTest } from "./deletionWorld";
 import { seedWorkspace } from "./helpers";
 
-// `people:import` and the four `import.*` routes (docs/features/linear-importer.md). Every name and
-// address here is invented.
+// See docs/features/linear-importer.md.
 
 afterEach(() => {
   vi.useRealTimers();
@@ -37,7 +42,6 @@ async function setup() {
   const s = await seedWorkspace(t);
   const w = { workspaceId: s.workspaceId };
   const olivia = t.withIdentity(s.olivia.identity);
-  /** Every response body any call of the test got. */
   const responses: string[] = [];
   const keyFor = async (
     memberId: string,
@@ -114,7 +118,6 @@ async function setup() {
         .withIndex("by_logical_id", (q) => q.eq("id", issueId))
         .first(),
     );
-  /** One issue of each team, linked to its own person, plus the person ids. */
   const bothTeams = async () => {
     const inA = await issue("In team A");
     const inB = await issue("In team B", "TMB");
@@ -288,7 +291,6 @@ describe("an agent cannot give itself the scope", () => {
       scopes: ["people:import" as const],
       peopleNoticeVersion: PEOPLE_NOTICE_VERSION,
     };
-    // The agent transport never reads `ctx.auth`, and a key is not a session.
     await expect(x.t.mutation(api.agents.mintAgentKey, args)).rejects.toThrow(/UNAUTHENTICATED/);
     const overAgentRoutes = await x.t.fetch("/agent/v1/agents.mintAgentKey", {
       method: "POST",
@@ -329,7 +331,6 @@ describe("no stored email leaves the server", () => {
     const x = await setup();
     const one = await x.issue("Imported one");
     const two = await x.issue("Imported two");
-    // A source tool often puts the address in the name.
     const people = [
       { ...NADIA, name: `Nadia Orrin <${NADIA.email}>` },
       { ...TEO, name: TEO.email },
@@ -337,7 +338,6 @@ describe("no stored email leaves the server", () => {
     const origins = [x.origin(one.issueId, NADIA), x.origin(two.issueId, TEO)];
     expect((await x.record(x.key, origins, people)).status).toBe(200);
 
-    // Refused and broken calls that carry the emails.
     const weak = await x.keyFor(x.s.olivia.memberId, ["publish"]);
     await x.record(weak, origins, people);
     await x.record(x.key, origins, people, { surprise: NADIA.email });
@@ -350,7 +350,7 @@ describe("no stored email leaves the server", () => {
     const listed = await x.people();
     expect(listed.data.people).toMatchObject([
       { name: "Nadia Orrin", issueCount: 1 },
-      { name: "teo", issueCount: 1 },
+      { name: "Unnamed person", issueCount: 1 },
     ]);
     expect((await x.assign(listed.data.people[0].personId, x.s.alice.memberId)).status).toBe(200);
     await x.call("issues.get", x.key, { key: one.key });
@@ -370,7 +370,6 @@ describe("no stored email leaves the server", () => {
         (await ctx.storage.get(file.storageId as Id<"_storage">))!.text(),
       );
     }
-    // Teo is still unmatched, so the row exists while everything else is searched.
     expect((await x.storedPeople()).map((row) => row.email)).toEqual([TEO.email]);
     const tables = await allRows(x.t);
     const { importedPeople: _kept, ...others } = tables;
@@ -405,6 +404,17 @@ describe("no stored email leaves the server", () => {
     expect(x.responses.join("\n").toLowerCase()).not.toContain("alice@example.com");
   });
 
+  it("shows a placeholder, never a part of the address, for a name that is only the address", async () => {
+    const x = await setup();
+    const { issueId } = await x.issue("Imported");
+    const email = "quillon.brast@outside.example";
+    const person = { externalId: "user-q", name: `<${email}>`, email };
+    expect((await x.record(x.key, [x.origin(issueId, person)], [person])).status).toBe(200);
+    expect((await x.people()).data.people).toMatchObject([{ name: "Unnamed person" }]);
+    expect((await x.storedPeople()).map((row) => row.name)).toEqual(["Unnamed person"]);
+    expect(x.responses.join("\n")).not.toContain("quillon");
+  });
+
   it("is not a synced root", async () => {
     const { BOOTSTRAP_TABLES } = await import("../convex/lib/rootKinds");
     const synced = Object.values(BOOTSTRAP_TABLES).flat() as string[];
@@ -433,7 +443,6 @@ describe("a key limited to team A", () => {
     expect(await x.people("TMB", limited)).toMatchObject({ status: 404 });
     expect(await x.assign(teoId, x.s.bob.memberId, limited, "TMB")).toMatchObject({ status: 404 });
     expect(await x.forget(teoId, limited, "TMB")).toMatchObject({ status: 404 });
-    // Naming team A changes nothing of team B, and answers as for an unknown person.
     expect(await x.assign(teoId, x.s.bob.memberId, limited)).toMatchObject({
       status: 200,
       data: { assigned: 0, kept: 0, skipped: 0, more: false },
@@ -491,7 +500,6 @@ describe("import.assign", () => {
     expect((await allRows(x.t)).notifications).toHaveLength(notifications);
     expect(await x.storedPeople()).toEqual([]);
     expect((await x.storedIssues()).map((row) => row.personId)).toEqual([undefined, undefined]);
-    // A retry after a lost answer finds nothing left and writes nothing.
     expect(await x.assign(person!.id, x.s.alice.memberId)).toMatchObject({
       status: 200,
       data: { assigned: 0, kept: 0 },
@@ -563,6 +571,161 @@ describe("import.assign", () => {
   });
 });
 
+describe("large imports", () => {
+  async function link(
+    x: Awaited<ReturnType<typeof setup>>,
+    personId: string,
+    count: number,
+    issues?: { from: string; trashed: boolean },
+  ) {
+    await x.t.run(async (ctx) => {
+      const template =
+        issues === undefined
+          ? null
+          : await ctx.db
+              .query("issues")
+              .withIndex("by_logical_id", (q) => q.eq("id", issues.from))
+              .first();
+      for (let n = 0; n < count; n += 1) {
+        const issueId = newLogicalId();
+        if (template !== null) {
+          const { _id, _creationTime, ...row } = template;
+          await ctx.db.insert("issues", {
+            ...row,
+            id: issueId,
+            ...(issues!.trashed ? { deletedAt: 1 } : {}),
+          });
+        }
+        await ctx.db.insert("importedIssues", {
+          workspaceId: x.s.workspaceId,
+          teamId: x.s.teamA,
+          issueId,
+          source: "linear",
+          externalId: `ext-${issueId}`,
+          identifier: "ENG-1",
+          url: "https://linear.app/invented/issue/ENG-1",
+          originalCreatedAt: 1,
+          personId,
+        });
+      }
+    });
+  }
+
+  async function addPeople(x: Awaited<ReturnType<typeof setup>>, count: number) {
+    const ids = Array.from({ length: count }, () => newLogicalId()).sort();
+    await x.t.run(async (ctx) => {
+      for (const [n, id] of ids.entries()) {
+        await ctx.db.insert("importedPeople", {
+          workspaceId: x.s.workspaceId,
+          id,
+          source: "linear",
+          externalId: `user-${n}`,
+          name: `Person ${n}`,
+          email: `person-${n}@outside.example`,
+          noticeVersion: PEOPLE_NOTICE_VERSION,
+          actor: { kind: "agent", id: "agent" },
+          onBehalfOf: { kind: "member", id: x.s.olivia.memberId },
+          createdAt: Date.now(),
+          expiresAt: Date.now() + DAY_MS,
+        });
+      }
+    });
+    return ids;
+  }
+
+  async function allPages(x: Awaited<ReturnType<typeof setup>>) {
+    const pages: Json[][] = [];
+    let cursor: string | undefined;
+    do {
+      const result = await x.call("import.people", x.key, {
+        teamKey: "TMA",
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      expect(result.status).toBe(200);
+      pages.push(result.data.people);
+      cursor = result.data.cursor;
+    } while (cursor !== undefined);
+    return pages;
+  }
+
+  it("assigns past more than a thousand skipped issues, a bounded read at a time", async () => {
+    const x = await setup();
+    const { issueId } = await x.issue("Template");
+    const [personId] = await addPeople(x, 1);
+    await link(x, personId!, 1_200, { from: issueId, trashed: true });
+    await link(x, personId!, 60, { from: issueId, trashed: false });
+
+    const calls: Json[] = [];
+    let cursor: string | undefined;
+    do {
+      const result = await x.call("import.assign", x.key, {
+        operationId: newLogicalId(),
+        teamKey: "TMA",
+        personId,
+        memberId: x.s.alice.memberId,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      expect(result.status).toBe(200);
+      calls.push(result.data);
+      cursor = result.data.cursor;
+    } while (cursor !== undefined && calls.length < 10);
+
+    expect(calls.map(({ assigned, skipped, more }) => [assigned, skipped, more])).toEqual([
+      [0, ASSIGN_SCAN, true],
+      [0, ASSIGN_SCAN, true],
+      [ASSIGN_BATCH, 200, true],
+      [10, 0, false],
+    ]);
+    expect(await x.storedPeople()).toHaveLength(1);
+    const linked = (await x.storedIssues()).filter((row) => row.personId !== undefined);
+    expect(linked).toHaveLength(1_200);
+  });
+
+  it("pages people by a bounded number of links and says when a count is a lower bound", async () => {
+    const x = await setup();
+    const sizes = [1_500, 800, PEOPLE_LINK_BUDGET + 600, 1];
+    const ids = await addPeople(x, sizes.length);
+    for (const [n, id] of ids.entries()) await link(x, id, sizes[n]!);
+
+    const pages = await allPages(x);
+
+    expect(pages.map((page) => page.map((person) => person.personId))).toEqual(
+      ids.map((id) => [id]),
+    );
+    expect(pages.flat().map((person) => [person.issueCount, person.moreIssues])).toEqual([
+      [1_500, undefined],
+      [800, undefined],
+      [PEOPLE_LINK_BUDGET, true],
+      [1, undefined],
+    ]);
+  });
+
+  it("holds at most a page of people", async () => {
+    const x = await setup();
+    const ids = await addPeople(x, PEOPLE_PAGE + 1);
+    for (const id of ids) await link(x, id, 1);
+    const pages = await allPages(x);
+    expect(pages.map((page) => page.length)).toEqual([PEOPLE_PAGE, 1]);
+    expect(new Set(pages.flat().map((person) => person.personId))).toEqual(new Set(ids));
+  });
+
+  it("refuses a cursor it did not make", async () => {
+    const x = await setup();
+    const { nadiaId } = await x.bothTeams();
+    expect(await x.call("import.people", x.key, { teamKey: "TMA", cursor: "x" })).toMatchObject({
+      status: 400,
+    });
+    const result = await x.call("import.assign", x.key, {
+      operationId: newLogicalId(),
+      teamKey: "TMA",
+      personId: nadiaId,
+      memberId: x.s.alice.memberId,
+      cursor: "x",
+    });
+    expect(result).toMatchObject({ status: 400, error: { data: { field: "cursor" } } });
+  });
+});
+
 describe("rows that must go", () => {
   it("forgets one person or all of a team; a link of another team keeps the person", async () => {
     const x = await setup();
@@ -588,7 +751,6 @@ describe("rows that must go", () => {
     vi.useFakeTimers({ now: Date.UTC(2027, 0, 2) });
     const x = await setup();
     const { nadiaId, teoId, inA } = await x.bothTeams();
-    // Only Nadia's term ends.
     await x.t.run(async (ctx) => {
       const rows = await ctx.db.query("importedPeople").collect();
       const teo = rows.find((row) => row.id === teoId)!;
@@ -690,7 +852,6 @@ describe("rows that must go", () => {
 
     const left = (await allRows(world.t)).importedPeople;
     expect(left.filter((row) => row["email"] === EMAIL)).toEqual([]);
-    // Other people's rows stay.
     expect(left.length).toBeGreaterThan(0);
     vi.unstubAllEnvs();
   });

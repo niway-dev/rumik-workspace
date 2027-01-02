@@ -78,7 +78,6 @@ export function AgentsSettings({
   const archive = useMutation(api.agents.archiveAgent);
   const mint = useMutation(api.agents.mintAgentKey);
 
-  // This screen is in English; the consent notice follows the reader's language.
   const copy = {
     ...DEFAULT_AGENTS_COPY,
     mint: { ...DEFAULT_AGENTS_COPY.mint, peopleNotice: PEOPLE_IMPORT_NOTICE[detectLocaleWeb()] },
