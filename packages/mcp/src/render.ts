@@ -111,7 +111,6 @@ export function leaseMarkdown(lease: LeaseView | null): string {
   }`;
 }
 
-/** The issue's documents by key when `issues.get` named them, else by id; the spec comes first. */
 function documentFacts(detail: IssueDetail): string[] {
   const { specDocId, docIds = [] } = detail.issue;
   const keys = new Map((detail.docs ?? []).map((doc) => [doc.id, doc.key]));

@@ -449,6 +449,30 @@ describe("issues: docIds and docKeys, the documents linked besides the spec", ()
     ]);
   });
 
+  it("leaves a linked document the key cannot read out of docs, without its key", async () => {
+    const x = await setup();
+    const { spec, notes, research } = await three(x);
+    const draft = await x.createDoc(`user:${x.s.olivia.memberId}`, "Private");
+    const created = await x.createIssue("Stale link", {
+      specDocKey: spec.key,
+      docKeys: [notes.key, research.key],
+    });
+    const row = (await x.issueRow(created.json.issueId))!;
+    await x.t.run((ctx) =>
+      ctx.db.patch(row._id, { docIds: [notes.docId, draft.docId, research.docId] }),
+    );
+
+    const got = await x.run("issues.get", { key: created.json.key });
+    expect(got.status).toBe(200);
+    expect(got.json.issue.docIds).toEqual([notes.docId, draft.docId, research.docId]);
+    expect(got.json.docs).toEqual([
+      { id: spec.docId, key: spec.key },
+      { id: notes.docId, key: notes.key },
+      { id: research.docId, key: research.key },
+    ]);
+    expect(JSON.stringify(got.json)).not.toContain(draft.key);
+  });
+
   it("creates with docIds, and an issue without documents has neither field", async () => {
     const x = await setup();
     const { notes } = await three(x);

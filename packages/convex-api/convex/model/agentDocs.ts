@@ -268,11 +268,6 @@ export async function requireDocByKey(ctx: ReadCtx, access: Access, key: string)
   return view;
 }
 
-/**
- * The ids behind a list of `DOC-<n>` keys, duplicates removed and order kept. Every key goes through
- * `requireDocByKey`, so an unknown and an unreadable one give the same `NOT_FOUND`. A list over the
- * issue's cap is refused before any key is read.
- */
 export async function requireDocIdsByKeys(
   ctx: ReadCtx,
   access: Access,

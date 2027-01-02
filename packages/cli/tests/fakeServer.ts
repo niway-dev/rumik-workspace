@@ -351,7 +351,6 @@ export class FakeServer {
     this.dropSpecFromDocs(row);
   }
 
-  /** The spec is never also in the linked list, and an empty list is not stored. */
   private dropSpecFromDocs(row: FakeIssue): void {
     const ids = ((row.issue.docIds ?? []) as string[]).filter((id) => id !== row.issue.specDocId);
     if (ids.length === 0) delete row.issue.docIds;

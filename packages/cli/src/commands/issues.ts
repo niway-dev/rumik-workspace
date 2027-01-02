@@ -4,6 +4,7 @@ import {
   type IssueActivityEntry,
   type IssueView,
   type LinkedDoc,
+  type RumikClient,
   type StatusCategory,
 } from "@rumik/agent-sdk";
 import type { Command, Ctx } from "../ctx";
@@ -977,6 +978,35 @@ async function agentIdOf(ctx: Ctx): Promise<string | null> {
 
 // ---- diff -----------------------------------------------------------------------------------
 
+function docIdsIn(entries: Iterable<readonly [string, unknown]>): string[] {
+  return [...entries].flatMap(([field, value]) =>
+    field === "docIds" || field === "specDocId"
+      ? [value].flat().filter((id): id is string => typeof id === "string")
+      : [],
+  );
+}
+
+// See docs/features/cli.md (document ids in `diff` and `history`).
+async function docKeysFor(
+  client: RumikClient,
+  ids: readonly string[],
+  known: ReadonlyMap<string, string> = new Map(),
+): Promise<Map<string, string>> {
+  const keys = new Map(known);
+  const missing = new Set(ids.filter((id) => !keys.has(id)));
+  let cursor: string | undefined;
+  while (missing.size > 0) {
+    const page = await client.docs.list({
+      limit: 100,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const doc of page.docs) if (missing.delete(doc.id)) keys.set(doc.id, doc.key);
+    if (page.nextCursor === null) break;
+    cursor = page.nextCursor;
+  }
+  return keys;
+}
+
 function renderDiff(diff: IssueDiff, names: NameBook, docKeys: Map<string, string>): string {
   if (!diff.changed) {
     return `${diff.key}: no changes since the session baseline (rev ${diff.rev.from}).`;
@@ -1051,6 +1081,17 @@ const diff: Command = {
     const current = await fetchCurrent(client, snapshot);
     const result = diffAgainstBaseline(snapshot, current, ctx.rt.now());
     const names = await loadNames(client);
+    const changedDocIds = docIdsIn(
+      result.fields.flatMap((change) => [
+        [change.field, change.before] as const,
+        [change.field, change.after] as const,
+      ]),
+    );
+    const docKeys = await docKeysFor(
+      client,
+      ctx.json ? [] : changedDocIds,
+      docKeysOf(current.read.docs),
+    );
     // Accept before printing, so a failed write never leaves a printed result behind.
     if (ctx.opts.bool("accept")) {
       const fresh = newSnapshot({
@@ -1065,29 +1106,37 @@ const diff: Command = {
       await writeSnapshot(ctx, { ...snapshot, synced: fresh.synced });
       ctx.note(`Baseline of ${key} moved to rev ${current.read.issue.rev}.`);
     }
-    ctx.print(result, renderDiff(result, names, docKeysOf(current.read.docs)));
+    ctx.print(result, renderDiff(result, names, docKeys));
   },
 };
 
 // ---- history --------------------------------------------------------------------------------
 
-function describePatch(patch: Record<string, unknown>, names: NameBook): string {
+function describePatch(
+  patch: Record<string, unknown>,
+  names: NameBook,
+  docKeys: ReadonlyMap<string, string>,
+): string {
   return Object.keys(patch)
     .sort()
     .map((name) => {
       const value = patch[name];
       if (name in FIELD_TITLES) {
         const field = name as TrackedField;
-        return `${FIELD_TITLES[field]}: ${describeValue(field, value, names)}`;
+        return `${FIELD_TITLES[field]}: ${describeValue(field, value, names, docKeys)}`;
       }
       return `${name}: ${truncate(typeof value === "string" ? value : JSON.stringify(value), 60)}`;
     })
     .join("; ");
 }
 
-function historyLine(entry: IssueActivityEntry, names: NameBook): string {
+function historyLine(
+  entry: IssueActivityEntry,
+  names: NameBook,
+  docKeys: ReadonlyMap<string, string>,
+): string {
   const onBehalf = entry.onBehalfOf === undefined ? "" : ` for ${entry.onBehalfOf.name}`;
-  return `r${entry.rev}  ${fmtTime(entry.createdAt)}  ${entry.kind}  ${entry.actor.name} (${entry.actor.kind})${onBehalf}${Object.keys(entry.patch).length === 0 ? "" : `\n    ${describePatch(entry.patch, names)}`}`;
+  return `r${entry.rev}  ${fmtTime(entry.createdAt)}  ${entry.kind}  ${entry.actor.name} (${entry.actor.kind})${onBehalf}${Object.keys(entry.patch).length === 0 ? "" : `\n    ${describePatch(entry.patch, names, docKeys)}`}`;
 }
 
 const history: Command = {
@@ -1125,10 +1174,14 @@ const history: Command = {
       limit,
     });
     const names = await loadNames(client);
+    const docKeys = await docKeysFor(
+      client,
+      ctx.json ? [] : docIdsIn(result.activity.flatMap((entry) => Object.entries(entry.patch))),
+    );
     const lines =
       result.activity.length === 0
         ? [`No operations on ${key}${sinceRev === undefined ? "" : ` after rev ${sinceRev}`}.`]
-        : result.activity.map((entry) => historyLine(entry, names));
+        : result.activity.map((entry) => historyLine(entry, names, docKeys));
     if (result.truncated) {
       lines.push(
         `More happened than the ${limit} shown (newest first). Raise --limit (up to 200).`,

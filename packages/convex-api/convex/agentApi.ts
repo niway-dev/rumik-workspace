@@ -353,7 +353,6 @@ const issuePatch = v.object({
   dueDate: v.optional(nullableString),
   specDocId: v.optional(nullableString),
   specDocKey: v.optional(nullableString),
-  // The whole list of linked documents; `[]` clears it, so neither takes `null`.
   docIds: v.optional(v.array(v.string())),
   docKeys: v.optional(v.array(v.string())),
 });

@@ -32,9 +32,7 @@ export type IssueView = {
   assigneeMemberId?: string;
   projectId?: string;
   parentIssueId?: string;
-  /** The document that specifies the issue: the one to read first. */
   specDocId?: string;
-  /** Other documents linked to the issue (attachments), in order; none equals `specDocId`. */
   docIds?: string[];
   archivedAt?: number;
   /** Set while the issue is in the Trash; `archivedAt` is then set too. */
@@ -105,7 +103,6 @@ export type IssueDetail = {
   lease: LeaseView | null;
   description: { doc: ProseMirrorDoc; bodyRev: number } | null;
   branchName: string;
-  /** The id and key of each linked document (spec first) the key can read; absent when none. */
   docs?: LinkedDoc[];
 };
 

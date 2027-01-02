@@ -154,14 +154,13 @@ export type AgentIssuePatch = Pick<
 > & {
   /** The spec document by key (`DOC-3`), resolved to `specDocId`; `null` clears it. Not with `specDocId`. */
   specDocKey?: string | null;
-  /** The linked documents by key, resolved to `docIds`; `[]` clears them. Not with `docIds`. */
   docKeys?: string[];
 };
 
 /**
- * The patch `updateIssue` takes: `specDocKey` becomes `specDocId` and `docKeys` become `docIds`
- * through `requireDocByKey` (an unknown or unreadable doc is `NOT_FOUND`, so the fields do not tell
- * which docs exist), `specDocKey: null` clears the spec and `docKeys: []` the linked documents.
+ * The patch `updateIssue` takes: `specDocKey` becomes `specDocId` through `requireDocByKey` (an
+ * unknown or unreadable doc is `NOT_FOUND`, so the field does not tell which docs exist), `null`
+ * clears the link, and sending both `specDocId` and `specDocKey` is `VALIDATION`.
  */
 async function resolveIssuePatch(
   ctx: ReadCtx,
@@ -178,7 +177,6 @@ async function resolveIssuePatch(
   return next;
 }
 
-/** The id and key forms of one document field are mutually exclusive, checked before any read. */
 function requireOneDocForm(patch: AgentIssuePatch | undefined): void {
   if (patch?.specDocId !== undefined && patch.specDocKey !== undefined) {
     throw appError("VALIDATION", "Send specDocId or specDocKey, not both", { field: "specDocKey" });

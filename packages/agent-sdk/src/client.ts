@@ -99,7 +99,6 @@ export type CreateIssueInput = {
   sortKey?: string;
   specDocId?: string;
   specDocKey?: string;
-  /** Other documents to link (attachments), by id or by key; not both. */
   docIds?: string[];
   docKeys?: string[];
   /** The description as Markdown, checked locally before the request. */
@@ -129,7 +128,6 @@ export type UpdateIssueInput = {
     dueDate?: string | null;
     specDocId?: string | null;
     specDocKey?: string | null;
-    /** Replaces the linked documents, by id or by key (not both); `[]` clears them. */
     docIds?: string[];
     docKeys?: string[];
   };

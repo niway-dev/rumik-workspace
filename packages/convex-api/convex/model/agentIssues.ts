@@ -230,7 +230,6 @@ export type IssueForAgent = {
   lease: LeaseView | null;
   description: { doc: unknown; bodyRev: number } | null;
   branchName: string;
-  /** The key of each linked document (spec first) the caller can read; absent when there is none. */
   docs?: LinkedDoc[];
 };
 
@@ -241,12 +240,8 @@ async function linkedDocs(ctx: ReadCtx, access: Access, issue: IssueView): Promi
     ...(issue.specDocId === undefined ? [] : [issue.specDocId]),
     ...(issue.docIds ?? []),
   ];
-  const docs: LinkedDoc[] = [];
-  for (const docId of ids) {
-    const doc = await getDoc(ctx, access, { docId });
-    if (doc !== null) docs.push({ id: doc.id, key: doc.key });
-  }
-  return docs;
+  const found = await Promise.all(ids.map((docId) => getDoc(ctx, access, { docId })));
+  return found.flatMap((doc) => (doc === null ? [] : [{ id: doc.id, key: doc.key }]));
 }
 
 /**
@@ -398,9 +393,7 @@ export type AgentIssueFields = {
   specDocId?: string;
   /** The same document by key (`DOC-3`); not with `specDocId`. */
   specDocKey?: string;
-  /** The other linked documents by id, in order; none of them the spec. */
   docIds?: string[];
-  /** The same documents by key; not with `docIds`. */
   docKeys?: string[];
   /** The description as ProseMirror JSON text; a draft holds at most 64 KiB and no uploaded image. */
   descriptionJson?: string;
@@ -414,8 +407,8 @@ export type AgentCreateResult =
  * `issues.create`. A key with `publish` creates the live issue (a retry returns the first result).
  * Any other key writes a changeset in the delegator's `user:` scope holding one `create` op, and a
  * retry finds that changeset again through the op that carries the caller's `operationId`.
- * `specDocKey` and `docKeys` are resolved to ids first (`requireDocByKey`: unknown and unreadable
- * docs look alike); both paths then check that the whole team can read every doc, and the changeset
+ * `specDocKey` is resolved to `specDocId` first (`requireDocByKey`: unknown and unreadable docs
+ * look alike); both paths then check that the whole team can read the doc, and the changeset
  * checks `descriptionJson` as it does for a member's draft.
  */
 export async function createIssueForAgent(

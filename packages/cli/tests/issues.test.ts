@@ -1007,11 +1007,30 @@ describe("issues update", () => {
     await env.rumik(["issues", "start", "CORE-11"]);
     env.server.humanEdit("CORE-11", { docIds: ["doc-4", "doc-3"] });
     const reordered = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
-    // The write is still in the activity, as a labels reorder is; no field is reported as changed.
     expect(reordered.json.fields).toEqual([]);
     env.server.humanEdit("CORE-11", { docIds: ["doc-4", "doc-3", "doc-5"] });
     const diff = await env.rumik(["issues", "diff", "CORE-11"]);
     expect(diff.out).toContain("linked docs: DOC-3, DOC-4 -> DOC-3, DOC-4, DOC-5");
+  });
+
+  it("names a document that is no longer linked in diff and history", async () => {
+    const env = makeEnv();
+    env.server.addDoc({ title: "API notes" });
+    await env.rumik(["issues", "update", "CORE-11", "--docs", "DOC-3,DOC-4"]);
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { docIds: ["doc-4", "doc-99"] });
+    const lists = () => env.server.callsTo("docs.list").length;
+
+    const json = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(json.json.fields[0].before).toEqual(["doc-3", "doc-4"]);
+    await env.rumik(["issues", "history", "CORE-11", "--json"]);
+    expect(lists()).toBe(0);
+
+    const diff = await env.rumik(["issues", "diff", "CORE-11"]);
+    expect(diff.out).toContain("linked docs: DOC-3, DOC-4 -> DOC-4, doc-99");
+    const history = await env.rumik(["issues", "history", "CORE-11"]);
+    expect(history.out).toContain("linked docs: DOC-4, doc-99");
+    expect(lists()).toBe(2);
   });
 
   it("reads a snapshot saved before linked documents were tracked as having none", async () => {
