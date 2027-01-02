@@ -27,7 +27,7 @@ import { requireTeamByKey } from "./agentTracker";
 import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
 import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
-import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { requireLogicalId, requireOwnOperation, type ReadCtx, type WriteCtx } from "./shared";
 
 // The reads behind `issues.list` and `issues.get` (plain reads, run through the caller's guarded
 // `ctx.db`, so an unreadable row is absent) and the agent write handlers below them: `issues.start`,
@@ -399,10 +399,7 @@ export type AgentIssueFields = {
   descriptionJson?: string;
 };
 
-/**
- * `replayed`: an earlier call with this `operationId` answered. `deleted`: since then the issue went
- * to the Trash or was purged, or its draft was discarded.
- */
+// See docs/features/agents.md
 export type AgentCreateResult = (
   | { draft: false; issueId: string; number: number; key: string }
   | { draft: true; changesetId: string }
@@ -450,8 +447,8 @@ export async function createIssueForAgent(
   }
 
   if (access.agentKey?.scopes.includes("publish") === true) {
-    // Before the write: afterwards every call would find the operation.
-    const replay = await findReplay(ctx, access, operationId, {
+    // Keep this order: docs/features/agents.md
+    const replay = await requireOwnOperation(ctx, access, operationId, {
       kind: "create",
       rootKind: "issue",
       rootId: issueId,
@@ -529,7 +526,6 @@ export async function createIssueForAgent(
   return { draft: true, changesetId };
 }
 
-/** The draft path's `deleted`: an open draft has no issue yet and is not deleted. */
 async function draftIssueIsGone(
   ctx: WriteCtx,
   access: Access,
@@ -538,12 +534,13 @@ async function draftIssueIsGone(
 ): Promise<boolean> {
   const row = await ctx.sys.issueScope(issueId, access.workspaceId);
   if (row.kind === "own") return row.deletedAt !== undefined || row.purging === true;
-  // No row: a published issue that was purged keeps its `create` operation.
-  const operations = await ctx.sys.db
+  // See docs/features/agents.md
+  const published = await ctx.sys.db
     .query("operations")
     .withIndex("by_ws_root", (q) => q.eq("workspaceId", access.workspaceId).eq("rootId", issueId))
-    .collect();
-  if (operations.some((op) => op.rootKind === "issue" && op.kind === "create")) return true;
+    .filter((q) => q.and(q.eq(q.field("rootKind"), "issue"), q.eq(q.field("kind"), "create")))
+    .first();
+  if (published !== null) return true;
   const changeset = await ctx.db
     .query("changesets")
     .withIndex("by_logical_id", (q) => q.eq("id", changesetId))

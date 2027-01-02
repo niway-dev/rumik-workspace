@@ -68,7 +68,7 @@ export async function createLabel(
   return await insertLabel(ctx, access, input);
 }
 
-/** The new label and its operation, for `createLabel` and `labels.create`. Checks no role: callers do. */
+// Keep a role check in every caller: docs/features/agents.md
 export async function insertLabel(
   ctx: WriteCtx,
   access: Access,

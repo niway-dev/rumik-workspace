@@ -86,12 +86,10 @@ export class FakeServer {
   teamProjects = new Map<string, Array<{ id: string; name: string; scopeKey: string }>>([
     ["CORE", [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }]],
   ]);
-  /** The labels `labels.create` added, by team key; the context lists them after the seeded ones. */
   teamLabels = new Map<
     string,
     Array<{ id: string; name: string; color: string; scopeKey: string }>
   >();
-  /** The teams `teams.create` added: key to name. */
   createdTeams = new Map<string, string>();
   /** The operations `drafts.create` appended, by changeset id. */
   proposals = new Map<string, Array<Record<string, any>>>();
@@ -250,7 +248,6 @@ export class FakeServer {
     row.leaseToken = "held-elsewhere";
   }
 
-  /** A person moves the issue to the Trash, or purges it: a replayed `issues.create` says `deleted`. */
   deleteIssue(key: string, options: { purge?: boolean } = {}): void {
     const row = this.row(key);
     if (options.purge === true) this.issues.delete(key);

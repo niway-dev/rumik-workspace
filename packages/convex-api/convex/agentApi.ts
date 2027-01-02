@@ -412,7 +412,6 @@ export const projectsCreate = agentMutation({
   },
 });
 
-/** A label in the team, or the existing one of that name. */
 export const labelsCreate = agentMutation({
   args: {
     operationId: v.string(),
@@ -427,7 +426,6 @@ export const labelsCreate = agentMutation({
   },
 });
 
-/** A team led by the key's delegator. */
 export const teamsCreate = agentMutation({
   args: { operationId: v.string(), name: v.string(), key: v.string() },
   handler: async (ctx, args) => {

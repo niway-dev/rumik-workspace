@@ -121,6 +121,26 @@ export async function findReplay(
   return op;
 }
 
+/**
+ * The caller's own earlier operation under `operationId`, or `null`; `CONFLICT` when the id belongs
+ * to another actor or to another kind of operation.
+ */
+export async function requireOwnOperation(
+  ctx: ReadCtx,
+  access: Access,
+  operationId: string,
+  expected: { kind: string; rootKind: string; rootId?: string; scopeKey?: string },
+): Promise<Doc<"operations"> | null> {
+  const earlier = await findReplay(ctx, access, operationId, expected);
+  if (
+    earlier !== null &&
+    (earlier.actor.kind !== access.actor.kind || earlier.actor.id !== access.actor.id)
+  ) {
+    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
+  }
+  return earlier;
+}
+
 /** `ws` or `team:<id>`; a malformed key or a `user:` scope is `VALIDATION`. */
 export function parseContentScope(
   value: string,

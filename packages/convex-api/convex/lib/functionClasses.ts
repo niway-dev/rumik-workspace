@@ -370,8 +370,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   // ---- model/*: internal helpers, not entry points. Each is called by an operation above, which
   // owns the check; none takes the `(ctx, access, input)` shape of an operation. Several write
   // (`createTeamRows`, `writeTeamMember`, `bumpMember`, `insertDefaultStatuses`): their callers
-  // are the governance operations or the identity-only `createWorkspace`. `addTeam` and
-  // `insertLabel` also serve `teams.create` and `labels.create` (docs/features/agents.md).
+  // are the governance operations or the identity-only `createWorkspace`.
   "model/access:requireMemberActor": "content",
   "model/access:requireKeyScope": "content",
   "model/access:requireAdmin": "content",
@@ -470,6 +469,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/shared:requireLogicalId": "content",
   "model/shared:stripSystem": "content",
   "model/shared:findReplay": "content",
+  "model/shared:requireOwnOperation": "content",
   "model/shared:parseContentScope": "content",
   "model/shared:assertNameFree": "content",
   "model/shared:asMemberAccess": "content",

@@ -64,7 +64,6 @@ export function canWriteLabel(a: Access, scope: string): boolean {
   return false;
 }
 
-/** A team's label by an agent with `structure:write`; never a `ws` one. */
 export function canAgentCreateLabel(a: Access, scope: string): boolean {
   const parsed = parseOrNull(scope);
   return parsed?.kind === "team" && a.structureTeamIds.has(parsed.teamId);
@@ -357,7 +356,7 @@ export const policy: Policy = {
   labels: {
     mode: "rule",
     read: (a, row) => canRead(a, row.scopeKey),
-    // Insert only: an agent never renames a label (`modify` stays as a member's).
+    // Keep `modify` closed to agents: docs/features/agents.md
     insert: (a, row) =>
       allow(
         canWriteLabel(a, row.scopeKey) || canAgentCreateLabel(a, row.scopeKey),
@@ -771,13 +770,11 @@ export function toRules(
   return rules as Rules<Access, DataModel>;
 }
 
-/**
- * The only rows `teams.create` writes for an agent, over the raw database: one new team led by the
- * key's delegator, with its statuses and rules. Use with `defaultPolicy: "deny"`.
- */
+// Keep `defaultPolicy: "deny"` with these rules: docs/features/agents.md
 export function newAgentTeamRules(): Rules<Access, DataModel> {
   let teamId: string | null = null;
-  const ofNewTeam = async (_: Access, row: { teamId: string }) => row.teamId === teamId;
+  const ofNewTeam = async (a: Access, row: { teamId: string; workspaceId: string }) =>
+    row.teamId === teamId && row.workspaceId === a.workspaceId;
   return {
     teams: {
       insert: async (a, row) => {
@@ -788,7 +785,7 @@ export function newAgentTeamRules(): Rules<Access, DataModel> {
     },
     teamMembers: {
       insert: async (a, row) =>
-        row.teamId === teamId && row.memberId === a.member.id && row.role === "lead",
+        (await ofNewTeam(a, row)) && row.memberId === a.member.id && row.role === "lead",
     },
     statuses: { insert: ofNewTeam },
     automationRules: { insert: ofNewTeam },

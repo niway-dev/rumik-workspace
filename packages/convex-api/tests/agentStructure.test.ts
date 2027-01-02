@@ -1,11 +1,8 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
-import { seedAgent } from "./agentHelpers";
+import { runAsAgent, seedAgent } from "./agentHelpers";
 import { identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
-
-// `structure:write`: `labels.create`, `teams.create`, and what `issues.create` and `issues.update`
-// gained for an import (docs/features/agents.md).
 
 afterEach(() => {
   vi.useRealTimers();
@@ -200,6 +197,72 @@ describe("who the scope works for, checked at call time", () => {
   });
 });
 
+describe("the writer teams.create uses for an agent", () => {
+  it.each(["teamMembers", "statuses", "automationRules"] as const)(
+    "refuses a %s row of the new team in another workspace",
+    async (table) => {
+      const x = await setup();
+      const { keyHash } = await x.keyFor(x.s.olivia.memberId);
+      const memberId = x.s.olivia.memberId;
+      const insert = (workspaceId: string) =>
+        runAsAgent(x.t, keyHash, async (ctx) => {
+          const { rows } = ctx.sys.newAgentTeam();
+          const teamId = newLogicalId();
+          const scopeKey = `team:${teamId}`;
+          const root = {
+            rev: 1,
+            createdAt: 0,
+            updatedAt: 0,
+            createdBy: ctx.access.actor,
+            scopeKey,
+          };
+          await rows.insert("teams", {
+            ...root,
+            id: teamId,
+            workspaceId: x.s.workspaceId,
+            name: "Legacy",
+            key: "LEG",
+          });
+          const row = { workspaceId, teamId };
+          if (table === "teamMembers") {
+            await rows.insert(table, {
+              ...root,
+              ...row,
+              id: newLogicalId(),
+              memberId,
+              role: "lead",
+            });
+          } else if (table === "statuses") {
+            await rows.insert(table, {
+              ...root,
+              ...row,
+              id: newLogicalId(),
+              name: "Backlog",
+              category: "backlog",
+              position: 0,
+            });
+          } else {
+            await rows.insert(table, {
+              ...row,
+              id: newLogicalId(),
+              provider: "github",
+              trigger: "any_open",
+              action: { kind: "no_action" },
+              position: 0,
+              enabled: true,
+              createdBy: ctx.access.actor,
+              createdAt: 0,
+              updatedAt: 0,
+            });
+          }
+        });
+
+      await expect(insert("another-workspace")).rejects.toThrow("insert access not allowed");
+      await expect(insert(x.s.workspaceId)).resolves.toBeNull();
+    },
+  );
+});
+
 describe("labels.create", () => {
   it("creates a team label with the default color, as the agent on behalf of the person", async () => {
     const x = await setup();
@@ -246,6 +309,18 @@ describe("labels.create", () => {
     expect(scopes.filter((scope) => scope === "ws")).toHaveLength(1);
   });
 
+  it("prefers the team's label when the workspace has one of the same name", async () => {
+    const x = await setup();
+    await x.memberLabel("ws", "Bug");
+    const labelId = await x.memberLabel(`team:${x.s.teamA}`, "Bug");
+    const { key } = await x.keyFor(x.s.olivia.memberId);
+    expect((await x.label(key, { name: "bug" })).data).toMatchObject({
+      labelId,
+      scopeKey: `team:${x.s.teamA}`,
+      created: false,
+    });
+  });
+
   it("answers ambiguous_name when two labels already share the name", async () => {
     const x = await setup();
     const labelId = await x.memberLabel(`team:${x.s.teamA}`, "Bug");
@@ -281,7 +356,6 @@ describe("teams.create", () => {
       { memberId: x.s.olivia.memberId, role: "lead" },
     ]);
     expect((await x.rows("statuses")).filter((row) => row.teamId === teamId)).toHaveLength(7);
-    // GitHub is not connected, so no rules.
     expect((await x.rows("automationRules")).filter((row) => row.teamId === teamId)).toEqual([]);
 
     const member = (await x.t.run((ctx) => ctx.db.query("members").collect())).find(
@@ -429,6 +503,24 @@ describe("issues.create says what happened on a retry", () => {
     expect(left).toBeNull();
     const purged = await x.call("issues.create", key, body);
     expect(purged.data).toEqual({ ...first.data, replayed: true, deleted: true });
+  });
+
+  it("answers CONFLICT to another agent's operationId, saying nothing about the issue", async () => {
+    const x = await setup();
+    const first = await x.keyFor(x.s.olivia.memberId);
+    const second = await x.keyFor(x.s.olivia.memberId);
+    const body = issueBody();
+    expect(await x.call("issues.create", first.key, body)).toMatchObject({ status: 200 });
+    await x.olivia.mutation(api.issues.deleteIssues, {
+      ...x.w,
+      operationId: newLogicalId(),
+      issueIds: [body.issueId],
+    });
+    const before = await x.counts();
+    const other = await x.call("issues.create", second.key, body);
+    expect(other).toMatchObject({ status: 409, error: { code: "CONFLICT" } });
+    expect(other.data).toBeUndefined();
+    expect(await x.counts()).toEqual(before);
   });
 
   it("does the same on the draft path: open, published and trashed, discarded", async () => {

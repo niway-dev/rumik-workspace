@@ -16,7 +16,7 @@ import {
 import { insertLabel, listLabels, loadLabel } from "./labels";
 import { createProject, listProjects, loadProject } from "./projects";
 import { listStatuses } from "./statuses";
-import { findReplay, type ReadCtx, type WriteCtx } from "./shared";
+import { requireOwnOperation, type ReadCtx, type WriteCtx } from "./shared";
 import { addTeam, loadTeam } from "./teams";
 import { validateColor, validateName } from "./validation";
 
@@ -52,26 +52,6 @@ async function writableIssue(ctx: ReadCtx, access: Access, key: string): Promise
     throw appError("FORBIDDEN", "No write access to this team");
   }
   return issue;
-}
-
-/**
- * The caller's own earlier operation under `operationId`, or `null`; `CONFLICT` when the id belongs
- * to another actor or to another kind of operation.
- */
-async function requireOwnOperation(
-  ctx: ReadCtx,
-  access: Access,
-  operationId: string,
-  expected: { kind: string; rootKind: string; rootId?: string; scopeKey?: string },
-): Promise<Doc<"operations"> | null> {
-  const earlier = await findReplay(ctx, access, operationId, expected);
-  if (
-    earlier !== null &&
-    (earlier.actor.kind !== access.actor.kind || earlier.actor.id !== access.actor.id)
-  ) {
-    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
-  }
-  return earlier;
 }
 
 /** `comments.list`: the comments of the issue behind `key`, oldest first. */
@@ -333,7 +313,6 @@ export async function createProjectForAgent(
   return { projectId, name, scopeKey: scope, created: true };
 }
 
-/** The color of a label created without one: the Linear importer's. */
 const DEFAULT_LABEL_COLOR = "#808080";
 
 export type AgentLabelResult = {
@@ -344,10 +323,6 @@ export type AgentLabelResult = {
   created: boolean;
 };
 
-/**
- * `labels.create`: a label in the team, or the one that already has this name there or in the
- * workspace (`created: false`), like `projects.create`. Never creates in the `ws` scope.
- */
 export async function createLabelForAgent(
   ctx: WriteCtx,
   access: Access,
@@ -406,13 +381,12 @@ export async function createLabelForAgent(
   return { labelId, name, color, scopeKey: scope, created: true };
 }
 
-/** `teams.create`: a team led by the key's delegator. A retry returns the same team. */
 export async function createTeamForAgent(
   ctx: WriteCtx,
   access: Access,
   input: { operationId: string; name: string; key: string },
 ): Promise<{ teamId: string; name: string; key: string }> {
-  // First: a refused key learns nothing about earlier operations or taken keys.
+  // Keep this order: docs/features/agents.md
   const writers = ctx.sys.newAgentTeam();
   const replay = await requireOwnOperation(ctx, access, input.operationId, {
     kind: "create",

@@ -153,9 +153,8 @@ export const KEY_ATTACKERS: Record<
 
 export type RouteCase = {
   delegator: Delegator;
-  /** The legitimate key is not limited to team A. */
   allTeams?: boolean;
-  /** Attackers that are legitimate callers of this route, because it writes no row of team A. */
+  // See docs/features/agents.md
   notAttackers?: string[];
   body: (w: World, legit: Legit) => Promise<Body>;
 };

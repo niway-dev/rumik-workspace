@@ -393,7 +393,6 @@ describe("closed draft cleanup", () => {
     expect(before.changesetOps).toEqual([]);
 
     for (const [i, [name, body]] of proposals.entries()) {
-      // The proposed issue's draft was discarded, and a retried `issues.create` says so.
       const answer = answers[i]!;
       expect(await call(name, body)).toEqual(
         name === "issues.create"

@@ -60,9 +60,7 @@ export type Access = {
   leadTeamIds: ReadonlySet<string>;
   /** Agent calls with `workflow:write` only: the key's effective teams where the delegator leads or is an admin. */
   workflowTeamIds: ReadonlySet<string>;
-  /** Agent calls with `structure:write` only: the teams where it may create a label. */
   structureTeamIds: ReadonlySet<string>;
-  /** `structure:write`, an owner or admin delegator and a key that is not limited to some teams. */
   canCreateTeam: boolean;
   /** True for owners too. */
   isOwner: boolean;
@@ -258,7 +256,7 @@ export async function computeAgentAccess(
     leadTeamIds: new Set(),
     workflowTeamIds,
     structureTeamIds,
-    // Keep both checks: a key limited to some teams must not reach a new one (docs/features/agents.md).
+    // Keep both checks, or a limited key reaches a new team: docs/features/agents.md
     canCreateTeam: hasStructure && isAdminRole && key.teamIds === undefined,
     isOwner: false,
     isAdmin: false,
@@ -427,11 +425,6 @@ export type Sys = RawLookups & {
    * returns the new `accessVersion`. It writes no operation: the caller appends the `member update`.
    */
   bumpAccessVersion(memberId: string): Promise<number>;
-  /**
-   * The writers of `teams.create` for an agent: `rows` holds one new team led by the delegator and
-   * nothing else, and `bumpAccessVersion` bumps the delegator only. `FORBIDDEN` unless
-   * `canCreateTeam`.
-   */
   newAgentTeam(): {
     rows: GenericDatabaseWriter<DataModel>;
     bumpAccessVersion: () => Promise<number>;

@@ -264,7 +264,6 @@ describe("the SDK against /agent/v1", () => {
       apiKey: agent.key,
       fetch: viaTest(t),
     });
-    // Read first, so the cached context predates the team.
     await client.context();
     const team = await client.teams.create({ name: "Legacy", key: "LEG" });
     expect(team).toMatchObject({ teamId: expect.any(String), name: "Legacy", key: "LEG" });

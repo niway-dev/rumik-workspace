@@ -5,7 +5,6 @@ import { appendOperationWith } from "../lib/guard";
 
 export type StatusCategory = Doc<"statuses">["category"];
 
-/** What an agent's operations carry beside their actor. */
 export type OperationStamp = { onBehalfOf?: Actor; source?: OperationSource };
 
 /** The seven default statuses of a new team, in position order (overview decision). */

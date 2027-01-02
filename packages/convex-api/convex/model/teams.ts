@@ -37,7 +37,6 @@ type WriteCtx = {
  * operations through `writers.ops`. `createWorkspace` passes its raw `ctx.db` as both (the
  * `serverOnly` restriction of the guarded `ctx.db` does not apply there); `createTeam` passes
  * `ctx.db` and `ctx.sys.db`. The key is not checked here: the caller refuses a taken key first.
- * An agent's call sends `stamp` for the delegator and source, and `teamOperationId` to replay by.
  */
 export async function createTeamRows(
   writers: {
@@ -225,11 +224,7 @@ export async function createTeam(
   return { teamId };
 }
 
-/**
- * The new team led by the caller's member, its default statuses and rules and the audit event, for
- * `createTeam` and `teams.create`. Checks no role: callers do. `writers.rows` takes the rows: a
- * guarded `ctx.db` for a member, the narrow `ctx.sys.newAgentTeam` writer for an agent.
- */
+// Keep a role check in every caller: docs/features/agents.md
 export async function addTeam(
   ctx: { db: ReadCtx["db"]; sys: Pick<WriteCtx["sys"], "db" | "appendOperation"> },
   access: Access,

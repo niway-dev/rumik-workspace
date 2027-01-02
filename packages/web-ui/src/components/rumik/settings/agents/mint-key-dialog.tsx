@@ -41,7 +41,6 @@ const SCOPE_ORDER: AgentScope[] = [
   "workflow:write",
   "structure:write",
 ];
-/** The scopes that change what other people see, marked in the dialog. */
 const WARNED_SCOPES: ReadonlySet<AgentScope> = new Set([
   "publish",
   "workflow:write",
