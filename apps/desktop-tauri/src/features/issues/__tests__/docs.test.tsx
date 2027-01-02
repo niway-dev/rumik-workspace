@@ -801,7 +801,6 @@ describe("the Documents section in the desktop peek", () => {
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
     const section = await within(peek).findByRole("region", { name: "Documents" });
     await user.click(within(section).getByRole("button", { name: "Add document" }));
-    await user.click(await screen.findByRole("combobox", { name: /^Add document to this issue:/ }));
 
     const options = (await screen.findAllByRole("option")).map(
       (option) => option.textContent ?? "",
@@ -811,11 +810,69 @@ describe("the Documents section in the desktop peek", () => {
     expect(options.some((text) => text.includes("Private notes"))).toBe(false);
 
     await user.click(screen.getByRole("option", { name: /Onboarding/ }));
+    await user.click(screen.getByRole("button", { name: "Add 1 document" }));
     await waitFor(() => expect(writeCalls(engine)).toHaveLength(1));
     expect(writeCalls(engine)[0]).toMatchObject({
       fn: "issues:updateIssue",
       args: { workspaceId: WORKSPACE_ID, issueId: "i1", patch: { specDocId: "d1" } },
     });
+  });
+
+  const openAddDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const section = await within(peek).findByRole("region", { name: "Documents" });
+    await user.click(within(section).getByRole("button", { name: "Add document" }));
+    await screen.findByRole("option", { name: /Onboarding/ });
+    const search = screen.getByRole("combobox", { name: /^Title, DOC number/ });
+    await waitFor(() => expect(search).toHaveFocus());
+    return search;
+  };
+
+  it("closes only the add dialog on Escape and leaves the peek open", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await issueDocsSeed(), live });
+    await openAddDialog(user);
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+  });
+
+  it("creates a document in the issue's team and attaches it after the server answers", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async (..._args: unknown[]) => ({ key: "DOC-7" }));
+    const { engine } = await renderShell({ store: await issueDocsSeed(), live, mutation });
+    const search = await openAddDialog(user);
+
+    await user.type(search, "Retry policy");
+    await user.click(screen.getByRole("button", { name: "New document in Engineering" }));
+
+    await waitFor(() => expect(writeCalls(engine)).toHaveLength(1));
+    const [, args] = mutation.mock.calls.find(
+      ([ref]) => getFunctionName(ref as never) === getFunctionName(api.docs.createDoc),
+    ) as [unknown, { docId: string }];
+    expect(args).toMatchObject({
+      workspaceId: WORKSPACE_ID,
+      scopeKey: "team:t1",
+      title: "Retry policy",
+    });
+    expect(writeCalls(engine)[0]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { issueId: "i1", patch: { specDocId: args.docId } },
+    });
+  });
+
+  it("turns creating off offline", async () => {
+    const user = userEvent.setup();
+    const view = await renderShell({ store: await issueDocsSeed(), live });
+    await view.setStatus({ state: "offline" });
+    await openAddDialog(user);
+
+    const create = screen.getByRole("button", { name: "New document in Engineering" });
+    expect(create).toBeDisabled();
+    expect(create).toHaveAccessibleDescription(/offline/i);
   });
 
   it("shows the documents in order with their locations and opens a team document in this tab; Back returns to the peek", async () => {

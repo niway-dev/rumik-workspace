@@ -1,6 +1,6 @@
 import { useTranslations } from "@rumik/i18n";
 import { issueActionLabels, issueActionReasons } from "./issue-action-rules";
-import { useDocsExplorer, useSyncStatus } from "@rumik/sync-react";
+import { useDocsExplorer, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { specDocCandidates } from "@rumik/domain/docs";
 import {
   DraftBadge,
@@ -34,6 +34,7 @@ import {
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
+import { useDocsActions } from "@/features/docs/use-docs-actions";
 import { CommentsSection } from "./comments-section";
 import { DescriptionSection } from "./description-section";
 import { PullRequestsSection } from "./pull-requests-section";
@@ -106,6 +107,7 @@ export function IssuePeek({
   onOpenFull,
   onCreateProject,
   onCreateLabel,
+  workspaceSlug = null,
 }: {
   /** `null` until the workspace row is on this device: a body save needs its id. */
   workspaceId: string | null;
@@ -160,6 +162,7 @@ export function IssuePeek({
   /** Creates a project or a label in the issue's team and resolves to its id (the picker selects it). */
   onCreateProject?(name: string): Promise<string>;
   onCreateLabel?(name: string): Promise<string>;
+  workspaceSlug?: string | null;
 }) {
   const t = useTranslations("issuePeek");
   const online = useSyncStatus().state !== "offline";
@@ -183,6 +186,8 @@ export function IssuePeek({
         })
       : [];
   const teamNames = docs.state === "ready" ? docs.teamNames : {};
+  const docActions = useDocsActions(workspaceId ?? "");
+  const { engine } = useSyncEngine();
   const tabs = useDesktopTabs();
   const openDoc = (docId: string, newTab: boolean) => {
     const candidate = specCandidates.find((entry) => entry.id === docId);
@@ -312,8 +317,22 @@ export function IssuePeek({
           candidates={specCandidates}
           teamNames={teamNames}
           loading={docs.state !== "ready"}
+          teamId={item.teamId}
+          {...(workspaceSlug === null ? {} : { workspaceSlug })}
+          create={{
+            disabledReason: draftMode ? "draft" : online && workspaceId !== null ? null : "offline",
+            run: async ({ intentId, title }) => {
+              const doc = await docActions.createLinkedDoc({
+                intentId,
+                title,
+                scopeKey: `team:${item.teamId}`,
+              });
+              await engine.syncOnce().catch(() => undefined);
+              return doc;
+            },
+          }}
           onOpenDoc={(docId, { newTab }) => openDoc(docId, newTab)}
-          onSave={(patch) => save(patch)}
+          onSave={(patch) => onChange(patch)}
         />
         <IssueSubIssues issues={subIssues} onOpen={onOpenIssue ?? noOpen} />
         {item.unsynced ? (

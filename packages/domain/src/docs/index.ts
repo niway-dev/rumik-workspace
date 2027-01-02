@@ -25,3 +25,4 @@ export * from "./split";
 export * from "./retention";
 // The document timeline: its entries and sessions.
 export * from "./timeline";
+export * from "./add-docs";

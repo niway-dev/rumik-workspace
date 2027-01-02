@@ -25,9 +25,17 @@ vi.mock("@tanstack/react-query", () => ({
     refetch: async () => ({ data: undefined, isError: false }),
   }),
 }));
-vi.mock("convex/react", () => {
+const server = vi.hoisted(() => ({ reachable: true, createDoc: vi.fn() }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => server.reachable }));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
   const client = { connectionState: () => ({ isWebSocketConnected: true }), mutation: vi.fn() };
-  return { useConvex: () => client, useMutation: () => vi.fn() };
+  const other = vi.fn();
+  return {
+    useConvex: () => client,
+    useMutation: (ref: never) =>
+      getFunctionName(ref) === "docs:createDoc" ? server.createDoc : other,
+  };
 });
 
 import { TeamIssues } from "../team-issues";
@@ -73,6 +81,15 @@ async function seeded(issueExtra: Record<string, unknown> = {}) {
 
 const writes = (engine: { write: { mock: { calls: unknown[][] } } }) =>
   engine.write.mock.calls.map(([call]) => call as { fn: string; args: Record<string, unknown> });
+
+const openAddDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+  const section = await screen.findByRole("region", { name: "Documents" });
+  await user.click(await within(section).findByRole("button", { name: "Add document" }));
+  await screen.findByRole("option", { name: /Onboarding/ });
+  const search = screen.getByRole("combobox", { name: /^Title, DOC number/ });
+  await waitFor(() => expect(search).toHaveFocus());
+  return search;
+};
 
 const openRowMenu = async (
   user: ReturnType<typeof userEvent.setup>,
@@ -218,16 +235,18 @@ describe("the Documents section in the web peek", () => {
     );
   });
 
-  it("adds a document through the existing picker, appending to the attachments", async () => {
+  it("adds a document through the dialog, appending to the ones already there", async () => {
     const user = userEvent.setup();
     const { engine } = renderInSync(
       <TeamIssues {...props} peek="NIW-1" slug="acme" />,
       await seeded({ specDocId: "d-team" }),
     );
-    const section = await screen.findByRole("region", { name: "Documents" });
-    await user.click(await within(section).findByRole("button", { name: "Add document" }));
-    await user.click(await screen.findByRole("combobox", { name: /^Add document to this issue:/ }));
-    await user.click(await screen.findByRole("option", { name: "DOC-1 · Onboarding" }));
+    await openAddDialog(user);
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options.some((text) => text?.includes("Private notes"))).toBe(false);
+    expect(options.some((text) => text?.includes("Other team doc"))).toBe(false);
+    await user.click(screen.getByRole("option", { name: /Onboarding/ }));
+    await user.click(screen.getByRole("button", { name: "Add 1 document" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]).toMatchObject({
       fn: "issues:updateIssue",
@@ -241,15 +260,80 @@ describe("the Documents section in the web peek", () => {
       <TeamIssues {...props} peek="NIW-1" slug="acme" />,
       await seeded(),
     );
-    const section = await screen.findByRole("region", { name: "Documents" });
-    await user.click(await within(section).findByRole("button", { name: "Add document" }));
-    await user.click(await screen.findByRole("combobox", { name: /^Add document to this issue:/ }));
-    await user.click(await screen.findByRole("option", { name: "DOC-1 · Onboarding" }));
+    await openAddDialog(user);
+    await user.click(screen.getByRole("option", { name: /Onboarding/ }));
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]).toMatchObject({
       fn: "issues:updateIssue",
       args: { workspaceId: "w1", issueId: "i1", patch: { specDocId: "d-ws" } },
     });
+  });
+
+  it("closes only the dialog on Escape and leaves the peek open", async () => {
+    const user = userEvent.setup();
+    const onSearchChange = vi.fn();
+    renderInSync(
+      <TeamIssues {...props} onSearchChange={onSearchChange} peek="NIW-1" slug="acme" />,
+      await seeded(),
+    );
+    await openAddDialog(user);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+    expect(onSearchChange).not.toHaveBeenCalled();
+  });
+
+  it("creates a document in the issue's team and attaches it after the server answers", async () => {
+    server.createDoc.mockReset().mockResolvedValue({ key: "DOC-7" });
+    const user = userEvent.setup();
+    const { engine } = renderInSync(
+      <TeamIssues {...props} peek="NIW-1" slug="acme" />,
+      await seeded(),
+    );
+    const search = await openAddDialog(user);
+    await user.type(search, "Retry policy");
+    await user.click(screen.getByRole("button", { name: "New document in Core" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(server.createDoc).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "w1", scopeKey: TEAM_SCOPE, title: "Retry policy" }),
+    );
+    const { docId } = server.createDoc.mock.calls[0]![0] as { docId: string };
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { issueId: "i1", patch: { specDocId: docId } },
+    });
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+  });
+
+  it("turns creating off offline and still attaches an existing document", async () => {
+    server.reachable = false;
+    try {
+      const user = userEvent.setup();
+      const { engine } = renderInSync(
+        <TeamIssues {...props} peek="NIW-1" slug="acme" />,
+        await seeded(),
+      );
+      await openAddDialog(user);
+      const create = screen.getByRole("button", { name: "New document in Core" });
+      expect(create).toBeDisabled();
+      expect(create).toHaveAccessibleDescription(/offline/i);
+      await user.click(screen.getByRole("option", { name: /Onboarding/ }));
+      await user.click(screen.getByRole("button", { name: "Add 1 document" }));
+      await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    } finally {
+      server.reachable = true;
+    }
+  });
+
+  it("turns creating off in Draft mode", async () => {
+    const user = userEvent.setup();
+    renderInSync(<TeamIssues {...props} peek="NIW-1" slug="acme" />, await seeded());
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    await openAddDialog(user);
+    const create = screen.getByRole("button", { name: "New document in Core" });
+    expect(create).toBeDisabled();
+    expect(create).toHaveAccessibleDescription(/draft/i);
   });
 
   it("uses an attachment as spec in one patch and stops using the spec without removing it", async () => {

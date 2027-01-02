@@ -110,6 +110,7 @@ export function IssuePeekPanel({
         <IssuePeek
           key={item.id}
           workspaceId={host.workspace?.id ?? null}
+          workspaceSlug={host.workspaceSlug}
           item={item}
           lease={host.chips.get(item.id) ?? null}
           statuses={peek.statuses}

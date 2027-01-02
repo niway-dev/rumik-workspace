@@ -11,7 +11,6 @@ import {
 } from "./docs-explorer-sidebar";
 import { consumeNewDocFocus, markNewDocFocus } from "./new-doc-focus";
 import { DocsHeaderBar } from "./docs-header-bar";
-import { IssueSpecDocPicker } from "./issue-spec-doc-picker";
 import { KnowledgeBankTable } from "./knowledge-bank-table";
 import { OrphanedDraftsNotice } from "./orphaned-drafts-notice";
 
@@ -906,34 +905,6 @@ describe("KnowledgeBankTable", () => {
       />,
     );
     expect(screen.getByText("No docs match.")).toBeInTheDocument();
-  });
-});
-
-describe("IssueSpecDocPicker", () => {
-  const candidates = [{ id: "d1", key: "DOC-1", title: "Onboarding" }];
-
-  it("picks and clears the spec doc", async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <IssueSpecDocPicker value={null} candidates={candidates} onChange={onChange} />,
-    );
-    await user.click(screen.getByRole("combobox", { name: "Spec doc: No spec" }));
-    await user.click(await screen.findByRole("option", { name: "DOC-1 · Onboarding" }));
-    expect(onChange).toHaveBeenCalledWith("d1");
-
-    rerender(<IssueSpecDocPicker value="d1" candidates={candidates} onChange={onChange} />);
-    await user.click(screen.getByRole("combobox", { name: "Spec doc: DOC-1 · Onboarding" }));
-    await user.click(await screen.findByRole("option", { name: "No spec" }));
-    expect(onChange).toHaveBeenLastCalledWith(null);
-  });
-
-  it("keeps a spec doc the member cannot read from here visible", async () => {
-    const user = userEvent.setup();
-    render(<IssueSpecDocPicker value="d-hidden" candidates={candidates} onChange={vi.fn()} />);
-    const trigger = screen.getByRole("combobox", { name: "Spec doc: A doc you cannot read here" });
-    await user.click(trigger);
-    expect(await screen.findByRole("option", { name: "A doc you cannot read here" })).toBeVisible();
   });
 });
 

@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { expectOverlayContract } from "../../../testing";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { SpecDocCandidate } from "@rumik/domain/docs";
@@ -316,27 +315,25 @@ describe("IssueDocsSection", () => {
     expect(onSave).toHaveBeenCalledWith({ specDocId: null, docIds: ["d1", ...nineteen] });
   });
 
-  it("adds one document through the existing picker", async () => {
+  it("adds a document through the dialog", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     renderSection({ specDocId: "d1", docIds: [], onSave });
     await user.click(screen.getByRole("button", { name: "Add document" }));
-    const picker = await screen.findByRole("combobox", {
-      name: /^Add document to this issue:/,
-    });
-    await user.click(picker);
-    await user.click(await screen.findByRole("option", { name: "DOC-2 · Why we left CRDTs" }));
+    await user.click(await screen.findByRole("option", { name: /Why we left CRDTs/ }));
+    await user.click(screen.getByRole("button", { name: "Add 1 document" }));
     expect(onSave).toHaveBeenCalledWith({ docIds: ["d2"] });
   });
 
-  it("makes the first added document the spec when the issue has none", async () => {
+  it("makes the first ticked document the spec when the issue has none", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     renderSection({ specDocId: null, docIds: [], onSave });
     await user.click(screen.getByRole("button", { name: "Add document" }));
-    await user.click(await screen.findByRole("combobox", { name: /^Add document to this issue:/ }));
-    await user.click(await screen.findByRole("option", { name: "DOC-1 · Tiered sync" }));
-    expect(onSave).toHaveBeenCalledWith({ specDocId: "d1" });
+    await user.click(await screen.findByRole("option", { name: /Tiered sync/ }));
+    await user.click(screen.getByRole("option", { name: /Why we left CRDTs/ }));
+    await user.click(screen.getByRole("button", { name: "Add 2 documents" }));
+    expect(onSave).toHaveBeenCalledWith({ specDocId: "d1", docIds: ["d2"] });
   });
 
   it("keeps documents open when read-only and turns changing off", async () => {
@@ -422,13 +419,17 @@ describe("IssueDocsSection", () => {
     expect(within(section).getByRole("button", { name: "Add document" })).toBeEnabled();
   });
 
-  it("keeps the keyboard contract of the add popover", async () => {
-    renderSection({ specDocId: "d1", docIds: [], onSave: vi.fn() });
-    await expectOverlayContract({
-      source: "packages/web-ui/src/components/rumik/docs/issue-docs-section.tsx",
-      trigger: () => screen.getByRole("button", { name: "Add document" }),
-      overlay: () => screen.queryByRole("dialog"),
-    });
+  it("closes the add dialog while the documents are loading", async () => {
+    const user = userEvent.setup();
+    const props = { specDocId: "d1", docIds: [], candidates, teamNames, onSave: vi.fn() };
+    const { rerender } = renderSection(props);
+    await user.click(screen.getByRole("button", { name: "Add document" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    rerender(<IssueDocsSection {...props} candidates={[]} loading />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add document" })).toBeDisabled();
   });
 
   it("has no axe violations", async () => {

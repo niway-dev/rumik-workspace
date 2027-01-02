@@ -6,7 +6,8 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { specDocCandidates } from "@rumik/domain/docs";
-import { useDocsExplorer, type IssueLeaseView } from "@rumik/sync-react";
+import { scopeKey } from "@rumik/domain/scope";
+import { useDocsExplorer, useSyncEngine, type IssueLeaseView } from "@rumik/sync-react";
 import {
   DraftBadge,
   IssueActionsMenu,
@@ -40,6 +41,7 @@ import {
   type SubIssue,
 } from "@rumik/web-ui";
 
+import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { CommentList } from "./comment-list";
 import { PullRequestsSection } from "./pull-requests-section";
 import { DescriptionEditor } from "./description-editor";
@@ -240,6 +242,8 @@ function PeekBody({
         })
       : [];
   const teamNames = docs.state === "ready" ? docs.teamNames : {};
+  const docActions = useDocsActions(workspaceId);
+  const { engine } = useSyncEngine();
 
   const save = (patch: Patch) => void onSave(issue, patch).catch(() => {});
 
@@ -332,6 +336,26 @@ function PeekBody({
         teamNames={teamNames}
         readOnly={readOnly}
         loading={docs.state !== "ready"}
+        teamId={issue.teamId}
+        {...(slug === undefined ? {} : { workspaceSlug: slug })}
+        create={{
+          disabledReason: readOnly
+            ? "noAccess"
+            : draftMode
+              ? "draft"
+              : canCreate
+                ? null
+                : "offline",
+          run: async ({ intentId, title }) => {
+            const doc = await docActions.createLinkedDoc({
+              intentId,
+              title,
+              scopeKey: scopeKey.team(issue.teamId),
+            });
+            await engine.syncOnce().catch(() => undefined);
+            return doc;
+          },
+        }}
         docHref={
           slug === undefined
             ? undefined
@@ -354,7 +378,7 @@ function PeekBody({
           };
           onOpenDoc?.(target, { newTab });
         }}
-        onSave={(patch) => save(patch)}
+        onSave={(patch) => onSave(issue, patch)}
       />
 
       {issue.unsynced === true ? (

@@ -92,6 +92,11 @@ export const EXCEPTIONS: Exceptions = {
     reason:
       "Search results listed in the sidebar in place of the pages, not an overlay: focus never leaves the field, and Escape clears it (settings-panel.test.tsx).",
   },
+  "packages/web-ui/src/components/rumik/docs/add-doc-dialog.tsx": {
+    sites: 1,
+    reason:
+      "The result list inside the add dialog's popover, not an overlay of its own: the popover's contract row covers it (add-doc-dialog.test.tsx).",
+  },
   "packages/web-ui/src/components/rumik/command-palette.tsx": {
     sites: 2,
     reason: "The body of CommandMenu, whose contract row opens it: the dialog and its result list.",

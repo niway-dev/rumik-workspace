@@ -957,13 +957,9 @@ export type {
   NativeDropEvent,
   PickedMarkdown,
 } from "./components/rumik/docs/markdown-import-dialog";
-export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";
-export type {
-  IssueSpecDocPickerProps,
-  SpecDocOption,
-} from "./components/rumik/docs/issue-spec-doc-picker";
 export { IssueDocsSection } from "./components/rumik/docs/issue-docs-section";
 export type { IssueDocsSectionProps } from "./components/rumik/docs/issue-docs-section";
+export type { IssueDocCreate } from "./components/rumik/docs/add-doc-dialog";
 
 // The Workspace and Team pages, the Members settings and the role table (shared by web and desktop).
 export { describeDocAudience, scopeCopy, scopeKindOf } from "./lib/scope-copy";

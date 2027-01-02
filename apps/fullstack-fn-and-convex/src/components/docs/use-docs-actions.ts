@@ -49,6 +49,7 @@ export function useDocsActions(workspaceId: string) {
         scopeKey: request.scopeKey,
         ...(request.folderId === undefined ? {} : { folderId: request.folderId }),
         title,
+        ...(title === "" ? { untitled: true } : {}),
       });
       return { docId: ids.docId, key: created.key, title, scopeKey: request.scopeKey };
     };
