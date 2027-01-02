@@ -7,7 +7,6 @@ import { markNewDocFocus, useUiCopy } from "@rumik/web-ui";
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { errorMessage } from "@/lib/convex-errors";
 
-/** A second press while one create is in flight is ignored. */
 export function useCreatePrivateDoc(slug: string, workspaceId: string): (title?: string) => void {
   const actions = useDocsActions(workspaceId);
   const { store } = useSyncEngine();
