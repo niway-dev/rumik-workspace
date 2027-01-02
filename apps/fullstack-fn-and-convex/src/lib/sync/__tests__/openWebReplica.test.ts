@@ -10,7 +10,13 @@ import {
   userHashOf,
 } from "@rumik/infra-sync/web-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { liftRetiredMarker, openWebReplica, type WebReplica } from "../open-web-replica";
+import {
+  hasLocalCopy,
+  liftRetiredMarker,
+  openWebReplica,
+  wipeMemberReplicas,
+  type WebReplica,
+} from "../open-web-replica";
 import { readWorkspaceHint, rememberWorkspaces } from "../workspace-hint";
 import { wipePendingKeyOf, type OpfsDirectoryLike } from "../web-sqlite-sign-out";
 import { PROFILE, StubTransport, World, advanceUntil, settle, warmSqlite } from "./webSqliteWorld";
@@ -416,6 +422,78 @@ describe("openWebReplica", () => {
         readWorkspaceHint(world.storage, PROFILE.deploymentUrl, PROFILE.userId, "acme"),
       ).toBeNull();
       expect(await countLegacyOutboxes(indexedDB)).toBe(0);
+    });
+
+    it("erases a member's folders, hints and legacy outbox with no replica open", async () => {
+      const indexedDB = new IDBFactory();
+      const locks = new FakeLocks();
+      await strandLegacyWrite(indexedDB);
+      rememberWorkspaces(world.storage, PROFILE.deploymentUrl, PROFILE.userId, [
+        { slug: "acme", workspaceId: PROFILE.workspaceId },
+      ]);
+      const userHash = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
+      const root = new FakeDirectory();
+      const replicas = root.folder(OPFS_REPLICAS_ROOT);
+      replicas.folder(userHash).folder("ws-one");
+      replicas.folder("another-member").folder("ws-one");
+
+      const result = await wipeMemberReplicas(
+        { deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId },
+        world.replicaDeps("none", {
+          legacy: { indexedDB, locks },
+          getOpfsRoot: async () => root,
+        }),
+      );
+
+      expect(result).toMatchObject({ wiped: ["ws-one"], failed: [] });
+      expect(Array.from(replicas.children.keys())).toEqual(["another-member"]);
+      expect(world.storage.getItem(retiredKeyOf(userHash))).not.toBeNull();
+      expect(
+        readWorkspaceHint(world.storage, PROFILE.deploymentUrl, PROFILE.userId, "acme"),
+      ).toBeNull();
+      expect(await countLegacyOutboxes(indexedDB)).toBe(0);
+    });
+
+    it("knows whether this browser holds anything of a member", async () => {
+      const indexedDB = new IDBFactory();
+      const member = { deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId };
+      const userHash = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
+      const root = new FakeDirectory();
+      const deps = world.replicaDeps("none", {
+        legacy: { indexedDB },
+        getOpfsRoot: async () => root,
+      });
+      expect(await hasLocalCopy(member, deps)).toBe(false);
+
+      const replicas = root.folder(OPFS_REPLICAS_ROOT);
+      replicas.folder("another-member").folder("ws-one");
+      replicas.folder(userHash);
+      expect(await hasLocalCopy(member, deps)).toBe(false);
+
+      replicas.folder(userHash).folder("ws-one");
+      expect(await hasLocalCopy(member, deps)).toBe(true);
+    });
+
+    it("counts a legacy outbox record as a copy", async () => {
+      const indexedDB = new IDBFactory();
+      await strandLegacyWrite(indexedDB);
+      const deps = world.replicaDeps("none", { legacy: { indexedDB }, getOpfsRoot: null });
+      const member = { deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId };
+
+      expect(await hasLocalCopy(member, deps)).toBe(true);
+      expect(await hasLocalCopy({ ...member, userId: "another-member" }, deps)).toBe(false);
+    });
+
+    it("takes storage it cannot look into as holding a copy", async () => {
+      const deps = world.replicaDeps("none", {
+        getOpfsRoot: async () => {
+          throw Object.assign(new Error("denied"), { name: "SecurityError" });
+        },
+      });
+
+      expect(
+        await hasLocalCopy({ deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId }, deps),
+      ).toBe(true);
     });
 
     it("a memory replica clears its own rows", async () => {

@@ -208,6 +208,24 @@ async function commit(store: ILocalStore, record: LegacyRecord): Promise<void> {
   }
 }
 
+// See docs/features/scoped-sync.md (Decisions: sign-out wipes).
+export async function hasLegacyIdbOutbox(
+  member: { deploymentUrl: string; userId: string },
+  options: { indexedDB?: IDBFactory } = {},
+): Promise<boolean> {
+  const factory = "indexedDB" in options ? options.indexedDB : globalIndexedDb();
+  if (factory === undefined) return false;
+  const db = await openExisting(factory);
+  if (db === null) return false;
+  try {
+    return (await keysOf(db)).some(
+      (key) => key[0] === member.deploymentUrl && key[1] === member.userId,
+    );
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * Sign-out: deletes every legacy record of this member in this deployment, in every workspace.
  * It takes no locks: the sign-out broadcast already retired the pre-deploy tabs. Never throws.

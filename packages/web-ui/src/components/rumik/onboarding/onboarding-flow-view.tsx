@@ -266,8 +266,8 @@ export type OnboardingFlowViewProps = {
   sessionName?: string;
   /** The signed-in account, shown in the header so a wrong account is easy to spot. */
   email?: string;
-  /** Ends the session; it rejects when that fails. */
-  onSignOut?: () => Promise<void>;
+  /** Ends the session; it rejects when that fails and resolves `false` when cancelled. */
+  onSignOut?: () => Promise<unknown>;
   /** The person already has a workspace: this is an extra one, and a way back is offered. */
   hasWorkspaces?: boolean;
   /** `?step=`: the step to resume on. Only steps after the workspace exists are honored. */
@@ -746,7 +746,7 @@ export function OnboardingFlowView({
   const signOut = async () => {
     setSigningOut(true);
     try {
-      await onSignOut?.();
+      if ((await onSignOut?.()) === false) setSigningOut(false);
     } catch {
       onNotify("Could not sign out. Check your connection and try again.");
       setSigningOut(false);

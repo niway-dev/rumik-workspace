@@ -50,6 +50,7 @@ import { useSectionAnchor } from "@/components/settings/use-section-anchor";
 import { WebSettingsPanel } from "@/components/settings/web-settings-panel";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
+import { holdsUncountedWork, UNSYNCED_COPY_WARNING } from "@/lib/sync/sign-out-warning";
 import { HomePanelSource, NO_HOME_PANEL } from "@/components/nav/home-panel-source";
 import {
   UnpublishedDocsCountSource,
@@ -549,7 +550,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
 
   const onSignOut = async () => {
     const drafts = await countOfflineDrafts(store);
-    if (pending + drafts > 0 && !window.confirm(unsyncedWarning(pending, drafts))) return;
+    let warning: string | null = null;
+    if (pending + drafts > 0) warning = unsyncedWarning(pending, drafts);
+    else if (await holdsUncountedWork(store)) warning = UNSYNCED_COPY_WARNING;
+    if (warning !== null && !window.confirm(warning)) return;
     try {
       await signOut.mutateAsync();
     } catch {

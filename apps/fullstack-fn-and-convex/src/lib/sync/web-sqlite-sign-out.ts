@@ -245,15 +245,15 @@ async function wipeUserFolders(
   result: SignOutWipeResult,
 ): Promise<void> {
   let folders: Awaited<ReturnType<typeof openUserFolder>>;
+  const wsHashes: string[] = [];
   try {
     folders = await openUserFolder(options, userHash);
+    for await (const name of folders?.user.keys() ?? []) wsHashes.push(name);
   } catch (error) {
     result.failed.push({ wsHash: "", reason: describe(error) });
     return;
   }
   if (folders === null) return;
-  const wsHashes: string[] = [];
-  for await (const name of folders.user.keys()) wsHashes.push(name);
   for (const wsHash of wsHashes) {
     try {
       await withLock(options, lockNameOf(userHash, wsHash), () =>

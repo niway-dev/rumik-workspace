@@ -50,10 +50,15 @@ export function WorkspaceRedirect() {
         onRetry={() => void refetch()}
         onSignOut={() => {
           setSigningOut(true);
-          void signOut.mutateAsync().catch(() => {
-            toast.error("Could not sign out. Check your connection and try again.");
-            setSigningOut(false);
-          });
+          void signOut.mutateAsync().then(
+            (signedOut) => {
+              if (!signedOut) setSigningOut(false);
+            },
+            () => {
+              toast.error("Could not sign out. Check your connection and try again.");
+              setSigningOut(false);
+            },
+          );
         }}
       />
     );
