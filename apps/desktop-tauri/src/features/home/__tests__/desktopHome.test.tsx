@@ -84,7 +84,7 @@ describe("the desktop Home", () => {
           labelIds: [],
           title: `Dated ${index}`,
           assigneeMemberId: "m1",
-          dueDate: "2027-03-15",
+          dueDate: "2099-03-15",
           updatedAt: 1,
         }),
       );
