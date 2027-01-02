@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
 import { TranslatedUiCopy } from "@rumik/i18n/ui";
@@ -8,7 +9,7 @@ import { vi } from "vitest";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import { Toaster } from "@rumik/web-ui";
+import { CommandRegistryProvider, Toaster } from "@rumik/web-ui";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
 import {
@@ -299,6 +300,7 @@ type FakeSocket = {
  */
 function clientWith(
   mutation: (...args: unknown[]) => Promise<unknown>,
+  action: (...args: unknown[]) => Promise<unknown>,
   socket: FakeSocket,
   results: Map<string, unknown>,
   listeners: Set<() => void>,
@@ -315,6 +317,7 @@ function clientWith(
     },
     query: async (ref: unknown, args: unknown) => (live === undefined ? {} : live(ref, args)),
     mutation,
+    action,
     watchQuery: (ref: never, args?: unknown) => ({
       onUpdate: (callback: () => void) => {
         listeners.add(callback);
@@ -345,6 +348,8 @@ export async function renderShell(
     body?: { rev: number; content: unknown } | null;
     /** The Convex client's `mutation`, for the live writes (a description save). */
     mutation?: (...args: unknown[]) => Promise<unknown>;
+    /** The Convex client's `action` (attachment finalize). */
+    action?: (...args: unknown[]) => Promise<unknown>;
     /** Render the window chrome strip too, so the shell's tab bar has a place to mount. */
     chrome?: boolean;
     /** With `chrome`, also mount the strip's own shortcuts, as `AppBody` does in the app. */
@@ -368,6 +373,8 @@ export async function renderShell(
     switchWorkspace?: (workspaceId: string) => void;
     /** The gate's close action the account menu and switcher call to sign out. */
     closeProfile?: () => Promise<void>;
+    /** Render this inside the providers instead of the desktop shell (surface tests). */
+    ui?: ReactNode;
   } = {},
 ) {
   if (options.landing !== "home" && localStorage.getItem(tabsStorageKey(PROFILE)) === null) {
@@ -408,6 +415,7 @@ export async function renderShell(
     );
   const convexClient = clientWith(
     options.mutation ?? (async () => ({})),
+    options.action ?? (async () => ({})),
     socket,
     results,
     listeners,
@@ -439,7 +447,11 @@ export async function renderShell(
                 value={{ email: "ada@acme.test", name: "Ada Lovelace" }}
               >
                 <DesktopTabsProvider>
-                  <DesktopShell />
+                  {options.ui === undefined ? (
+                    <DesktopShell />
+                  ) : (
+                    <CommandRegistryProvider>{options.ui}</CommandRegistryProvider>
+                  )}
                   <CaptureTabs onTabs={(api) => (tabsApi = api)} />
                 </DesktopTabsProvider>
               </AccountIdentityContext.Provider>

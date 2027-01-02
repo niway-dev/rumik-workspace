@@ -382,7 +382,13 @@ export type {
 export { audienceCopy, buildDocAudience, useDocAudience } from "./doc-audience";
 export type { DocAudience, DocAudienceCopy, DocAudienceKind, DocGrantInput } from "./doc-audience";
 export type { MemberRole, TeamRole } from "./roster";
-export { currentSprint, toCalendarSprints, toSprintItems, useTeamSprints } from "./sprints";
+export {
+  currentSprint,
+  toCalendarSprints,
+  toSprintItems,
+  useRunningSprint,
+  useTeamSprints,
+} from "./sprints";
 export { buildCalendar, readCalendarSnapshot, useCalendar } from "./calendar";
 export type { Calendar, CalendarLane, CalendarSnapshot, CalendarSnapshotTeam } from "./calendar";
 export type { SprintItem, TeamSprints } from "./sprints";

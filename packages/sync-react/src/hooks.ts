@@ -107,9 +107,11 @@ export function useReplicaScopes(): { warm: string[]; ready: string[] } | undefi
 export function useReplicaRows(
   table: string,
   filter?: { scopeKey?: string },
+  enabled = true,
 ): LocalRow[] | undefined {
   const { store } = useSyncEngine();
-  return useReaderKey(rowsKey(table, filter?.scopeKey), () => store.listRows(table, filter));
+  const key = enabled ? rowsKey(table, filter?.scopeKey) : null;
+  return useReaderKey(key, () => store.listRows(table, filter));
 }
 
 export function useReplicaRow(table: string, id: string): LocalRow | null | undefined {

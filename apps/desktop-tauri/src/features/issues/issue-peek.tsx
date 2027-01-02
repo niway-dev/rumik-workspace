@@ -98,6 +98,7 @@ export function IssuePeek({
   subIssues = [],
   onOpenIssue,
   onCopyLink,
+  onOpenFull,
   onCreateProject,
   onCreateLabel,
 }: {
@@ -149,6 +150,8 @@ export function IssuePeek({
   onOpenIssue?(token: string): void;
   /** Copies the web link to the issue; the action is absent unless given. */
   onCopyLink?(): void;
+  /** Opens the issue on its team screen; absent when the peek already is there. */
+  onOpenFull?(): void;
   /** Creates a project or a label in the issue's team and resolves to its id (the picker selects it). */
   onCreateProject?(name: string): Promise<string>;
   onCreateLabel?(name: string): Promise<string>;
@@ -195,6 +198,7 @@ export function IssuePeek({
         {...(onPrevious === undefined ? {} : { onPrevious })}
         {...(onNext === undefined ? {} : { onNext })}
         {...(onCopyLink === undefined ? {} : { onCopyLink })}
+        {...(onOpenFull === undefined ? {} : { onOpenFull })}
         onClose={onClose}
       >
         <IssueActionsMenu

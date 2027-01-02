@@ -44,7 +44,7 @@ export type NewMenuCopy = {
 
 export const NEW_MENU_COPY: NewMenuCopy = {
   items: {
-    issue: { label: "Issue", note: "In the team you are in" },
+    issue: { label: "Issue", note: "Yours" },
     doc: { label: "Doc", note: "A private draft until you publish it" },
     note: { label: "Note", note: "Only you can see it" },
     record: { label: "Record a meeting", note: "A new note that is already recording" },
@@ -71,6 +71,8 @@ export type NewMenuProps = {
   teams: readonly NewMenuTeam[];
   /** The team on screen, which New → Issue starts in. */
   contextTeamId?: string | null;
+  /** The line under Issue when a team is resolved: "Yours, in this sprint" or "Yours". */
+  issueNote?: string;
   onIssue: (teamId: string) => void;
   onDoc?: () => void;
   onNote?: () => void;
@@ -119,6 +121,7 @@ export function NewMenu({
   copy = NEW_MENU_COPY,
   teams,
   contextTeamId,
+  issueNote,
   onIssue,
   onDoc,
   onNote,
@@ -150,7 +153,12 @@ export function NewMenu({
               copy={copy}
               isPrivate={item.private}
               keys={keysOf(item.id)}
-              {...(item.id === "issue" && target.kind === "none" ? { note: copy.noTeam } : {})}
+              {...(item.id === "issue"
+                ? {
+                    note:
+                      target.kind === "none" ? copy.noTeam : (issueNote ?? copy.items.issue.note),
+                  }
+                : {})}
             />
           );
           if (item.id !== "issue") {

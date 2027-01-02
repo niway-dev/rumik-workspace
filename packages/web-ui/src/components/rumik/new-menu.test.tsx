@@ -49,10 +49,7 @@ describe("the rail's New menu", () => {
     const { user } = mount("web", { contextTeamId: "t1" });
     expect(screen.queryByRole("menu")).toBeNull();
     await openMenu(user);
-    expect(itemNames()).toEqual([
-      "IssueIn the team you are inC",
-      "DocA private draft until you publish it",
-    ]);
+    expect(itemNames()).toEqual(["IssueYoursC", "DocA private draft until you publish it"]);
   });
 
   it("lists Issue, Doc, Note and Record a meeting on the desktop", async () => {
@@ -61,15 +58,24 @@ describe("the rail's New menu", () => {
     expect(screen.getAllByRole("menuitem").map((item) => item.getAttribute("data-testid"))).toEqual(
       ["new-issue", "new-doc", "new-note", "new-record"],
     );
-    expect(
-      within(screen.getByTestId("new-issue")).getByText("In the team you are in"),
-    ).toBeVisible();
+    expect(within(screen.getByTestId("new-issue")).getByText("Yours")).toBeVisible();
     expect(
       within(screen.getByTestId("new-doc")).getByText("A private draft until you publish it"),
     ).toBeVisible();
     expect(within(screen.getByTestId("new-note")).getByText("Only you can see it")).toBeVisible();
     expect(
       within(screen.getByTestId("new-record")).getByText("A new note that is already recording"),
+    ).toBeVisible();
+  });
+
+  it("lets the app say Yours, in this sprint under Issue", async () => {
+    const { user } = mount("web", {
+      contextTeamId: "t1",
+      issueNote: "Yours, in this sprint",
+    });
+    await openMenu(user);
+    expect(
+      within(screen.getByTestId("new-issue")).getByText("Yours, in this sprint"),
     ).toBeVisible();
   });
 

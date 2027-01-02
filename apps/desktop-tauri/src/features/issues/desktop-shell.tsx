@@ -11,6 +11,7 @@ import {
   useMemberPrefs,
   useReplicaScopes,
   useSyncStatus,
+  useRunningSprint,
 } from "@rumik/sync-react";
 import {
   AlertDialog,
@@ -466,11 +467,25 @@ function DesktopShellBody() {
   const current: PanelTarget | null = panelTargetOfLocation(location, calendarSprintId);
   const tSidebar = useTranslations("sidebar");
   const tNew = useTranslations("newMenu");
+  const menuTarget = resolveNewIssueTarget(
+    warmTeams.map((team) => ({
+      id: team.id,
+      label: String(team.data.name ?? team.data.key ?? team.id),
+    })),
+    contextTeamId,
+  );
+  const menuHasRunningSprint = useRunningSprint(
+    menuTarget.kind === "team" ? menuTarget.teamId : "",
+  );
+  const newIssueNote =
+    menuTarget.kind === "team" && menuHasRunningSprint
+      ? tNew("issueNoteSprint")
+      : tNew("issueNoteSelf");
   const tShell = useTranslations("shellNav");
   const tShortcuts = useTranslations("shortcuts.inApp");
   const newMenuCopy: NewMenuCopy = {
     items: {
-      issue: { label: tNew("issue"), note: tNew("issueNote") },
+      issue: { label: tNew("issue"), note: tNew("issueNoteSelf") },
       doc: { label: tNew("doc"), note: tNew("docNote") },
       note: { label: tNew("note"), note: tNew("noteNote") },
       record: { label: tNew("record"), note: tNew("recordNote") },
@@ -661,6 +676,7 @@ function DesktopShellBody() {
               label: String(team.data.name ?? team.data.key ?? team.id),
             })),
             contextTeamId,
+            issueNote: newIssueNote,
             onIssue: (teamId) => openNewIssue(teamId),
             onDoc: createDoc,
             onNote: createNote,
@@ -1054,7 +1070,6 @@ function DesktopShellBody() {
               onOpenTrash={() => openPlace({ kind: "trash" })}
               scroll={scroll}
               webUrl={webUrl}
-              workspace={workspace}
               draftState={draft}
               focusSearch={searchFocusTabId === active.tab.id}
               onSearchFocused={() => clearSearchFocus(active.tab.id)}

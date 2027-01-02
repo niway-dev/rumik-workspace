@@ -113,6 +113,7 @@ type Props = {
   onCopyLink(): void;
   /** Copies the issue's key. */
   onCopyId(): void;
+  onOpenFull?(): void;
   /** The sheet motion of the drawer (from `useSheetPresence`); empty when it does not animate. */
   motion?: StyleXStyles[];
   leaving?: boolean;
@@ -144,6 +145,7 @@ export function PeekDrawer(props: Props) {
         {...(props.onPrevious === undefined ? {} : { onPrevious: props.onPrevious })}
         {...(props.onNext === undefined ? {} : { onNext: props.onNext })}
         onCopyLink={props.onCopyLink}
+        {...(props.onOpenFull === undefined ? {} : { onOpenFull: props.onOpenFull })}
         onClose={onClose}
       >
         {issue == null ? null : (

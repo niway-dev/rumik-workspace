@@ -229,6 +229,8 @@ export type NewIssueDialogProps = {
   statuses: NewIssueStatus[];
   /** The status the dialog opens on. */
   initialStatusId: string;
+  /** The member the issue starts assigned to; omitted leaves it unassigned. */
+  initialAssigneeMemberId?: string;
   labels: NewIssueLabel[];
   members: NewIssueMember[];
   /** The team's projects; the dialog shows a Project chip only when this is non-empty. */
@@ -338,6 +340,7 @@ function NewIssueContent({
   teamKey,
   statuses,
   initialStatusId,
+  initialAssigneeMemberId,
   labels,
   members,
   projects,
@@ -361,7 +364,13 @@ function NewIssueContent({
   const [title, setTitle] = useState(initialValues?.title ?? "");
   const [statusId, setStatusId] = useState(initialStatusId);
   const [priority, setPriority] = useState<Priority>(initialValues?.priority ?? 0);
-  const [assignee, setAssignee] = useState("");
+  const [assignee, setAssignee] = useState(initialAssigneeMemberId ?? "");
+  // See docs/features/issues.md (self-assignment is an intent resolved at render).
+  const assigneeTouched = useRef(false);
+  const initialAssignee = initialAssigneeMemberId ?? "";
+  useEffect(() => {
+    if (!assigneeTouched.current) setAssignee(initialAssignee);
+  }, [initialAssignee]);
   const [projectId, setProjectId] = useState("");
   const [sprintId, setSprintId] = useState(sprint?.id ?? "");
   // The sprint rows can arrive after the composer opens: the chip then starts on the current
@@ -648,7 +657,10 @@ function NewIssueContent({
             label={copy.assignee}
             options={memberOptions}
             value={assignee}
-            onChange={setAssignee}
+            onChange={(value) => {
+              assigneeTouched.current = true;
+              setAssignee(value);
+            }}
             searchPlaceholder={copy.assigneeSearch}
           />
           {(projects !== undefined && projects.length > 0) || onCreateProject !== undefined ? (
@@ -707,7 +719,8 @@ function NewIssueContent({
                 onClick={() => {
                   setStatusId(initialStatusId);
                   setPriority(0);
-                  setAssignee("");
+                  assigneeTouched.current = false;
+                  setAssignee(initialAssignee);
                   setProjectId("");
                   setLabelIds([]);
                 }}

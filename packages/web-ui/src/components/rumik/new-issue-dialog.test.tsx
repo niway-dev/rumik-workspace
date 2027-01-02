@@ -80,6 +80,25 @@ describe("NewIssueDialog layout", () => {
   });
 });
 
+describe("NewIssueDialog initial assignee", () => {
+  it("starts assigned to the member the caller passed, and submits it", async () => {
+    const members = [{ memberId: "m1", displayName: "Ada Lovelace", status: "active" }];
+    const { user, onSubmit } = setup({ members, initialAssigneeMemberId: "m1" });
+    expect(chip("Assignee")).toHaveAccessibleName("Assignee: Ada Lovelace");
+    await user.type(screen.getByLabelText("Title"), "Mine");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ assigneeMemberId: "m1" });
+  });
+
+  it("takes the assignee if the member id arrives after the dialog opened", async () => {
+    const members = [{ memberId: "m1", displayName: "Ada Lovelace", status: "active" }];
+    const { update } = setup({ members });
+    expect(chip("Assignee")).toHaveAccessibleName("Assignee: No assignee");
+    update({ members, initialAssigneeMemberId: "m1" });
+    expect(chip("Assignee")).toHaveAccessibleName("Assignee: Ada Lovelace");
+  });
+});
+
 describe("NewIssueDialog project chip", () => {
   it("is hidden without projects and for an empty list", () => {
     setup({ projects: [] });

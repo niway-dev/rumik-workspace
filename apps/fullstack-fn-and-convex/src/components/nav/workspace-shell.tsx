@@ -31,6 +31,7 @@ import {
   useReplicaRows,
   useSyncEngine,
   useSyncStatus,
+  useRunningSprint,
 } from "@rumik/sync-react";
 
 import {
@@ -178,6 +179,15 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     (team) => current !== null && "teamId" in current && current.teamId === team.id,
   )?.key;
   const teamIdOnScreen = memberTeams.find((team) => team.key === teamKeyOnScreen)?.id;
+  const menuTarget = resolveNewIssueTarget(
+    memberTeams.map((team) => ({ id: team.id, label: team.name })),
+    teamIdOnScreen ?? null,
+  );
+  const menuHasRunningSprint = useRunningSprint(
+    menuTarget.kind === "team" ? menuTarget.teamId : "",
+  );
+  const newIssueNote =
+    menuTarget.kind === "team" && menuHasRunningSprint ? "Yours, in this sprint" : "Yours";
   const destinationContext = {
     slug,
     teamKey: teamKeyOnScreen,
@@ -604,6 +614,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             onOpenChange: setNewMenuOpen,
             teams: memberTeams.map((team) => ({ id: team.id, label: team.name })),
             contextTeamId: teamIdOnScreen ?? null,
+            issueNote: newIssueNote,
             onIssue: (teamId) => openNewIssue(teamKeyOf(teamId)),
             onDoc: createDoc,
             onNote: () => void createNote(),
