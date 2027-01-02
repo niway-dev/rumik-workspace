@@ -2,8 +2,10 @@
 const MAX_TEXT = 300;
 /** Read at most this much: the rest is cut anyway, and a long text would make the patterns slow. */
 const MAX_READ = 2_000;
-/** Not an apostrophe ("can't"), and not one identifier (`reading 'title'`), which names the fault. */
-const QUOTED_PHRASE = /(^|[\s(:=[,])(['`])(?![\w$.]+\2(?!\w)).+?\2(?![\w])/g;
+/** An apostrophe inside a word ("can't"), or text between single quotes or backticks, closed or not. */
+const SINGLE_QUOTED = /\w'|(['`])[\s\S]+?(?:\1(?!\w)|$)/g;
+/** The browser's own words before the name of a property, a function or a class of the page. */
+const NAMES_CODE = /(?:\((?:reading|setting) |Failed to execute (?:'\w+' on )?)$/;
 const OWN_BUNDLE = /^https?:\/\/[^/\s]+\/assets\/[\w./-]+\.js$/;
 
 /** Removes what a person wrote, and who and where they are, from the text of an error. */
@@ -14,7 +16,10 @@ export function scrubText(text: string): string {
     .replace(/\s*\[Request ID: \w+\]/g, "")
     .replace(/"(?:\\.|[^"\\])*(?:"|$)/g, '"…"')
     .replace(/“[^”]*(?:”|$)/g, "“…”")
-    .replace(QUOTED_PHRASE, (_match, before: string, quote: string) => `${before}${quote}…${quote}`)
+    .replace(SINGLE_QUOTED, (match, quote: string | undefined, at: number, whole: string) => {
+      const isCode = /^'[\w$]+'$/.test(match) && NAMES_CODE.test(whole.slice(0, at));
+      return quote === undefined || isCode ? match : `${quote}…${quote}`;
+    })
     .replace(/(?:https?|wss?|file|blob):\/*[^\s)]+/g, (url) =>
       OWN_BUNDLE.test(url) ? url : "<url>",
     )

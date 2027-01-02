@@ -48,9 +48,11 @@ Without a key, as on a self-hosted server, nothing is installed, downloaded or s
 
 ## Privacy
 
-- `scrub.ts` replaces emails, links, quoted phrases and the variable parts of app paths in every
-  report, in the browser before it is sent; the relay does not clean bodies again. One quoted
-  identifier stays (`reading 'title'`), because it names the fault. Addresses are sent as the route template (`/w/$slug/issues/$issueKey`).
+- `scrub.ts` replaces emails, links, quoted text and the variable parts of app paths in every
+  report, in the browser before it is sent; the relay does not clean bodies again. The
+  only quotes that stay are the code names in the browser's own messages (`(reading 'title')`,
+  `Failed to execute 'insertBefore' on 'Node'`). Addresses are sent as the route template
+  (`/w/$slug/issues/$issueKey`).
 - A signed-in person is identified by their account ID only. Nothing is stored in the browser: no
   cookie and no local storage. There is no session recording and no click capture.
 - Global Privacy Control or Do Not Track leaves only error reports, without the account ID.
