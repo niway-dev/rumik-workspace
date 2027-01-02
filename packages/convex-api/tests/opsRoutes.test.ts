@@ -4,7 +4,10 @@ import { OPS_ROUTES, timingSafeEqualText } from "../convex/lib/opsRoutes";
 import { hashToken } from "../convex/lib/tokens";
 import { newTest, seedWorkspace, type TestConvex } from "./helpers";
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 const SECRET = "ops-secret-".padEnd(40, "x");
 
@@ -515,6 +518,7 @@ describe("ops API: operator attribution and secret rotation", () => {
   });
 
   it("limits successful calls to 120 a minute in one shared bucket with Retry-After", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     enable();
     const t = newTest();
     const headers = { authorization: `Bearer ${SECRET}`, "x-forwarded-for": "203.0.113.5" };
@@ -538,6 +542,7 @@ describe("ops API: operator attribution and secret rotation", () => {
   });
 
   it("limits failed authorizations per client address with a hashed key, never blocking another address", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     enable();
     const t = newTest();
     const bad = (address: string, attempt: number) =>
