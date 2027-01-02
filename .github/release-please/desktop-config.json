@@ -5,7 +5,7 @@
   "include-v-in-tag": true,
   "draft-pull-request": true,
   "pull-request-title-pattern": "release(desktop): build desktop app v${version}",
-  "pull-request-header": "Desktop app release for macOS (Apple Silicon and Intel), Windows and Linux (x64). It does not deploy the web app or Convex. Merging this PR cuts tag desktop-tauri-v<version>, creates a draft GitHub Release, and runs verify -> verify:rust -> signed and notarized macOS builds, the Windows installer and the Linux AppImage, .deb and .rpm, all with updater artifacts. Mark Ready for Review first so pr-validation.yml runs; publish the resulting draft release to update the auto-updater feed.",
+  "pull-request-header": "Desktop app release for macOS (Apple Silicon and Intel), Windows and Linux (x64). It does not deploy the web app or Convex. Merging this PR cuts tag desktop-tauri-v<version>, creates a draft GitHub Release, and runs verify -> verify:rust -> signed and notarized macOS builds, the Windows installer and the Linux AppImage, .deb and .rpm, all with updater artifacts. When all of them pass, it publishes the release and installed apps get the update: merging this PR is the approval. Mark Ready for Review first so pr-validation.yml runs.",
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
     { "type": "fix", "section": "Bug Fixes" },

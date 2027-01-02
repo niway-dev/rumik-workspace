@@ -115,6 +115,6 @@ describe("the repository's latest release is always a desktop one", () => {
     expect(feed).toBeGreaterThan(-1);
     expect(label).toBeGreaterThan(feed);
     expect(prune).toBeGreaterThan(label);
-    expect(workflow.slice(label, prune)).toContain("if: github.event_name == 'release'");
+    expect(workflow.slice(label, prune)).toContain("if: github.event_name != 'workflow_dispatch'");
   });
 });

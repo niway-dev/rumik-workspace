@@ -7,20 +7,27 @@ name: Publish Desktop Update Feed
 # so a download link on a website never changes between releases.
 #
 # It then marks that release as the repository's latest (the web and CLI releases set
-# `make-latest: false`, so nothing else takes the label) and, when a release was just
-# published, deletes the desktop releases older than the newest three.
+# `make-latest: false`, so nothing else takes the label) and, except when run by hand,
+# deletes the desktop releases older than the newest three.
 #
 # Why a fixed release and not `releases/latest`: installed apps only know the URL they
-# shipped with, and the label can be moved by hand in GitHub. Why on `published`: the tagged
-# release is a draft until a human writes its notes, and a feed served earlier
+# shipped with, and the label can be moved by hand in GitHub. Why only once it is published: the
+# tagged release is a draft until every platform is built, and a feed served earlier
 # would point at assets that cannot be downloaded yet.
 #
 # Tier: release (docs/features/ci-and-release.md, docs/features/desktop-tauri.md).
-# Trigger: a release is published (a `desktop-tauri-v*` one; others are skipped),
-# or by hand with a tag to re-publish or roll the feed back to an older release.
+# Trigger: called by release-desktop-tauri.yml after it publishes a release; a person publishes
+# a `desktop-tauri-v*` draft in GitHub (other releases are skipped); or by hand with a tag to
+# re-publish or roll the feed back to an older release.
 # Secrets/variables: none; GITHUB_TOKEN with contents: write.
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published desktop release to serve
+        required: true
+        type: string
   release:
     types: [published]
   workflow_dispatch:
@@ -40,7 +47,8 @@ concurrency:
 jobs:
   publish-feed:
     name: Publish latest.json to desktop-tauri-latest
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'desktop-tauri-v')
+    # In a call, `github` is the caller's: its event is the push that merged the release.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'desktop-tauri-v')
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -112,5 +120,5 @@ jobs:
 
       - name: Keep the newest three desktop releases
         # Not on a dispatch: a rollback must not delete anything.
-        if: github.event_name == 'release'
+        if: github.event_name != 'workflow_dispatch'
         run: apps/desktop-tauri/scripts/prune-releases.sh "$TAG"

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ const ROOT = join(import.meta.dir, "..");
 const CONFIG_PATH = ".github/release-please/desktop-config.json";
 const MANIFEST_PATH = ".github/release-please/desktop-manifest.json";
 const WORKFLOW_PATH = ".github/workflows/release-desktop-tauri.yml";
+const FEED_PATH = ".github/workflows/publish-desktop-update-feed.yml";
 const CI_PATH = ".github/workflows/ci-desktop-tauri.yml";
 const APP_PATH = "apps/desktop-tauri";
 // Server code; see docs/features/ci-and-release.md, Decisions.
@@ -240,6 +241,56 @@ describe("desktop release-please configuration", () => {
       expect(job).toContain("uploadUpdaterJson: true");
       expect(job).toContain("releaseDraft: true");
       expect(job).toMatch(/createUpdaterArtifacts":true|tauri\.updater\.conf\.json/);
+    });
+  });
+
+  describe("merging the release pull request publishes the app", () => {
+    const publish = jobOf(WORKFLOW_PATH, "publish");
+    const feed = jobOf(WORKFLOW_PATH, "feed");
+
+    test("publishes only when every build and check passed, and never on a manual dispatch", () => {
+      expect(publish).toContain(
+        "needs: [commit, verify, check, release-mac, release-win-linux, check-feed]",
+      );
+      // A status function here would drop the implicit success() and publish after a failed build.
+      expect(publish.match(/^ {4}if: .+$/m)?.[0]).toBe(
+        "    if: ${{ github.event_name == 'push' && needs.commit.outputs.release_tag != '' }}",
+      );
+      expect(publish).toContain('gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false');
+    });
+
+    test("moves the update feed once, by calling its workflow", () => {
+      expect(publish).toContain("GH_TOKEN: ${{ github.token }}");
+      expect(feed).toContain("needs: [commit, publish]");
+      expect(feed).toContain(`uses: ./${FEED_PATH}`);
+      expect(feed).toContain("tag: ${{ needs.commit.outputs.release_tag }}");
+      const called = readFileSync(join(ROOT, FEED_PATH), "utf8");
+      expect(called).toContain("  workflow_call:\n");
+      expect(called).toContain("if: github.event_name != 'release' || startsWith(");
+    });
+
+    test.each([
+      ["0.3.0", ["0.2.1", "0.3.0"], 0],
+      ["0.10.0", ["0.9.0", "0.2.1"], 0],
+      ["0.3.0", ["0.2.1", "0.4.0"], 1],
+      ["0.1.0", [], 0],
+    ])("version %s with %p published exits %i", (version, published, status) => {
+      const script = publish
+        .split("        run: |\n")[1]
+        ?.split("\n\n      - name:")[0]
+        ?.replaceAll(/^ {10}/gm, "");
+      const tags = published.map((each) => `desktop-tauri-v${each}`).join("\n");
+      const run = spawnSync("bash", ["-c", `gh() { printf '%s\\n' "$FAKE_TAGS"; }\n${script}`], {
+        env: {
+          PATH: process.env["PATH"],
+          FAKE_TAGS: tags,
+          GITHUB_REPOSITORY: "owner/repo",
+          TAG: `desktop-tauri-v${version}`,
+        },
+        encoding: "utf8",
+      });
+      expect(run.status).toBe(status);
+      expect(run.stdout.includes("::error::")).toBe(status === 1);
     });
   });
 

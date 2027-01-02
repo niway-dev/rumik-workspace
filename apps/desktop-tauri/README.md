@@ -156,8 +156,9 @@ updater bundles and `latest.json` to a draft GitHub Release. The Windows install
 OS signature, so SmartScreen warns on the first install; it needs Windows 10 version 2004 or newer. Linux needs glibc 2.39 or newer (Ubuntu
 24.04, Debian 13, Fedora 40). The workflow header lists the secrets and
 variables, and its gate fails when `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` or `VITE_WEB_URL` is
-unset. Updates reach users once the draft is published: that runs
-`publish-desktop-update-feed.yml`, which copies `latest.json` to the fixed `desktop-tauri-latest`
+unset. When every platform is built and checked, the workflow publishes the draft and calls
+`publish-desktop-update-feed.yml`; merging the release pull request is the only approval, and a
+failed job leaves the release a draft. That second workflow copies `latest.json` to the fixed `desktop-tauri-latest`
 release the app polls, and the installers with it under names that never change
 (`Rumik_aarch64.dmg`), for download links. It also marks the release as the repository's latest and
 deletes the desktop releases older than the newest three (`scripts/prune-releases.sh`).
