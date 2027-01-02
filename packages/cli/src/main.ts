@@ -15,10 +15,10 @@ import { workCommands } from "./commands/work";
 import { makeCtx, type Command, type Ctx } from "./ctx";
 import { findTeamElsewhere, resolveDestination, type DestinationResolution } from "./destination";
 import { hintFor, normalizeError, usageError } from "./errors";
-import { withNewline } from "./format";
+import { stripControls, withNewline } from "./format";
 import { commandHelp, groupHelp, topHelp } from "./help";
 import { findLink } from "./link";
-import { stableStringify } from "./json";
+import { jsonLine } from "./json";
 import type { Runtime } from "./runtime";
 import { missingFlag } from "./suggest";
 import { startUpdateCheck } from "./updateCheck";
@@ -57,7 +57,7 @@ function report(rt: Runtime, error: RumikApiError, json: boolean): number {
   const hint = hintFor(error);
   if (json) {
     rt.stdout.write(
-      `${stableStringify({ error: { ...error.toJSON(), ...(hint === undefined ? {} : { hint }) } })}\n`,
+      jsonLine({ error: { ...error.toJSON(), ...(hint === undefined ? {} : { hint }) } }),
     );
   } else {
     const candidates = error.candidates ?? [];
@@ -72,7 +72,9 @@ function report(rt: Runtime, error: RumikApiError, json: boolean): number {
             )
             .join(", ")}\n`;
     rt.stderr.write(
-      `error [${error.code}]: ${error.message}\n${candidateLine}${hint === undefined ? "" : `hint: ${hint}\n`}`,
+      stripControls(
+        `error [${error.code}]: ${error.message}\n${candidateLine}${hint === undefined ? "" : `hint: ${hint}\n`}`,
+      ),
     );
   }
   return exitCodeFor(error);
@@ -167,7 +169,7 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
   const json = argv.includes("--json");
   // Help and version honor --json too: one JSON value on stdout, never plain text.
   const out = (text: string, key: "help" | "version" = "help") =>
-    rt.stdout.write(json ? `${stableStringify({ [key]: text })}\n` : withNewline(text));
+    rt.stdout.write(json ? jsonLine({ [key]: text }) : withNewline(text));
   const first = argv[0];
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
     // `rumik help issues get` and `rumik help` both end here.

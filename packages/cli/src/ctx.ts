@@ -4,8 +4,8 @@ import { rememberWorkspace, type Credentials } from "./config";
 import type { DestinationResolution, WorkspaceRef } from "./destination";
 import { authError } from "./errors";
 import type { Opts, OptionSpecs } from "./args";
-import { withNewline } from "./format";
-import { stableStringify } from "./json";
+import { stripControls, withNewline } from "./format";
+import { jsonLine } from "./json";
 import { identityOf } from "./link";
 import type { Runtime } from "./runtime";
 
@@ -120,10 +120,10 @@ export function makeCtx(
       return client;
     },
     print(value, text) {
-      rt.stdout.write(json ? `${stableStringify(value)}\n` : withNewline(text));
+      rt.stdout.write(json ? jsonLine(value) : stripControls(withNewline(text)));
     },
     note(message) {
-      rt.stderr.write(withNewline(message));
+      rt.stderr.write(stripControls(withNewline(message)));
     },
   };
   return ctx;

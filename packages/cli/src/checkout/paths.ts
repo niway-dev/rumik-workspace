@@ -27,6 +27,24 @@ export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const isDocKey = (value: unknown): value is string =>
   typeof value === "string" && DOC_KEY.test(value);
 
+// See docs/features/cli.md (server data).
+export function assertKey(key: unknown, kind: "a document" | "an issue"): asserts key is string {
+  if (!isDocKey(key)) {
+    throw usageError(
+      `The server returned ${JSON.stringify(key)} as ${kind} key, which is not one. Refusing to use it in a file path.`,
+    );
+  }
+}
+
+// See docs/features/cli.md (server data).
+function segmentsOf(rel: string): string[] {
+  const segments = rel.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === ".." || s.includes("\\"))) {
+    throw usageError(`Refusing "${rel}": it is not a path inside the checkout folder.`);
+  }
+  return segments;
+}
+
 /**
  * A checkout-relative path as it is stored in the manifest: `/`-separated, no empty, `.` or `..`
  * segment, no drive letter, backslash or control character, ending in `.md`. `null` when it is not
@@ -103,9 +121,10 @@ function ensureParents(root: string, rel: string): void {
  * {@link assertNoSymlinks}, not by {@link safeRelativePath}.
  */
 export function writeFileAtomic(root: string, rel: string, content: string): void {
+  const segments = segmentsOf(rel);
   assertNoSymlinks(root, rel);
   ensureParents(root, rel);
-  const target = join(root, ...rel.split("/"));
+  const target = join(root, ...segments);
   const temp = `${target}.${process.pid}.${randomBytes(6).toString("hex")}.rumik-tmp`;
   try {
     writeFileSync(temp, content, { flag: "wx", mode: 0o644 });
@@ -140,9 +159,13 @@ export function readFileSafe(root: string, rel: string): ReadResult {
   return { kind: "text", text: readFileSync(current, "utf8") };
 }
 
-/** Removes a folder of the CLI's own (a conflict report), never through a link. */
+// See docs/features/cli.md (server data).
 export function removeOwnDir(root: string, rel: string): void {
-  const target = join(root, ...rel.split("/"));
+  const segments = segmentsOf(rel);
+  if (segments[0] !== CONFLICTS_DIR || segments.length < 2) {
+    throw usageError(`Refusing to remove "${rel}": it is not a folder inside ${CONFLICTS_DIR}.`);
+  }
+  const target = join(root, ...segments);
   const stat = lstatOrNull(target);
   if (stat === null || stat.isSymbolicLink() || !stat.isDirectory()) return;
   assertNoSymlinks(root, rel);

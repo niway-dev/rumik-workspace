@@ -6,6 +6,16 @@ export function stableStringify(value: unknown): string {
   return JSON.stringify(sortKeys(value));
 }
 
+// See docs/features/cli.md (server data).
+export function jsonLine(value: unknown): string {
+  const text = stableStringify(value).replace(
+    // oxlint-disable-next-line no-control-regex
+    /[\u007f-\u009f]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return `${text}\n`;
+}
+
 function sortKeys(value: unknown): unknown {
   if (Array.isArray(value))
     return value.map((item) => (item === undefined ? null : sortKeys(item)));
