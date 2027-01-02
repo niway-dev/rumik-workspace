@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useSyncEngine, useIsSyncOffline } from "@rumik/sync-react";
 import { markNewDocFocus, useUiCopy } from "@rumik/web-ui";
 
 import { useDocsActions } from "@/components/docs/use-docs-actions";
@@ -11,7 +11,7 @@ export function useCreatePrivateDoc(slug: string, workspaceId: string): (title?:
   const actions = useDocsActions(workspaceId);
   const { store } = useSyncEngine();
   const navigate = useNavigate();
-  const offline = useSyncStatus().state === "offline";
+  const offline = useIsSyncOffline();
   const offlineReason = useUiCopy().docs.landing.offlineReason;
   const creating = useRef(false);
   return useCallback(

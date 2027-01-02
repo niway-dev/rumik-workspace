@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { useWorkspaceSwitcherCopy } from "@rumik/i18n/ui";
-import { useReplicaRows, useSyncStatus } from "@rumik/sync-react";
+import { useReplicaRows, useSyncPendingCount } from "@rumik/sync-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -91,7 +91,7 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
   const identity = useAccountIdentity();
   const workspaceActions = useWorkspaceActions();
   const closeProfile = useCloseProfile();
-  const { pending } = useSyncStatus();
+  const pending = useSyncPendingCount();
   const [confirming, setConfirming] = useState(false);
   const t = useTranslations("workspaceSwitcher");
   const copy = useWorkspaceSwitcherCopy();

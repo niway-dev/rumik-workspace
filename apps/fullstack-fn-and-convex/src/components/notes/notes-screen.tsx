@@ -23,7 +23,7 @@ import {
   useOfflineNoteMerge,
   useOrphanedNoteDrafts,
   useSettledOnline,
-  useSyncStatus,
+  useIsSyncOffline,
   type NoteBodySize,
   type NoteRow,
   createNoteBlockMovePlanner,
@@ -443,7 +443,7 @@ function WebNoteView({
   const mergePendingRef = useRef(false);
   const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
   const recordingHost = useRecordingHost();
-  const isOnline = useSyncStatus().state !== "offline";
+  const isOnline = !useIsSyncOffline();
   const online = useSettledOnline(isOnline, handle);
   const body = useNoteBody(noteId, server, online);
   const [message, setMessage] = useState<string | null>(null);

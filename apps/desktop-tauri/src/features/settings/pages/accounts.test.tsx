@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@rumik/sync-react", () => ({
   useGitHubAccount: () => state.github,
   useMyUsername: () => state.username,
-  useSyncStatus: () => ({ state: "idle" }),
+  useIsSyncOffline: () => false,
 }));
 vi.mock("@/features/sync/desktop-sync-provider", () => ({
   useConvexClient: () => ({ mutation: state.mutation }),

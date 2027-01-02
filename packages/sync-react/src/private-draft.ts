@@ -389,6 +389,9 @@ function createController(env: { current: Env }, docId: string, scopeKey: string
 
 type Controller = ReturnType<typeof createController>;
 
+const drawnFrom = (controller: Controller | null): string =>
+  `${controller?.docId}|${controller?.saving()}|${controller?.meta()?.held}`;
+
 export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPrivateDraft {
   const { doc, online, workspaceId, client } = options;
   const sync = useSyncEngine();
@@ -403,6 +406,10 @@ export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPriva
   const [publishing, setPublishing] = useState(false);
   const [failure, setFailure] = useState<{ docId: string; message: string } | null>(null);
   const env = useRef<Env>(null as unknown as Env);
+  const drawn = useRef<{ controller: Controller | null; from: string }>({
+    controller: null,
+    from: "",
+  });
   env.current = {
     workspaceId,
     sync,
@@ -410,7 +417,10 @@ export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPriva
     online: () => optionsRef.current.online,
     notify: (message) => optionsRef.current.onNotify(message),
     saveDevice: actions.save,
-    changed: () => setTick((tick) => tick + 1),
+    changed: () => {
+      const { controller: onScreen, from } = drawn.current;
+      if (drawnFrom(onScreen) !== from) setTick((tick) => tick + 1);
+    },
   };
 
   const controllers = useRef(new Map<string, Controller>());
@@ -423,6 +433,7 @@ export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPriva
     return found;
   }, []);
   const controller = doc ? controllerOf(doc.id, doc.scopeKey) : null;
+  drawn.current = { controller, from: drawnFrom(controller) };
 
   const device = useOfflineDraft(docId);
   const { proposals, loaded } = useAllDocProposalsState();

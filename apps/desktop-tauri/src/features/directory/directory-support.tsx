@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { useSyncStatus, type AgentsSource, type SharedOutGrant } from "@rumik/sync-react";
+import { useIsSyncOffline, type AgentsSource, type SharedOutGrant } from "@rumik/sync-react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useLiveQuery } from "@/features/docs/use-live-query";
@@ -15,7 +15,7 @@ const styles = stylex.create({
 
 /** Whether the app can reach the server: the sync engine's own reading of its connection. */
 export function useIsOnline(): boolean {
-  return useSyncStatus().state !== "offline";
+  return !useIsSyncOffline();
 }
 
 /**

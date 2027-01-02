@@ -63,6 +63,42 @@ describe("the desktop Home", () => {
     await expectNoAxeViolations(document.body);
   });
 
+  it("does not build a due date formatter per row", async () => {
+    const Real = Intl.DateTimeFormat;
+    let dayLabelFormatters = 0;
+    Intl.DateTimeFormat = class extends Real {
+      constructor(locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+        super(locales, options);
+        if (options?.weekday === "short" && options.day === "numeric" && !options.month) {
+          dayLabelFormatters += 1;
+        }
+      }
+    } as typeof Intl.DateTimeFormat;
+    try {
+      const issues = Array.from({ length: 30 }, (_, index) =>
+        row("issues", `due${index}`, "team:t1", {
+          teamId: "t1",
+          number: 100 + index,
+          statusId: "s-todo",
+          priority: 0,
+          labelIds: [],
+          title: `Dated ${index}`,
+          assigneeMemberId: "m1",
+          dueDate: "2099-03-15",
+          updatedAt: 1,
+        }),
+      );
+      await renderShell({
+        landing: { location: { kind: "home", filter: "assigned" } },
+        store: await seedStore({ scopes: SCOPES, rows: [...ROWS, ...issues] }),
+      });
+      await screen.findByRole("button", { name: "Dated 0" });
+      expect(dayLabelFormatters).toBeLessThanOrEqual(1);
+    } finally {
+      Intl.DateTimeFormat = Real;
+    }
+  });
+
   it("hides the area panel on Home and keeps it on My day", async () => {
     const shell = await openRunningHome();
     await screen.findByRole("heading", { name: /Good (morning|afternoon|evening)/ });

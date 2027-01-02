@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { toast } from "sonner";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
+  civilDayLabel,
   createIssueWrites,
   draftSummary,
   formatAgo,
@@ -85,15 +86,6 @@ type TakeEntry = {
   synced?: boolean;
 };
 type TakeCall = { done: boolean; undo: boolean };
-
-// See docs/features/home.md#how-it-works
-function civilDayLabel(civil: string): string {
-  const date = new Date(`${civil}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return civil;
-  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", timeZone: "UTC" })
-    .format(date)
-    .replace(",", "");
-}
 
 /** The workspace Home on the web: the replica's `useHome` mapped into the shared view. */
 export function HomeScreen({
@@ -305,7 +297,11 @@ export function HomeScreen({
       statusName: issue.statusName,
       projectName: issue.projectName,
       dueLabel:
-        dueDate === null ? null : dueDate === today ? copy.tabs.today : civilDayLabel(dueDate),
+        dueDate === null
+          ? null
+          : dueDate === today
+            ? copy.tabs.today
+            : civilDayLabel(dueDate, "en-GB"),
       dueToday: dueDate !== null && today !== "" && dueDate <= today,
       updatedByName: issue.updatedByName,
       updatedAt: issue.updatedAt,
@@ -524,7 +520,7 @@ export function HomeScreen({
           done: ready.sprint.done,
           inProgress: ready.sprint.inProgress,
           total: ready.sprint.total,
-          endsLabel: civilDayLabel(ready.sprint.endsOn),
+          endsLabel: civilDayLabel(ready.sprint.endsOn, "en-GB"),
           otherRunning: ready.sprint.otherRunning,
         };
 

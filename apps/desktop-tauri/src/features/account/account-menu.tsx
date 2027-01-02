@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import { countOfflineDrafts, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { countOfflineDrafts, useSyncEngine, useSyncPendingCount } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import {
@@ -79,7 +79,7 @@ export function AccountMenu({
   const onClosed = useCloseProfile();
   const identity = useAccountIdentity();
   const { store, signOutLocal } = useSyncEngine();
-  const { pending } = useSyncStatus();
+  const pending = useSyncPendingCount();
   const profile = useDesktopProfileOrNull();
   const [confirming, setConfirming] = useState(false);
   const [drafts, setDrafts] = useState(0);

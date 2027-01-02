@@ -160,6 +160,31 @@ describe("Home", () => {
     expect(screen.queryByRole("tabpanel")).toBeNull();
   });
 
+  it("does not build a due date formatter per row", async () => {
+    const Real = Intl.DateTimeFormat;
+    let dayLabelFormatters = 0;
+    Intl.DateTimeFormat = class extends Real {
+      constructor(locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+        super(locales, options);
+        if (options?.weekday === "short" && options.day === "numeric" && !options.month) {
+          dayLabelFormatters += 1;
+        }
+      }
+    } as typeof Intl.DateTimeFormat;
+    try {
+      await home(
+        Array.from({ length: 50 }, (_, index) =>
+          issue(`d${index}`, index + 1, { dueDate: "2027-01-15" }),
+        ),
+        "assigned",
+      );
+      await screen.findByRole("button", { name: "Issue d0" });
+      expect(dayLabelFormatters).toBeLessThanOrEqual(1);
+    } finally {
+      Intl.DateTimeFormat = Real;
+    }
+  });
+
   it("greets the member and opens Today by default", async () => {
     await home([issue("a", 1, { dueDate: "2026-12-16" })]);
     expect(

@@ -1,6 +1,6 @@
 import { useTranslations } from "@rumik/i18n";
 import { issueActionLabels, issueActionReasons } from "./issue-action-rules";
-import { useDocsExplorer, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useDocsExplorer, useSyncEngine, useIsSyncOffline } from "@rumik/sync-react";
 import { specDocCandidates } from "@rumik/domain/docs";
 import { scopeKey } from "@rumik/domain/scope";
 import {
@@ -166,7 +166,7 @@ export function IssuePeek({
   workspaceSlug?: string | null;
 }) {
   const t = useTranslations("issuePeek");
-  const online = useSyncStatus().state !== "offline";
+  const online = !useIsSyncOffline();
   // Archive and move cannot be drafted, and move is never queued: say why the menu is off.
   // Delete is queued in the outbox like any issue write, so being offline does not stop it.
   const { actions: actionsReason, delete: deleteReason } = issueActionReasons(t, {
