@@ -26,8 +26,9 @@ type RevisionSource = Doc<"docRevisions">["source"];
 
 /**
  * Writes one revision of `doc` (metadata and payload) and trims the history toward the latest
- * {@link MAX_DOC_REVISIONS} (docs/features/docs-bank.md, "Undo publish"). `rev` is the body's `rev`, so within one `otEpoch` it counts up from
- * the epoch's first save; a publish restarts both at 1.
+ * {@link MAX_DOC_REVISIONS} (docs/features/docs-bank.md, "Undo publish"). `rev` is the body's
+ * `rev`, so within one `otEpoch` it counts up from the epoch's first save; a publish restarts both
+ * at 1.
  */
 export async function recordDocRevision(
   ctx: DbCtx,
