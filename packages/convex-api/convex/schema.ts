@@ -1209,6 +1209,8 @@ export default defineSchema({
     .index("by_operation_id", ["operationId"])
     .index("by_ws_scope_seq", ["workspaceId", "scopeKey", "seq"])
     .index("by_ws_root", ["workspaceId", "rootId"])
+    // A document purge finds the issue operations that carry its `docRemoval`.
+    .index("by_ws_doc_removal", ["workspaceId", "docRemoval.docId"])
     // Issue history reads its few kinds without the `pointer` rows of body and comment saves.
     .index("by_ws_root_kind_rev", [
       "workspaceId",

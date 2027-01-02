@@ -17,6 +17,7 @@ import {
 } from "../lib/issueDocLinks";
 import { formatIssueKey, parseIssueKey } from "../lib/issueKey";
 import { canRead, canWrite } from "../lib/policy";
+import { publicDocRemoval } from "../lib/validators";
 import { loadLabel } from "./labels";
 import { loadProject } from "./projects";
 import { loadSprint } from "./sprints";
@@ -1040,7 +1041,7 @@ export async function listIssueActivity(
             },
           }),
       patch: withoutBookkeeping(moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch),
-      ...(op.docRemoval === undefined ? {} : { docRemoval: op.docRemoval }),
+      ...(op.docRemoval === undefined ? {} : { docRemoval: publicDocRemoval(op.docRemoval) }),
       createdAt: op.createdAt,
     });
   }

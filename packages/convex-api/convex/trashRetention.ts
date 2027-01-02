@@ -22,7 +22,12 @@ import {
   firstIssueDocLinkForIssue,
 } from "./lib/issueDocLinks";
 import { publishUndoOf } from "./lib/publishUndo";
-import { markPurging, scrubbedPatch, type PurgeableRow } from "./lib/trashPurge";
+import {
+  markPurging,
+  scrubbedDocRemoval,
+  scrubbedPatch,
+  type PurgeableRow,
+} from "./lib/trashPurge";
 
 // See docs/features/issues.md, "Purge".
 
@@ -155,7 +160,13 @@ async function scrubOperations(
     budget.read(op);
     if (op.rootKind === rootKind) {
       const patch = scrubbedPatch(op.patch);
-      if (patch !== null) await ctx.db.patch(op._id, { patch });
+      const docRemoval = op.docRemoval === undefined ? null : scrubbedDocRemoval(op.docRemoval);
+      if (patch !== null || docRemoval !== null) {
+        await ctx.db.patch(op._id, {
+          ...(patch === null ? {} : { patch }),
+          ...(docRemoval === null ? {} : { docRemoval }),
+        });
+      }
     }
     if (budget.spent()) return op._creationTime;
   }
@@ -300,6 +311,7 @@ async function deleteRows(
 ): Promise<Position | null> {
   const more: Position = { ...position, phase: "delete" };
   if (!(await unlinkIssues(ctx, root, budget))) return more;
+  if (!(await scrubDocRemovalRecords(ctx, root, budget))) return more;
   const siblings = await removeSiblings(ctx, root, position.sibling, budget);
   if (siblings !== true) return { phase: "delete", after: 0, ...siblings };
   if (!(await removeLinks(ctx, root, budget))) return more;
@@ -389,6 +401,33 @@ async function unlinkIssues(ctx: MutationCtx, { row, kind }: Root, budget: Budge
         }
       }
       await deleteIssueDocLink(ctx.db, link);
+    },
+  );
+}
+
+/**
+ * Empties `docRemoval` on the issue operations that point at a purged document. Each scrubbed entry
+ * drops its `docId` (the index key), so the walk always moves forward and stays within the budget.
+ */
+async function scrubDocRemovalRecords(
+  ctx: MutationCtx,
+  { row, kind }: Root,
+  budget: Budget,
+): Promise<boolean> {
+  if (kind !== "doc") return true;
+  return await drain(
+    budget,
+    () =>
+      ctx.db
+        .query("operations")
+        .withIndex("by_ws_doc_removal", (q) =>
+          q.eq("workspaceId", row.workspaceId).eq("docRemoval.docId", row.id),
+        )
+        .first(),
+    async (op) => {
+      if (op.docRemoval === undefined) return;
+      const docRemoval = scrubbedDocRemoval(op.docRemoval);
+      if (docRemoval !== null) await ctx.db.patch(op._id, { docRemoval });
     },
   );
 }

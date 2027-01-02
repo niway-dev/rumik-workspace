@@ -198,6 +198,7 @@ function teamIdOfScope(scopeKey: string): string | undefined {
 async function buildDocRemoval(
   db: Reader,
   workspaceId: string,
+  docId: string,
   doc: Doc<"docs"> | null,
   request: ClearDocLinksRequest,
 ): Promise<DocRemoval> {
@@ -214,6 +215,7 @@ async function buildDocRemoval(
     if (team !== null && team.workspaceId === workspaceId) teamName = team.name;
   }
   return {
+    docId,
     title: doc?.title ?? "",
     reason: request.reason,
     ...(teamName === undefined ? {} : { teamName }),
@@ -241,7 +243,7 @@ export async function clearUnreadableDocLinks(input: {
   if (doc !== null && doc.workspaceId !== workspaceId) return 0;
   let docRemoval: DocRemoval | undefined;
   const removalForOperation = async (): Promise<DocRemoval> => {
-    docRemoval ??= await buildDocRemoval(db, workspaceId, doc, removal);
+    docRemoval ??= await buildDocRemoval(db, workspaceId, docId, doc, removal);
     return docRemoval;
   };
 

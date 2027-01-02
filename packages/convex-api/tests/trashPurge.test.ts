@@ -441,7 +441,7 @@ async function populatedDoc(x: X) {
     sessionId: "session-1234",
   });
 
-  const follower = await x.createIssue({ title: "Follows the spec" });
+  const follower = await x.createIssue({ title: "Follows the spec", specDocId: id });
   const openDraft = await draftOf(x, "doc", id, { title: "Yak-open-draft" });
   const otherDoc = await x.createDoc(x.alice, x.scopeA, "Other", "links to it");
 
@@ -882,6 +882,124 @@ describe("what a purge leaves behind", () => {
       move: { title: "", tags: [], note: "kept" },
     });
     expect(JSON.stringify(await x.all("operations"))).not.toMatch(/Yak|yaktag/i);
+  });
+
+  it("empties docRemoval text when the document is purged, keeping the reason", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA, "Yak-removed-spec", "text");
+    const issueId = await x.createIssue({ title: "Keeps history", specDocId: docId });
+    await x.trashDoc(docId);
+    const docRemovalOp = async () =>
+      (await x.all("operations")).find(
+        (row) =>
+          row.rootId === issueId &&
+          (row.docRemoval as { reason?: string } | undefined)?.reason === "deleted",
+      )!;
+    expect((await docRemovalOp()).docRemoval).toMatchObject({
+      docId,
+      title: "Yak-removed-spec",
+      reason: "deleted",
+      teamName: "Team A",
+    });
+
+    x.expire();
+    await x.sweep();
+
+    const after = await docRemovalOp();
+    expect(after.docRemoval).toEqual({ title: "", reason: "deleted" });
+    expect(JSON.stringify(after)).not.toContain("Yak-removed-spec");
+    const activity = await x.olivia.query(api.issues.listIssueActivity, {
+      ...x.w,
+      issueId,
+    });
+    const entry = activity.find((row) => row.docRemoval !== undefined)!;
+    expect(entry.docRemoval).toEqual({ title: "", reason: "deleted" });
+  });
+
+  it("empties docRemoval text when the issue is purged, keeping the reason", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA, "Removed-doc", "text");
+    const issueId = await x.createIssue({ title: "Goes away", docIds: [docId] });
+    await x.alice.mutation(api.docs.archiveDoc, { ...x.op(), docId });
+    const docRemovalOp = async () =>
+      (await x.all("operations")).find(
+        (row) =>
+          row.rootId === issueId &&
+          (row.docRemoval as { reason?: string } | undefined)?.reason === "archived",
+      )!;
+    expect((await docRemovalOp()).docRemoval).toMatchObject({
+      docId,
+      title: "Removed-doc",
+      reason: "archived",
+      teamName: "Team A",
+    });
+
+    await x.trash([issueId]);
+    x.expire();
+    await x.sweep();
+
+    expect(await x.rowOf("issues", issueId)).toBeUndefined();
+    const after = await docRemovalOp();
+    expect(after.docRemoval).toEqual({ title: "", reason: "archived" });
+    expect(JSON.stringify(after)).not.toContain("Removed-doc");
+    expect(JSON.stringify(after)).not.toContain("Team A");
+    expect(await x.rowOf("docs", docId)).toMatchObject({ title: "Removed-doc" });
+  });
+
+  it("empties docRemoval records of a purged document across batches within the budget", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA, "Many-removed", "text");
+    const count = 250;
+    for (let start = 0; start < count; start += 50) {
+      await x.t.run(async (ctx) => {
+        for (let index = start; index < Math.min(count, start + 50); index += 1) {
+          const rootId = newLogicalId();
+          await ctx.db.insert("operations", {
+            workspaceId: x.s.workspaceId,
+            operationId: newLogicalId(),
+            scopeKey: x.scopeA,
+            seq: index + 1,
+            kind: "update",
+            rootKind: "issue",
+            rootId,
+            rootRev: 2,
+            entityKind: "issue",
+            entityId: rootId,
+            patch: {},
+            docRemoval: {
+              docId,
+              title: "Many-removed",
+              reason: "deleted",
+              teamName: "Team A",
+            },
+            actor: { kind: "member", id: x.s.alice.memberId },
+            source: "app",
+            createdAt: Date.now(),
+          });
+        }
+      });
+    }
+    await x.trashDoc(docId);
+    x.expire();
+    const remaining = async () =>
+      (await x.all("operations")).filter(
+        (row) => (row.docRemoval as { docId?: string } | undefined)?.docId === docId,
+      ).length;
+
+    expect(await x.batch("docs", docId)).toBe("more");
+    expect(await remaining()).toBeGreaterThan(0);
+    expect(await remaining()).toBeLessThan(count);
+    expect(await x.rowOf("docs", docId)).toBeDefined();
+
+    await x.drain();
+    expect(await remaining()).toBe(0);
+    expect(await x.rowOf("docs", docId)).toBeUndefined();
+    const scrubbed = (await x.all("operations")).filter(
+      (row) => (row.docRemoval as { reason?: string } | undefined)?.reason === "deleted",
+    );
+    expect(scrubbed).toHaveLength(count);
+    for (const row of scrubbed) expect(row.docRemoval).toEqual({ title: "", reason: "deleted" });
+    expect(JSON.stringify(scrubbed)).not.toContain("Many-removed");
   });
 });
 

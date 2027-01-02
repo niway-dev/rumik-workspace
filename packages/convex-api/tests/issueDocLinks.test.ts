@@ -537,7 +537,6 @@ describe("purge unlink", () => {
     const docId = await x.makeDoc(x.olivia, x.scopeA, "Purged doc");
     const issueId = await x.createIssue(x.alice, x.s.teamA, { docIds: [docId] });
     await x.alice.mutation(api.docs.deleteDoc, { ...x.op(), docId });
-    // A write that raced the delete: the row still names the doc and the index row exists.
     await x.t.run(async (ctx) => {
       const issue = (await ctx.db.query("issues").collect()).find((row) => row.id === issueId)!;
       await ctx.db.patch(issue._id, { docIds: [docId] });
