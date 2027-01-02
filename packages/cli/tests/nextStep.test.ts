@@ -6,7 +6,6 @@ import { parseCommand, problemsWith } from "./commandText";
 import { fakeLinear } from "./fixtures/linear";
 import { BASE, FakeServer, KEY, makeEnv, type Env } from "./harness";
 
-/** A suggested command must be one the CLI accepts. */
 function expectRunnable(next: string): void {
   const written = parseCommand(next);
   expect(written, next).not.toBeNull();
@@ -19,6 +18,9 @@ async function errorOf(env: Env, argv: string[]) {
   if (r.json.error.next !== undefined) expectRunnable(r.json.error.next);
   return r.json.error;
 }
+
+const argvOf = (next: string): string[] =>
+  [...next.matchAll(/(?:'[^']*'|[^\s'])+/g)].map((match) => match[0].replaceAll("'", "")).slice(1);
 
 type Case = [argv: string[], guide: string, next?: string];
 
@@ -71,6 +73,40 @@ describe("every error carries its next step", () => {
     expect(error.guide).toBe("issues");
   });
 
+  it("offers no diff without a session: a refused start sends to get, which works", async () => {
+    const env = makeEnv();
+    env.server.holdLease("CORE-11");
+    const error = await errorOf(env, ["issues", "start", "CORE-11"]);
+    expect(error).toMatchObject({ code: "CONFLICT", reason: "leased" });
+    expect(error.next).toBe("rumik issues get CORE-11");
+    expect((await env.rumik(argvOf(error.next))).code).toBe(0);
+  });
+
+  it("offers no diff for an update refused without a session", async () => {
+    const env = makeEnv();
+    const error = await errorOf(env, [
+      "issues",
+      "update",
+      "CORE-11",
+      "--body",
+      "New",
+      "--base-rev",
+      "99",
+    ]);
+    expect(error.code).toBe("CONFLICT");
+    expect(error.next).toBe("rumik issues get CORE-11");
+    expect((await env.rumik(argvOf(error.next))).code).toBe(0);
+  });
+
+  it("offers a diff that runs when finish meets a person's change", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { title: "Renamed" });
+    const error = await errorOf(env, ["issues", "finish", "CORE-11"]);
+    expect(error.next).toBe("rumik issues diff CORE-11");
+    expect((await env.rumik(argvOf(error.next))).code).toBe(0);
+  });
+
   it("without credentials, and with an unknown workspace", async () => {
     const none = await errorOf(makeEnv({ env: {} }), ["issues", "list", "--team", "CORE"]);
     expect(none).toMatchObject({ next: "rumik doctor", guide: "permissions" });
@@ -84,12 +120,11 @@ describe("every error carries its next step", () => {
   });
 });
 
-function importSetup(server = new FakeServer()) {
+function importSetup(server = new FakeServer(), linear = fakeLinear()) {
   const env = makeEnv({
     server,
     env: { RUMIK_URL: BASE, RUMIK_API_KEY: KEY, LINEAR_API_KEY: "lin_api_test_key" },
   });
-  const linear = fakeLinear();
   return (argv: string[]) => env.rumik(argv, { linearFetch: linear.fetch });
 }
 
@@ -111,12 +146,30 @@ describe("every import warning carries its next step", () => {
     expect(project).toMatchObject({
       guide: "import",
       issues: ["ENG-2"],
-      next: "rumik projects create --team CORE --name 'Retired project'",
+      next: "rumik projects create --team CORE --name='Retired project'",
     });
     expect(steps.find((step) => step.warning.startsWith("Label "))).toMatchObject({
       issues: ["ENG-1"],
       next: "rumik capabilities",
     });
+  });
+
+  it("offers a create command that works for a project named like a flag", async () => {
+    const server = new FakeServer();
+    const linear = fakeLinear();
+    const renamed: typeof linear.fetch = async (url, init) => {
+      const response = await linear.fetch(url, init);
+      const text = (await response.text()).replaceAll("Retired project", "--json");
+      return new Response(text, { status: response.status, headers: response.headers });
+    };
+    const rumik = importSetup(server, { ...linear, fetch: renamed });
+    const dry = await rumik([...args, "--dry-run", "--json"]);
+    const project = (dry.json.nextSteps as Step[]).find((s) => s.warning.startsWith("Project "))!;
+    expect(project.next).toBe("rumik projects create --team CORE --name='--json'");
+    const created = await rumik(argvOf(project.next!));
+    expect(created.err).toBe("");
+    expect(created.code).toBe(0);
+    expect(server.calledRoutes()).toContain("projects.create");
   });
 
   it("after writing, offers no command that a second run would ignore", async () => {
@@ -129,7 +182,7 @@ describe("every import warning carries its next step", () => {
   it("prints them as text, and on a failed issue", async () => {
     const rumik = importSetup();
     const r = await rumik([...args, "--dry-run"]);
-    expect(r.out).toContain("next: rumik projects create --team CORE --name 'Retired project'");
+    expect(r.out).toContain("next: rumik projects create --team CORE --name='Retired project'");
     expect(r.out).toContain("guide: rumik guide import");
     const missing = await rumik(["import", "linear", "ENG-99", "--team", "CORE", "--json"]);
     expect(missing.code).toBe(1);

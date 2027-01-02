@@ -1,8 +1,10 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ROUTES } from "@rumik/agent-sdk";
 import { describe, expect, it } from "vitest";
 import { PERSON_ACTIONS, ROUTE_COMMANDS } from "../src/capabilities";
 import { COMMANDS } from "../src/main";
-import { FakeServer, makeEnv } from "./harness";
+import { FakeServer, KEY, makeEnv } from "./harness";
 
 const ALL_SCOPES = [
   ...new Set(
@@ -10,7 +12,6 @@ const ALL_SCOPES = [
   ),
 ] as string[];
 
-/** What the server released before this CLI does not answer. */
 const NEWER_ROUTES = ["teams.create", "labels.create"];
 
 function setup(change: (server: FakeServer) => void) {
@@ -61,6 +62,20 @@ describe("rumik capabilities", () => {
     );
   });
 
+  it("stores the workspace of a profile that had none, as whoami does", async () => {
+    const env = makeEnv({ env: {} });
+    const config = join(env.home, ".config", "rumik", "config.json");
+    mkdirSync(join(env.home, ".config", "rumik"), { recursive: true, mode: 0o700 });
+    const profile = { url: env.server.baseUrl, apiKey: KEY };
+    writeFileSync(config, JSON.stringify({ default: "a", profiles: { a: profile } }), {
+      mode: 0o600,
+    });
+    expect((await env.rumik(["capabilities"])).code).toBe(0);
+    expect(JSON.parse(readFileSync(config, "utf8")).profiles.a.workspace).toBe(
+      env.server.workspace.slug,
+    );
+  });
+
   it("follows a newer server: a route it gains leaves the people-only list", async () => {
     const env = setup((server) => {
       server.missingRoutes.clear();
@@ -94,6 +109,8 @@ describe("rumik capabilities", () => {
     ]);
     expect(r.json.personOnly).toContain("Create a project");
     expect(r.json.personOnly).toContain("Change a team's statuses and GitHub rules");
+    expect(r.json.scopes).toContain("workflow:write");
+    expect(r.json.notes.join(" ")).not.toContain("workflow apply");
     expect((await env.rumik(["capabilities"])).out).toContain("NOT ON THIS SERVER");
   });
 

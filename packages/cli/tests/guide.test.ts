@@ -1,3 +1,4 @@
+import { resolveBodyInput } from "@rumik/agent-sdk";
 import { describe, expect, it } from "vitest";
 import { GLOBAL_OPTIONS } from "../src/args";
 import { GUIDE_TOPICS, readGuide } from "../src/guides";
@@ -75,6 +76,22 @@ describe("the topics and the command table", () => {
       expect(section, `--${flag}`).toContain(`--${flag}`);
       expect(readGuide("import"), `--${flag}`).toContain(`--${flag}`);
     }
+  });
+
+  it("writes the skill and every topic in Markdown the CLI itself accepts", () => {
+    const body = SKILL.replace(/^---\n[\s\S]*?\n---\n/, "");
+    for (const [name, text] of [["skill", body], ...TOPICS] as const) {
+      expect(() => resolveBodyInput({ markdown: text }, name), name).not.toThrow();
+    }
+  });
+
+  it("is right that a comment is sent as written while a description is checked", async () => {
+    const env = makeEnv();
+    const refused = await env.rumik(["issues", "update", "CORE-11", "--body", "<b>x</b>"]);
+    expect(refused.code).toBe(2);
+    const comment = await env.rumik(["comments", "add", "CORE-11", "--body", "<b>x</b>"]);
+    expect(comment.code).toBe(0);
+    expect(readGuide("markdown")).toContain("Comments are not converted or checked");
   });
 
   it("sends an agent to capabilities and to every topic from the skill", () => {

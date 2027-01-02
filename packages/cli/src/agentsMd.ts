@@ -24,7 +24,6 @@ function block(newline: string): string {
 
 export type AgentsFileResult = { path: string; status: "created" | "updated" | "unchanged" };
 
-/** The `AGENTS.md` beside `rumik.json`. */
 export function agentsFileFor(linkPath: string): string {
   return join(dirname(linkPath), AGENTS_FILE);
 }
@@ -53,7 +52,6 @@ export function hasAgentsBlock(path: string): boolean {
   }
 }
 
-/** The new file text, or a refusal when the markers do not pair up: never guess what to replace. */
 function withBlock(path: string, current: string): string {
   const newline = current.includes("\r\n") ? "\r\n" : "\n";
   const start = current.indexOf(START);
@@ -76,7 +74,7 @@ function withBlock(path: string, current: string): string {
   return `${current.slice(0, start)}${block(newline)}${current.slice(end + END.length)}`;
 }
 
-/** Writes or replaces the managed block; checks first, so a refusal writes nothing. */
+// Keep this order: docs/features/cli.md (How it works), a refusal must write nothing.
 export function prepareAgentsBlock(path: string): () => AgentsFileResult {
   const current = read(path);
   const next = withBlock(path, current ?? "");

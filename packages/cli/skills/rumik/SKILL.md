@@ -17,7 +17,7 @@ rumik capabilities           # what this key can do, what needs a scope, what on
 rumik guide                  # a short reference; rumik guide <topic> for one subject
 ```
 
-**Run `rumik capabilities` before you tell a person that something cannot be done.**
+Run `rumik capabilities` before you tell a person that something cannot be done.
 
 Topics, each printed by the installed CLI: `rumik guide import`, `rumik guide issues`,
 `rumik guide docs`, `rumik guide markdown`, `rumik guide workflow`, `rumik guide permissions`,
@@ -144,7 +144,8 @@ missing projects **before** the first real run: a second run adds nothing and re
 
 ## 7. The Markdown dialect (five rules)
 
-Anything else is refused with its line number and nothing is sent: fix that line, never work around it.
+In a description or a document, anything else is refused with its line number and nothing is sent:
+fix that line, never work around it. Comments are sent as written, without this check.
 
 1. No raw HTML (`<br>`, `<details>`, comments), footnotes or reference-style links. Write `[text](url)`.
 2. Tables are plain GFM: no alignment colons (`:---:`), no row longer than the header.

@@ -4,8 +4,7 @@
  * an isolated temp `node_modules` with nothing else in it, and verifies that:
  * 1. The package carries a valid semver version (and matches `--expect-version <v>` when given).
  * 2. The tarball ships no `workspace:` or `catalog:` runtime dependency.
- * 3. `rumik-cli` includes `README.md`, `guides/` and `skills/rumik/SKILL.md` and executes `--help`, `skill print`
- *    and `guide import` on Node, from a folder outside the package.
+ * 3. `rumik-cli` includes `README.md` and `skills/rumik/SKILL.md` and executes `--help` and `skill print` on Node.
  * 4. No `exports` target points to `./src/` or to a file the tarball lacks, and Node can `import()`
  *    the package by name.
  *

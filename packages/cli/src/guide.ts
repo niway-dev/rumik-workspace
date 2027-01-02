@@ -23,7 +23,7 @@ LOCAL    rumik docs checkout ./docs --team CORE | docs status ./docs | docs push
 IMPORT   LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 --team CORE [--dry-run]
          rumik import linear --from-team ENG --team CORE [--include-closed]   read guide import first: a second run repairs nothing
 
-MARKDOWN (anything else is refused with its line number, nothing is sent)
+MARKDOWN (descriptions and docs; anything else is refused with its line number, nothing is sent; comments are not checked)
  1. No raw HTML, footnotes or reference links/images: write [text](url).
  2. Tables are plain GFM: no alignment (:---:), no row longer than the header.
  3. No bold, italic or link around \`code\`: a code span takes no other mark.

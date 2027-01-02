@@ -2,7 +2,6 @@ import type { RumikApiError } from "@rumik/agent-sdk";
 import { hintFor } from "./errors";
 import type { GuideTopic } from "./guides";
 
-/** What to do next: the topic that explains it and, when there is one, the command to run. */
 export type NextStep = { guide: GuideTopic; next?: string };
 
 const GROUP_TOPICS: Record<string, GuideTopic> = {
@@ -34,7 +33,6 @@ const DESTINATION_REASONS = new Set([
   "no_profile_for_link",
 ]);
 
-/** A value put inside a suggested command: names come from other systems, so always quoted. */
 export function shellQuote(value: string): string | undefined {
   // Keep this refusal: docs/features/cli.md (How it works), a name must not become a second command.
   if (/\p{Cc}/u.test(value)) return undefined;
@@ -76,7 +74,9 @@ export function nextStepFor(error: RumikApiError, command: CommandContext): Next
         return step("docs", `rumik docs get ${command.key} --md`);
       }
       if (command.key !== undefined && topic === "issues") {
-        return step("issues", `rumik issues diff ${command.key}`);
+        // Keep this condition: docs/features/cli.md (How it works), `issues diff` fails without a session.
+        const hasSession = command.path[1] === "finish" || error.reason === "stale_snapshot";
+        return step("issues", `rumik issues ${hasSession ? "diff" : "get"} ${command.key}`);
       }
       return step(topic);
     case "NOT_FOUND":
@@ -106,7 +106,6 @@ export function nextStepFor(error: RumikApiError, command: CommandContext): Next
   }
 }
 
-/** An error as `--json` prints it: the SDK's fields plus `hint`, `next` and `guide`. */
 export function describeError(
   error: RumikApiError,
   command: CommandContext,

@@ -3,10 +3,9 @@ import { bodyMarkdown, toDocument, type ProseDoc } from "@rumik/linear-importer/
 import type { LinearIssue, LinearReference } from "@rumik/linear-importer/linear";
 import { shellQuote, type NextStep } from "../nextStep";
 
-/** A warning of the run and what to do about it. */
 export type ImportWarning = NextStep & {
   warning: string;
-  /** The command only helps while nothing is written yet: a second run repairs nothing. */
+  // See docs/features/cli.md (How it works), next steps.
   beforeWriteOnly?: boolean;
 };
 
@@ -145,7 +144,7 @@ export function mapIssue(
           `Project "${linear?.name ?? issue.projectId}" does not exist in Rumik; the project was left empty`,
           quoted === undefined
             ? undefined
-            : `rumik projects create --team ${team.teamKey} --name ${quoted}`,
+            : `rumik projects create --team ${team.teamKey} --name=${quoted}`,
         ),
         beforeWriteOnly: true,
       });

@@ -99,9 +99,7 @@ export class FakeServer {
   createdTeams = new Map<string, string>();
   /** The operations `drafts.create` appended, by changeset id. */
   proposals = new Map<string, Array<Record<string, any>>>();
-  /** Routes this server does not have yet (an older server): 404, and absent from the catalog. */
   missingRoutes = new Set<string>();
-  /** Routes only a newer server's catalog lists, beside the SDK's table. */
   extraRoutes: Array<{ name: string; scope: string; summary: string }> = [];
   /** A canned answer for the next call of a route. */
   failOnce = new Map<string, Response>();

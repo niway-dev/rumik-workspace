@@ -1,13 +1,10 @@
 import { GLOBAL_OPTIONS } from "../src/args";
 import { COMMANDS } from "../src/main";
 
-/** Reads the `rumik ...` commands a document writes, to hold it to the command table. */
-
 const ALWAYS = new Set(["version", "help", ...Object.keys(GLOBAL_OPTIONS)]);
 
 export type Written = {
   text: string;
-  /** The command path, or null for a group (`rumik docs`) or a bare `rumik --version`. */
   command: string | null;
   flags: string[];
   known: boolean;
@@ -15,7 +12,6 @@ export type Written = {
 
 const FENCE = /```[a-z]*\n([\s\S]*?)```/g;
 
-/** Every line of a fenced block and every inline code span. */
 export function codeOf(markdown: string): string[] {
   const blocks = [...markdown.matchAll(FENCE)].flatMap((match) => match[1]!.split("\n"));
   const spans = [...markdown.replace(FENCE, "").matchAll(/`([^`]+)`/g)].map((match) =>
@@ -57,7 +53,6 @@ export function commandsIn(markdown: string): Written[] {
   return codeOf(markdown).flatMap((code) => parseCommand(code) ?? []);
 }
 
-/** Why a written command does not match the table; empty when it does. */
 export function problemsWith(written: Written): string[] {
   if (!written.known) return [`unknown command: ${written.text}`];
   const command = COMMANDS.find((c) => c.path.join(" ") === written.command);
@@ -66,7 +61,6 @@ export function problemsWith(written: Written): string[] {
     .map((flag) => `--${flag} is not an option of: ${written.text}`);
 }
 
-/** Every command path and every flag of the table that no document shows on a command. */
 export function notShownIn(documents: readonly string[]): string[] {
   const written = documents.flatMap(commandsIn);
   const missing: string[] = [];

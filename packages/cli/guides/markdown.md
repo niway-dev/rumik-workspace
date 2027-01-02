@@ -1,8 +1,12 @@
 # rumik guide markdown
 
-Descriptions, comments and documents are Markdown. The CLI converts it before sending; anything the
-editor cannot hold is refused with its line number and nothing is sent. Fix that line, never work
-around it.
+Descriptions and documents are Markdown. The CLI converts them before sending; anything the editor
+cannot hold is refused with its line number and nothing is sent. Fix that line, never work around
+it.
+
+Comments are not converted or checked: they are sent as written. The app shows bold, italic, inline
+code, links, lists and mentions in a comment; a heading, table or callout there loses its formatting
+and raw HTML shows as text.
 
 1. No raw HTML (`<br>`, `<details>`, comments, or a placeholder such as `<date>`), footnotes or
    reference-style links. Write `[text](url)`.

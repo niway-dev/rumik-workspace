@@ -77,7 +77,7 @@ const STATUS_MARK: Record<FileStatus, string> = {
   invalid: "! ",
 };
 
-/** A refused line is a Markdown problem; anything else about a file is a checkout rule. */
+// See docs/features/cli.md (How it works), next steps.
 const invalidGuide = (line: number): NextStep => ({ guide: line > 0 ? "markdown" : "docs" });
 
 function fileStep(item: ScanItem): NextStep | undefined {
@@ -88,7 +88,7 @@ function fileStep(item: ScanItem): NextStep | undefined {
 function pushStep(result: PushResult, dir: string): NextStep | undefined {
   if (result.action === "invalid") return invalidGuide(result.invalid?.line ?? 0);
   if (result.action === "conflict") {
-    const quoted = shellQuote(dir);
+    const quoted = shellQuote(dir.startsWith("-") ? `./${dir}` : dir);
     return {
       guide: "docs",
       ...(quoted === undefined ? {} : { next: `rumik docs status ${quoted}` }),

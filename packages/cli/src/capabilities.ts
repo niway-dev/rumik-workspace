@@ -1,7 +1,6 @@
 import type { CatalogRoute, WhoAmI } from "@rumik/agent-sdk";
 import { table, truncate } from "./format";
 
-/** The command that calls each route; a route without one is listed by its name. */
 export const ROUTE_COMMANDS: Record<string, string> = {
   "agent.whoami": "rumik whoami",
   "agent.catalog": "rumik capabilities",
@@ -76,7 +75,6 @@ function importNote(has: (scope: string) => boolean): string {
     : "`rumik import linear` makes private drafts without comments until the key has publish.";
 }
 
-/** What this key can do, from `agent.whoami` and `agent.catalog` only: nothing here guesses a scope. */
 export function capabilitiesOf(who: WhoAmI, routes: readonly CatalogRoute[]): Capabilities {
   const scopes: string[] = [...who.scopes];
   const has = (scope: string) => scopes.includes(scope);
@@ -96,7 +94,7 @@ export function capabilitiesOf(who: WhoAmI, routes: readonly CatalogRoute[]): Ca
   const notes = [
     "Scopes are not the whole answer: the server also checks the person's current role and the key's teams on each call.",
   ];
-  if (has("workflow:write")) {
+  if (has("workflow:write") && offered.has("workflow.apply")) {
     notes.push(
       "`rumik workflow apply` works only on a team the person leads, or for an owner or admin.",
     );
@@ -133,7 +131,6 @@ const unique = (rows: string[][]) => [
   ...new Map(rows.map((row) => [`${row[0]}\n${row[1]}`, row])).values(),
 ];
 
-/** One row per command: a command that answers two routes shows both summaries. */
 function canRows(can: readonly Capability[]): string[][] {
   const summaries = new Map<string, string[]>();
   for (const row of can) {
