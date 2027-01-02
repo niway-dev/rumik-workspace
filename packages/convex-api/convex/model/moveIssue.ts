@@ -2,6 +2,7 @@ import { scopeKey, type ScopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
+import { moveImportedIssue } from "../lib/importedPeople";
 import { syncIssueDocLinks } from "../lib/issueDocLinks";
 import { canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
@@ -269,6 +270,7 @@ export async function applyIssueMove(
 
   set.sortKey = await nextSortKey(ctx, access, toTeam.id);
   await ctx.db.patch(issue._id, set);
+  await moveImportedIssue(ctx.sys.db, access.workspaceId, issue.id, toTeam.id);
   if (summary.docs !== undefined) {
     await syncIssueDocLinks(ctx.sys.db, access.workspaceId, issue.id, nextDocIds ?? []);
   }

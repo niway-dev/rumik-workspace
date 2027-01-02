@@ -40,11 +40,13 @@ const SCOPE_ORDER: AgentScope[] = [
   "publish",
   "workflow:write",
   "structure:write",
+  "people:import",
 ];
 const WARNED_SCOPES: ReadonlySet<AgentScope> = new Set([
   "publish",
   "workflow:write",
   "structure:write",
+  "people:import",
 ]);
 const EXPIRY_VALUES = ["90", "30", "365", "none"] as const;
 type Expiry = (typeof EXPIRY_VALUES)[number];
@@ -69,6 +71,21 @@ const styles = stylex.create({
   },
   checkHint: { color: v5.ink3, fontSize: typeScale.small },
   warn: { color: v5.dink },
+  notice: {
+    borderColor: v5.line,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    display: "flex",
+    flexDirection: "column",
+    fontSize: typeScale.small,
+    gap: "4px",
+    lineHeight: 1.5,
+    padding: "10px 12px",
+  },
+  noticeTitle: { color: v5.ink, fontWeight: 600, margin: 0 },
+  noticeLine: { margin: 0 },
   expiry: { alignItems: "flex-start", display: "flex", flexDirection: "column", gap: "6px" },
   expiryLabel: { fontSize: typeScale.label, fontWeight: 600 },
   error: { color: v5.danger, fontSize: typeScale.ui, margin: 0 },
@@ -179,6 +196,9 @@ export function MintKeyDialog({
           ...(allTeams ? {} : { teamIds }),
           personalScope,
           expiresInDays: expiry === "none" ? null : (Number(expiry) as 30 | 90 | 365),
+          ...(scopes.includes("people:import")
+            ? { peopleNoticeVersion: text.peopleNoticeVersion }
+            : {}),
         }),
       );
     } catch (failure) {
@@ -194,6 +214,7 @@ export function MintKeyDialog({
     onChange: () => void,
     name: string,
     hint?: { text: string; warn?: boolean },
+    describedBy?: string,
   ) => (
     <label
       key={key}
@@ -204,6 +225,7 @@ export function MintKeyDialog({
       <Checkbox
         id={`${checkId}-${key}-box`}
         aria-labelledby={`${checkId}-${key}`}
+        aria-describedby={describedBy}
         checked={checked}
         onCheckedChange={onChange}
       />
@@ -273,8 +295,19 @@ export function MintKeyDialog({
                     text: text.scopeHints[scope],
                     warn: WARNED_SCOPES.has(scope),
                   },
+                  scope === "people:import" ? `${checkId}-notice` : undefined,
                 ),
               )}
+              {/* Keep it visible before the box is ticked: docs/features/linear-importer.md */}
+              <div id={`${checkId}-notice`} {...stylex.props(styles.notice)}>
+                <p {...stylex.props(styles.noticeTitle)}>{text.peopleNotice.title}</p>
+                {text.peopleNotice.lines.map((line) => (
+                  <p key={line} {...stylex.props(styles.noticeLine)}>
+                    {line}
+                  </p>
+                ))}
+                <p {...stylex.props(styles.noticeTitle)}>{text.peopleNotice.consent}</p>
+              </div>
             </fieldset>
             <fieldset {...stylex.props(styles.checks)}>
               <legend {...stylex.props(styles.legend)}>{text.teams}</legend>

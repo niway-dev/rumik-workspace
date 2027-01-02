@@ -83,6 +83,50 @@ export type LabelCreateResult = {
 
 export type TeamCreateResult = { teamId: string; name: string; key: string };
 
+/** Where an imported issue came from. `personExternalId` names one of the call's `people`. */
+export type ImportedIssueInput = {
+  issueId: string;
+  externalId: string;
+  identifier: string;
+  url: string;
+  /** Epoch milliseconds. */
+  originalCreatedAt: number;
+  personExternalId?: string;
+};
+
+/**
+ * An unmatched assignee of the source tool. Personal data: send it only after the person agreed to
+ * the consent notice (`PEOPLE_IMPORT_NOTICE`), with a key that holds `people:import`.
+ */
+export type ImportedPersonInput = { externalId: string; name: string; email: string };
+
+export type ImportRecordResult = { recorded: number; people: number };
+
+/** An imported person with issues in the team. Never an email. */
+export type ImportedPerson = {
+  personId: string;
+  name: string;
+  issueCount: number;
+  /** `issueCount` is a lower bound: this person has more issues than one call counts. */
+  moreIssues?: true;
+  /** The active member with the same email. */
+  member?: { id: string; displayName: string };
+};
+
+/**
+ * `more: true`: call again with `cursor`. `skipped` issues are archived or in the Trash and stay
+ * linked.
+ */
+export type ImportAssignResult = {
+  assigned: number;
+  kept: number;
+  skipped: number;
+  more: boolean;
+  cursor?: string;
+};
+
+export type ImportForgetResult = { issues: number; people: number; more: boolean };
+
 export type AgentTeamContext = {
   teamKey: string;
   teamId: string;

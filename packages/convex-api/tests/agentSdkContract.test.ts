@@ -32,7 +32,14 @@ describe("the SDK route manifest", () => {
   });
 });
 
-type Scope = "read" | "drafts:write" | "publish" | "lease" | "workflow:write" | "structure:write";
+type Scope =
+  | "read"
+  | "drafts:write"
+  | "publish"
+  | "lease"
+  | "workflow:write"
+  | "structure:write"
+  | "people:import";
 const ALL: Scope[] = [
   "read",
   "drafts:write",
@@ -40,6 +47,7 @@ const ALL: Scope[] = [
   "lease",
   "workflow:write",
   "structure:write",
+  "people:import",
 ];
 
 /** The SDK's `fetch`, pointed at the Convex test HTTP router. */
@@ -287,6 +295,51 @@ describe("the SDK against /agent/v1", () => {
     expect((await client.issues.get(child.key)).issue.parentIssueId).toBe(parent.issueId);
     await client.issues.update(child.key, { patch: { parentIssueId: null } });
     expect((await client.issues.get(child.key)).issue.parentIssueId).toBeUndefined();
+  });
+
+  it("records an import, lists its people and assigns them", async () => {
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    const agent = await seedAgent(t, {
+      workspaceId: s.workspaceId,
+      memberId: s.olivia.memberId,
+      scopes: ALL,
+    });
+    const client = new RumikClient({
+      baseUrl: "https://example.convex.site",
+      apiKey: agent.key,
+      fetch: viaTest(t),
+    });
+    const issue = await client.issues.create({ teamKey: "TMA", title: "Imported" });
+    const recorded = await client.import.record({
+      teamKey: "tma",
+      source: "linear",
+      issues: [
+        {
+          issueId: issue.issueId,
+          externalId: "iss-1",
+          identifier: "ENG-1",
+          url: "https://linear.app/invented/issue/ENG-1",
+          originalCreatedAt: 1,
+          personExternalId: "user-1",
+        },
+      ],
+      people: [{ externalId: "user-1", name: "Invented Person", email: "gone@example.invalid" }],
+    });
+    expect(recorded).toMatchObject({ recorded: 1, people: 1 });
+    const { people } = await client.import.people({ teamKey: "TMA" });
+    expect(people).toEqual([
+      { personId: expect.any(String), name: "Invented Person", issueCount: 1 },
+    ]);
+    const personId = people[0]!.personId;
+    expect(
+      await client.import.assign({ teamKey: "TMA", personId, memberId: s.alice.memberId }),
+    ).toMatchObject({ assigned: 1, kept: 0, skipped: 0, more: false });
+    expect(await client.import.forget({ teamKey: "TMA" })).toMatchObject({
+      issues: 0,
+      people: 0,
+      more: false,
+    });
   });
 
   it("raises typed errors the caller can branch on", async () => {

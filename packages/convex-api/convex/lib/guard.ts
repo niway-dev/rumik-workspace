@@ -73,6 +73,7 @@ export type Access = {
     agentName: string;
     scopes: readonly string[];
     personalScope: boolean;
+    peopleNoticeVersion?: string;
     lastUsedAt?: number;
   };
   /** An agent call only: where the request came from; `ctx.sys.appendOperation` defaults to it. */
@@ -265,6 +266,9 @@ export async function computeAgentAccess(
       agentName: agent.name,
       scopes: key.scopes,
       personalScope: key.personalScope,
+      ...(key.peopleNoticeVersion === undefined
+        ? {}
+        : { peopleNoticeVersion: key.peopleNoticeVersion }),
       ...(key.lastUsedAt === undefined ? {} : { lastUsedAt: key.lastUsedAt }),
     },
     source,

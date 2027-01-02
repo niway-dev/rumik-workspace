@@ -133,6 +133,7 @@ describe("exporting a workspace", () => {
       "encrypted-",
       "private-note-acme",
       "operator-note",
+      "imported@acme.example",
       "private-label-acme",
       "Private doc of acme",
       "globex",

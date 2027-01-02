@@ -63,7 +63,13 @@ export class FakeServer {
     "lease",
     "workflow:write",
     "structure:write",
+    "people:import",
   ];
+  members: Array<{ id: string; displayName: string; email: string }> = [
+    { id: "member-ana", displayName: "Ana", email: "ana@acme.example" },
+  ];
+  importedIssues = new Map<string, Json & { teamKey: string; personId?: string }>();
+  importedPeople = new Map<string, { externalId: string; name: string; email: string }>();
   /** The team keys this key covers, as `agent.whoami` reports them. */
   coveredTeams: string[];
   keyExpiresAt: number | undefined;
@@ -445,8 +451,121 @@ export class FakeServer {
     };
   }
 
+  private issueById(issueId: unknown): FakeIssue | undefined {
+    return [...this.issues.values()].find((row) => row.issue.id === issueId);
+  }
+
+  private dropUnlinked(personId: string): boolean {
+    if ([...this.importedIssues.values()].some((link) => link.personId === personId)) return false;
+    return this.importedPeople.delete(personId);
+  }
+
+  private linksOf(teamKey: string, personId?: unknown) {
+    return [...this.importedIssues.values()].filter(
+      (link) =>
+        link.teamKey === teamKey &&
+        link.personId !== undefined &&
+        (personId === undefined || link.personId === personId),
+    );
+  }
+
   private handle(route: string, body: Json): unknown {
     switch (route) {
+      case "import.record": {
+        this.teamCheck(body.teamKey);
+        const people = (body.people ?? []) as Array<{
+          externalId: string;
+          name: string;
+          email: string;
+        }>;
+        if (people.length > 0 && !this.scopes.includes("people:import")) {
+          throw this.error(403, "FORBIDDEN", "The key needs the people:import scope.", {
+            reason: "scope",
+          });
+        }
+        const issues = body.issues as Json[];
+        const teamOf = new Map<string, string>();
+        issues.forEach((issue, index) => {
+          const scopeKey = this.issueById(issue.issueId)?.issue.scopeKey;
+          const teamKey = this.coveredTeams.find((key) => scopeKey === `team:${this.teamId(key)}`);
+          if (teamKey === undefined) {
+            throw this.error(404, "NOT_FOUND", "No such issue.", {
+              field: `issues[${index}].issueId`,
+            });
+          }
+          teamOf.set(String(issue.issueId), teamKey);
+        });
+        const ids = new Map<string, string>();
+        for (const person of people) {
+          const found = [...this.importedPeople].find(
+            ([, row]) => row.externalId === person.externalId,
+          );
+          const personId = found?.[0] ?? `person-${(this.seq += 1)}`;
+          this.importedPeople.set(personId, { ...person, email: person.email.toLowerCase() });
+          ids.set(person.externalId, personId);
+        }
+        for (const { personExternalId, ...issue } of issues) {
+          const personId = ids.get(personExternalId);
+          this.importedIssues.set(String(issue.issueId), {
+            ...issue,
+            teamKey: teamOf.get(String(issue.issueId))!,
+            ...(personId === undefined ? {} : { personId }),
+          });
+        }
+        return { recorded: issues.length, people: people.length };
+      }
+      case "import.people": {
+        this.teamCheck(body.teamKey);
+        const counts = new Map<string, number>();
+        for (const link of this.linksOf(String(body.teamKey))) {
+          counts.set(link.personId!, (counts.get(link.personId!) ?? 0) + 1);
+        }
+        return {
+          people: [...counts].map(([personId, issueCount]) => {
+            const person = this.importedPeople.get(personId)!;
+            const member = this.members.find((row) => row.email.toLowerCase() === person.email);
+            return {
+              personId,
+              name: person.name,
+              issueCount,
+              ...(member === undefined
+                ? {}
+                : { member: { id: member.id, displayName: member.displayName } }),
+            };
+          }),
+        };
+      }
+      case "import.assign": {
+        this.teamCheck(body.teamKey);
+        if (!this.members.some((member) => member.id === body.memberId)) {
+          throw this.error(400, "VALIDATION", "The assignee cannot read this team", {
+            field: "assigneeMemberId",
+          });
+        }
+        let assigned = 0;
+        let kept = 0;
+        for (const link of this.linksOf(String(body.teamKey), body.personId)) {
+          const row = this.issueById(link.issueId);
+          if (row?.issue.assigneeMemberId === undefined && row !== undefined) {
+            row.issue.assigneeMemberId = body.memberId;
+            row.issue.rev += 1;
+            assigned += 1;
+          } else {
+            kept += 1;
+          }
+          delete link.personId;
+        }
+        this.dropUnlinked(String(body.personId));
+        return { assigned, kept, skipped: 0, more: false };
+      }
+      case "import.forget": {
+        this.teamCheck(body.teamKey);
+        const links = this.linksOf(String(body.teamKey), body.personId);
+        const touched = new Set(links.map((link) => link.personId!));
+        for (const link of links) delete link.personId;
+        const people = [...touched].filter((personId) => this.dropUnlinked(personId)).length;
+        return { issues: links.length, people, more: false };
+      }
       case "agent.whoami": {
         const whoami: Json = {
           agent: this.agent,

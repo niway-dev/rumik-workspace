@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useTranslations } from "use-intl";
 import { useLocale } from "../provider";
 import { errorData } from "@rumik/convex-api/convex/lib/errors";
+import { PEOPLE_IMPORT_NOTICE, PEOPLE_NOTICE_VERSION } from "@rumik/domain/people";
 import { formatMinute, type AgentsCopy } from "@rumik/web-ui";
 
 const FIELD_KEYS = {
@@ -79,7 +80,10 @@ export function useAgentsCopy(page: { title: string; description: string }) {
           publish: t("mint.scopeHints.publish"),
           "workflow:write": t("mint.scopeHints.workflowWrite"),
           "structure:write": t("mint.scopeHints.structureWrite"),
+          "people:import": t("mint.scopeHints.peopleImport"),
         },
+        peopleNotice: PEOPLE_IMPORT_NOTICE[locale],
+        peopleNoticeVersion: PEOPLE_NOTICE_VERSION,
         teams: t("mint.teams"),
         allTeams: t("mint.allTeams"),
         personalScope: t("mint.personalScope"),

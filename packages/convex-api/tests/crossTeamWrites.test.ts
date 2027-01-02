@@ -265,7 +265,7 @@ describe.each(Object.entries(VECTORS))("own rows pointed at team A: %s", (_name,
   });
 });
 
-const writeRoutes = AGENT_ROUTES.filter((route) => route.scope !== "read" && route.scope !== "any");
+const writeRoutes = AGENT_ROUTES.filter((route) => route.kind === "write");
 
 it("has a cross-team case for every agent write route, and no stale one", () => {
   expect(Object.keys(ROUTE_CASES).sort()).toEqual(writeRoutes.map((route) => route.name).sort());

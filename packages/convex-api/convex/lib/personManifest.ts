@@ -9,6 +9,7 @@ import { deleteAttachmentRow, deleteExportFile, type ExportFile } from "./attach
 import type { Budget } from "./batchBudget";
 import { presenceRoomId } from "./docOt";
 import { appendOperationWith } from "./guard";
+import { erasePersonBatch } from "./importedPeople";
 import {
   DELETED_AGENT_NAME,
   DELETED_PERSON_NAME,
@@ -28,6 +29,7 @@ const SYSTEM = { kind: "system", id: "system" } as const;
 const BUCKET_ROWS = 1000;
 const PRESENCE_DOCS_PER_PAGE = 10;
 const PRESENCE_ROOM_LIMIT = 500;
+const IMPORT_LINKS_PER_PAGE = 100;
 
 export type Subject = {
   userId: string;
@@ -387,6 +389,16 @@ export const PERSON_MANIFEST = {
       erase: deleted,
     }),
   ),
+  importedPeople: erased(
+    each<"account", Doc<"importedPeople">>("account", {
+      rows: (ctx, on) =>
+        ctx.db.query("importedPeople").withIndex("by_email", (q) => q.eq("email", on.email ?? "-")),
+      erase: async (ctx, row, _on, run) => {
+        const { links } = await erasePersonBatch(ctx.db, row, IMPORT_LINKS_PER_PAGE);
+        for (const link of links) run.budget.read(link);
+      },
+    }),
+  ),
   accountExportFiles: erased(
     each<"account", Doc<"accountExportFiles">>("account", {
       rows: (ctx, on) =>
@@ -510,6 +522,7 @@ export const PERSON_MANIFEST = {
   docGrants: withRoot(),
   pullRequestLinks: withRoot(),
   issueDocLinks: withRoot(),
+  importedIssues: withRoot(),
   ruleEvaluationState: withRoot(),
   presence: erased(
     walkRooms<"member", Doc<"docs">>("member", {

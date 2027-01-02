@@ -47,6 +47,12 @@ import {
   type AgentContext,
 } from "./model/agentTracker";
 import { requireKeyScope } from "./model/access";
+import {
+  assignImportedPerson,
+  forgetImportedPeople,
+  listImportedPeople,
+  recordImport,
+} from "./model/agentImport";
 import { getIssueByKey } from "./model/issues";
 import { releaseAgentLease, renewLease, type LeaseView } from "./model/leases";
 import { requireLogicalId, type WriteCtx } from "./model/shared";
@@ -432,6 +438,56 @@ export const teamsCreate = agentMutation({
     requireRouteScope(ctx.access, "teams.create");
     requireLogicalId(args.operationId, "operationId");
     return await createTeamForAgent(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+// ---- Imports. See docs/features/linear-importer.md.
+
+// Keep every argument `v.any()`: docs/features/linear-importer.md, "Consent".
+export const importRecord = agentMutation({
+  args: {
+    operationId: v.any(),
+    teamKey: v.any(),
+    importSource: v.any(),
+    issues: v.any(),
+    people: v.optional(v.any()),
+  },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "import.record");
+    requireLogicalId(args.operationId, "operationId");
+    return await recordImport(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+export const importPeople = agentQuery({
+  args: { ...teamArgs, cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "import.people");
+    return await listImportedPeople(ctx, ctx.access, args);
+  },
+});
+
+export const importAssign = agentMutation({
+  args: {
+    operationId: v.string(),
+    teamKey: v.string(),
+    personId: v.string(),
+    memberId: v.string(),
+    cursor: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "import.assign");
+    requireLogicalId(args.operationId, "operationId");
+    return await assignImportedPerson(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+export const importForget = agentMutation({
+  args: { operationId: v.string(), teamKey: v.string(), personId: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "import.forget");
+    requireLogicalId(args.operationId, "operationId");
+    return await forgetImportedPeople(ctx as WriteCtx, ctx.access, args);
   },
 });
 

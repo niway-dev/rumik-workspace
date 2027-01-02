@@ -139,6 +139,8 @@ export const notificationBucketValidator = v.union(v.literal("waiting"), v.liter
 /** The roots a body, a comment or a changeset op can hang off. */
 export const rootKindValidator = v.union(v.literal("issue"), v.literal("doc"));
 export const agentStatusValidator = v.union(v.literal("active"), v.literal("archived"));
+export const importSourceValidator = v.literal("linear");
+
 /** What an agent key may do; a call needs the scope of the route it hits. */
 export const agentKeyScopeValidator = v.union(
   v.literal("read"),
@@ -147,6 +149,7 @@ export const agentKeyScopeValidator = v.union(
   v.literal("lease"),
   v.literal("workflow:write"),
   v.literal("structure:write"),
+  v.literal("people:import"),
 );
 /**
  * The public part of an issue lease: who holds it and until when. `agentName` is a snapshot (team

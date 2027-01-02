@@ -31,6 +31,7 @@ export const mintAgentKey = guardedMutation({
     teamIds: v.optional(v.array(v.string())),
     personalScope: v.optional(v.boolean()),
     expiresInDays: v.optional(v.union(v.literal(30), v.literal(90), v.literal(365), v.null())),
+    peopleNoticeVersion: v.optional(v.string()),
   },
   handler: (ctx, args) => model.mintAgentKey(ctx, ctx.access, args),
 });

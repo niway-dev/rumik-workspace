@@ -1,3 +1,4 @@
+import { PEOPLE_IMPORT_NOTICE, PEOPLE_NOTICE_VERSION } from "@rumik/domain/people";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -255,6 +256,29 @@ describe("minting a key", () => {
     );
     expect(onMint).toHaveBeenCalledWith("a1", {
       scopes: ["read", "drafts:write", "lease", "structure:write"],
+      personalScope: false,
+      expiresInDays: 90,
+    });
+  });
+
+  it("shows the consent notice before people:import is ticked, and sends its version only then", async () => {
+    const { onMint } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
+    const scope = screen.getByRole("checkbox", { name: /^people:import/ });
+    expect(scope).not.toBeChecked();
+    for (const line of PEOPLE_IMPORT_NOTICE.en.lines) {
+      expect(screen.getByText(line)).toBeInTheDocument();
+    }
+    expect(scope).toHaveAccessibleDescription(
+      expect.stringContaining(PEOPLE_IMPORT_NOTICE.en.consent),
+    );
+    await userEvent.click(scope);
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
+    );
+    expect(onMint).toHaveBeenCalledWith("a1", {
+      scopes: ["read", "drafts:write", "lease", "people:import"],
+      peopleNoticeVersion: PEOPLE_NOTICE_VERSION,
       personalScope: false,
       expiresInDays: 90,
     });

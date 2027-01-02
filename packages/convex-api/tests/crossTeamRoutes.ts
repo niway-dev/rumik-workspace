@@ -1,3 +1,4 @@
+import { PEOPLE_NOTICE_VERSION } from "@rumik/domain/people";
 import { newLogicalId } from "@rumik/domain/scope";
 import { api } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
@@ -17,6 +18,7 @@ const ALL_SCOPES: Scope[] = [
   "lease",
   "workflow:write",
   "structure:write",
+  "people:import",
 ];
 const LEASE_TOKEN = "lease-token-0123456789abcdef012345";
 
@@ -48,6 +50,7 @@ async function addKey(
       keyPrefix: agentKeyPrefix(key),
       scopes: ALL_SCOPES,
       personalScope: false,
+      peopleNoticeVersion: PEOPLE_NOTICE_VERSION,
       createdAt: Date.now(),
       ...fields,
     }),
@@ -213,7 +216,46 @@ async function draftedDoc(w: World, legit: Legit) {
   return await docKey(w, docId);
 }
 
+const importBody = async (w: World) => ({
+  ...op(),
+  teamKey: "TMA",
+  importSource: "linear",
+  issues: [
+    {
+      issueId: await rows.issue(w),
+      externalId: newLogicalId(),
+      identifier: "ENG-1",
+      url: "https://linear.app/invented/issue/ENG-1",
+      originalCreatedAt: 1,
+      personExternalId: "user-1",
+    },
+  ],
+  people: [{ externalId: "user-1", name: "Invented Person", email: "invented@example.invalid" }],
+});
+
+async function importedPerson(w: World, legit: Legit) {
+  await accepted(w, "import.record", legit.key, await importBody(w));
+  return await w.t.run(async (ctx) => (await ctx.db.query("importedPeople").first())!.id);
+}
+
 export const ROUTE_CASES: Record<string, RouteCase> = {
+  "import.record": { delegator: "olivia", body: importBody },
+  "import.assign": {
+    delegator: "olivia",
+    body: async (w, legit) => ({
+      ...op(),
+      teamKey: "TMA",
+      personId: await importedPerson(w, legit),
+      memberId: w.members.alice,
+    }),
+  },
+  "import.forget": {
+    delegator: "olivia",
+    body: async (w, legit) => {
+      await importedPerson(w, legit);
+      return { ...op(), teamKey: "TMA" };
+    },
+  },
   "issues.start": {
     delegator: "alice",
     body: async (w) => ({ key: await issueKey(w), ...op(), leaseToken: LEASE_TOKEN }),

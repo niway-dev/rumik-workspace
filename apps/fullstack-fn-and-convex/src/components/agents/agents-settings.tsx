@@ -4,6 +4,7 @@ import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import {
   AgentsView,
+  DEFAULT_AGENTS_COPY,
   KeysTable,
   type AgentKeyView,
   type AgentView,
@@ -11,6 +12,8 @@ import {
   type MintedKey,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { PEOPLE_IMPORT_NOTICE } from "@rumik/domain/people";
+import { detectLocaleWeb } from "@rumik/i18n/web";
 
 import { env } from "@/env/client";
 import { errorMessage } from "@/lib/convex-errors";
@@ -75,8 +78,14 @@ export function AgentsSettings({
   const archive = useMutation(api.agents.archiveAgent);
   const mint = useMutation(api.agents.mintAgentKey);
 
+  const copy = {
+    ...DEFAULT_AGENTS_COPY,
+    mint: { ...DEFAULT_AGENTS_COPY.mint, peopleNotice: PEOPLE_IMPORT_NOTICE[detectLocaleWeb()] },
+  };
+
   return (
     <AgentsView
+      copy={copy}
       agents={agents.data as AgentView[] | undefined}
       // Only teams the member is in can scope a key (the server refuses the others).
       teams={(teamRows.data ?? []).filter((team) => team.isMember)}
@@ -103,6 +112,9 @@ export function AgentsSettings({
             expiresInDays: input.expiresInDays,
             ...(input.label === undefined ? {} : { label: input.label }),
             ...(input.teamIds === undefined ? {} : { teamIds: input.teamIds }),
+            ...(input.peopleNoticeVersion === undefined
+              ? {}
+              : { peopleNoticeVersion: input.peopleNoticeVersion }),
           }),
         );
         return { key, keyPrefix };

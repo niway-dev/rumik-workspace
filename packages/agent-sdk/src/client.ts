@@ -26,6 +26,12 @@ import type {
   DocDetail,
   DocPage,
   DocUpdateResult,
+  ImportAssignResult,
+  ImportedIssueInput,
+  ImportedPerson,
+  ImportedPersonInput,
+  ImportForgetResult,
+  ImportRecordResult,
   IssueActivity,
   IssueDetail,
   IssuePage,
@@ -706,6 +712,76 @@ export class RumikClient {
         name: input.name,
       });
       await this.clearContext();
+      return { ...result, operationId };
+    },
+  };
+
+  readonly import = {
+    /**
+     * Records where up to 50 imported issues came from. `people` needs the `people:import` scope
+     * and an owner or admin behind the key, or the server refuses the whole call.
+     */
+    record: async (input: {
+      teamKey: string;
+      source: "linear";
+      issues: ImportedIssueInput[];
+      people?: ImportedPersonInput[];
+      operationId?: string;
+    }): Promise<ImportRecordResult & WithRequest> => {
+      const operationId = input.operationId ?? newUuidV7();
+      const teamKey = await this.resolveTeamKey(input.teamKey);
+      const result = await this.call<ImportRecordResult>("import.record", {
+        operationId,
+        teamKey,
+        importSource: input.source,
+        issues: input.issues,
+        ...(input.people === undefined ? {} : { people: input.people }),
+      });
+      return { ...result, operationId };
+    },
+
+    /** One page; call again with `cursor` until the answer has none. */
+    people: async (input: {
+      teamKey: string;
+      cursor?: string;
+    }): Promise<{ people: ImportedPerson[]; cursor?: string }> =>
+      await this.call("import.people", {
+        teamKey: await this.resolveTeamKey(input.teamKey),
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+      }),
+
+    /** Fills empty assignees only. Also needs the `publish` scope. */
+    assign: async (input: {
+      teamKey: string;
+      personId: string;
+      memberId: string;
+      cursor?: string;
+      operationId?: string;
+    }): Promise<ImportAssignResult & WithRequest> => {
+      const operationId = input.operationId ?? newUuidV7();
+      const teamKey = await this.resolveTeamKey(input.teamKey);
+      const result = await this.call<ImportAssignResult>("import.assign", {
+        operationId,
+        teamKey,
+        personId: input.personId,
+        memberId: input.memberId,
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+      });
+      return { ...result, operationId };
+    },
+
+    forget: async (input: {
+      teamKey: string;
+      personId?: string;
+      operationId?: string;
+    }): Promise<ImportForgetResult & WithRequest> => {
+      const operationId = input.operationId ?? newUuidV7();
+      const teamKey = await this.resolveTeamKey(input.teamKey);
+      const result = await this.call<ImportForgetResult>("import.forget", {
+        operationId,
+        teamKey,
+        ...(input.personId === undefined ? {} : { personId: input.personId }),
+      });
       return { ...result, operationId };
     },
   };

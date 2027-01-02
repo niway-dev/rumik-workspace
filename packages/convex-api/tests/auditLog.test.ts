@@ -1220,6 +1220,8 @@ describe("security log: action coverage", () => {
     await owner.post("/two-factor/disable", { password: newPassword });
     const account = { email, confirmEmail: email };
     await authTest.action(internal.accountExport.exportAccount, account);
+    await authTest.action(internal.importedPeople.exportByEmail, { email });
+    await authTest.action(internal.importedPeople.eraseByEmail, account);
     vi.useFakeTimers();
     await authTest.action(internal.accountDeletion.deleteAccount, account);
     await authTest.finishAllScheduledFunctions(vi.runAllTimers);

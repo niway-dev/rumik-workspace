@@ -627,6 +627,8 @@ export const policy: Policy = {
   docCounters: { mode: "serverOnly" },
   scopeSequences: { mode: "serverOnly" },
   linearImportMap: { mode: "serverOnly" },
+  importedIssues: { mode: "serverOnly" },
+  importedPeople: { mode: "serverOnly" },
   teamJoinRequests: { mode: "serverOnly" },
   invitations: { mode: "serverOnly" },
   operations: { mode: "serverOnly" },

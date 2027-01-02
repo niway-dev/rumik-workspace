@@ -1,3 +1,4 @@
+import { PEOPLE_NOTICE_VERSION } from "@rumik/domain/people";
 import { newLogicalId } from "@rumik/domain/scope";
 import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import type { DataModel, Doc } from "../convex/_generated/dataModel";
@@ -18,6 +19,7 @@ export type SeedAgentOptions = {
   personalScope?: boolean;
   expiresAt?: number;
   revokedAt?: number;
+  peopleNoticeVersion?: string;
 };
 
 /** Inserts an agent and one key for it; `key` is the plaintext, `keyHash` what the database holds. */
@@ -27,6 +29,7 @@ export async function seedAgent(t: TestConvex, opts: SeedAgentOptions) {
   const key = newAgentKey();
   const keyHash = await hashToken(key);
   const now = Date.now();
+  const storesPeople = opts.scopes?.includes("people:import") === true;
   await t.run(async (ctx) => {
     await ctx.db.insert("agents", {
       id: agentId,
@@ -48,6 +51,9 @@ export async function seedAgent(t: TestConvex, opts: SeedAgentOptions) {
       keyPrefix: agentKeyPrefix(key),
       scopes: opts.scopes ?? ["read", "drafts:write", "lease"],
       personalScope: opts.personalScope ?? false,
+      ...(storesPeople
+        ? { peopleNoticeVersion: opts.peopleNoticeVersion ?? PEOPLE_NOTICE_VERSION }
+        : {}),
       createdAt: now,
       ...(opts.teamIds === undefined ? {} : { teamIds: opts.teamIds }),
       ...(opts.expiresAt === undefined ? {} : { expiresAt: opts.expiresAt }),

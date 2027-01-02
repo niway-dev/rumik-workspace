@@ -335,6 +335,20 @@ export const exportAccount = internalAction({
       }
     }
 
+    let after: string | null = null;
+    for (;;) {
+      const result: { people: object[]; cursor: string; isDone: boolean } = await ctx.runQuery(
+        internal.importedPeople.personalDataPage,
+        { email: normaliseEmail(args.email), cursor: after },
+      );
+      await write(
+        "importedPeople",
+        result.people.map((person) => JSON.stringify(person)),
+      );
+      after = result.cursor;
+      if (result.isDone) break;
+    }
+
     if (dryRun) return { userId, dryRun, counts };
     await ctx.runMutation(internal.accountExport.recordExported, {
       userId,

@@ -10,7 +10,8 @@ export type KeyScope =
   | "publish"
   | "lease"
   | "workflow:write"
-  | "structure:write";
+  | "structure:write"
+  | "people:import";
 export type RouteScope = "any" | KeyScope | readonly KeyScope[];
 export type RouteSpec = {
   kind: "read" | "write";
@@ -128,6 +129,26 @@ export const ROUTES = {
     kind: "write",
     scope: "structure:write",
     args: { ...OPERATION_ID, name: true, key: true },
+  },
+  "import.record": {
+    kind: "write",
+    scope: "publish",
+    args: { ...OPERATION_ID, teamKey: true, importSource: true, issues: true, people: false },
+  },
+  "import.people": {
+    kind: "read",
+    scope: "people:import",
+    args: { teamKey: true, cursor: false },
+  },
+  "import.assign": {
+    kind: "write",
+    scope: "people:import",
+    args: { ...OPERATION_ID, teamKey: true, personId: true, memberId: true, cursor: false },
+  },
+  "import.forget": {
+    kind: "write",
+    scope: "publish",
+    args: { ...OPERATION_ID, teamKey: true, personId: false },
   },
   "workflow.get": { kind: "read", scope: "read", args: { teamKey: true } },
   "workflow.apply": {

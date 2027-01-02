@@ -16,6 +16,7 @@ import { newBudget, type Budget } from "./lib/batchBudget";
 import { presenceRoomId } from "./lib/docOt";
 import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 import { appendOperationWith } from "./lib/guard";
+import { deleteImportedIssue, firstImportedIssue } from "./lib/importedPeople";
 import {
   deleteIssueDocLink,
   firstIssueDocLinkForDoc,
@@ -600,6 +601,12 @@ async function removeChildren(ctx: MutationCtx, { row, kind }: ChildrenOf, budge
     if (!(await drain(budget, next, remove))) return false;
   }
   if (kind === "issue") {
+    const origins = await drain(
+      budget,
+      () => firstImportedIssue(ctx.db, workspaceId, id),
+      (origin) => deleteImportedIssue(ctx.db, origin),
+    );
+    if (!origins) return false;
     return await drain(
       budget,
       () => firstIssueDocLinkForIssue(ctx.db, workspaceId, id),

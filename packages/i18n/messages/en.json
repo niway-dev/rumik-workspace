@@ -1798,7 +1798,8 @@
         "lease": "claim an issue and start it",
         "publish": "writes live without review",
         "workflowWrite": "edits statuses and GitHub rules in your teams",
-        "structureWrite": "creates labels and teams; never deletes, renames or invites"
+        "structureWrite": "creates labels and teams; never deletes, renames or invites",
+        "peopleImport": "keeps names and emails of imported people; read the notice below"
       },
       "teams": "Teams",
       "allTeams": "All my teams",

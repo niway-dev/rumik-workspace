@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { rateLimitTables } from "convex-helpers/server/rateLimit";
 import {
   actorValidator,
+  importSourceValidator,
   auditActionValidator,
   auditActorValidator,
   auditMetadataValidator,
@@ -88,6 +89,41 @@ export default defineSchema({
     rumikId: v.string(),
     createdAt: v.number(),
   }).index("by_ws_kind_linear", ["workspaceId", "kind", "linearId"]),
+
+  // See docs/features/linear-importer.md.
+  importedIssues: defineTable({
+    workspaceId: v.string(),
+    teamId: v.string(),
+    issueId: v.string(),
+    source: importSourceValidator,
+    externalId: v.string(),
+    identifier: v.string(),
+    url: v.string(),
+    originalCreatedAt: v.number(),
+    personId: v.optional(v.string()),
+  })
+    .index("by_ws_issue", ["workspaceId", "issueId"])
+    .index("by_ws_team_person", ["workspaceId", "teamId", "personId"])
+    .index("by_ws_person", ["workspaceId", "personId"]),
+
+  importedPeople: defineTable({
+    workspaceId: v.string(),
+    id: v.string(),
+    source: importSourceValidator,
+    externalId: v.string(),
+    name: v.string(),
+    // Keep it off every answer, log and export: docs/features/linear-importer.md, "Consent".
+    email: v.string(),
+    noticeVersion: v.string(),
+    actor: actorValidator,
+    onBehalfOf: actorValidator,
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_source_external", ["workspaceId", "source", "externalId"])
+    .index("by_email", ["email"])
+    .index("by_expires", ["expiresAt"]),
 
   members: defineTable({
     ...rootFields,
@@ -522,6 +558,7 @@ export default defineSchema({
     teamIds: v.optional(v.array(v.string())),
     /** Read-only: also read the delegator's other drafts in their `user:` scope. */
     personalScope: v.boolean(),
+    peopleNoticeVersion: v.optional(v.string()),
     createdAt: v.number(),
     expiresAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),

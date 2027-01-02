@@ -67,6 +67,14 @@ crons.daily(
   {},
 );
 
+// See docs/features/data-export-and-deletion.md
+crons.daily(
+  "imports: delete people kept for 12 months",
+  { hourUTC: 5, minuteUTC: 45 },
+  internal.importedPeopleRetention.pruneExpiredPeople,
+  {},
+);
+
 // Items 30 days in the Trash are deleted for good (`trashRetention.ts`).
 crons.daily(
   "trash: purge what was deleted 30 days ago",

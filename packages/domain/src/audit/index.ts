@@ -48,6 +48,8 @@ export const AUDIT_ACTIONS = [
   "account.exported",
   "account.deletion_requested",
   "account.deleted",
+  "imported_people.exported",
+  "imported_people.erased",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -1,3 +1,4 @@
+import { PEOPLE_NOTICE_VERSION } from "@rumik/domain/people";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
@@ -24,6 +25,7 @@ const KEY_SCOPES: readonly KeyScope[] = [
   "lease",
   "workflow:write",
   "structure:write",
+  "people:import",
 ];
 const EXPIRY_DAYS: readonly number[] = [30, 90, 365];
 
@@ -206,6 +208,7 @@ export async function mintAgentKey(
     teamIds?: readonly string[];
     personalScope?: boolean;
     expiresInDays?: number | null;
+    peopleNoticeVersion?: string;
   },
 ): Promise<{ keyId: string; key: string; keyPrefix: string; expiresAt?: number }> {
   requireMemberActor(access);
@@ -222,6 +225,15 @@ export async function mintAgentKey(
     throw appError("VALIDATION", "scopes must be a non-empty set of known key scopes", {
       field: "scopes",
     });
+  }
+  // Keep this check: docs/features/linear-importer.md, "Consent".
+  const storesPeople = scopes.includes("people:import");
+  if (storesPeople && input.peopleNoticeVersion !== PEOPLE_NOTICE_VERSION) {
+    throw appError(
+      "VALIDATION",
+      "people:import needs the current consent notice to be shown and accepted; update the app",
+      { field: "peopleNoticeVersion" },
+    );
   }
   const teamIds = input.teamIds;
   if (
@@ -269,6 +281,7 @@ export async function mintAgentKey(
     scopes: [...scopes] as KeyScope[],
     ...(teamIds === undefined ? {} : { teamIds: [...teamIds] }),
     personalScope: input.personalScope ?? false,
+    ...(storesPeople ? { peopleNoticeVersion: PEOPLE_NOTICE_VERSION } : {}),
     createdAt: now,
     ...(expiresAt === undefined ? {} : { expiresAt }),
   });

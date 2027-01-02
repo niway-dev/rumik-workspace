@@ -181,6 +181,13 @@ export const WORKSPACE_MANIFEST = {
   githubInstallations: indexed("all", (db, ws) =>
     db.query("githubInstallations").withIndex("by_ws", (q) => q.eq("workspaceId", ws)),
   ),
+  importedIssues: indexed("all", (db, ws) =>
+    db.query("importedIssues").withIndex("by_ws_team_person", (q) => q.eq("workspaceId", ws)),
+  ),
+  // Keep it out of the export: docs/features/data-export-and-deletion.md
+  importedPeople: indexed("none", (db, ws) =>
+    db.query("importedPeople").withIndex("by_ws_source_external", (q) => q.eq("workspaceId", ws)),
+  ),
   linearImportMap: indexed("none", (db, ws) =>
     db.query("linearImportMap").withIndex("by_ws_kind_linear", (q) => q.eq("workspaceId", ws)),
   ),

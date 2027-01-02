@@ -1,7 +1,7 @@
 ---
 title: Data export and deletion
 description: Operator-run export and permanent deletion of a workspace or of one person's account
-lastVerified: 2026-12-31
+lastVerified: 2027-01-02
 paths:
   - packages/convex-api/convex/workspaceExport.ts
   - packages/convex-api/convex/workspaceDeletion.ts
@@ -19,6 +19,10 @@ paths:
   - packages/convex-api/convex/lib/accountState.ts
   - packages/convex-api/convex/lib/guard.ts
   - packages/convex-api/convex/auth.ts
+  - packages/convex-api/convex/importedPeople.ts
+  - packages/convex-api/convex/importedPeopleRetention.ts
+  - packages/convex-api/convex/lib/importedPeople.ts
+  - packages/convex-api/convex/trashRetention.ts
 ---
 
 # Data export and deletion
@@ -254,6 +258,22 @@ NDJSON files that expire after seven days, written with the same line format as 
 
 Delete the files as soon as they have been delivered.
 
+## People named in an import
+
+`importedPeople` holds the name and email of people who may have no account ([linear-importer](linear-importer.md#consent)).
+
+- **Retention:** a daily job (05:45 UTC) deletes each person 12 months after they were first stored and unlinks their issues. An expired row is already ignored before the job reaches it.
+- **Issue purge:** an issue's `importedIssues` row goes when the issue is purged, and a person no issue links to goes with it.
+- **Workspace:** both tables are purged with the workspace. The workspace export holds `importedIssues` and leaves `importedPeople` out, so no export of a workspace carries these emails.
+- **A person with no account:** an operator exports or erases by email, across every workspace. Without `confirmEmail` the erase is a dry run. The export holds no member or agent ids. The security log records the act and a count, never the email.
+- **A person with an account:** the account export and deletion include their rows by email, also from workspaces they never joined.
+
+```sh
+npx convex run importedPeople:exportByEmail '{"email":"person@example.com","operatorEmail":"operator@example.com"}'
+npx convex run importedPeople:eraseByEmail '{"email":"person@example.com","operatorEmail":"operator@example.com"}'
+npx convex run importedPeople:eraseByEmail '{"email":"person@example.com","confirmEmail":"person@example.com","operatorEmail":"operator@example.com"}'
+```
+
 ## Decisions
 
 - **Operator-run internal functions, no product button:** requests are rare, and a person checks
@@ -332,3 +352,4 @@ Delete the files as soon as they have been delivered.
   rewritten by others is not theirs, and creating a doc does not give access to it for good.
   _Rejected:_ exporting whatever they created. _Reopen when:_ shared text records who wrote each
   part.
+- **Imported people are erased by email, outside the account flow, and left out of workspace exports:** they may have no account, so there is no user id to start from, and a workspace owner exporting their data does not need other people's addresses. _Rejected:_ asking the person to sign up to be erased, and keeping only a per-workspace removal (`import.forget`). _Reopen when:_ requests are frequent enough to need a self-service form.
