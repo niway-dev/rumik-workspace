@@ -61,7 +61,16 @@ const convexClient = vi.hoisted(() => ({
   mutation: vi.fn(async (): Promise<unknown> => ({ rev: 1 })),
 }));
 vi.mock("convex/react", () => ({ useConvex: () => convexClient }));
-vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
+const signingOut = vi.hoisted(() => ({
+  mutateAsync: vi.fn(async () => {}),
+  beforeLeaving: undefined as (() => Promise<void>) | undefined,
+}));
+vi.mock("@/hooks/use-session", () => ({
+  useSignOut: (beforeLeaving?: () => Promise<void>) => {
+    signingOut.beforeLeaving = beforeLeaving;
+    return { mutateAsync: signingOut.mutateAsync };
+  },
+}));
 /** The footer is drawn by the shell itself, so its renders are the shell's. */
 const shell = vi.hoisted(() => ({ renders: 0 }));
 vi.mock("@/components/sync/sync-footer", () => ({
@@ -315,6 +324,19 @@ describe("the web rail shell (AC2)", () => {
       "Settings",
       "Account",
     ]);
+  });
+
+  it("signs out from the account menu with the step that erases the open replica", async () => {
+    const user = userEvent.setup();
+    const { store, engine } = await mount("/w/acme");
+    Object.assign(engine, { idle: async () => {} });
+
+    await user.click(within(rail()).getByRole("button", { name: "Account" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(signingOut.mutateAsync).toHaveBeenCalledTimes(1));
+    await act(async () => void (await signingOut.beforeLeaving?.()));
+
+    expect(await store.listRows("teams")).toEqual([]);
   });
 
   it("opens the workspace switcher from the rail and switches workspaces and footer routes", async () => {

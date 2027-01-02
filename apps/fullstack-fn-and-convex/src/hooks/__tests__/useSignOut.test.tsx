@@ -4,8 +4,12 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const signOut = vi.hoisted(() => vi.fn());
+const getSession = vi.hoisted(() => vi.fn());
+const wipeMemberReplicas = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/auth-client", () => ({ authClient: { signOut, useSession: vi.fn() } }));
+vi.mock("@/lib/auth/auth-client", () => ({ authClient: { signOut, getSession } }));
+vi.mock("@/lib/sync/open-web-replica", () => ({ wipeMemberReplicas }));
+vi.mock("@/env/client", () => ({ env: { VITE_CONVEX_URL: "https://example.convex.cloud" } }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   useRouter: () => ({ invalidate: async () => {} }),
@@ -24,6 +28,9 @@ function setup(beforeLeaving?: () => Promise<void>, options?: { stay?: boolean }
 beforeEach(() => {
   signOut.mockReset();
   navigate.mockReset();
+  getSession.mockReset();
+  getSession.mockResolvedValue({ data: { user: { id: "ada" } }, error: null });
+  wipeMemberReplicas.mockReset();
 });
 
 describe("useSignOut", () => {
@@ -69,5 +76,38 @@ describe("useSignOut", () => {
     await expect(result.current.mutateAsync()).rejects.toThrow("Session error");
     expect(beforeLeaving).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  const ADA = { deploymentUrl: "https://example.convex.cloud", userId: "ada" };
+
+  it("erases the copy of the member it signed out when no replica is open", async () => {
+    signOut.mockResolvedValue({ data: { success: true }, error: null });
+    const { result } = setup();
+    await result.current.mutateAsync();
+    expect(wipeMemberReplicas).toHaveBeenCalledExactlyOnceWith(ADA);
+  });
+
+  it("leaves the erasing to the caller that has a replica open", async () => {
+    signOut.mockResolvedValue({ data: { success: true }, error: null });
+    const { result } = setup(async () => {});
+    await result.current.mutateAsync();
+    expect(wipeMemberReplicas).not.toHaveBeenCalled();
+  });
+
+  it("does not sign out when it cannot learn whose copy to erase", async () => {
+    getSession.mockResolvedValue({ data: null, error: { message: "Too many requests" } });
+    const { result } = setup();
+    await expect(result.current.mutateAsync()).rejects.toThrow("Too many requests");
+    expect(signOut).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("erases the last member seen when the session had already ended", async () => {
+    getSession.mockResolvedValue({ data: null, error: null });
+    signOut.mockResolvedValue({ data: { success: true }, error: null });
+    keepLastSession({ token: "token-ada", userId: "ada" }, signOutCount());
+    const { result } = setup();
+    await result.current.mutateAsync();
+    expect(wipeMemberReplicas).toHaveBeenCalledExactlyOnceWith(ADA);
   });
 });

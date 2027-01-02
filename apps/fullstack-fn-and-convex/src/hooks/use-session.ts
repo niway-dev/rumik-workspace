@@ -1,5 +1,7 @@
+import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
-import { forgetLastSession } from "@/lib/auth/last-session";
+import { forgetLastSession, readLastSession } from "@/lib/auth/last-session";
+import { wipeMemberReplicas } from "@/lib/sync/open-web-replica";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 
@@ -37,10 +39,13 @@ export type SignOutOptions = {
   stay?: boolean;
 };
 
-/**
- * `beforeLeaving` empties the local replica once the server has ended the session, so a sign-out
- * that fails (offline, say) leaves the member signed in with the queue and the replica untouched.
- */
+async function signedInUserId(): Promise<string | undefined> {
+  const { data, error } = await authClient.getSession();
+  if (error) throw new Error(error.message ?? "Sign out failed");
+  return data?.user.id ?? readLastSession()?.userId ?? undefined;
+}
+
+// `beforeLeaving` replaces the default erase: docs/features/scoped-sync.md (Decisions).
 export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOutOptions) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -48,6 +53,7 @@ export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOu
 
   return useMutation({
     mutationFn: async () => {
+      const userId = beforeLeaving === undefined ? await signedInUserId() : undefined;
       const result = await authClient.signOut();
       if (result && typeof result === "object" && "error" in result && result.error) {
         const message =
@@ -60,7 +66,11 @@ export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOu
         throw new Error(message);
       }
       forgetLastSession();
-      await beforeLeaving?.();
+      if (beforeLeaving !== undefined) {
+        await beforeLeaving();
+      } else if (userId !== undefined) {
+        await wipeMemberReplicas({ deploymentUrl: env.VITE_CONVEX_URL, userId });
+      }
     },
     onSuccess: async () => {
       // Drop every cached answer: live queries hold the previous member's rows.

@@ -10,7 +10,12 @@ import {
   userHashOf,
 } from "@rumik/infra-sync/web-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { liftRetiredMarker, openWebReplica, type WebReplica } from "../open-web-replica";
+import {
+  liftRetiredMarker,
+  openWebReplica,
+  wipeMemberReplicas,
+  type WebReplica,
+} from "../open-web-replica";
 import { readWorkspaceHint, rememberWorkspaces } from "../workspace-hint";
 import { wipePendingKeyOf, type OpfsDirectoryLike } from "../web-sqlite-sign-out";
 import { PROFILE, StubTransport, World, advanceUntil, settle, warmSqlite } from "./webSqliteWorld";
@@ -411,6 +416,36 @@ describe("openWebReplica", () => {
 
       expect(result.failed).toEqual([]);
       const userHash = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
+      expect(world.storage.getItem(retiredKeyOf(userHash))).not.toBeNull();
+      expect(
+        readWorkspaceHint(world.storage, PROFILE.deploymentUrl, PROFILE.userId, "acme"),
+      ).toBeNull();
+      expect(await countLegacyOutboxes(indexedDB)).toBe(0);
+    });
+
+    it("erases a member's folders, hints and legacy outbox with no replica open", async () => {
+      const indexedDB = new IDBFactory();
+      const locks = new FakeLocks();
+      await strandLegacyWrite(indexedDB);
+      rememberWorkspaces(world.storage, PROFILE.deploymentUrl, PROFILE.userId, [
+        { slug: "acme", workspaceId: PROFILE.workspaceId },
+      ]);
+      const userHash = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
+      const root = new FakeDirectory();
+      const replicas = root.folder(OPFS_REPLICAS_ROOT);
+      replicas.folder(userHash).folder("ws-one");
+      replicas.folder("another-member").folder("ws-one");
+
+      const result = await wipeMemberReplicas(
+        { deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId },
+        world.replicaDeps("none", {
+          legacy: { indexedDB, locks },
+          getOpfsRoot: async () => root,
+        }),
+      );
+
+      expect(result).toMatchObject({ wiped: ["ws-one"], failed: [] });
+      expect(Array.from(replicas.children.keys())).toEqual(["another-member"]);
       expect(world.storage.getItem(retiredKeyOf(userHash))).not.toBeNull();
       expect(
         readWorkspaceHint(world.storage, PROFILE.deploymentUrl, PROFILE.userId, "acme"),

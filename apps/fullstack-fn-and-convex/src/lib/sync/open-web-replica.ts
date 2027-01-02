@@ -230,7 +230,7 @@ async function resumePendingWipe(
 }
 
 function signOutOf(
-  profile: WebProfile,
+  profile: Pick<WebProfile, "deploymentUrl" | "userId">,
   deps: WebReplicaDeps,
   coordinator: WebSqliteCoordinator | null,
 ): () => Promise<SignOutWipeResult> {
@@ -401,4 +401,17 @@ export async function liftRetiredMarker(
   } catch (error) {
     console.warn("The retired marker could not be lifted", error);
   }
+}
+
+// See docs/features/scoped-sync.md (Decisions: sign-out wipes).
+export async function wipeMemberReplicas(
+  member: { deploymentUrl: string; userId: string },
+  overrides: Partial<WebReplicaDeps> = {},
+): Promise<SignOutWipeResult> {
+  const deps: WebReplicaDeps = { ...browserDeps(), ...overrides };
+  const result = await signOutOf(member, deps, null)();
+  if (result.failed.length > 0) {
+    console.warn("Some replica folders could not be deleted on sign-out", result.failed);
+  }
+  return result;
 }
