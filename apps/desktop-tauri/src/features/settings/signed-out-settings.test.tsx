@@ -44,6 +44,13 @@ describe("Settings signed out", () => {
     expect(screen.getByText("dictation")).toBeInTheDocument();
     await user.click(nav.getByText("Keyboard shortcuts"));
     expect(screen.getByText("global keys")).toBeInTheDocument();
+    expect(screen.getByText("Go to Inbox")).toBeInTheDocument();
+    const inboxRow = screen
+      .getByText("Go to Inbox")
+      .closest('[data-setting-id="shortcut-go-inbox"]');
+    expect(inboxRow).not.toBeNull();
+    expect(within(inboxRow as HTMLElement).getByText("G")).toBeInTheDocument();
+    expect(within(inboxRow as HTMLElement).getByText("B")).toBeInTheDocument();
   });
 
   /**

@@ -1,6 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { BookText, CircleDot, Mic, NotebookPen } from "lucide-react";
 import type { ReactNode } from "react";
@@ -11,6 +10,7 @@ import {
   type NewMenuTeam,
 } from "../../lib/navigation/new-menu";
 import type { AppId } from "../../lib/navigation/areas";
+import { currentOs, shortcutKeysLabel, type ShortcutRef } from "../../lib/shortcuts/registry";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,29 +20,17 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "../ui/dropdown-menu";
+import { Keycap } from "./settings/keycap";
 
 const styles = stylex.create({
-  content: { width: "300px" },
+  content: { width: "280px" },
   row: { alignItems: "center", display: "flex", gap: "10px", minWidth: 0, width: "100%" },
-  tile: {
-    alignItems: "center",
-    borderColor: v5.line,
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink2,
-    display: "flex",
-    flex: "0 0 auto",
-    height: "28px",
-    justifyContent: "center",
-    width: "28px",
-  },
-  // Notes and meetings are private to the person: the same dashed edge as the Notes area.
-  tilePrivate: { borderStyle: "dashed", color: v5.dbadge },
-  text: { display: "flex", flexDirection: "column", gap: "1px", minWidth: 0 },
-  label: { color: v5.ink, fontSize: typeScale.ui, lineHeight: "16px" },
-  note: { color: v5.ink3, fontSize: typeScale.small, lineHeight: "14px" },
+  icon: { alignItems: "center", color: v5.ink2, display: "flex", flex: "0 0 auto" },
+  iconPrivate: { color: v5.dink },
+  text: { display: "flex", flex: "1 1 auto", flexDirection: "column", gap: "1px", minWidth: 0 },
+  label: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500, lineHeight: "16px" },
+  note: { color: v5.ink2, fontSize: typeScale.small, lineHeight: "14px" },
+  keys: { display: "inline-flex", flexShrink: 0, marginInlineStart: "auto" },
 });
 
 /** The words of the menu. The apps pass their own (localized) copy; English is the default. */
@@ -56,10 +44,10 @@ export type NewMenuCopy = {
 
 export const NEW_MENU_COPY: NewMenuCopy = {
   items: {
-    issue: { label: "Issue", note: "Track work for a team" },
-    doc: { label: "Doc", note: "Write a spec or a page" },
-    note: { label: "Note", note: "A private note, only for you" },
-    record: { label: "Record a meeting", note: "Capture it as a private note" },
+    issue: { label: "Issue", note: "In the team you are in" },
+    doc: { label: "Doc", note: "A private draft until you publish it" },
+    note: { label: "Note", note: "Only you can see it" },
+    record: { label: "Record a meeting", note: "A new note that is already recording" },
   },
   chooseTeam: "Which team?",
   noTeam: "Join a team to create issues",
@@ -94,19 +82,26 @@ function Entry({
   copy,
   isPrivate,
   note,
+  keys,
 }: {
   id: NewMenuItemId;
   copy: NewMenuCopy;
   isPrivate: boolean;
   note?: string;
+  keys?: string | null;
 }) {
   return (
     <span {...stylex.props(styles.row)}>
-      <span {...stylex.props(styles.tile, isPrivate && styles.tilePrivate)}>{ICONS[id]}</span>
+      <span {...stylex.props(styles.icon, isPrivate && styles.iconPrivate)}>{ICONS[id]}</span>
       <span {...stylex.props(styles.text)}>
         <span {...stylex.props(styles.label)}>{copy.items[id].label}</span>
         <span {...stylex.props(styles.note)}>{note ?? copy.items[id].note}</span>
       </span>
+      {keys === null || keys === undefined || keys === "" ? null : (
+        <span {...stylex.props(styles.keys)}>
+          <Keycap>{keys}</Keycap>
+        </span>
+      )}
     </span>
   );
 }
@@ -137,6 +132,13 @@ export function NewMenu({
   };
   const target = resolveNewIssueTarget(teams, contextTeamId);
   const entries = newMenuItemsForApp(app).filter((item) => handlers[item.id] !== undefined);
+  const os = currentOs();
+  const keyOf = (ref: ShortcutRef) => shortcutKeysLabel(ref, app, os);
+  const keysOf = (id: NewMenuItemId): string | null => {
+    if (id === "issue") return keyOf("createIssue");
+    if (id === "note") return keyOf("newNote");
+    return null;
+  };
   return (
     <DropdownMenu {...(open === undefined ? {} : { open })} onOpenChange={onOpenChange}>
       {trigger}
@@ -147,6 +149,7 @@ export function NewMenu({
               id={item.id}
               copy={copy}
               isPrivate={item.private}
+              keys={keysOf(item.id)}
               {...(item.id === "issue" && target.kind === "none" ? { note: copy.noTeam } : {})}
             />
           );
@@ -156,6 +159,7 @@ export function NewMenu({
                 key={item.id}
                 data-testid={`new-${item.id}`}
                 onClick={handlers[item.id]}
+                style={{ minHeight: "44px" }}
               >
                 {entry}
               </DropdownMenuItem>
@@ -164,7 +168,9 @@ export function NewMenu({
           if (target.kind === "choose") {
             return (
               <DropdownMenuSub key={item.id}>
-                <DropdownMenuSubTrigger data-testid="new-issue">{entry}</DropdownMenuSubTrigger>
+                <DropdownMenuSubTrigger data-testid="new-issue" style={{ minHeight: "44px" }}>
+                  {entry}
+                </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   <DropdownMenuLabel>{copy.chooseTeam}</DropdownMenuLabel>
                   {teams.map((team) => (
@@ -188,6 +194,7 @@ export function NewMenu({
               onClick={() => {
                 if (target.kind === "team") onIssue(target.teamId);
               }}
+              style={{ minHeight: "44px" }}
             >
               {entry}
             </DropdownMenuItem>

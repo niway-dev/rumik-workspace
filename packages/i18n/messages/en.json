@@ -287,13 +287,13 @@
   "newMenu": {
     "label": "New",
     "issue": "Issue",
-    "issueNote": "Track work for a team",
+    "issueNote": "In the team you are in",
     "doc": "Doc",
-    "docNote": "Write a spec or a page",
+    "docNote": "A private draft until you publish it",
     "note": "Note",
-    "noteNote": "A private note, only for you",
+    "noteNote": "Only you can see it",
     "record": "Record a meeting",
-    "recordNote": "Capture it as a private note",
+    "recordNote": "A new note that is already recording",
     "chooseTeam": "Which team?",
     "noTeam": "Join a team to create issues"
   },

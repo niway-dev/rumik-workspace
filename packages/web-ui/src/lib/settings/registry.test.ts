@@ -42,6 +42,15 @@ describe("the settings registry", () => {
     expect(ids).not.toContain("global-shortcut-new-note");
   });
 
+  it("lists Go to Inbox in Keyboard shortcuts on both apps", () => {
+    for (const app of ["web", "desktop"] as const) {
+      const page = view({ app, role: "owner" }).pages.find(
+        (candidate) => candidate.id === "shortcuts",
+      );
+      expect(page?.settings.map((setting) => setting.id)).toContain("shortcut-go-inbox");
+    }
+  });
+
   it("offers the theme on both apps", () => {
     for (const app of ["web", "desktop"] as const) {
       expect(view({ app }).pages.flatMap((page) => page.settings.map((s) => s.id))).toContain(

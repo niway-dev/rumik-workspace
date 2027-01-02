@@ -130,6 +130,7 @@ const TooltipContent = ({
       {...stylex.props(styles.positioner)}
     >
       <TooltipPrimitive.Popup
+        role="tooltip"
         data-slot="tooltip-content"
         className={(state) =>
           stylex.props(

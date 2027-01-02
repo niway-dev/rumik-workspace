@@ -77,6 +77,17 @@ describe("the rail and panel sit inside the window chrome (AC6)", () => {
     await expectNoAxeViolations(document.body);
   });
 
+  it("puts New first in the rail, with the six areas and the foot after it", async () => {
+    await open();
+    const rail = screen.getByRole("navigation", { name: "Areas" });
+    const names = within(rail)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(names[0]).toBe("New");
+    expect(names.slice(1, 7)).toEqual(["Home", "Inbox", "Issues", "Docs", "Notes", "Calendar"]);
+    expect(names.slice(-3)).toEqual(["Search", "Settings", "Account"]);
+  });
+
   it("draws the rail and the panel below the tab bar", async () => {
     await open();
     const strip = screen.getByRole("tablist", { name: "Workspace tabs" }).closest("header")!;
@@ -378,9 +389,11 @@ describe("the Inbox area", () => {
       ],
     });
     const shell = await open({ store });
-    expect(await screen.findByTestId("rail-inbox-badge")).toHaveTextContent("1");
-    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("title", "Inbox (1 unread)");
-    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("aria-label", "Inbox (1 unread)");
+    const dot = await screen.findByTestId("rail-inbox-dot");
+    expect(dot).toBeEmptyDOMElement();
+    const inbox = screen.getByTestId("rail-inbox");
+    expect(inbox).not.toHaveAttribute("title");
+    expect(inbox).toHaveAttribute("aria-label", "Inbox (1 unread)");
 
     await user.keyboard("gb");
     await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "inbox" }));

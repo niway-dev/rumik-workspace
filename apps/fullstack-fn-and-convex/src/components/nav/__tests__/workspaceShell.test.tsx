@@ -291,20 +291,20 @@ describe("the web rail shell (AC2)", () => {
     await expectNoAxeViolations(document.body);
   });
 
-  it("shows the workspace switcher, then Home, Inbox, Issues, Docs, Notes and Calendar, then New, Search, Settings and the account", async () => {
+  it("shows the workspace switcher, then New, the six areas, Search, Settings and the account", async () => {
     await mount("/w/acme");
     const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>
       el.getAttribute("aria-label"),
     );
     expect(names).toEqual([
       "Acme, switch workspace",
+      "New",
       "Home",
       "Inbox",
       "Issues",
       "Docs",
       "Notes",
       "Calendar",
-      "New",
       "Search",
       "Settings",
       "Account",
@@ -419,9 +419,11 @@ describe("the Inbox rail item", () => {
         }),
       ],
     });
-    expect(await screen.findByTestId("rail-inbox-badge")).toHaveTextContent("1");
-    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("title", "Inbox (1 unread)");
-    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("aria-label", "Inbox (1 unread)");
+    const dot = await screen.findByTestId("rail-inbox-dot");
+    expect(dot).toBeEmptyDOMElement();
+    const inbox = screen.getByTestId("rail-inbox");
+    expect(inbox).not.toHaveAttribute("title");
+    expect(inbox).toHaveAttribute("aria-label", "Inbox (1 unread)");
   });
 });
 
