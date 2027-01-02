@@ -101,9 +101,9 @@ const codeText: fc.Arbitrary<JSONContent> = text.map((value) => ({
   marks: [{ type: "code" }],
 }));
 
-/** A wiki link label cannot hold `]` (see the docs-bank Gotchas). */
+/** A wiki link label cannot hold `]` or `[[` (see the docs-bank Gotchas). */
 const optionalLabel = fc.option(
-  text.map((value) => value.replace(/\]/g, "")),
+  text.map((value) => value.replace(/\]/g, "").replace(/\[{2,}/g, "[")),
   { nil: null },
 );
 

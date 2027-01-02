@@ -4,7 +4,7 @@ import type { Plugin } from "unified";
 import { isGhostTitle, WIKI_KEY } from "./links";
 
 /** `[[KEY]]`, `[[KEY|label]]`, and `[[Ghost Title]]` (a title is checked by `isGhostTitle`). */
-const WIKI_LINK = /\[\[([^[\]|\n]+)(?:\|([^\]]+))?\]\]/g;
+const WIKI_LINK = /\[\[([^[\]|\n]+)(?:\|((?:[^[\]]|\[(?!\[))+))?\]\]/g;
 const SKIPPED = new Set(["link", "inlineCode", "code"]);
 
 function split(value: string): RootContent[] | null {
