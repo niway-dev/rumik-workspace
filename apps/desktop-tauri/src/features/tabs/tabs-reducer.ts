@@ -36,16 +36,8 @@ export type TabsState = {
  * object, which is how callers tell "nothing happened" without comparing.
  */
 export type TabsAction =
-  /**
-   * A click inside the window (rail, panel, search, a link between an issue and a doc): moves the
-   * active tab, like a link in a browser, so Back always returns to where the click was made. It
-   * never jumps to another tab that shows the same place. Settings with no page keeps the page.
-   */
+  // See docs/features/desktop-tauri.md
   | { type: "go"; location: DesktopLocation; id: string }
-  /**
-   * A request from outside the window's navigation (the tray, a `rumik://` link, the recorder):
-   * focus the tab already showing the place, else navigate the active tab.
-   */
   | { type: "focus"; location: DesktopLocation; id: string }
   /** Move the active tab. A pinned tab never leaves its root: that opens (or focuses) another tab. */
   | { type: "navigate"; location: DesktopLocation; id: string }
@@ -54,11 +46,6 @@ export type TabsAction =
    * no-team Issues tab into a team's Issues. A pinned tab never leaves its root.
    */
   | { type: "replace"; location: DesktopLocation }
-  /**
-   * Open or close an issue on the active tab's team screen. Opening one is a history step; `step`
-   * (previous and next in the list) rewrites the entry, so Back leaves the walk in one go. Closing
-   * goes back when the entry before is the same screen with no issue, so Forward opens it again.
-   */
   | { type: "peek"; issueId: string | null; step?: boolean }
   /** Mod-click, middle-click and the new-tab shortcut: always a new tab, never deduplicated. */
   | { type: "new-tab"; location: DesktopLocation; id: string; activate?: boolean }
@@ -181,7 +168,6 @@ function peek(state: TabsState, issueId: string | null, stepping: boolean): Tabs
   const here = currentLocation(tab);
   if (here.kind !== "team-issues" || here.peekIssueId === issueId) return state;
   const location: DesktopLocation = { ...here, peekIssueId: issueId };
-  // The same team is the same root, so this never leaves a pinned tab and needs no new id.
   if (issueId !== null && !stepping) return navigate(state, location, tab.id);
   const before = tab.history[tab.historyIndex - 1];
   if (issueId === null && before !== undefined && sameLocation(before, location))

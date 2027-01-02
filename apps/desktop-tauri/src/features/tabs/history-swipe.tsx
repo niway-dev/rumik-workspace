@@ -33,7 +33,6 @@ const styles = stylex.create({
   },
   back: { left: "12px" },
   forward: { right: "12px" },
-  /** Follows the fingers while they move; only the way out is animated. */
   leaving: {
     transitionDuration: motion.menuExit,
     transitionProperty: "opacity, transform",
@@ -45,15 +44,9 @@ const styles = stylex.create({
   }),
 });
 
-/** How far off its place the badge starts, in pixels. */
 const SLIDE_PX = 32;
 
-/**
- * Back and Forward with a two-finger swipe on the trackpad, on the active tab's own history. It
- * goes through the provider's `dispatch`, so unsaved text is guarded as with the arrows, and it
- * stands down while a dialog or the leave bar is open, as the shortcuts do. The badge at the edge
- * shows how far the swipe is; the arrows are the accessible control, so it says nothing.
- */
+// See docs/features/desktop-tauri.md
 export function HistorySwipe() {
   const tabs = useDesktopTabs();
   const latest = useRef(tabs);

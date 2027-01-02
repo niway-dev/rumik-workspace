@@ -294,8 +294,7 @@ function DesktopShellBody() {
       location: { kind: "team-issues", teamId: firstWarmTeamId, layout: "list", peekIssueId: null },
     });
   }, [shellLoading, location?.kind, firstWarmTeamId, dispatch]);
-  // A sidebar click moves this tab there, so Back returns. A mod-click or a middle click is the
-  // member asking for one more tab.
+  // See docs/features/desktop-tauri.md
   const openPlace = (place: DesktopLocation, event?: MouseEvent) =>
     event !== undefined && (event.metaKey || event.ctrlKey)
       ? dispatch({ type: "new-tab", location: place, id: createTabId() })
@@ -368,8 +367,7 @@ function DesktopShellBody() {
     if (registry?.request("new-note") === true) return;
     dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [registry, dispatch]);
-  // Asked from outside the window (a global shortcut, a `rumik://` link): the Notes tab already open
-  // takes it, so the tab on screen is not moved.
+  // See docs/features/desktop-tauri.md
   const focusNotes = useCallback(() => {
     dispatch({ type: "focus", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [dispatch]);
@@ -404,9 +402,7 @@ function DesktopShellBody() {
     },
   });
   useOpenNoteRequests(profileKey);
-  // Quick Notes from a global shortcut or a `rumik://notes/*` link, and an open-note request
-  // from the tray: `focus` focuses the tab already showing that note, else moves this tab to it.
-  // An open note request must belong to the active profile and be within its original expiry.
+  // Keep the profile and expiry checks, and `focus`: docs/features/desktop-tauri.md
   useNoteActionRequests((request) => {
     if (typeof request !== "string") {
       if (profileKey === null || request.profileKey !== profileKey) return;
@@ -585,8 +581,7 @@ function DesktopShellBody() {
     onClick: (event?: MouseEvent) => openPlace(place, event),
     onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
   });
-  // A rail click is the sidebar's `go`: it moves this tab (a pinned tab stays put and the place
-  // opens in another); a mod-click is one more tab.
+  // See docs/features/desktop-tauri.md
   const resolveArea: AreaResolver = (id) => {
     if (id === "home" && location?.kind === "home") {
       // Home again while on Home: back to Today and close any open issue.

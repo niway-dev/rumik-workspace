@@ -170,7 +170,7 @@ describe("issue property shortcuts on the web", () => {
       args: { issueIds: ["i1"], patch: { priority: 2 } },
     });
 
-    // The closing menu hands focus back a moment later; wait, or it lands on the next menu.
+    // Keep both waits: docs/features/web-ui-and-tokens.md
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(screen.getByRole("button", { name: /^Priority:/ })).toHaveFocus());
     act(() => (document.activeElement as HTMLElement).blur());
@@ -260,7 +260,7 @@ describe("issue property shortcuts on the web", () => {
     const { engine } = await open();
     focus(title("Sign out"));
     await user.keyboard("p");
-    // A key sent before the menu takes focus is lost.
+    // Keep this wait: docs/features/web-ui-and-tokens.md
     const menu = await screen.findByRole("menu", { name: "Priority" });
     await waitFor(() => expect(menu).toHaveFocus());
     await user.keyboard("{ArrowDown}");

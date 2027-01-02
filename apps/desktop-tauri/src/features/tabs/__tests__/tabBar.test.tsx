@@ -506,7 +506,6 @@ describe("Settings as a tab", () => {
       "page",
     );
 
-    // A second tab, then Settings again from the sidebar: that tab moves, and Back returns.
     await user.click(screen.getByRole("button", { name: "New tab" }));
     expect(names()).toEqual(["Settings", "Home"]);
     await user.click(within(nav()).getByRole("button", { name: "Settings" }));

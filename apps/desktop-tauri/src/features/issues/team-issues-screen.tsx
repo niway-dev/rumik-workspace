@@ -289,11 +289,9 @@ export function TeamIssuesScreen({
   /** The tab's view: a preset id or a saved view's id; `undefined` is All issues. */
   view: string | undefined;
   onLayoutChange(layout: Layout): void;
-  /** Picking a pill changes the tab's view: one history step and no engine write. */
   onViewChange(view: string | undefined, layout?: "calendar"): void;
-  /** Opens an issue (a history step), walks to the next one (`step`, no new entry) or closes it. */
+  // See docs/features/desktop-tauri.md
   onPeekChange(issueId: string | null, options?: { step: true }): void;
-  /** A search result: this tab opens it. */
   onFocusIssue(issueId: string): void;
   /** A mod-click or middle click on a card, row or result: one more tab, on that issue. */
   onOpenIssueInNewTab(issueId: string): void;

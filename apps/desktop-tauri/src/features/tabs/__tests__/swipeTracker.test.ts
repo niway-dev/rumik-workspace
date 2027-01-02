@@ -64,7 +64,6 @@ describe("createSwipeTracker", () => {
     expect(host.onEnd).not.toHaveBeenCalled();
     pause(QUIET_MS);
     expect(host.onEnd).toHaveBeenCalledOnce();
-    // The travel is not carried over to the next gesture.
     times(5, () => wheel(-COMMIT_PX / 10));
     expect(steps()).toEqual([]);
   });

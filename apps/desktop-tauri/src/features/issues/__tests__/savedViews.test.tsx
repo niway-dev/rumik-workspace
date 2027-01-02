@@ -105,7 +105,6 @@ describe("saved views in a team tab", () => {
 
     await user.click(await pill("Needs attention"));
     await waitFor(() => expect(viewOf(shell)).toBe("needs-attention"));
-    // The same tab, and Back returns to the view before.
     expect(shell.tabs().state!.tabs).toHaveLength(1);
     act(() => shell.tabs().dispatch({ type: "back" }));
     expect(viewOf(shell)).toBeUndefined();

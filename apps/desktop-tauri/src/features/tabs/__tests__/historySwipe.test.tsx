@@ -30,13 +30,11 @@ type Shell = Awaited<ReturnType<typeof renderShell>>;
 const here = (shell: Shell) => shell.tabs().active!.location;
 const badge = () => document.querySelector("[data-history-swipe]");
 
-/** A swipe on the page; a pause first, so it is a gesture of its own. */
 async function swipe(deltaX: number, events = 10) {
   await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
   for (let n = 0; n < events; n++) fireEvent.wheel(document.body, { deltaX });
 }
 
-/** From the list to an issue, as a member gets there, and then to Docs. */
 async function listIssueDocs() {
   const shell = await renderShell({ chrome: true });
   await userEvent.click(await screen.findByRole("button", { name: "Fix login redirect" }));
@@ -52,7 +50,6 @@ describe("swiping through the tab's history", () => {
     await waitFor(() => expect(here(shell)).toEqual(issues("i1")));
     await swipe(-30);
     await waitFor(() => expect(here(shell)).toEqual(issues()));
-    // The start of the history: nothing to go back to, and no badge that says otherwise.
     await swipe(-30);
     expect(here(shell)).toEqual(issues());
     await swipe(30);
