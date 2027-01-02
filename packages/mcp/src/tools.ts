@@ -97,7 +97,7 @@ const rumik_issue_get = tool({
   name: "rumik_issue_get",
   title: "Read an issue",
   description:
-    "Reads one issue: its facts, lease, branch name, description (Markdown) and comments. It prints the description revision that a description change needs.",
+    "Reads one issue: its facts, lease, branch name, linked documents, description (Markdown) and comments. Read the spec document first; the other linked documents are attachments. It prints the description revision that a description change needs.",
   readOnly: true,
   input: { key: key("issue", "CORE-11") },
   async run(client, args) {
@@ -114,7 +114,7 @@ const rumik_issue_write = tool({
   name: "rumik_issue_write",
   title: "Create or update an issue",
   description:
-    "Creates an issue (pass teamKey and title) or updates one (pass key). Names (status, labels, project) are checked against the team, and the description is Markdown. To change the description of an existing issue pass descriptionBaseRev, the revision rumik_issue_get printed. A key without the publish scope parks a new issue as a private draft for a member to publish. Link a spec with specDocKey (DOC-3).",
+    "Creates an issue (pass teamKey and title) or updates one (pass key). Names (status, labels, project) are checked against the team, and the description is Markdown. To change the description of an existing issue pass descriptionBaseRev, the revision rumik_issue_get printed. A key without the publish scope parks a new issue as a private draft for a member to publish. Link a spec with specDocKey (DOC-3), the document to read first, and other documents, which are attachments, with docKeys.",
   readOnly: false,
   input: {
     key: key("issue", "CORE-11").optional().describe("The issue to update; leave out to create."),
@@ -127,7 +127,13 @@ const rumik_issue_write = tool({
     specDocKey: key("document", "DOC-3")
       .nullable()
       .optional()
-      .describe("The spec document; null unlinks it."),
+      .describe("The spec document, the one to read first; null unlinks it."),
+    docKeys: z
+      .array(key("document", "DOC-4"))
+      .optional()
+      .describe(
+        "The other linked documents (attachments, not the spec); on update this replaces them and [] unlinks all.",
+      ),
     description: z.string().optional().describe("The description as Markdown."),
     descriptionBaseRev: z
       .number()
@@ -147,6 +153,7 @@ const rumik_issue_write = tool({
         ...(args.labels === undefined ? {} : { labels: args.labels }),
         ...(typeof args.project === "string" ? { project: args.project } : {}),
         ...(typeof args.specDocKey === "string" ? { specDocKey: args.specDocKey } : {}),
+        ...(args.docKeys === undefined ? {} : { docKeys: args.docKeys }),
         ...(args.description === undefined ? {} : { description: args.description }),
       });
       return created.draft
@@ -160,6 +167,7 @@ const rumik_issue_write = tool({
       ...(args.labels === undefined ? {} : { labels: args.labels }),
       ...(args.project === undefined ? {} : { project: args.project }),
       ...(args.specDocKey === undefined ? {} : { specDocKey: args.specDocKey }),
+      ...(args.docKeys === undefined ? {} : { docKeys: args.docKeys }),
     };
     if (args.description !== undefined) {
       need(

@@ -3,6 +3,7 @@ import {
   type CommentView,
   type IssueActivityEntry,
   type IssueView,
+  type LinkedDoc,
   type StatusCategory,
 } from "@rumik/agent-sdk";
 import type { Command, Ctx } from "../ctx";
@@ -39,6 +40,7 @@ import {
   FIELD_TITLES,
   describeValue,
   diffAgainstBaseline,
+  docKeysOf,
   fetchCurrent,
   newSnapshot,
   rebaseAfterWrite,
@@ -176,15 +178,26 @@ function commentLines(comments: CommentView[]): string {
 function issueFacts(
   issue: IssueView,
   names: NameBook,
-  { bodyRev, branchName }: { bodyRev?: number; branchName?: string } = {},
+  { bodyRev, branchName, docs }: { bodyRev?: number; branchName?: string; docs?: LinkedDoc[] } = {},
 ): string[] {
+  const keys = docKeysOf(docs);
+  const linked = issue.docIds ?? [];
   const labels = issue.labelIds.map((id) => names.label(id));
   return [
     `${issue.key}  ${issue.title}`,
     `status: ${names.status(issue.statusId)} | priority: ${priorityName(issue.priority)} | rev ${issue.rev}${bodyRev === undefined ? "" : ` | body rev ${bodyRev}`}`,
     `labels: ${labels.join(", ") || "none"} | project: ${issue.projectId === undefined ? "none" : names.project(issue.projectId)}${issue.assigneeMemberId === undefined ? "" : ` | assignee: ${issue.assigneeMemberId}`}`,
     ...(branchName === undefined ? [] : [`branch: ${branchName}`]),
-    ...(issue.specDocId === undefined ? [] : [`spec doc id: ${issue.specDocId}`]),
+    ...(issue.specDocId === undefined
+      ? []
+      : [
+          keys.has(issue.specDocId)
+            ? `spec doc: ${keys.get(issue.specDocId)}`
+            : `spec doc id: ${issue.specDocId}`,
+        ]),
+    ...(linked.length === 0
+      ? []
+      : [`linked docs: ${linked.map((id) => keys.get(id) ?? id).join(", ")}`]),
   ];
 }
 
@@ -193,6 +206,7 @@ function issueHeader(read: IssueRead, names: NameBook): string {
   const lines = issueFacts(issue, names, {
     bodyRev: read.description?.bodyRev ?? 0,
     branchName: read.branchName,
+    ...(read.docs === undefined ? {} : { docs: read.docs }),
   });
   if (issue.archivedAt !== undefined) lines.push("archived");
   lines.push(
@@ -207,6 +221,8 @@ const descriptionValue = (read: IssueRead) =>
   read.description === null
     ? null
     : { markdown: read.descriptionMarkdown, bodyRev: read.description.bodyRev };
+
+const linkedDocsValue = (read: IssueRead) => (read.docs === undefined ? {} : { docs: read.docs });
 
 const descriptionText = (read: IssueRead): string =>
   read.descriptionMarkdown === null ? "(no description)" : read.descriptionMarkdown.trimEnd();
@@ -269,6 +285,7 @@ const get: Command = {
       lease: read.lease,
       branchName: read.branchName,
       description: descriptionValue(read),
+      ...linkedDocsValue(read),
       ...(ctx.opts.bool("comments") ? { comments: liveComments(comments) } : {}),
     };
     const parts = [issueHeader(read, names), "", descriptionText(read)];
@@ -315,7 +332,7 @@ const create: Command = {
   path: ["issues", "create"],
   summary: "Create an issue (a private draft when the key lacks the publish scope).",
   usage:
-    "issues create [--team <KEY>] --title <t> [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3] [--body-file f.md | --body t] [--comments-file c.json] [--json]",
+    "issues create [--team <KEY>] --title <t> [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3] [--docs DOC-4,DOC-5] [--body-file f.md | --body t] [--comments-file c.json] [--json]",
   example:
     'rumik issues create --team CORE --title "Fix login" --priority high --labels bug --body-file plan.md',
   options: {
@@ -341,7 +358,16 @@ const create: Command = {
       placeholder: "name",
       description: 'A project of the team (default: the linked one; "" for none).',
     },
-    spec: { type: "string", placeholder: "DOC-3", description: "Link a spec document." },
+    spec: {
+      type: "string",
+      placeholder: "DOC-3",
+      description: "Link a spec document: the one to read first.",
+    },
+    docs: {
+      type: "string",
+      placeholder: "DOC-4,DOC-5",
+      description: "Link other documents (attachments), comma-separated.",
+    },
     body: { type: "string", placeholder: "markdown", description: "Description as Markdown." },
     "body-file": {
       type: "string",
@@ -380,6 +406,7 @@ const create: Command = {
     const labels = ctx.opts.csv("labels");
     const project = ctx.opts.str("project") ?? link?.project;
     const spec = ctx.opts.str("spec");
+    const docs = ctx.opts.csv("docs");
     const result = await client.issues.create({
       teamKey: team,
       title: title.trim(),
@@ -388,6 +415,7 @@ const create: Command = {
       ...(labels === undefined ? {} : { labels }),
       ...(project === undefined || project.trim() === "" ? {} : { project }),
       ...(spec === undefined ? {} : { specDocKey: spec }),
+      ...(docs === undefined ? {} : { docKeys: docs }),
       ...(description === undefined ? {} : { description }),
     });
 
@@ -480,7 +508,7 @@ const update: Command = {
   path: ["issues", "update"],
   summary: "Change fields or the description; refuses when the issue moved since your snapshot.",
   usage:
-    "issues update <KEY> [--title t] [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3 | --clear-spec] [--body-file f.md | --body t] [--base-rev N] [--force] [--json]",
+    "issues update <KEY> [--title t] [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3 | --clear-spec] [--docs DOC-4,DOC-5 | --clear-docs] [--body-file f.md | --body t] [--base-rev N] [--force] [--json]",
   example: 'rumik issues update CORE-11 --status "In Review" --body-file description.md',
   options: {
     title: { type: "string", placeholder: "text", description: "New title." },
@@ -496,8 +524,18 @@ const update: Command = {
     },
     labels: { type: "string", placeholder: "a,b", description: "Replace the labels." },
     project: { type: "string", placeholder: "name", description: "Set the project." },
-    spec: { type: "string", placeholder: "DOC-3", description: "Link a spec document." },
+    spec: {
+      type: "string",
+      placeholder: "DOC-3",
+      description: "Link a spec document: the one to read first.",
+    },
     "clear-spec": { type: "boolean", description: "Remove the spec link." },
+    docs: {
+      type: "string",
+      placeholder: "DOC-4,DOC-5",
+      description: "Replace the other linked documents (attachments).",
+    },
+    "clear-docs": { type: "boolean", description: "Remove every linked document but the spec." },
     body: { type: "string", placeholder: "markdown", description: "New description as Markdown." },
     "body-file": {
       type: "string",
@@ -527,6 +565,11 @@ const update: Command = {
     if (spec !== undefined && clearSpec) {
       throw usageError("Use --spec or --clear-spec, not both.", { field: "spec" });
     }
+    const docs = ctx.opts.csv("docs");
+    const clearDocs = ctx.opts.bool("clear-docs");
+    if (docs !== undefined && clearDocs) {
+      throw usageError("Use --docs or --clear-docs, not both.", { field: "docs" });
+    }
     const patch = {
       ...(title === undefined ? {} : { title }),
       ...(status === undefined ? {} : { status }),
@@ -535,10 +578,12 @@ const update: Command = {
       ...(project === undefined ? {} : { project }),
       ...(spec === undefined ? {} : { specDocKey: spec }),
       ...(clearSpec ? { specDocKey: null } : {}),
+      ...(docs === undefined ? {} : { docKeys: docs }),
+      ...(clearDocs ? { docKeys: [] } : {}),
     };
     if (Object.keys(patch).length === 0 && description === undefined) {
       throw usageError(
-        "Nothing to update. Pass at least one of --title, --status, --priority, --labels, --project, --spec, --clear-spec, --body or --body-file.",
+        "Nothing to update. Pass at least one of --title, --status, --priority, --labels, --project, --spec, --clear-spec, --docs, --clear-docs, --body or --body-file.",
       );
     }
 
@@ -596,6 +641,7 @@ const update: Command = {
       if (labels !== undefined) patched.push("labelIds");
       if (project !== undefined) patched.push("projectId");
       if (spec !== undefined || clearSpec) patched.push("specDocId");
+      if (docs !== undefined || clearDocs) patched.push("docIds");
       await rebaseSnapshot(ctx, snapshot, { ...result, patched, descriptionMd: description });
     }
     ctx.print(
@@ -703,6 +749,7 @@ async function printStarted(
         ? {}
         : {
             description: descriptionValue(content.read),
+            ...linkedDocsValue(content.read),
             comments: liveComments(content.comments),
           }),
     },
@@ -721,6 +768,7 @@ async function printStarted(
         : [
             ...issueFacts(content.read.issue, names, {
               bodyRev: content.read.description?.bodyRev ?? 0,
+              ...(content.read.docs === undefined ? {} : { docs: content.read.docs }),
             }),
             "",
             descriptionText(content.read),
@@ -881,6 +929,7 @@ const next: Command = {
             lease: read.lease,
             branchName: read.branchName,
             description: descriptionValue(read),
+            ...linkedDocsValue(read),
           },
           [...metaLines(meta), "", issueHeader(read, names), "", descriptionText(read)].join("\n"),
         );
@@ -928,7 +977,7 @@ async function agentIdOf(ctx: Ctx): Promise<string | null> {
 
 // ---- diff -----------------------------------------------------------------------------------
 
-function renderDiff(diff: IssueDiff, names: NameBook): string {
+function renderDiff(diff: IssueDiff, names: NameBook, docKeys: Map<string, string>): string {
   if (!diff.changed) {
     return `${diff.key}: no changes since the session baseline (rev ${diff.rev.from}).`;
   }
@@ -943,7 +992,7 @@ function renderDiff(diff: IssueDiff, names: NameBook): string {
           ? ""
           : `  by ${change.by.name} (${change.by.kind}) at ${fmtTime(change.at)}`;
       lines.push(
-        `  ${FIELD_TITLES[change.field]}: ${describeValue(change.field, change.before, names)} -> ${describeValue(change.field, change.after, names)}${who}`,
+        `  ${FIELD_TITLES[change.field]}: ${describeValue(change.field, change.before, names, docKeys)} -> ${describeValue(change.field, change.after, names, docKeys)}${who}`,
       );
     }
   }
@@ -1016,7 +1065,7 @@ const diff: Command = {
       await writeSnapshot(ctx, { ...snapshot, synced: fresh.synced });
       ctx.note(`Baseline of ${key} moved to rev ${current.read.issue.rev}.`);
     }
-    ctx.print(result, renderDiff(result, names));
+    ctx.print(result, renderDiff(result, names, docKeysOf(current.read.docs)));
   },
 };
 

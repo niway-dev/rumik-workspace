@@ -2,12 +2,14 @@ import { formatBranchName, resolveAutoStartStatus } from "@rumik/domain/git";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { normalizeIssueDocIdsForCreate } from "../lib/issueDocLinks";
 import { formatIssueKey } from "../lib/issueKey";
 import type { Access } from "../lib/guard";
 import { canWrite } from "../lib/policy";
 import { appendChangesetOp, createChangeset, publishChangeset } from "./changesets";
 import type { ChangesetOpInput, PublishHooks } from "./changesets";
 import { getBody } from "./children";
+import { getDoc } from "./docs";
 import {
   applyIssueUpdate,
   createIssue,
@@ -20,7 +22,7 @@ import {
   type IssuePatch,
   type IssueView,
 } from "./issues";
-import { requireDocByKey } from "./agentDocs";
+import { requireDocByKey, requireDocIdsByKeys } from "./agentDocs";
 import { requireTeamByKey } from "./agentTracker";
 import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
 import { loadStatus } from "./statuses";
@@ -228,7 +230,24 @@ export type IssueForAgent = {
   lease: LeaseView | null;
   description: { doc: unknown; bodyRev: number } | null;
   branchName: string;
+  /** The key of each linked document (spec first) the caller can read; absent when there is none. */
+  docs?: LinkedDoc[];
 };
+
+export type LinkedDoc = { id: string; key: string };
+
+async function linkedDocs(ctx: ReadCtx, access: Access, issue: IssueView): Promise<LinkedDoc[]> {
+  const ids = [
+    ...(issue.specDocId === undefined ? [] : [issue.specDocId]),
+    ...(issue.docIds ?? []),
+  ];
+  const docs: LinkedDoc[] = [];
+  for (const docId of ids) {
+    const doc = await getDoc(ctx, access, { docId });
+    if (doc !== null) docs.push({ id: doc.id, key: doc.key });
+  }
+  return docs;
+}
 
 /**
  * The issue behind `key` with what an agent needs to start work: the live lease holder (never its
@@ -253,7 +272,8 @@ export async function getIssueForAgent(
   const description = body === null ? null : { doc: body.content, bodyRev: body.rev };
 
   const branchName = await branchNameFor(ctx, access, issue);
-  return { issue, lease, description, branchName };
+  const docs = await linkedDocs(ctx, access, issue);
+  return { issue, lease, description, branchName, ...(docs.length === 0 ? {} : { docs }) };
 }
 
 /**
@@ -378,6 +398,10 @@ export type AgentIssueFields = {
   specDocId?: string;
   /** The same document by key (`DOC-3`); not with `specDocId`. */
   specDocKey?: string;
+  /** The other linked documents by id, in order; none of them the spec. */
+  docIds?: string[];
+  /** The same documents by key; not with `docIds`. */
+  docKeys?: string[];
   /** The description as ProseMirror JSON text; a draft holds at most 64 KiB and no uploaded image. */
   descriptionJson?: string;
 };
@@ -390,8 +414,8 @@ export type AgentCreateResult =
  * `issues.create`. A key with `publish` creates the live issue (a retry returns the first result).
  * Any other key writes a changeset in the delegator's `user:` scope holding one `create` op, and a
  * retry finds that changeset again through the op that carries the caller's `operationId`.
- * `specDocKey` is resolved to `specDocId` first (`requireDocByKey`: unknown and unreadable docs
- * look alike); both paths then check that the whole team can read the doc, and the changeset
+ * `specDocKey` and `docKeys` are resolved to ids first (`requireDocByKey`: unknown and unreadable
+ * docs look alike); both paths then check that the whole team can read every doc, and the changeset
  * checks `descriptionJson` as it does for a member's draft.
  */
 export async function createIssueForAgent(
@@ -404,9 +428,12 @@ export async function createIssueForAgent(
     title: string;
   },
 ): Promise<AgentCreateResult> {
-  const { teamKey, operationId, issueId, title, specDocKey, ...fields } = input;
+  const { teamKey, operationId, issueId, title, specDocKey, docKeys, ...fields } = input;
   if (specDocKey !== undefined && fields.specDocId !== undefined) {
     throw appError("VALIDATION", "Send specDocId or specDocKey, not both", { field: "specDocKey" });
+  }
+  if (docKeys !== undefined && fields.docIds !== undefined) {
+    throw appError("VALIDATION", "Send docIds or docKeys, not both", { field: "docKeys" });
   }
   const team = await ctx.db
     .query("teams")
@@ -419,6 +446,9 @@ export async function createIssueForAgent(
 
   if (specDocKey !== undefined) {
     fields.specDocId = (await requireDocByKey(ctx, access, specDocKey)).id;
+  }
+  if (docKeys !== undefined) {
+    fields.docIds = await requireDocIdsByKeys(ctx, access, docKeys);
   }
 
   if (access.agentKey?.scopes.includes("publish") === true) {
@@ -459,6 +489,12 @@ export async function createIssueForAgent(
   requireLogicalId(operationId, "operationId");
   // A draft is published later, but a doc the team cannot read now can only fail then.
   if (fields.specDocId !== undefined) await validateSpecDocId(ctx, fields.specDocId, team.id);
+  const docIds = await normalizeIssueDocIdsForCreate(ctx, team.id, {
+    ...(fields.docIds === undefined ? {} : { docIds: fields.docIds }),
+    ...(fields.specDocId === undefined ? {} : { specDocId: fields.specDocId }),
+  });
+  if (docIds === undefined) delete fields.docIds;
+  else fields.docIds = docIds;
   const changesetId = newLogicalId();
   await createChangeset(ctx, access, {
     operationId: newLogicalId(),

@@ -3,6 +3,7 @@ import type {
   IssueActivityEntry,
   IssueDetail,
   IssueView,
+  LinkedDoc,
   RumikClient,
 } from "@rumik/agent-sdk";
 import { diffLines, type Hunk } from "./diff";
@@ -152,8 +153,10 @@ export function diffAgainstBaseline(
 
   const fields: FieldChange[] = [];
   for (const name of Object.keys(nowFields) as TrackedField[]) {
-    if (same(base.fields[name], nowFields[name])) continue;
-    const change: FieldChange = { field: name, before: base.fields[name], after: nowFields[name] };
+    // A snapshot written before `docIds` was tracked has no entry: it had no linked documents.
+    const before = name === "docIds" ? (base.fields.docIds ?? []) : base.fields[name];
+    if (same(before, nowFields[name])) continue;
+    const change: FieldChange = { field: name, before, after: nowFields[name] };
     const entry = entries.find((candidate) => name in candidate.patch);
     if (entry !== undefined) {
       change.by = { kind: entry.actor.kind, name: entry.actor.name };
@@ -224,8 +227,18 @@ export function diffAgainstBaseline(
   };
 }
 
-/** The value of a field the way a person reads it: names instead of ids. */
-export function describeValue(field: TrackedField, value: unknown, names: NameBook): string {
+/** Document id to `DOC-n`, from what `issues.get` returned; an id it does not name stays an id. */
+export function docKeysOf(docs: readonly LinkedDoc[] | undefined): Map<string, string> {
+  return new Map((docs ?? []).map((doc) => [doc.id, doc.key]));
+}
+
+/** The value of a field the way a person reads it: names and keys instead of ids. */
+export function describeValue(
+  field: TrackedField,
+  value: unknown,
+  names: NameBook,
+  docKeys: ReadonlyMap<string, string> = new Map(),
+): string {
   if (value === null || value === undefined) return "none";
   switch (field) {
     case "statusId":
@@ -236,6 +249,12 @@ export function describeValue(field: TrackedField, value: unknown, names: NameBo
       return (value as string[]).length === 0
         ? "none"
         : (value as string[]).map((id) => names.label(id)).join(", ");
+    case "specDocId":
+      return docKeys.get(String(value)) ?? String(value);
+    case "docIds":
+      return (value as string[]).length === 0
+        ? "none"
+        : (value as string[]).map((id) => docKeys.get(id) ?? id).join(", ");
     case "archivedAt":
       return "archived";
     case "priority":
@@ -254,6 +273,7 @@ export const FIELD_TITLES: Record<TrackedField, string> = {
   projectId: "project",
   parentIssueId: "parent",
   specDocId: "spec doc",
+  docIds: "linked docs",
   estimate: "estimate",
   startDate: "start date",
   dueDate: "due date",
@@ -281,6 +301,11 @@ export function rebaseAfterWrite(
   const fresh: Fields = trackedFields(write.issue);
   const fields = { ...synced.fields };
   for (const name of write.patched) fields[name] = fresh[name];
+  // A spec leaves the linked list on the server; drop only that id, so others' changes still show.
+  if (write.patched.includes("specDocId") && !write.patched.includes("docIds")) {
+    const linked = (fields.docIds ?? []) as string[];
+    fields.docIds = linked.filter((id) => id !== fresh.specDocId);
+  }
   synced.fields = fields;
   if (write.descriptionMd !== undefined) {
     synced.descriptionMd = write.descriptionMd;

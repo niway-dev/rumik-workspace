@@ -22,7 +22,7 @@ Ten tools, named for the task and not for the route:
 | `rumik_context`        | Who the key is, its scopes, and every team's statuses, labels and projects                             | read                        |
 | `rumik_issues_list`    | Issues by team and status category, with a cursor                                                      | read                        |
 | `rumik_issue_get`      | One issue as Markdown: fields, description, comments, lease and the revision a description write needs | read                        |
-| `rumik_issue_write`    | Creates an issue or updates one; links a spec with `specDocKey`                                        | `drafts:write` or `publish` |
+| `rumik_issue_write`    | Creates an issue or updates one; links a spec with `specDocKey` and other documents with `docKeys`     | `drafts:write` or `publish` |
 | `rumik_issue_start`    | Claims a lease, moves the issue to started, returns the branch name and the lease token                | `lease`                     |
 | `rumik_issue_activity` | What changed on an issue since a revision                                                              | read                        |
 | `rumik_comment_add`    | Adds a comment                                                                                         | `drafts:write` or `publish` |
@@ -62,7 +62,7 @@ Everything an agent sends or reads is Markdown and readable keys (`CORE-11`, `DO
 
 ## Gotchas
 
-- **The source is ahead of npm:** the `rumik-mcp` 0.2.0 release was [closed unpublished](https://github.com/niway-dev/rumik-workspace/pull/312) with the freeze. `packages/mcp` has publish-mode documents, the pagination fixes and the built `exports` fix, and a new build would bundle the timeout hardening of `@rumik/agent-sdk`; people on 0.1.1 have none of them.
+- **The source is ahead of npm:** the `rumik-mcp` 0.2.0 release was [closed unpublished](https://github.com/niway-dev/rumik-workspace/pull/312) with the freeze. `packages/mcp` has `docKeys` and linked documents in `rumik_issue_get` (added while frozen: never built, type-checked or tested), publish-mode documents, the pagination fixes and the built `exports` fix, and a new build would bundle the timeout hardening of `@rumik/agent-sdk`; people on 0.1.1 have none of them.
 - **The UI still offers the frozen server:** the onboarding setup snippet starts on MCP, and Settings → Agents keeps "Connect an MCP client" and the MCP tab of the mint dialog. `npx -y rumik-mcp` installs 0.1.1. Moving new members to the CLI is tracked in [the issue about offering the CLI instead](https://github.com/niway-dev/rumik-workspace/issues/470).
 - **Packaging and release (when not frozen):** `bun run build` in `packages/mcp` bundles internal `@rumik/*` packages and pure-JS runtime deps into a self-contained `dist/bin.mjs` (Node 20+ and Bun) for `npx -y rumik-mcp` (see [ci-and-release](ci-and-release.md)); inside the workspace it also runs via `bun run rumik-mcp`.
 - **`claude mcp add` needs the `--` before the command**, or its own flags swallow `-y`.

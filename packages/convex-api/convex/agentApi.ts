@@ -226,6 +226,8 @@ export const issuesCreate = agentMutation({
     sortKey: v.optional(v.string()),
     specDocId: v.optional(v.string()),
     specDocKey: v.optional(v.string()),
+    docIds: v.optional(v.array(v.string())),
+    docKeys: v.optional(v.array(v.string())),
     descriptionJson: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<AgentCreateResult> => {
@@ -351,6 +353,9 @@ const issuePatch = v.object({
   dueDate: v.optional(nullableString),
   specDocId: v.optional(nullableString),
   specDocKey: v.optional(nullableString),
+  // The whole list of linked documents; `[]` clears it, so neither takes `null`.
+  docIds: v.optional(v.array(v.string())),
+  docKeys: v.optional(v.array(v.string())),
 });
 
 /** Fields and/or the description (ProseMirror JSON with the `baseRev` it was read at), atomically. */

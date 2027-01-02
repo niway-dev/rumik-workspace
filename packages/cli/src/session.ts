@@ -24,6 +24,7 @@ export const TRACKED_FIELDS = [
   "projectId",
   "parentIssueId",
   "specDocId",
+  "docIds",
   "estimate",
   "startDate",
   "dueDate",
@@ -36,8 +37,11 @@ export function trackedFields(issue: IssueView): Fields {
   const out = {} as Fields;
   for (const name of TRACKED_FIELDS) {
     const value = issue[name];
+    // Lists compare sorted: a reorder is not a change.
     out[name] =
-      name === "labelIds" ? [...((value as string[] | undefined) ?? [])].sort() : (value ?? null);
+      name === "labelIds" || name === "docIds"
+        ? [...((value as string[] | undefined) ?? [])].sort()
+        : (value ?? null);
   }
   return out;
 }

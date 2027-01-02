@@ -83,9 +83,9 @@ rumik leases release CORE-11             # give it back without finishing
 
 Read what Rumik already knows before asking the person, in this order:
 
-1. `rumik issues get CORE-11 --comments`: the description, every comment and the spec doc key.
+1. `rumik issues get CORE-11 --comments`: the description, every comment, the spec doc and attachments.
 2. `rumik issues history CORE-11`: who changed what, and when.
-3. `rumik docs get DOC-3 --md` for the spec doc, and `rumik docs list --team CORE` for related docs.
+3. `rumik docs get DOC-3 --md`: the spec first, then attachments as needed; `rumik docs list --team CORE`.
 4. `rumik issues list --text "login"`: issues that already cover the topic.
 
 Ask the person only what these do not answer, one focused question at a time, and say what you
@@ -130,10 +130,10 @@ rumik docs create --team CORE --title "Login design" --file design.md --spec-for
 rumik docs update DOC-3 --file design.md
 ```
 
-`--spec-for CORE-11` creates the doc and sets it as the issue's spec doc. Put `[[CORE-11]]` in
-the doc body to link back. A doc belongs to a team, **never to a project** (no `--project`): say so
-when the person wants docs in one, and link them to its issues. A new doc's `status: draft` is its
-editing stage; only `draft: true` in the `docs create` answer means private and unpublished.
+`--spec-for CORE-11` creates the doc as the issue's spec, the one to read first; put `[[CORE-11]]` in it to link back.
+Attachments: `issues update CORE-11 --docs DOC-4,DOC-5` replaces them, `--clear-docs` unlinks. A doc belongs to a team,
+**never to a project** (no `--project`): say so when the person wants docs in one, and link them to its issues. A new
+doc's `status: draft` is its editing stage; only `draft: true` in the `docs create` answer means private and unpublished.
 
 Many documents, like Git (real `.md` files you edit with your normal tools):
 

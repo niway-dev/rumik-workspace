@@ -140,6 +140,9 @@ team, not to a project, so `docs create` has no `--project`.
 rumik docs get DOC-3 --md
 rumik docs create --team CORE --title "Login design" --file design.md --spec-for CORE-11
 
+# An issue's documents: one spec (read first) and up to 20 attachments
+rumik issues update CORE-11 --spec DOC-3 --docs DOC-4,DOC-5
+
 # Local Markdown checkout (edit with your normal tools, then push)
 rumik docs checkout ./docs --team CORE
 rumik docs status ./docs

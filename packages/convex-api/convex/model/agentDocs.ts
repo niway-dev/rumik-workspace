@@ -3,6 +3,7 @@ import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
+import { MAX_ISSUE_DOC_IDS } from "../lib/issueDocLinks";
 import { parseIssueKey } from "../lib/issueKey";
 import { readableTeamByKey } from "../lib/teamByKey";
 import { requireKeyScope } from "./access";
@@ -265,6 +266,27 @@ export async function requireDocByKey(ctx: ReadCtx, access: Access, key: string)
   const view = row === null ? null : await getDoc(ctx, access, { docId: row.id });
   if (view === null) throw appError("NOT_FOUND", "Document not found");
   return view;
+}
+
+/**
+ * The ids behind a list of `DOC-<n>` keys, duplicates removed and order kept. Every key goes through
+ * `requireDocByKey`, so an unknown and an unreadable one give the same `NOT_FOUND`. A list over the
+ * issue's cap is refused before any key is read.
+ */
+export async function requireDocIdsByKeys(
+  ctx: ReadCtx,
+  access: Access,
+  keys: readonly string[],
+): Promise<string[]> {
+  const unique = [...new Set(keys)];
+  if (unique.length > MAX_ISSUE_DOC_IDS) {
+    throw appError("VALIDATION", `an issue links at most ${MAX_ISSUE_DOC_IDS} documents`, {
+      field: "docIds",
+    });
+  }
+  const ids: string[] = [];
+  for (const key of unique) ids.push((await requireDocByKey(ctx, access, key)).id);
+  return ids;
 }
 
 /** `docs.get`: metadata, the body as ProseMirror JSON with its `bodyRev`, and the readable links. */

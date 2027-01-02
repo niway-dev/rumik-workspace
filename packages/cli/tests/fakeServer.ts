@@ -330,6 +330,42 @@ export class FakeServer {
     return row;
   }
 
+  private docIdOf(key: unknown): string {
+    const row = this.docs.get(String(key));
+    if (row === undefined) throw this.error(404, "NOT_FOUND", "Document not found");
+    return `doc-${row.doc.number}`;
+  }
+
+  private linkDocs(row: FakeIssue, docKeys: unknown, docIds: unknown, specSent: boolean): void {
+    if (docKeys !== undefined && docIds !== undefined) {
+      throw this.error(400, "VALIDATION", "Send docIds or docKeys, not both.", {
+        field: "docKeys",
+      });
+    }
+    const ids = (docKeys as string[] | undefined)?.map((key) => this.docIdOf(key)) ?? docIds;
+    if (ids === undefined) return;
+    if (specSent && (ids as string[]).includes(row.issue.specDocId)) {
+      throw this.error(400, "VALIDATION", "docIds cannot contain specDocId", { field: "docIds" });
+    }
+    row.issue.docIds = [...new Set(ids as string[])];
+    this.dropSpecFromDocs(row);
+  }
+
+  /** The spec is never also in the linked list, and an empty list is not stored. */
+  private dropSpecFromDocs(row: FakeIssue): void {
+    const ids = ((row.issue.docIds ?? []) as string[]).filter((id) => id !== row.issue.specDocId);
+    if (ids.length === 0) delete row.issue.docIds;
+    else row.issue.docIds = ids;
+  }
+
+  private linkedDocs(row: FakeIssue): { docs?: Array<{ id: string; key: string }> } {
+    const docs = [row.issue.specDocId, ...(row.issue.docIds ?? [])].flatMap((id) => {
+      const found = [...this.docs.values()].find((doc) => `doc-${doc.doc.number}` === id);
+      return found === undefined ? [] : [{ id: String(id), key: String(found.doc.key) }];
+    });
+    return docs.length === 0 ? {} : { docs };
+  }
+
   private docRow(key: string): FakeDoc {
     const row = this.docs.get(key);
     if (row === undefined) throw this.error(404, "NOT_FOUND", `No document ${key}.`);
@@ -486,6 +522,7 @@ export class FakeServer {
               : { id: `lease-${row.issue.id}`, issueId: row.issue.id, rev: 1, holder: row.holder },
           description: row.description,
           branchName: this.branch(row),
+          ...this.linkedDocs(row),
         };
       }
       case "issues.activity": {
@@ -516,7 +553,8 @@ export class FakeServer {
         for (const name of ["projectId", "estimate", "startDate", "dueDate", "parentIssueId"]) {
           if (body[name] !== undefined) row.issue[name] = body[name];
         }
-        if (body.specDocKey !== undefined) row.issue.specDocId = `doc-${body.specDocKey.slice(4)}`;
+        if (body.specDocKey !== undefined) row.issue.specDocId = this.docIdOf(body.specDocKey);
+        this.linkDocs(row, body.docKeys, body.docIds, body.specDocKey !== undefined);
         if (body.descriptionJson !== undefined) {
           row.description = { doc: JSON.parse(body.descriptionJson), bodyRev: 1 };
         }
@@ -538,8 +576,12 @@ export class FakeServer {
         }
         for (const [name, value] of Object.entries(patch)) {
           if (name === "specDocKey") {
-            row.issue.specDocId = value === null ? undefined : `doc-${String(value).slice(4)}`;
+            row.issue.specDocId = value === null ? undefined : this.docIdOf(value);
             logged.specDocId = row.issue.specDocId ?? null;
+            this.dropSpecFromDocs(row);
+          } else if (name === "docKeys" || name === "docIds") {
+            this.linkDocs(row, patch.docKeys, patch.docIds, patch.specDocKey !== undefined);
+            logged.docIds = row.issue.docIds ?? null;
           } else {
             row.issue[name] = value;
             logged[name] = value;
