@@ -66,6 +66,8 @@ Each change is a `{ line, construct, action }`, with the line counted in the tex
 
 A tag is markup when its name, in any case, is an HTML element and it is paired, carries an attribute, or is `<br>`, `<hr>` or `<wbr>`. Anything else, such as a lone `<label>` or an `<img>` with no `src`, is a placeholder and stays as text. A link written as `<a href>` inside a `<summary>` stays a link in the heading.
 
+To classify an HTML block, comments are replaced by a space in one pass. Removing them could join the text around into a new `<!--`, and repeating the removal until nothing is left would delete words a reader sees: `<!<!-- -->-- x -->` shows `<!-- x -->`. That stays in the document as literal text, and a Markdown export escapes it.
+
 If the repair itself fails, the whole description is kept as one code block and the `conversionError` entry has a `reason`, which the developer script prints: the error class, plus the construct's name for an `UnsupportedMarkdownError`. The error message, and what follows a colon in a construct, are left out because both can quote the description.
 
 ## What an import keeps on the server

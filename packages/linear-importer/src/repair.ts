@@ -49,6 +49,9 @@ const URL_ATTRIBUTE = /(?:^|\s)(?:href|src|srcset|cite|data|action|poster)\s*=/i
 const ENTITY = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi;
 const SAFE_SCHEMES = new Set(["http", "https", "mailto"]);
 
+// Keep the space and the single pass: docs/features/linear-importer.md#markdown-repairs, or words are lost.
+const withoutComments = (html: string): string => html.replace(COMMENT, " ");
+
 type Tags = { opens: Set<string>; closes: Set<string> };
 type Tag = { name: string; closing: boolean; attributes: string };
 
@@ -130,7 +133,7 @@ function collectTags(tree: Root): Tags {
   const tags: Tags = { opens: new Set(), closes: new Set() };
   walk(tree, (node) => {
     if (node.type !== "html") return;
-    for (const match of node.value.replace(COMMENT, "").matchAll(TAG)) {
+    for (const match of withoutComments(node.value).matchAll(TAG)) {
       const tag = toTag(match);
       (tag.closing ? tags.closes : tags.opens).add(tag.name);
     }
@@ -139,7 +142,7 @@ function collectTags(tree: Root): Tags {
 }
 
 function isForeignBlock(value: string, tags: Tags): boolean {
-  const rest = value.replace(COMMENT, "").replace(SUMMARY, "").trimStart();
+  const rest = withoutComments(value).replace(SUMMARY, "").trimStart();
   if (/^<(?:\?|![A-Za-z[])/.test(rest)) return true;
   return [...rest.matchAll(TAG)].some((match) => {
     const tag = toTag(match);
@@ -162,7 +165,7 @@ function maskBlocks(source: string, blocks: Html[], context: Context): string {
     const start = node.position!.start.offset!;
     const end = node.position!.end.offset!;
     const comments = node.value.match(COMMENT)?.length ?? 0;
-    const onlyComments = comments > 0 && node.value.replace(COMMENT, "").trim() === "";
+    const onlyComments = comments > 0 && withoutComments(node.value).trim() === "";
     if (!onlyComments && !isForeignBlock(node.value, context.tags)) continue;
 
     const raw = source.slice(start, end);

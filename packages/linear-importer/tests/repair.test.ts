@@ -569,3 +569,18 @@ describe("toDocument: review cases", () => {
     expect(marked((content as Json).content!, "code").map(textOf)).toEqual(["K"]);
   });
 });
+
+describe("toDocument: a comment opener made by nesting", () => {
+  it.each([
+    ["<!<!-- -->-- x -->", "<!-- x -->"],
+    ["text <!<!-- -->-- x --> end", "text <!-- x --> end"],
+    ["<!-- a --><!<!-- b -->-- visible words -->", "<!-- visible words -->"],
+    ["<!-<!-- -->- x -->", "<!-- x -->"],
+  ])("keeps what a reader sees of %s, as text that stays text", (markdown, visible) => {
+    const { content } = checked(markdown);
+    expect((content as Json).content!.map(textOf).join("")).toBe(visible);
+    const exported = prosemirrorToMarkdown({ frontmatter: null, content: content as never });
+    expect(exported).toContain("\\<!--");
+    expect(toDocument(exported)).toEqual({ content, repairs: [] });
+  });
+});
