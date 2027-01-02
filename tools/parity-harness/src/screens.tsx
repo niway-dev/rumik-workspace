@@ -673,8 +673,22 @@ export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
                 }
               : {})}
             linkedIssues={[
-              { id: "i1", key: "RMK-41", title: "Backoff on the outbox retry", meta: "spec" },
-              { id: "i2", key: "RMK-57", title: "Show sync state in the status bar", meta: "spec" },
+              {
+                id: "i1",
+                key: "RMK-11",
+                title: "Tiered sync: HOT, WARM and COLD",
+                statusName: "In Progress",
+                statusCategory: "started",
+                isSpec: true,
+              },
+              {
+                id: "i2",
+                key: "RMK-35",
+                title: "Delta pull cursor survives an app restart",
+                statusName: "In Progress",
+                statusCategory: "started",
+                isSpec: false,
+              },
             ]}
             onOpenIssue={noop}
           />

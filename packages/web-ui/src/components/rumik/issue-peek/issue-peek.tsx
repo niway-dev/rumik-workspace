@@ -596,7 +596,7 @@ export function IssuePeekProperties({
 /** One line of the activity feed: who, what changed, and when (`createdAt` formatted by the app). */
 export type IssuePeekActivityRow = {
   id: string;
-  actor: string;
+  actor?: string;
   /** What changed, as one phrase: `changed status to Done`. */
   text: string;
   time: string | null;
@@ -611,7 +611,7 @@ export function IssuePeekActivity({ rows }: { rows: IssuePeekActivityRow[] }) {
         {rows.map((row) => (
           <li key={row.id} {...stylex.props(styles.activityRow)}>
             <span {...stylex.props(styles.activityText)}>
-              {row.actor} {row.text}
+              {row.actor === undefined || row.actor === "" ? row.text : `${row.actor} ${row.text}`}
             </span>
             {row.time === null ? null : <span {...stylex.props(styles.time)}>{row.time}</span>}
           </li>

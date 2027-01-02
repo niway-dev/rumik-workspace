@@ -5,6 +5,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useUiCopy } from "../../../lib/copy/context";
+import { StatusGlyph, type StatusCategory } from "../status-glyph";
 
 const styles = stylex.create({
   drawer: {
@@ -113,13 +114,38 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
-  cardTop: { alignItems: "center", display: "flex", gap: "8px" },
-  cardKey: { color: v5Accent.acc, fontFamily: v5.fontMono, fontSize: typeScale.caption },
-  cardMeta: {
-    color: v5.ink3,
-    fontFamily: v5.fontMono,
-    fontSize: typeScale.caption,
-    marginLeft: "auto",
+  usedInHeading: {
+    alignItems: "baseline",
+    color: v5.ink,
+    display: "flex",
+    fontSize: typeScale.label,
+    fontWeight: 600,
+    gap: "8px",
+    margin: 0,
+  },
+  usedInCount: { color: v5.ink3, fontWeight: 400 },
+  issueCard: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: "8px",
+  },
+  cardKey: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  cardTitle: {
+    flex: "1 1 0",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  specBadge: {
+    backgroundColor: v5Accent.accSoft,
+    borderRadius: radii.chip,
+    color: v5.ink,
+    flexShrink: 0,
+    fontSize: typeScale.small,
+    fontWeight: 500,
+    lineHeight: "18px",
+    paddingInline: "7px",
   },
   mirrorPath: {
     color: v5.ink2,
@@ -192,14 +218,20 @@ export type DocInspectorDrawerProps = {
   presenceLabel?: string;
   /** Only the desktop has a `.md` mirror; without it the section is not drawn. */
   mirror?: DocInspectorMirror;
-  /** `meta` is the role of the issue for this doc (`spec`). */
-  linkedIssues: { id: string; key: string; title: string; meta?: string }[];
+  linkedIssues: {
+    id: string;
+    key: string;
+    title: string;
+    statusName: string;
+    statusCategory: StatusCategory;
+    isSpec: boolean;
+  }[];
   onOpenIssue?(issueId: string): void;
 };
 
 /**
- * Right panel: `Outline` (the current section highlighted), `Properties`, `Linked issues` as
- * clickable cards, and the `.md mirror` with `Copy path` when the host has one.
+ * Right panel: `Outline` (the current section highlighted), `Properties`, `Used in` as clickable
+ * issue rows, and the `.md mirror` with `Copy path` when the host has one.
  */
 export function DocInspectorDrawer({
   outline,
@@ -213,7 +245,9 @@ export function DocInspectorDrawer({
   linkedIssues,
   onOpenIssue,
 }: DocInspectorDrawerProps) {
-  const words = useUiCopy().docs.inspector;
+  const uiCopy = useUiCopy();
+  const words = uiCopy.docs.inspector;
+  const specWord = uiCopy.docs.issueDocs.spec;
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
     if (copy === "idle") return;
@@ -298,7 +332,9 @@ export function DocInspectorDrawer({
         </dl>
       </section>
       <section {...stylex.props(styles.section, styles.sectionRule)}>
-        <h2 {...stylex.props(styles.heading)}>{words.linkedIssues}</h2>
+        <h2 {...stylex.props(styles.usedInHeading)}>
+          {words.usedIn} <span {...stylex.props(styles.usedInCount)}>{linkedIssues.length}</span>
+        </h2>
         {linkedIssues.length === 0 ? (
           <p {...stylex.props(styles.empty)}>{words.noIssues}</p>
         ) : (
@@ -308,16 +344,18 @@ export function DocInspectorDrawer({
                 <button
                   type="button"
                   aria-label={words.openIssue({ key: issue.key, title: issue.title })}
-                  {...stylex.props(styles.card)}
+                  {...stylex.props(styles.card, styles.issueCard)}
                   onClick={() => onOpenIssue?.(issue.id)}
                 >
-                  <span {...stylex.props(styles.cardTop)}>
-                    <span {...stylex.props(styles.cardKey)}>{issue.key}</span>
-                    {issue.meta === undefined ? null : (
-                      <span {...stylex.props(styles.cardMeta)}>{issue.meta}</span>
-                    )}
-                  </span>
-                  <span>{issue.title}</span>
+                  <StatusGlyph
+                    category={issue.statusCategory}
+                    label={issue.statusName === "" ? words.unknownStatus : issue.statusName}
+                  />
+                  <span {...stylex.props(styles.cardKey)}>{issue.key}</span>
+                  <span {...stylex.props(styles.cardTitle)}>{issue.title}</span>
+                  {issue.isSpec ? (
+                    <span {...stylex.props(styles.specBadge)}>{specWord}</span>
+                  ) : null}
                 </button>
               </li>
             ))}

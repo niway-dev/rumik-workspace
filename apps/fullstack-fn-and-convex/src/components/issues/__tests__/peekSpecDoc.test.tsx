@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
   Outlet,
@@ -14,16 +14,22 @@ import {
 } from "@tanstack/react-router";
 import { TEAM_SCOPE, issueRow, renderInSync, row, seedWarmTeam, team } from "./replicaFixtures";
 
+const activityRows = vi.hoisted(() => ({ rows: [] as unknown[] }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey: unknown[] }) => ({
-    data:
-      getFunctionName(options.queryKey[1] as never) === "workspaces:getWorkspace"
-        ? { me: { memberId: "m1" } }
-        : undefined,
-    error: null,
-    isFetching: false,
-    refetch: async () => ({ data: undefined, isError: false }),
-  }),
+  useQuery: (options: { queryKey: unknown[] }) => {
+    const name = getFunctionName(options.queryKey[1] as never);
+    return {
+      data:
+        name === "workspaces:getWorkspace"
+          ? { me: { memberId: "m1" } }
+          : name === "issues:listIssueActivity"
+            ? activityRows.rows
+            : undefined,
+      error: null,
+      isFetching: false,
+      refetch: async () => ({ data: undefined, isError: false }),
+    };
+  },
 }));
 const server = vi.hoisted(() => ({ reachable: true, createDoc: vi.fn() }));
 vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => server.reachable }));
@@ -39,6 +45,10 @@ vi.mock("convex/react", async () => {
 });
 
 import { TeamIssues } from "../team-issues";
+
+afterEach(() => {
+  activityRows.rows = [];
+});
 
 const props = {
   workspaceId: "w1",
@@ -375,6 +385,37 @@ describe("the Documents section in the web peek", () => {
       fn: "issues:updateIssue",
       args: { patch: { docIds: [] } },
     });
+  });
+});
+
+describe("the Activity reasons in the web peek", () => {
+  it("says why a document left and reads old document changes without a reason", async () => {
+    activityRows.rows = [
+      {
+        seq: 2,
+        rev: 4,
+        kind: "update",
+        actor: { kind: "member", id: "m1", name: "Ada" },
+        patch: { docIds: null },
+        docRemoval: { title: "Runbook", reason: "unshared", teamName: "Design" },
+        createdAt: 2,
+      },
+      {
+        seq: 1,
+        rev: 3,
+        kind: "update",
+        actor: { kind: "member", id: "m2", name: "Bob" },
+        patch: { docIds: null },
+        createdAt: 1,
+      },
+    ];
+    renderInSync(<TeamIssues {...props} peek="NIW-1" slug="acme" />, await seeded());
+    expect(
+      await screen.findByText(
+        'Design stopped sharing "Runbook" with Core, so it was removed from this issue.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Bob changed documents")).toBeInTheDocument();
   });
 });
 

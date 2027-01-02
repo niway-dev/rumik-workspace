@@ -20,13 +20,47 @@ describe("buildLinkedIssues", () => {
     const workspace = row("workspaces", "w1", { issuePrefix: "RMK" });
     const teams = [row("teams", "t1", { key: "CORE", name: "Core" })];
     const issues = [
-      { id: "i1", number: 12, title: "Ship sync", teamId: "t1" },
-      { id: "i2", number: undefined, title: "Draft issue", teamId: "t-missing" },
+      {
+        id: "i1",
+        number: 12,
+        title: "Ship sync",
+        teamId: "t1",
+        statusName: "In Progress",
+        statusCategory: "started" as const,
+        isSpec: true,
+      },
+      {
+        id: "i2",
+        number: undefined,
+        title: "Draft issue",
+        teamId: "t-missing",
+        statusName: "Todo",
+        statusCategory: "unstarted" as const,
+        isSpec: false,
+      },
     ];
 
     expect(buildLinkedIssues(issues, workspace, teams)).toEqual([
-      { id: "i1", key: "RMK-12", title: "Ship sync", teamId: "t1", teamKey: "CORE" },
-      { id: "i2", key: "DRAFT", title: "Draft issue", teamId: "t-missing", teamKey: "" },
+      {
+        id: "i1",
+        key: "RMK-12",
+        title: "Ship sync",
+        teamId: "t1",
+        teamKey: "CORE",
+        statusName: "In Progress",
+        statusCategory: "started",
+        isSpec: true,
+      },
+      {
+        id: "i2",
+        key: "DRAFT",
+        title: "Draft issue",
+        teamId: "t-missing",
+        teamKey: "",
+        statusName: "Todo",
+        statusCategory: "unstarted",
+        isSpec: false,
+      },
     ]);
   });
 

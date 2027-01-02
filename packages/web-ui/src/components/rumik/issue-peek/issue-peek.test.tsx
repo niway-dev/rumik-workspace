@@ -277,6 +277,25 @@ describe("IssuePeekActivity", () => {
     expect(screen.getByText("Ada changed status to Done")).toBeInTheDocument();
     expect(screen.getByText("14:05")).toBeInTheDocument();
   });
+
+  it("shows a sentence with its own subject without an actor prefix", () => {
+    render(
+      <IssuePeekActivity
+        rows={[
+          {
+            id: "4",
+            text: 'Design stopped sharing "Runbook" with Dev, so it was removed from this issue.',
+            time: "14:06",
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Design stopped sharing "Runbook" with Dev, so it was removed from this issue.',
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("peek option builders", () => {

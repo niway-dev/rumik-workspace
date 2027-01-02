@@ -1264,6 +1264,7 @@ function DocEditor({
     () => buildLinkedIssues(issues, workspaces?.[0], teams),
     [issues, workspaces, teams],
   );
+  const linkedSpec = linked.find((issue) => issue.isSpec) ?? null;
   const teamIds = new Set((teams ?? []).map((team) => team.id));
 
   const run = async (action: () => Promise<unknown>, done?: string) => {
@@ -1377,12 +1378,10 @@ function DocEditor({
             }}
             ownerName={String(ownerName)}
             linkedTicket={
-              linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
+              linkedSpec === null ? null : { key: linkedSpec.key, title: linkedSpec.title }
             }
             onOpenLinkedTicket={
-              linked[0] === undefined
-                ? undefined
-                : () => onOpenIssue(linked[0]!.teamId, linked[0]!.id)
+              linkedSpec === null ? undefined : () => onOpenIssue(linkedSpec.teamId, linkedSpec.id)
             }
             scopeLabel={scopeLabel}
             scopeKey={doc.scopeKey}
@@ -1622,7 +1621,9 @@ function DocEditor({
             id: issue.id,
             key: issue.key,
             title: issue.title,
-            meta: "spec",
+            statusName: issue.statusName,
+            statusCategory: issue.statusCategory,
+            isSpec: issue.isSpec,
           }))}
           onOpenIssue={(issueId) => {
             const issue = linked.find((entry) => entry.id === issueId);

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Profiler, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import userEvent from "@testing-library/user-event";
@@ -12,6 +12,7 @@ import { CommandRegistryProvider, resetDocsTour, useCommandHandler } from "@rumi
 import {
   TEAM_ID,
   TEAM_SCOPE,
+  issueRow,
   renderInSync,
   row,
   seedWarmTeam,
@@ -202,6 +203,39 @@ async function seeded() {
   });
   return store;
 }
+
+async function seededLinks(issues: ReturnType<typeof issueRow>[]) {
+  const store = new MemoryLocalStore();
+  await seedWarmTeam(store, issues, "user:m1");
+  await store.applyBatch({
+    upserts: [
+      row("teams", TEAM_ID, "ws", { key: team.key, name: team.name }),
+      row("statuses", "s2", TEAM_SCOPE, {
+        teamId: TEAM_ID,
+        name: "In Progress",
+        category: "started",
+        position: 1,
+      }),
+      row("docs", "d1", TEAM_SCOPE, {
+        number: 1,
+        title: "Runbook",
+        status: "draft",
+        ownerMemberId: "m1",
+        tags: [],
+      }),
+    ],
+    deletes: [],
+  });
+  return store;
+}
+
+const seededUsedIn = () =>
+  seededLinks([
+    issueRow("i1", 11, { title: "Tiered sync: HOT, WARM and COLD", specDocId: "d1" }),
+    issueRow("i2", 12, { title: "Delta pull cursor", docIds: ["d1"], statusId: "s2" }),
+    issueRow("i3", 13, { title: "Archived issue", specDocId: "d1", archivedAt: 5 }),
+    issueRow("i4", 14, { title: "Does not use it" }),
+  ]);
 
 const renderScreen = (store: MemoryLocalStore) =>
   renderInSync(
@@ -1399,6 +1433,75 @@ describe("DocsScreen: tags show before the server answers", () => {
       ),
     );
     expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: Used in", () => {
+  it("lists issues that use the document as spec or attachment, excludes archived and names statuses", async () => {
+    renderScreen(await seededUsedIn());
+    const inspector = within(
+      await screen.findByRole("complementary", { name: "Inspector", hidden: true }),
+    );
+    await waitFor(() =>
+      expect(inspector.getByRole("heading", { name: "Used in 2" })).toBeInTheDocument(),
+    );
+    expect(inspector.getByRole("img", { name: "Todo" })).toBeInTheDocument();
+    expect(inspector.getByRole("img", { name: "In Progress" })).toBeInTheDocument();
+    const specRow = inspector.getByRole("button", {
+      name: "Open NIW-11: Tiered sync: HOT, WARM and COLD",
+    });
+    expect(specRow).toHaveTextContent("Spec");
+    const attachmentRow = inspector.getByRole("button", { name: "Open NIW-12: Delta pull cursor" });
+    expect(attachmentRow).not.toHaveTextContent("Spec");
+    expect(inspector.queryByRole("button", { name: /Archived issue/ })).toBeNull();
+    expect(inspector.queryByRole("button", { name: /Does not use it/ })).toBeNull();
+  });
+
+  it("shows the spec issue as Linked ticket even when an attachment sorts before it", async () => {
+    renderScreen(
+      await seededLinks([
+        issueRow("i1", 11, { title: "Attachment issue", docIds: ["d1"] }),
+        issueRow("i2", 12, { title: "Spec issue", specDocId: "d1" }),
+      ]),
+    );
+    const properties = within(await screen.findByRole("group", { name: "Properties" }));
+    const badge = await waitFor(() =>
+      properties.getByRole("button", { name: "Open NIW-12: Spec issue" }),
+    );
+    expect(properties.queryByRole("button", { name: /Open NIW-11/ })).toBeNull();
+    fireEvent.click(badge);
+    expect(routerNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "/w/$slug/team/$teamKey/issues",
+        params: { slug: "acme", teamKey: "CORE" },
+        search: { layout: "board", peek: "NIW-12" },
+      }),
+    );
+  });
+
+  it("shows no Linked ticket when only attachments use the document", async () => {
+    renderScreen(
+      await seededLinks([issueRow("i1", 11, { title: "Attachment issue", docIds: ["d1"] })]),
+    );
+    const properties = within(await screen.findByRole("group", { name: "Properties" }));
+    await waitFor(() => expect(properties.getByText("None")).toBeInTheDocument());
+    expect(properties.queryByRole("button", { name: /Open NIW-/ })).toBeNull();
+  });
+
+  it("says no issue uses the document when none links it", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [issueRow("i4", 14, { title: "Does not use it" })],
+      deletes: [],
+    });
+    renderScreen(store);
+    const inspector = within(
+      await screen.findByRole("complementary", { name: "Inspector", hidden: true }),
+    );
+    await waitFor(() =>
+      expect(inspector.getByRole("heading", { name: "Used in 0" })).toBeInTheDocument(),
+    );
+    expect(inspector.getByText("No issue uses this document.")).toBeInTheDocument();
   });
 });
 

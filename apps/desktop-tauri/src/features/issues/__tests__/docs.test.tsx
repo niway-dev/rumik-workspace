@@ -112,6 +112,41 @@ const seedDocs = () =>
     ],
   });
 
+const seedDocsWithLinks = () =>
+  seedStore({
+    scopes: SCOPES,
+    rows: [
+      ...ROWS.map((entry) => {
+        if (entry.id === "i1") return { ...entry, data: { ...entry.data, specDocId: "d2" } };
+        if (entry.id === "i2") return { ...entry, data: { ...entry.data, docIds: ["d2"] } };
+        if (entry.id === "i3") return { ...entry, data: { ...entry.data, docIds: ["d2"] } };
+        return entry;
+      }),
+      row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" }),
+      row("docFolders", "f1", "ws", { name: "Handbook", sortKey: "a" }),
+      doc("d1", 1, "ws", "Onboarding", { folderId: "f1" }),
+      doc("d2", 2, "team:t1", "Engineering runbook", { status: "in_review" }),
+      doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft" }),
+    ],
+  });
+
+const seedDocsWithSpecAfterAttachment = () =>
+  seedStore({
+    scopes: SCOPES,
+    rows: [
+      ...ROWS.map((entry) => {
+        if (entry.id === "i1") return { ...entry, data: { ...entry.data, docIds: ["d2"] } };
+        if (entry.id === "i2") return { ...entry, data: { ...entry.data, specDocId: "d2" } };
+        return entry;
+      }),
+      row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" }),
+      row("docFolders", "f1", "ws", { name: "Handbook", sortKey: "a" }),
+      doc("d1", 1, "ws", "Onboarding", { folderId: "f1" }),
+      doc("d2", 2, "team:t1", "Engineering runbook", { status: "in_review" }),
+      doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft" }),
+    ],
+  });
+
 const GET_DOC = getFunctionName(api.docs.getDoc);
 const GET_BODY = getFunctionName(api.bodies.getBody);
 
@@ -1653,6 +1688,50 @@ describe("tag writes and the Knowledge bank search on the desktop", () => {
     // The member's next edit clears it.
     await addTag("gamma");
     expect(screen.queryByText(refused)).toBeNull();
+  });
+
+  it("lists the issues that use the document in Used in, with status and Spec", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocsWithLinks(), live });
+    await user.click(await railButton("docs"));
+    await user.click(
+      await (
+        await explorer()
+      ).findByRole("button", { name: /^(?!Actions for ).*Engineering runbook/ }),
+    );
+    await screen.findByRole("textbox", { name: "Doc title" });
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector", hidden: true }),
+    );
+    await waitFor(() =>
+      expect(inspector.getByRole("heading", { name: "Used in 2" })).toBeInTheDocument(),
+    );
+    expect(inspector.getByRole("img", { name: "In Progress" })).toBeInTheDocument();
+    expect(inspector.getByRole("img", { name: "Todo" })).toBeInTheDocument();
+    const specRow = inspector.getByRole("button", { name: "Open RUM-7: Fix login redirect" });
+    expect(specRow).toHaveTextContent("Spec");
+    const attachmentRow = inspector.getByRole("button", { name: "Open RUM-8: Write the docs" });
+    expect(attachmentRow).not.toHaveTextContent("Spec");
+    expect(inspector.queryByRole("button", { name: /Archived login thing/ })).toBeNull();
+  });
+
+  it("shows the spec issue as Linked ticket even when an attachment sorts before it", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocsWithSpecAfterAttachment(), live });
+    await user.click(await railButton("docs"));
+    await user.click(
+      await (
+        await explorer()
+      ).findByRole("button", { name: /^(?!Actions for ).*Engineering runbook/ }),
+    );
+    await screen.findByRole("textbox", { name: "Doc title" });
+    const properties = within(await screen.findByRole("group", { name: "Properties" }));
+    await waitFor(() =>
+      expect(
+        properties.getByRole("button", { name: "Open RUM-8: Write the docs" }),
+      ).toBeInTheDocument(),
+    );
+    expect(properties.queryByRole("button", { name: /Open RUM-7/ })).toBeNull();
   });
 
   it("shows a picked status before the server answers, and goes back when refused", async () => {

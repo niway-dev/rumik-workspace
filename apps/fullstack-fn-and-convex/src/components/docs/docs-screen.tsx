@@ -1019,6 +1019,7 @@ function DocEditor({
     () => buildLinkedIssues(issues, workspaces?.[0], teams),
     [issues, workspaces, teams],
   );
+  const linkedSpec = linked.find((issue) => issue.isSpec) ?? null;
 
   const run = async (action: () => Promise<unknown>, done?: string) => {
     try {
@@ -1125,17 +1126,16 @@ function DocEditor({
             onStatusChange={docStatus.change}
             ownerName={String(ownerName)}
             linkedTicket={
-              linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
+              linkedSpec === null ? null : { key: linkedSpec.key, title: linkedSpec.title }
             }
             onOpenLinkedTicket={
-              linked[0] === undefined || linked[0].teamKey === ""
+              linkedSpec === null || linkedSpec.teamKey === ""
                 ? undefined
                 : () => {
-                    const issue = linked[0]!;
                     void navigate({
                       to: "/w/$slug/team/$teamKey/issues",
-                      params: { slug, teamKey: issue.teamKey },
-                      search: { layout: "board", peek: issue.key },
+                      params: { slug, teamKey: linkedSpec.teamKey },
+                      search: { layout: "board", peek: linkedSpec.key },
                     });
                   }
             }
@@ -1339,7 +1339,9 @@ function DocEditor({
             id: issue.id,
             key: issue.key,
             title: issue.title,
-            meta: "spec",
+            statusName: issue.statusName,
+            statusCategory: issue.statusCategory,
+            isSpec: issue.isSpec,
           }))}
           onOpenIssue={(issueId) => {
             const issue = linked.find((entry) => entry.id === issueId);
