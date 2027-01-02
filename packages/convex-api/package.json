@@ -22,7 +22,9 @@
     "better-auth": "catalog:",
     "convex": "catalog:",
     "convex-helpers": "catalog:",
-    "fractional-indexing": "3.2.0"
+    "fractional-indexing": "3.2.0",
+    "niway-admin-kit": "catalog:",
+    "niway-admin-kit-convex": "catalog:"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",

@@ -39,6 +39,9 @@ export const SINGLETONS: readonly Singleton[] = [
   { name: "@convex-dev/presence", scope: "all" },
   { name: "@convex-dev/prosemirror-sync", scope: "all" },
   { name: "@convex-dev/react-query", scope: "all" },
+  // The component runs the kit's store: both must be the same release.
+  { name: "niway-admin-kit", scope: "all" },
+  { name: "niway-admin-kit-convex", scope: "all" },
   { name: "better-auth", scope: "all" },
   { name: "@better-auth/core", scope: "all" },
   { name: "@sqlite.org/sqlite-wasm", scope: "all" },

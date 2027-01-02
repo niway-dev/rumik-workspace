@@ -88,6 +88,8 @@ export const checkAndConsumeForSignup = internalMutation({
  * Idempotent upsert per email: creates an `approved` row, or re-approves a revoked one (clearing
  * `revokedAt`), keeping `redeemedAt` of an existing row, and its `approvedAt` unless it was revoked (a re-approval stamps a fresh one). `batchLabel` and `note`
  * replace the stored values only when passed. Duplicate emails in one call collapse to one result.
+ * `unlessRevokedSince` refuses the whole call when an email was revoked at or after that time, so the
+ * retry of an older decision never undoes a newer revocation.
  */
 export const approveEmails = internalMutation({
   args: {
@@ -95,6 +97,7 @@ export const approveEmails = internalMutation({
     batchLabel: v.optional(v.string()),
     note: v.optional(v.string()),
     operatorEmail: v.optional(v.string()),
+    unlessRevokedSince: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<{ results: ApproveResult[] }> => {
     if (args.emails.length < 1 || args.emails.length > MAX_APPROVE_BATCH) {
@@ -134,6 +137,13 @@ export const approveEmails = internalMutation({
         continue;
       }
       const wasApproved = entry.status === "approved";
+      if (
+        !wasApproved &&
+        args.unlessRevokedSince !== undefined &&
+        (entry.revokedAt ?? entry.updatedAt) >= args.unlessRevokedSince
+      ) {
+        throw appError("CONFLICT", "Access was revoked after this approval");
+      }
       const changed =
         !wasApproved ||
         (batchLabel !== undefined && batchLabel !== entry.batchLabel) ||

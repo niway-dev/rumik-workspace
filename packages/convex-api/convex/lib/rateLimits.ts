@@ -22,6 +22,9 @@ export const PRUNED_BUCKET_NAMES = [
   "authTwoFactorAccount",
   "authCallbackFailures",
   "opsAuthFailures",
+  "adminKitJoin",
+  "adminKitStatus",
+  "adminKitAuthFailures",
 ] as const;
 
 /**
@@ -54,6 +57,8 @@ export const PRUNED_BUCKET_NAMES = [
  * writes, 5 per 10 minutes.
  * `opsCalls` and `opsAuthFailures`: the operator API call bucket (120 per minute, one key) and
  * failed-authorization bucket per hashed client address (30 per minute); see docs/features/auth.md.
+ * `adminKitJoin`, `adminKitStatus` and `adminKitAuthFailures`: the optional operator waitlist, per
+ * hashed client address: 5 joins, 30 status reads and 30 failed authorizations per minute.
  */
 export const RATE_LIMIT_CONFIGS = {
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
@@ -75,6 +80,9 @@ export const RATE_LIMIT_CONFIGS = {
   authCallbackFailures: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 5 },
   opsCalls: { kind: "token bucket", rate: 120, period: MINUTE, capacity: 120 },
   opsAuthFailures: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },
+  adminKitJoin: { kind: "token bucket", rate: 5, period: MINUTE, capacity: 5 },
+  adminKitStatus: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },
+  adminKitAuthFailures: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },
 } as const satisfies Record<string, RateLimitConfig>;
 
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits(RATE_LIMIT_CONFIGS);

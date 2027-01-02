@@ -26,6 +26,9 @@ const BUCKET_OWNERS: Record<keyof typeof RATE_LIMIT_CONFIGS, BucketOwner> = {
   authCallbackFailures: "notOfAWorkspace",
   opsCalls: "notOfAWorkspace",
   opsAuthFailures: "notOfAWorkspace",
+  adminKitJoin: "notOfAWorkspace",
+  adminKitStatus: "notOfAWorkspace",
+  adminKitAuthFailures: "notOfAWorkspace",
 };
 
 export function workspaceBuckets(db: DatabaseReader, workspaceId: string) {

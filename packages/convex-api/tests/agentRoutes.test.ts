@@ -10,6 +10,7 @@ import { FILE_ROUTES, type FileRouteDef } from "../convex/lib/fileRoutes";
 import { FUNCTION_CLASSES } from "../convex/lib/functionClasses";
 import { GITHUB_ROUTES } from "../convex/lib/githubRoutes";
 import { AUTH_RATE_LIMITED_ROUTES } from "../convex/lib/authRateLimit";
+import { ADMIN_KIT_BASE_PATH } from "../convex/lib/adminKitRoutes";
 import { OPS_ROUTES } from "../convex/lib/opsRoutes";
 import { PUBLIC_META_ROUTES } from "../convex/lib/wellKnownRoutes";
 import { seedAgent } from "./agentHelpers";
@@ -157,9 +158,11 @@ describe("AC7: the route table", () => {
   ) as Record<string, Record<string, unknown>>;
   const mods = Object.fromEntries(Object.entries(loaded).map(([k, v]) => [moduleOf(k), v]));
 
-  it("registers only Better Auth routes, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES, DESKTOP_AUTH_ROUTES, OPS_ROUTES, AUTH_RATE_LIMITED_ROUTES and PUBLIC_META_ROUTES entries", () => {
+  it("registers only Better Auth routes, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES, DESKTOP_AUTH_ROUTES, OPS_ROUTES, AUTH_RATE_LIMITED_ROUTES, PUBLIC_META_ROUTES and operator waitlist entries", () => {
     const baseline = betterAuthRoutes();
     expect(baseline.size).toBeGreaterThan(0);
+    // The operator waitlist: one handler per method, which authorizes each route of the kit.
+    for (const method of ["GET", "POST"]) baseline.add(`${method} ${ADMIN_KIT_BASE_PATH}/*`);
     const routes = http.getRoutes();
     expect(
       unregisteredRoutes(
