@@ -17,6 +17,7 @@ export function createQueryClient(convexQueryClient: ConvexQueryClient) {
       onError: (error, query) => {
         // A revoked member is sent away by the workspace layout; a toast would only repeat it.
         if (errorData(error)?.code === "MEMBER_REVOKED") return;
+        if (query.meta?.quietError === true) return;
         toast.error(errorData(error) ? errorMessage(error) : `Error: ${error.message}`, {
           action: {
             label: "retry",

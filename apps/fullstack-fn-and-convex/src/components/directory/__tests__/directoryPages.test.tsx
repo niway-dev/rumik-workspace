@@ -4,12 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_ID, renderInSync, row } from "../../issues/__tests__/replicaFixtures";
 
-const { navigate, addTeamMember, requestToJoin, toastError, online } = vi.hoisted(() => ({
+const { navigate, addTeamMember, requestToJoin, toastError, online, server } = vi.hoisted(() => ({
   navigate: vi.fn(),
   addTeamMember: vi.fn(async (_args: unknown) => ({})),
   requestToJoin: vi.fn(async (_args: unknown) => ({})),
   toastError: vi.fn(),
   online: { reachable: true },
+  server: {
+    connected: true,
+    answers: {} as Record<string, unknown>,
+    asked: [] as [string, unknown][],
+  },
 }));
 const OTHER_TEAM = "0190a000-0000-7000-8000-0000000000aa";
 
@@ -17,10 +22,21 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   useLocation: () => ({ pathname: "/w/acme/workspace", hash: "" }),
 }));
-vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: undefined, error: null }),
-  useQueries: ({ queries }: { queries: unknown[] }) => queries.map(() => ({ data: [] })),
-}));
+vi.mock("@tanstack/react-query", () => {
+  const answer = ({ queryKey }: { queryKey: [string, never, unknown] }) => {
+    const [, reference, args] = queryKey;
+    const idle = { data: undefined, error: null, isError: false };
+    if (args === "skip") return idle;
+    const name = getFunctionName(reference);
+    server.asked.push([name, args]);
+    const data = server.answers[name];
+    return data instanceof Error ? { ...idle, error: data, isError: true } : { ...idle, data };
+  };
+  return {
+    useQuery: answer,
+    useQueries: ({ queries }: { queries: Parameters<typeof answer>[0][] }) => queries.map(answer),
+  };
+});
 vi.mock("convex/react", () => ({
   useMutation: (reference: never) => {
     const name = getFunctionName(reference);
@@ -29,7 +45,7 @@ vi.mock("convex/react", () => ({
     return vi.fn(async () => ({}));
   },
 }));
-vi.mock("@/lib/docs/use-online", () => ({ useOnline: () => true }));
+vi.mock("@/lib/docs/use-online", () => ({ useOnline: () => server.connected }));
 vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => online.reachable }));
 vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 
@@ -38,6 +54,9 @@ import { WorkspaceDirectoryPage } from "../workspace-directory-page";
 
 beforeEach(() => {
   online.reachable = true;
+  server.connected = true;
+  server.answers = {};
+  server.asked = [];
   toastError.mockReset();
   requestToJoin.mockClear();
   addTeamMember.mockClear();
@@ -63,6 +82,31 @@ async function seeded(viewerRole: "admin" | "member") {
   await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "user:m1", seq: 0 } });
   return store;
 }
+
+async function seededWithDocs() {
+  const store = await seeded("member");
+  const scope = `team:${TEAM_ID}`;
+  await store.setAccessState({ accessVersion: 1, scopes: ["ws", "user:m1", scope] });
+  await store.applyBatch({
+    upserts: [
+      row("docs", "d1", scope, { title: "Runbook", number: 1, status: "published", tags: [] }),
+      row("docs", "d2", scope, { title: "Handbook", number: 2, status: "published", tags: [] }),
+    ],
+    deletes: [],
+    cursor: { scopeKey: scope, seq: 1 },
+  });
+  return store;
+}
+
+const sharingCalls = () => [
+  ...new Set(
+    server.asked
+      .filter(([name]) => name.startsWith("docGrants:"))
+      .map((call) => JSON.stringify(call)),
+  ),
+];
+
+const corePage = <TeamOverviewRoutePage slug="acme" workspaceId="w1" teamKey="CORE" />;
 
 describe("the Workspace page of the web app (AC12)", () => {
   it("renders the workspace and its teams from the replica and opens a team overview", async () => {
@@ -142,5 +186,41 @@ describe("a team overview of the web app (AC12)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Request to join" }));
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("This needs a connection."));
     expect(requestToJoin).not.toHaveBeenCalled();
+  });
+});
+
+describe("the docs a team shares, on the web app", () => {
+  it("asks once for the whole team", async () => {
+    server.answers = {
+      "docGrants:listSharedOut": [{ docId: "d2", granteeTeamId: OTHER_TEAM, role: "view" }],
+    };
+    renderInSync(corePage, await seededWithDocs());
+
+    expect(await screen.findByText("Handbook")).toBeInTheDocument();
+    expect(sharingCalls()).toEqual([
+      JSON.stringify(["docGrants:listSharedOut", { workspaceId: "w1", teamId: TEAM_ID }]),
+    ]);
+  });
+
+  it("asks per doc when the server does not have listSharedOut yet", async () => {
+    server.answers = {
+      "docGrants:listSharedOut": new Error("Could not find public function"),
+      "docGrants:listDocGrants": [{ granteeTeamId: OTHER_TEAM, role: "view" }],
+    };
+    renderInSync(corePage, await seededWithDocs());
+
+    expect(await screen.findByText("Runbook")).toBeInTheDocument();
+    expect(screen.getByText("Handbook")).toBeInTheDocument();
+    expect(sharingCalls()).toHaveLength(3);
+  });
+
+  it("asks nothing offline and says it needs a connection", async () => {
+    server.connected = false;
+    renderInSync(corePage, await seededWithDocs());
+
+    expect(
+      await screen.findByText("What this team shares needs a connection."),
+    ).toBeInTheDocument();
+    expect(sharingCalls()).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
+import { useEffect, useRef } from "react";
 import { TeamOverviewPage } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useTeamOverview, type SharedOutGrant } from "@rumik/sync-react";
@@ -10,21 +11,34 @@ import { Notice } from "@/components/page";
 import { useOnline } from "@/lib/docs/use-online";
 import { useDirectoryAction, useWorkspaceAgents } from "./directory-support";
 
-/**
- * The docs of the team lent to other teams, asked one doc at a time from `listDocGrants` (grants
- * sync only to the grantee, so the source team's replica does not hold them). `undefined` while
- * any answer is still loading or the browser is offline (a failed answer counts as no grants): the page then says it needs a connection.
- */
-function useSharedOut(workspaceId: string, docIds: readonly string[]) {
+/** See `docs/features/workspace-and-teams.md` (team overview, "shared out"). */
+function useSharedOut(workspaceId: string, teamId: string | undefined, docIds: readonly string[]) {
   const online = useOnline();
-  const answers = useQueries({
-    queries: docIds.map((docId) =>
-      convexQuery(api.docGrants.listDocGrants, online ? { workspaceId, docId } : "skip"),
+  const whole = useQuery({
+    ...convexQuery(
+      api.docGrants.listSharedOut,
+      online && teamId !== undefined ? { workspaceId, teamId } : "skip",
+    ),
+    retry: false,
+    meta: { quietError: true },
+  });
+  const failed = whole.isError || (whole.data === undefined && whole.errorUpdateCount > 0);
+  const loggedTeam = useRef<string>(undefined);
+  useEffect(() => {
+    if (teamId === undefined || !whole.error || loggedTeam.current === teamId) return;
+    loggedTeam.current = teamId;
+    console.warn("[team] docGrants:listSharedOut failed, asking per doc", whole.error);
+  }, [teamId, whole.error]);
+  const byDoc = useQueries({
+    queries: (online && failed ? docIds : []).map((docId) =>
+      convexQuery(api.docGrants.listDocGrants, { workspaceId, docId }),
     ),
   });
-  if (!online || answers.some((answer) => answer.data === undefined && !answer.isError))
-    return undefined;
-  return answers.flatMap((answer, index): SharedOutGrant[] =>
+  if (!online) return undefined;
+  if (teamId === undefined) return [];
+  if (!failed) return whole.data;
+  if (byDoc.some((answer) => answer.data === undefined && !answer.isError)) return undefined;
+  return byDoc.flatMap((answer, index): SharedOutGrant[] =>
     (answer.data ?? []).map((grant) => ({
       docId: docIds[index] ?? grant.docId,
       granteeTeamId: grant.granteeTeamId,
@@ -43,10 +57,10 @@ export function TeamOverviewRoutePage(props: {
   const navigate = useNavigate();
   const runAction = useDirectoryAction();
   const agents = useWorkspaceAgents(workspaceId);
-  // The first read names the team's docs; the second adds the grants of those docs.
   const first = useTeamOverview({ teamKey }, { agents });
   const docIds = first.state === "ready" && first.work.state === "ready" ? first.work.docIds : [];
-  const sharedOut = useSharedOut(workspaceId, docIds);
+  const teamId = first.state === "ready" && docIds.length > 0 ? first.team.id : undefined;
+  const sharedOut = useSharedOut(workspaceId, teamId, docIds);
   const overview = useTeamOverview({ teamKey }, { agents, sharedOut });
   const requests = useQuery(convexQuery(api.joinRequests.listMyJoinRequests, { workspaceId }));
   const requestToJoin = useMutation(api.joinRequests.requestToJoinTeam);

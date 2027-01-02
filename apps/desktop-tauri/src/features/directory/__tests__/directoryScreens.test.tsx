@@ -66,12 +66,13 @@ const ANSWERS: Record<string, unknown> = {
       status: "active",
     },
   ],
+  [getFunctionName(api.docGrants.listSharedOut)]: [],
   [getFunctionName(api.docGrants.listDocGrants)]: [],
 };
 
 async function open(options: {
   role: "owner" | "admin" | "member";
-  liveOverride?: (name: string) => unknown;
+  liveOverride?: (name: string, args: unknown) => unknown;
   mutation?: (...args: unknown[]) => Promise<unknown>;
   status?: { state: "idle" | "offline" };
 }) {
@@ -82,9 +83,9 @@ async function open(options: {
       row("docs", "d1", "team:t1", { title: "Runbook", number: 1, status: "published", tags: [] }),
     ],
   });
-  const answer = (ref: unknown) => {
+  const answer = (ref: unknown, args: unknown) => {
     const name = getFunctionName(ref as never);
-    return options.liveOverride === undefined ? ANSWERS[name] : options.liveOverride(name);
+    return options.liveOverride === undefined ? ANSWERS[name] : options.liveOverride(name, args);
   };
   return renderShell({ store, landing: "home", live: answer, ...options });
 }
@@ -213,30 +214,84 @@ describe("a team's overview tab", () => {
     expect(view.tabs().active?.location).toMatchObject({ kind: "team-issues", teamId: "t1" });
   });
 
-  it("lists the docs the team lends out, asked per doc from listDocGrants", async () => {
+  it("lists the docs the team lends out, asked once from listSharedOut", async () => {
+    const asked: [string, unknown][] = [];
     await open({
       role: "member",
-      liveOverride: (name) =>
-        name === getFunctionName(api.docGrants.listDocGrants)
+      liveOverride: (name, args) => {
+        asked.push([name, args]);
+        return name === getFunctionName(api.docGrants.listSharedOut)
           ? [{ docId: "d1", granteeTeamId: "t2", role: "view" }]
-          : ANSWERS[name],
+          : ANSWERS[name];
+      },
     });
     await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
     expect(await screen.findByText("Runbook")).toBeInTheDocument();
     expect(screen.queryByText(/needs a connection/)).not.toBeInTheDocument();
+    const grantCalls = asked.filter(([name]) => name.startsWith("docGrants:"));
+    expect(new Set(grantCalls.map((call) => JSON.stringify(call)))).toEqual(
+      new Set([
+        JSON.stringify([
+          getFunctionName(api.docGrants.listSharedOut),
+          { workspaceId: WORKSPACE_ID, teamId: "t1" },
+        ]),
+      ]),
+    );
   });
 
-  it("counts a failed listDocGrants answer as no grants, not as offline", async () => {
+  it("asks per doc when the server does not have listSharedOut yet, and logs why once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await open({
+      role: "member",
+      liveOverride: (name) => {
+        if (name === getFunctionName(api.docGrants.listSharedOut)) {
+          throw new Error("Could not find public function");
+        }
+        return name === getFunctionName(api.docGrants.listDocGrants)
+          ? [{ docId: "d1", granteeTeamId: "t2", role: "view" }]
+          : ANSWERS[name];
+      },
+    });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    expect(await screen.findByText("Runbook")).toBeInTheDocument();
+    expect(screen.queryByText(/needs a connection/)).not.toBeInTheDocument();
+    await view.notifyQueries();
+    await view.notifyQueries();
+    const logged = warn.mock.calls.filter(([message]) =>
+      String(message).includes("docGrants:listSharedOut"),
+    );
+    expect(logged).toEqual([[expect.any(String), new Error("Could not find public function")]]);
+    warn.mockRestore();
+  });
+
+  it("counts failed sharing answers as no grants, not as offline", async () => {
     await open({
       role: "member",
       liveOverride: (name) => {
-        if (name === getFunctionName(api.docGrants.listDocGrants)) throw new Error("boom");
+        if (name.startsWith("docGrants:")) throw new Error("boom");
         return ANSWERS[name];
       },
     });
     await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
-    await screen.findByText("Ships the product.");
+    expect(await screen.findByText("This team shares no doc.")).toBeInTheDocument();
     expect(screen.queryByText("What this team shares needs a connection.")).not.toBeInTheDocument();
+  });
+
+  it("asks for no sharing list offline and says it needs a connection", async () => {
+    const asked: string[] = [];
+    await open({
+      role: "member",
+      status: { state: "offline" },
+      liveOverride: (name) => {
+        asked.push(name);
+        return ANSWERS[name];
+      },
+    });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    expect(
+      await screen.findByText("What this team shares needs a connection."),
+    ).toBeInTheDocument();
+    expect(asked.filter((name) => name.startsWith("docGrants:"))).toEqual([]);
   });
 
   it("gives an admin outside the team Join but no link to its issues", async () => {

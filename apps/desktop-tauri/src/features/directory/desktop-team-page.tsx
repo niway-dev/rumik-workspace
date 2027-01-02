@@ -32,10 +32,9 @@ export function DesktopTeamPage({
   const words = useUiCopy().directory.team;
   const online = useIsOnline();
   const agents = useWorkspaceAgents(workspaceId);
-  // The first read names the team's docs; the second adds the grants of those docs.
   const first = useTeamOverview({ teamId }, { agents });
   const docIds = first.state === "ready" && first.work.state === "ready" ? first.work.docIds : [];
-  const sharedOut = useSharedOut(workspaceId, docIds);
+  const sharedOut = useSharedOut(workspaceId, docIds.length > 0 ? teamId : undefined, docIds);
   const overview = useTeamOverview({ teamId }, { agents, sharedOut });
   const requests = useLiveQuery(
     api.joinRequests.listMyJoinRequests,

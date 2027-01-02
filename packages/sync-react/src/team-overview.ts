@@ -11,7 +11,7 @@ import { ROSTER_TABLES, readRoster } from "./roster";
 import type { MemberRole, Roster, TeamRole } from "./roster";
 import type { AgentsSource } from "./workspace-directory";
 
-/** A grant of one of the team's docs to another team, from `docGrants:listDocGrants` (online only). */
+/** See `docs/features/workspace-and-teams.md` (team overview, "shared out"). */
 export type SharedOutGrant = { docId: string; granteeTeamId: string; role: "view" | "edit" };
 
 /**
@@ -35,11 +35,9 @@ export type TeamOverviewWork =
         fromTeamKey: string;
         role: "view" | "edit";
       }[];
-      /** Docs of this team lent out, from `listDocGrants`; `null` offline. */
       sharedOut:
         | { docId: string; title: string; toTeamKey: string; role: "view" | "edit" }[]
         | null;
-      /** The ids of this team's docs: the app asks `listDocGrants` for each when online. */
       docIds: string[];
     };
 
@@ -215,8 +213,8 @@ export function buildTeamOverview(
         sharedOut:
           sharedOut === undefined
             ? null
-            : sharedOut
-                .filter((grant) => titles.has(grant.docId))
+            : data.docs
+                .flatMap((doc) => sharedOut.filter((grant) => grant.docId === doc.id))
                 .map((grant) => ({
                   docId: grant.docId,
                   title: titles.get(grant.docId) ?? "",
@@ -255,11 +253,7 @@ export function buildTeamOverview(
 
 const SYNCING: TeamOverview = { state: "syncing" };
 
-/**
- * One team's overview, by id (desktop) or by key (web route). `agents` is the result of
- * `agents:listWorkspaceAgents` and `sharedOut` the grants of the team's docs from
- * `docGrants:listDocGrants` (both `undefined` offline).
- */
+/** See `docs/features/workspace-and-teams.md` (team overview). */
 export function useTeamOverview(
   target: { teamId?: string; teamKey?: string },
   options: { agents: AgentsSource; sharedOut?: readonly SharedOutGrant[] | undefined },
