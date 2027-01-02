@@ -638,9 +638,9 @@ export const materializeOt = internalMutation({
     }
     const existing = await bodyOf(ctx, doc);
     const latest = await latestRevisionOf(ctx, doc);
+    const revisionDue = latest === null || now - latest.createdAt >= OT_REVISION_EVERY_MS;
     if (version > materializedVersion && !tooLarge) {
-      const recordRevision =
-        closing || latest === null || now - latest.createdAt >= OT_REVISION_EVERY_MS;
+      const recordRevision = closing || revisionDue;
       await commitBody(writer, { workspaceId: doc.workspaceId, actor }, "doc", doc, {
         operationId: newLogicalId(),
         existing,
@@ -655,11 +655,11 @@ export const materializeOt = internalMutation({
       await reconcileAttachments(ctx, { workspaceId: doc.workspaceId, rootId: docId }, json);
       await refreshLinks(ctx, doc, session.lastEditorId, json);
     } else if (
-      closing &&
+      (closing || revisionDue) &&
       existing !== null &&
       (latest === null || latest.bodyRev !== existing.rev)
     ) {
-      // Everything was materialized on earlier runs without a revision: the session's end keeps one.
+      // Keep the revision with the pointer, or every later run logs again: docs/features/docs-bank.md
       await advanceDocHead(writer, doc, existing);
       await recordDocRevision(ctx, { workspaceId: doc.workspaceId, actor }, doc, {
         rev: existing.rev,

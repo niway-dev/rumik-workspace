@@ -1,4 +1,5 @@
 import { newLogicalId } from "@rumik/domain/scope";
+import { splitSections } from "@rumik/domain/docs";
 import { mentionTextNode, neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { editorSchema } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
@@ -8,7 +9,7 @@ import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, components } from "../convex/_generated/api";
-import { requireMember } from "../convex/lib/docOt";
+import { OT_REVISION_EVERY_MS, requireMember } from "../convex/lib/docOt";
 import type { Access } from "../convex/lib/guard";
 import { MAX_DOC_REVISIONS } from "../convex/model/docBodies";
 import schema from "../convex/schema";
@@ -1905,16 +1906,46 @@ describe("oversized OT session parking, waking and recovery", () => {
 
 // See docs/features/docs-bank.md, "A live session advances the scope head only with a revision".
 describe("the scope head during a live session", () => {
-  async function live(options: { private?: boolean } = {}) {
+  const headed = {
+    type: "doc",
+    content: ["Alpha", "Beta", "Gamma"].map((text) => ({
+      type: "heading",
+      attrs: { level: 1 },
+      content: [{ type: "text", text }],
+    })),
+  };
+
+  type LiveOptions = { private?: boolean; published?: boolean; content?: typeof headed };
+
+  async function live(options: LiveOptions = {}) {
     vi.useFakeTimers();
     const x = await setup();
-    const scopeKey = options.private === true ? `user:${x.s.alice.memberId}` : x.scopeA;
-    const docId = await x.create(x.alice, scopeKey, "one");
+    const mine = `user:${x.s.alice.memberId}`;
+    const scopeKey = options.private === true ? mine : x.scopeA;
+    const docId = await x.create(x.alice, options.published === true ? mine : scopeKey, "one");
+    if (options.content !== undefined) {
+      await x.alice.mutation(api.bodies.saveBody, {
+        ...x.w,
+        operationId: newLogicalId(),
+        rootKind: "doc",
+        rootId: docId,
+        baseRev: 1,
+        content: options.content,
+      });
+    }
+    if (options.published === true) {
+      await x.alice.mutation(api.docs.publishDoc, {
+        ...x.w,
+        operationId: newLogicalId(),
+        docId,
+        toScopeKey: scopeKey,
+      });
+    }
     const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
-    const lines = ["one"];
+    let current: { type: string; content: unknown[] } = options.content ?? doc("one");
     let version = 1;
     const type = async (line: string) => {
-      const steps = appendParagraph(doc(...lines), line);
+      const steps = appendParagraph(current, line);
       await x.alice.mutation(api.docsCollab.submitSteps, {
         ...x.w,
         docId,
@@ -1924,7 +1955,7 @@ describe("the scope head during a live session", () => {
         steps,
       });
       version += steps.length;
-      lines.push(line);
+      current = { ...current, content: [...current.content, ...doc(line).content] };
     };
     const materialize = async () => {
       await vi.advanceTimersByTimeAsync(6_000);
@@ -1956,7 +1987,31 @@ describe("the scope head during a live session", () => {
       (await x.alice.query(api.sync.syncHeads, x.w)).heads[scope]!;
     const session = async () =>
       (await x.alice.query(api.docs.getDoc, { ...x.w, docId }))?.otSession;
-    return { ...x, scopeKey, docId, type, materialize, idle, pointers, stored, head, session };
+    const stayOpen = async (ms: number) => {
+      for (let waited = 0; waited < ms; waited += 6_000) {
+        if (waited % 30_000 === 0) {
+          await x.alice.mutation(api.docsPresence.heartbeat, {
+            ...x.w,
+            docId,
+            sessionId: "session-aaaa1",
+          });
+        }
+        await materialize();
+      }
+    };
+    return {
+      ...x,
+      scopeKey,
+      docId,
+      type,
+      materialize,
+      idle,
+      stayOpen,
+      pointers,
+      stored,
+      head,
+      session,
+    };
   }
 
   it("does not advance while people type, until a revision is due", async () => {
@@ -1982,6 +2037,40 @@ describe("the scope head during a live session", () => {
     expect(after).toHaveLength(pointersBefore + 1);
     expect(await x.head(x.scopeA)).toBe(after.at(-1)?.seq);
     expect((await x.stored())?.headRev).toBe(after.at(-1)?.seq);
+  });
+
+  it("catches up when typing stops and the session stays open", async () => {
+    const x = await live();
+    const pointersBefore = (await x.pointers()).length;
+    const headBefore = await x.head(x.scopeA);
+    await x.type("the final text");
+    await x.materialize();
+    expect(await x.pointers()).toHaveLength(pointersBefore);
+
+    await x.stayOpen(OT_REVISION_EVERY_MS);
+    expect(await x.session()).toBeDefined();
+    const after = await x.pointers();
+    expect(after).toHaveLength(pointersBefore + 1);
+    expect((await x.stored())?.headRev).toBe(after.at(-1)?.seq);
+    expect(await x.head(x.scopeA)).toBe(after.at(-1)?.seq);
+    expect(await x.head(x.scopeA)).toBeGreaterThan(headBefore);
+
+    await x.stayOpen(2 * OT_REVISION_EVERY_MS);
+    expect(await x.session()).toBeDefined();
+    expect(await x.pointers()).toHaveLength(pointersBefore + 1);
+  });
+
+  it("logs at most one pointer per revision interval under stop-and-go typing", async () => {
+    const x = await live();
+    const pointersBefore = (await x.pointers()).length;
+    for (let minute = 1; minute <= 20; minute += 1) {
+      await x.type(`line ${minute}`);
+      await x.stayOpen(60_000);
+    }
+    const logged = (await x.pointers()).length - pointersBefore;
+    const elapsedIntervals = (20 * 66_000) / OT_REVISION_EVERY_MS;
+    expect(logged).toBeGreaterThanOrEqual(3);
+    expect(logged).toBeLessThanOrEqual(Math.floor(elapsedIntervals));
   });
 
   it("logs a pointer for the first body of a doc that was never saved", async () => {
@@ -2025,7 +2114,7 @@ describe("the scope head during a live session", () => {
 
   const endings: {
     name: string;
-    private?: boolean;
+    options?: LiveOptions;
     finalScope?: (x: Live) => string;
     end: (x: Live) => Promise<unknown>;
   }[] = [
@@ -2088,7 +2177,7 @@ describe("the scope head during a live session", () => {
     },
     {
       name: "a private draft is published",
-      private: true,
+      options: { private: true },
       finalScope: (x) => x.scopeA,
       end: (x) =>
         x.alice.mutation(api.docs.publishDoc, {
@@ -2098,6 +2187,40 @@ describe("the scope head during a live session", () => {
           toScopeKey: x.scopeA,
         }),
     },
+    {
+      name: "the publish is undone",
+      options: { published: true },
+      finalScope: (x) => `user:${x.s.alice.memberId}`,
+      end: (x) =>
+        x.alice.mutation(api.docs.undoPublish, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+        }),
+    },
+    {
+      name: "its first sections are split off",
+      options: { content: headed },
+      end: async (x) => {
+        const body = (await x.body(x.alice, x.docId))!;
+        await x.alice.mutation(api.docs.splitDoc, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId: x.docId,
+          baseRev: body.rev,
+          folderId: newLogicalId(),
+          sections: splitSections(body.content)
+            .slice(0, 2)
+            .map((section) => ({
+              from: section.from,
+              to: section.to,
+              heading: section.heading,
+              docId: newLogicalId(),
+              title: section.heading,
+            })),
+        });
+      },
+    },
   ];
 
   describe.each(endings)("when $name", (ending) => {
@@ -2105,7 +2228,7 @@ describe("the scope head during a live session", () => {
       { pending: "every step is already written", written: true },
       { pending: "the last steps are not written yet", written: false },
     ])("advances the head to the final text and $pending", async ({ written }) => {
-      const x = await live({ private: ending.private });
+      const x = await live(ending.options);
       await x.type("the final text");
       if (written) await x.materialize();
       const pointersBefore = (await x.pointers()).length;
