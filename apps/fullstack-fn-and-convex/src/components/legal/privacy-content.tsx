@@ -8,7 +8,7 @@ export function PrivacyPolicyContent() {
     <LegalPageShell
       title="Privacy Policy"
       lead="How Rumik Cloud (rumik.dev) handles account, workspace, and authentication data — and how self-hosted deployments differ."
-      lastUpdated="December 2026"
+      lastUpdated="January 2027"
       current="privacy"
     >
       <section {...stylex.props(legalStyles.section)}>
@@ -71,6 +71,15 @@ export function PrivacyPolicyContent() {
             error and rate-limit diagnostics needed to keep the service reliable and secure. We do
             not run third-party advertising trackers.
           </li>
+          <li>
+            <strong {...stylex.props(legalStyles.strong)}>Error reports and product usage:</strong>{" "}
+            when something fails in the web app we record the error, the kind of page it happened
+            on, your browser and operating system, and your account identifier. We also record which
+            kinds of pages are opened, and when an account or a workspace is created. We do not
+            record your screen or what you type, we remove email addresses, links and quoted text
+            from error messages, and we set no cookie for this. If your browser sends Global Privacy
+            Control or Do Not Track, we receive only error reports, without your identifier.
+          </li>
         </ul>
       </section>
 
@@ -123,6 +132,10 @@ export function PrivacyPolicyContent() {
           <li>
             <strong {...stylex.props(legalStyles.strong)}>Resend:</strong> transactional email
             delivery for account verification, password resets, and workspace invitations.
+          </li>
+          <li>
+            <strong {...stylex.props(legalStyles.strong)}>PostHog:</strong> error reports and
+            product usage of the web app.
           </li>
         </ul>
       </section>

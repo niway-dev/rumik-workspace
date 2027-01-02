@@ -64,3 +64,56 @@ describe("web worker entry", () => {
     expect(response.headers.get("X-Frame-Options")).toBe("DENY");
   });
 });
+
+describe("web worker telemetry", () => {
+  const setup = (handler: () => Response) => {
+    const failures: unknown[][] = [];
+    const logged: unknown[][] = [];
+    const waited: Promise<unknown>[] = [];
+    const worker = createWebWorker({
+      handler,
+      env,
+      log: (...args) => logged.push(args),
+      telemetry: {
+        relay: async (request) =>
+          new URL(request.url).pathname === "/relay/batch/" ? new Response("relayed") : null,
+        failure: async (...args) => void failures.push(args),
+      },
+    });
+    const visit = (path: string) =>
+      worker.fetch(new Request(`https://app.example.test${path}`), undefined, {
+        waitUntil: (work) => void waited.push(work),
+      });
+    return { failures, logged, waited, visit };
+  };
+
+  it("reports an unhandled error and a 5xx answer once each, by area and never by address", async () => {
+    const error = new Error("boom");
+    const thrown = setup(() => {
+      throw error;
+    });
+    await thrown.visit("/w/secret-workspace?token=secret-token");
+    expect(thrown.failures).toEqual([
+      [{ area: "/w", method: "GET", status: 500, durationMs: expect.any(Number) }, error],
+    ]);
+    expect(thrown.waited).toHaveLength(1);
+
+    const answered = setup(() => new Response("down", { status: 503 }));
+    await answered.visit("/w/secret-workspace?token=secret-token");
+    expect(answered.failures).toEqual([
+      [{ area: "/w", method: "GET", status: 503, durationMs: expect.any(Number) }],
+    ]);
+    expect(answered.logged).toEqual([["Server error response", answered.failures[0]![0]]]);
+    expect(JSON.stringify(answered.logged)).not.toContain("secret");
+  });
+
+  it("answers the relay itself and reports nothing for a normal page", async () => {
+    const page = setup(() => new Response("page"));
+    const relayed = await page.visit("/relay/batch/");
+    expect(await relayed.text()).toBe("relayed");
+    expect(relayed.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await (await page.visit("/")).text()).toBe("page");
+    expect(page.failures).toEqual([]);
+    expect(page.logged).toEqual([]);
+  });
+});

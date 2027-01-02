@@ -97,6 +97,9 @@ export default defineConfig(({ isPreview }) => ({
   server: {
     port: 3004,
   },
+  // "hidden": no file names its map. Only the production deploy asks for them, uploads them to the
+  // error tracker and deletes them before publishing. See docs/features/telemetry.md.
+  build: { sourcemap: process.env.SOURCE_MAPS === "true" ? "hidden" : false },
   // The SQLite WASM package locates `sqlite3.wasm` with `new URL(..., import.meta.url)`, which
   // dependency pre-bundling would break. The module worker format lets the worker `import()` it.
   optimizeDeps: { exclude: ["@sqlite.org/sqlite-wasm"] },

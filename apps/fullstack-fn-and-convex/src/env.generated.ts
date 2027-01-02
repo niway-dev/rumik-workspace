@@ -28,6 +28,21 @@ export type CoercedEnvSchema = {
   VITE_WAITLIST_URL?: string;
   
   /**
+   * **VITE_POSTHOG_KEY**  
+   * The project key of PostHog (starts with phc_), for error tracking and product events. Optional:  
+   * unset, as on a self-hosted server, nothing is loaded and nothing is sent. Not a secret: it can  
+   * only send reports, never read them.  
+   */
+  VITE_POSTHOG_KEY?: string;
+  
+  /**
+   * **POSTHOG_HOST**  
+   * The PostHog server the Worker sends to. Optional: unset means the US region  
+   * (https://us.i.posthog.com); use https://eu.i.posthog.com for an EU project.  
+   */
+  POSTHOG_HOST?: string;
+  
+  /**
    * **METERING_API_URL** 🔐 _sensitive_  
    * Base URL of the metering API (`ee/metering-worker`), for Settings -> Usage & Quotas. Optional:  
    * a self-hosted deployment leaves it unset, and the Usage screen and its menu entry hide.  
@@ -54,7 +69,7 @@ export type CoercedEnvSchema = {
   
 };
 
-type _CoercedEnvSchema_0b464c45 = CoercedEnvSchema;
+type _CoercedEnvSchema_babf1224 = CoercedEnvSchema;
 
 export type EnvSchemaAsStrings = {
   [Property in keyof CoercedEnvSchema]:
@@ -62,9 +77,9 @@ export type EnvSchemaAsStrings = {
       : (NonNullable<CoercedEnvSchema[Property]> extends boolean ? ('true' | 'false') : string)
 };
 
-type _EnvSchemaAsStrings_0b464c45 = EnvSchemaAsStrings;
+type _EnvSchemaAsStrings_babf1224 = EnvSchemaAsStrings;
 
-export type PublicCoercedEnvSchema = Readonly<Pick<CoercedEnvSchema, 'VITE_CONVEX_URL' | 'VITE_CONVEX_SITE_URL' | 'VITE_WAITLIST_URL'>>;
+export type PublicCoercedEnvSchema = Readonly<Pick<CoercedEnvSchema, 'VITE_CONVEX_URL' | 'VITE_CONVEX_SITE_URL' | 'VITE_WAITLIST_URL' | 'VITE_POSTHOG_KEY' | 'POSTHOG_HOST'>>;
 
 // re-export of the runtime ENV proxy, typed to this package's schema
 export const ENV = _ENV as unknown as Readonly<CoercedEnvSchema>;

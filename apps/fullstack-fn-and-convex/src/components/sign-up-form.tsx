@@ -13,6 +13,7 @@ import { authClient } from "@/lib/auth/auth-client";
 import { safeRedirect } from "@/lib/redirect";
 import { CheckEmail } from "@/components/auth/check-email";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
+import { trackEvent } from "@/lib/telemetry";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { InviteOnlyNotice } from "@/components/auth/invite-only-notice";
 import { PublicThemeFrame } from "@/components/auth/public-theme-frame";
@@ -124,6 +125,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
         },
         {
           onSuccess: async () => {
+            trackEvent("sign_up_completed");
             await router.invalidate();
             setSentTo(value.email);
             toast.success("Check your email for a verification link");

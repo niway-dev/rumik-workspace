@@ -36,6 +36,8 @@
     "better-auth": "catalog:",
     "convex": "catalog:",
     "lucide-react": "^0.525.0",
+    "posthog-js-lite": "4.15.0",
+    "posthog-node": "6.15.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "sonner": "catalog:",

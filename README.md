@@ -24,6 +24,7 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 - [Feature docs](docs/features/): how each part works today, with its decisions:
   [auth](docs/features/auth.md),
   [operator-waitlist](docs/features/operator-waitlist.md),
+  [telemetry](docs/features/telemetry.md),
   [workspace-and-teams](docs/features/workspace-and-teams.md),
   [issues](docs/features/issues.md),
   [scoped-sync](docs/features/scoped-sync.md),

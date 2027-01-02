@@ -1,12 +1,13 @@
 import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { Button, RumikMark } from "@rumik/web-ui";
 
 import { errorData, errorMessage } from "@/lib/convex-errors";
+import { reportError } from "@/lib/telemetry";
 
 const styles = stylex.create({
   page: {
@@ -135,6 +136,7 @@ function describeRouteError(error: unknown): string {
 
 export function ErrorFallback({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
+  useEffect(() => reportError(error, { source: "route" }), [error]);
   const handleRetry = () => {
     reset();
     void router.invalidate();
