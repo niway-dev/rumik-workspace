@@ -1,6 +1,6 @@
 import { repairMarkdown, type ProseDoc, type Repair } from "./repair";
 
-export { KEPT_AS_CODE, type ProseDoc, type Repair } from "./repair";
+export { KEPT_AS_CODE, LEFT_AS_TEXT, type ProseDoc, type Repair } from "./repair";
 
 /** The line a description ends with, so an imported issue keeps its Linear identity. */
 export function footerFor(issue: { identifier: string; url: string }): string {

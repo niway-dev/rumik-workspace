@@ -12,7 +12,9 @@ import type {
   Heading,
   Html,
   Image,
+  ImageReference,
   Link,
+  LinkReference,
   List,
   Nodes,
   Paragraph,
@@ -25,6 +27,7 @@ import type {
 export type Repair = { line: number; construct: string; action: string; reason?: string };
 
 export const KEPT_AS_CODE = "kept as a code block";
+export const LEFT_AS_TEXT = "left as text, over the size limit";
 
 type Block = ReturnType<typeof mdastToProsemirrorBlocks>[number];
 export type ProseDoc = { type: "doc"; content?: unknown[] };
@@ -48,6 +51,9 @@ const SUMMARY = /<summary[^<>]*>[\s\S]*?<\/summary>/gi;
 const URL_ATTRIBUTE = /(?:^|\s)(?:href|src|srcset|cite|data|action|poster)\s*=/i;
 const ENTITY = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi;
 const SAFE_SCHEMES = new Set(["http", "https", "mailto"]);
+// See docs/features/linear-importer.md#markdown-repairs
+const SPARE_BUDGET = 10_000;
+const ADDED_CELL_COST = 10;
 
 // Keep the space and the single pass: docs/features/linear-importer.md#markdown-repairs, or words are lost.
 const withoutComments = (html: string): string => html.replace(COMMENT, " ");
@@ -64,6 +70,9 @@ type Context = {
   footnotes: Map<string, FootnoteDefinition>;
   used: Set<RootContent>;
   consumed: RootContent[];
+  printed: Set<RootContent>;
+  budget: number;
+  sizes: Map<FootnoteDefinition, number>;
   marker: string;
   masked: Masked[];
   pulledOut: WeakSet<object>;
@@ -288,6 +297,46 @@ function withoutUnsafeUrl(node: Link | Image, context: Context): PhrasingContent
   return node.alt ? [text(node.alt)] : [];
 }
 
+function spend(context: Context, cost: number): boolean {
+  if (cost > context.budget) return false;
+  context.budget -= cost;
+  return true;
+}
+
+function sizeOf(definition: FootnoteDefinition, context: Context): number {
+  const known = context.sizes.get(definition);
+  if (known !== undefined) return known;
+  let size = 0;
+  walk(definition, (node) => {
+    size += 1;
+    if ("value" in node) size += node.value.length;
+    if ("url" in node) size += node.url.length + (node.title?.length ?? 0);
+    if ("alt" in node) size += node.alt?.length ?? 0;
+  });
+  context.sizes.set(definition, size);
+  return size;
+}
+
+function leavesOf(node: Nodes): number {
+  let leaves = 0;
+  walk(node, (inner) => {
+    if (!("children" in inner)) leaves += 1;
+  });
+  return Math.max(1, leaves);
+}
+
+function referenceAsText(
+  node: LinkReference | ImageReference,
+  context: Context,
+  inCell: boolean,
+): PhrasingContent[] {
+  const name = node.label ?? node.identifier;
+  const suffix =
+    node.referenceType === "full" ? `[${name}]` : node.referenceType === "collapsed" ? "[]" : "";
+  if (node.type === "imageReference") return [text(`![${node.alt ?? ""}]${suffix}`)];
+  return [text("["), ...repairInline(node.children, context, inCell), text(`]${suffix}`)];
+}
+
 function inlineFootnote(
   node: Extract<PhrasingContent, { type: "footnoteReference" }>,
   context: Context,
@@ -301,6 +350,10 @@ function inlineFootnote(
     !definition.children.every((child) => child.type === "paragraph")
   ) {
     record(context, lineOf(node), "footnoteReference", "written as text");
+    return [text(label)];
+  }
+  if (!spend(context, sizeOf(definition, context))) {
+    record(context, lineOf(node), "footnoteReference", LEFT_AS_TEXT);
     return [text(label)];
   }
   record(context, lineOf(node), "footnoteReference", "written inline");
@@ -332,9 +385,16 @@ function repairInline(
       const definition = context.definitions.get(node.identifier);
       if (definition?.type === "definition") {
         context.used.add(definition);
+        const { url, title } = definition;
+        const copies = node.type === "linkReference" ? leavesOf(node) : 1;
+        const cost = (url.length + (title?.length ?? 0)) * copies;
+        if (unsafeScheme(url) === null && !spend(context, cost)) {
+          record(context, lineOf(node), node.type, LEFT_AS_TEXT);
+          out.push(...referenceAsText(node, context, inCell));
+          continue;
+        }
         context.consumed.push(definition);
         record(context, lineOf(node), node.type, "written inline");
-        const { url, title } = definition;
         node =
           node.type === "linkReference"
             ? { type: "link", url, title, children: node.children, position: node.position }
@@ -534,7 +594,8 @@ function repairTable(table: Table, context: Context): Table {
   }
   const header = table.children[0]!.children;
   const widest = table.children.reduce((max, row) => Math.max(max, row.children.length), 0);
-  if (widest > header.length) {
+  const added = (widest - header.length) * table.children.length;
+  if (added > 0 && spend(context, added * ADDED_CELL_COST)) {
     const row = table.children.find((candidate) => candidate.children.length > header.length)!;
     record(context, lineOf(row), "tableExtraCell", "added header cells");
     while (header.length < widest) header.push({ type: "tableCell", children: [] });
@@ -651,16 +712,31 @@ function repairBlocks(nodes: readonly RootContent[], context: Context): RootCont
     if (context.used.has(node)) return [];
     const recorded = context.repairs.length;
     const consumed = context.consumed.length;
+    const printed = context.printed.size;
     const repaired = repairNode(node, context);
     const construct = repaired.map(refusedConstruct).find((refused) => refused !== null);
     if (construct === undefined) return repaired;
     context.repairs.length = recorded;
     record(context, lineOf(node), construct!, KEPT_AS_CODE);
-    const definitions = new Set(context.consumed.slice(consumed));
-    return [
-      codeBlock([node, ...definitions].map((part) => originalText(part, context)).join("\n\n")),
-    ];
+    for (const inner of [...context.printed].slice(printed)) context.printed.delete(inner);
+    const definitions = [...new Set(context.consumed.slice(consumed))].filter(
+      (definition) => !context.printed.has(definition),
+    );
+    for (const definition of definitions) context.printed.add(definition);
+    return [codeBlock(originalTexts([node, ...definitions], context))];
   });
+}
+
+const originalTexts = (nodes: readonly Nodes[], context: Context): string =>
+  nodes.map((node) => originalText(node, context)).join("\n\n");
+
+// Without this a definition cited only over the size limit is lost: docs/features/linear-importer.md
+function unwrittenDefinitions(context: Context): RootContent[] {
+  const written = new Set(context.consumed);
+  const unwritten = [...context.used].filter((definition) => !written.has(definition));
+  if (unwritten.length === 0) return [];
+  unwritten.sort((a, b) => lineOf(a) - lineOf(b));
+  return [codeBlock(originalTexts(unwritten, context))];
 }
 
 function markUsed(node: Nodes, context: Context): void {
@@ -691,6 +767,9 @@ function repairTree(tree: Root, source: string, lines: string[]): [ProseDoc, Rep
   const context: Context = {
     lines,
     consumed: [],
+    printed: new Set(),
+    budget: 2 * source.length + SPARE_BUDGET,
+    sizes: new Map(),
     marker: unusedMarker(source),
     tags: collectTags(tree),
     definitions: new Map(),
@@ -722,7 +801,8 @@ function repairTree(tree: Root, source: string, lines: string[]): [ProseDoc, Rep
   });
   markUsed(repairable, context);
 
-  const content = repairBlocks(repairable.children, context).flatMap((node) =>
+  const blocks = repairBlocks(repairable.children, context);
+  const content = [...blocks, ...unwrittenDefinitions(context)].flatMap((node) =>
     mdastToProsemirrorBlocks([node]),
   );
   return [doc(content), context.repairs.sort((a, b) => a.line - b.line)];

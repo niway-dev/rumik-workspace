@@ -142,6 +142,18 @@ describe("rumik import linear: Markdown the editor does not hold", () => {
     );
   });
 
+  it("leaves references as written past the size limit and says so", async () => {
+    const url = `https://example.com/${"a".repeat(10_000)}`;
+    const { result, warnings, blocks } = await importDescription(
+      `${"[see][r] ".repeat(20)}\n\n[r]: ${url}`,
+    );
+    expect(result.code).toBe(0);
+    expect(docText(blocks)).toContain("[see][r]");
+    expect(warnings).toContain(
+      "Some footnotes or reference links were left as written, because writing each one inline would make the description too large",
+    );
+  });
+
   it("keeps one block as code and says so", async () => {
     const { warnings, blocks } = await importDescription(
       "## Release\n\n<span>Draft</span> notes.\n\n- kept",

@@ -2,6 +2,7 @@ import type { AgentContext, AgentTeamContext, StatusRow } from "@rumik/agent-sdk
 import {
   bodyMarkdown,
   KEPT_AS_CODE,
+  LEFT_AS_TEXT,
   toDocument,
   type ProseDoc,
 } from "@rumik/linear-importer/convert";
@@ -87,6 +88,15 @@ export function mapIssue(
     warnings.push(
       importWarning(
         "Part of the description could not be converted from Markdown and was kept as a code block",
+        undefined,
+        "markdown",
+      ),
+    );
+  }
+  if (converted.repairs.some((repair) => repair.action === LEFT_AS_TEXT)) {
+    warnings.push(
+      importWarning(
+        "Some footnotes or reference links were left as written, because writing each one inline would make the description too large",
         undefined,
         "markdown",
       ),

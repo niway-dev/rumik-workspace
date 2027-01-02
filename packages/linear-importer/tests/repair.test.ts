@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editorSchema, markdownToProsemirror, prosemirrorToMarkdown } from "@rumik/markdown";
 import { describe, expect, it } from "vitest";
-import { KEPT_AS_CODE, toDocument, type ProseDoc } from "../src/convert";
+import { KEPT_AS_CODE, LEFT_AS_TEXT, toDocument, type ProseDoc } from "../src/convert";
 import { FIXTURES, type RepairFixture } from "./fixtures/repairs";
 
 type Json = {
@@ -582,5 +582,110 @@ describe("toDocument: a comment opener made by nesting", () => {
     const exported = prosemirrorToMarkdown({ frontmatter: null, content: content as never });
     expect(exported).toContain("\\<!--");
     expect(toDocument(exported)).toEqual({ content, repairs: [] });
+  });
+});
+
+describe("a description cannot grow without bound", () => {
+  const convertText = (markdown: string) => {
+    const { content, repairs } = toDocument(markdown);
+    check(content);
+    const blocks = (content as Json).content!;
+    return {
+      blocks,
+      repairs,
+      held: heldBy(blocks).join(" "),
+      size: JSON.stringify(content).length,
+      left: repairs.filter((repair) => repair.action === LEFT_AS_TEXT),
+      failed: repairs.some((repair) => repair.construct === "conversionError"),
+    };
+  };
+  const long = (word: string) => `${word} `.repeat(1_000);
+  const times = (value: string, word: string) =>
+    words(value).filter((held) => held === word).length;
+
+  it.each([15, 40])("bounds %i footnotes that each cite the next one twice", (depth) => {
+    const chain = Array.from(
+      { length: depth },
+      (_, i) => `[^a${i}]: link${i} [^a${i + 1}][^a${i + 1}]`,
+    );
+    const { held, size, left, failed } = convertText(
+      ["Start[^a0].", "", ...chain, `[^a${depth}]: end`].join("\n"),
+    );
+    expect(failed).toBe(false);
+    expect(left.length).toBeGreaterThan(0);
+    expect(size).toBeLessThan(1_000_000);
+    for (let i = 0; i < depth; i += 1) expect(times(held, `link${i}`)).toBeGreaterThan(0);
+    expect(times(held, "end")).toBeGreaterThan(0);
+  });
+
+  it("writes a long footnote cited often as its label once the limit is reached", () => {
+    const { held, size, left, failed } = convertText(
+      `${"Point[^n]. ".repeat(500)}\n\n[^n]: ${long("reason")}`,
+    );
+    expect(failed).toBe(false);
+    expect(size).toBeLessThan(100_000);
+    expect(times(held, "point")).toBe(500);
+    expect(times(held, "reason")).toBeGreaterThanOrEqual(1_000);
+    expect(held).toContain("[^n]");
+    expect(left[0]).toEqual({ line: 1, construct: "footnoteReference", action: LEFT_AS_TEXT });
+  });
+
+  it("writes a long link or image reference as it was once the limit is reached", () => {
+    const url = `https://example.com/${"a".repeat(10_000)}`;
+    const { held, size, left, failed } = convertText(
+      `${"[see][r] ![shot][r] ".repeat(250)}\n\n[r]: ${url}`,
+    );
+    expect(failed).toBe(false);
+    expect(size).toBeLessThan(100_000);
+    expect(times(held, "see")).toBe(250);
+    expect(times(held, "shot")).toBe(250);
+    expect(held).toContain("[see][r]");
+    expect(held).toContain("![shot][r]");
+    expect(held).toContain(url);
+    expect(new Set(left.map((repair) => repair.construct))).toEqual(
+      new Set(["linkReference", "imageReference"]),
+    );
+  });
+
+  it("keeps a definition that is only cited over the limit, in a last code block", () => {
+    const { blocks, left, failed } = convertText(
+      [
+        `${"Again[^big]. ".repeat(40)}Then[^late] and [there][far].`,
+        "",
+        `[^big]: ${long("early")}`,
+        "",
+        `[^late]: ${long("never")}${long("never")}[^deeper]`,
+        "",
+        "[^deeper]: innermost",
+        "",
+        `[far]: https://example.com/${"b".repeat(30_000)}`,
+      ].join("\n"),
+    );
+    expect(failed).toBe(false);
+    expect(left.length).toBeGreaterThan(0);
+    const last = blocks.at(-1)!;
+    expect(last.type).toBe("codeBlock");
+    expect(textOf(last)).toContain("[^late]: never");
+    expect(textOf(last)).toContain("[^deeper]: innermost");
+    expect(textOf(last)).toContain("[far]: https://example.com/");
+  });
+
+  it("prints a definition under one code block, not under each that cites it", () => {
+    const { held, size, failed } = convertText(
+      `${"<span>Draft</span> notes[^n].\n\n".repeat(300)}[^n]: ${long("reason")}`,
+    );
+    expect(failed).toBe(false);
+    expect(size).toBeLessThan(100_000);
+    expect(times(held, "draft")).toBe(300);
+    expect(times(held, "reason")).toBe(1_000);
+  });
+
+  it("keeps a table as code rather than adding thousands of cells", () => {
+    const { blocks, size, repairs } = convertText(
+      ["| a |", "| - |", `| ${"wide | ".repeat(400)}`, ...Array(400).fill("| b |")].join("\n"),
+    );
+    expect(types(blocks)).toEqual(["codeBlock"]);
+    expect(size).toBeLessThan(20_000);
+    expect(repairs).toEqual([{ line: 1, construct: "tableExtraCell", action: KEPT_AS_CODE }]);
   });
 });
