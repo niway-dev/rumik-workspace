@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.8.0](https://github.com/niway-dev/rumik-workspace/compare/v0.7.0...v0.8.0) (2027-01-02)
+
+
+### Features
+
+* **agents:** read and set an issue's linked documents ([#507](https://github.com/niway-dev/rumik-workspace/issues/507)) ([5929a6e](https://github.com/niway-dev/rumik-workspace/commit/5929a6e98b1bf2e4bdc8d7e468111233ae190665))
+* **cli:** list and create projects, and stop agents from dropping one ([#505](https://github.com/niway-dev/rumik-workspace/issues/505)) ([645a197](https://github.com/niway-dev/rumik-workspace/commit/645a197ef980f2a43240c3c3256de14416d68615))
+* **cli:** send only to a named workspace ([#486](https://github.com/niway-dev/rumik-workspace/issues/486)) ([90970f8](https://github.com/niway-dev/rumik-workspace/commit/90970f8621561efae3cbf98058e75d2749f9485f))
+* **cli:** teach agents to name the workspace ([#488](https://github.com/niway-dev/rumik-workspace/issues/488)) ([df15071](https://github.com/niway-dev/rumik-workspace/commit/df150712518b38b389ec80ac714706d95b10a93f))
+* **desktop:** swipe back and forward through a tab's history ([#504](https://github.com/niway-dev/rumik-workspace/issues/504)) ([c1769bc](https://github.com/niway-dev/rumik-workspace/commit/c1769bcb6980f9baac885d025c13b9361fe0b543))
+* **desktop:** the new Home without the area panel ([#502](https://github.com/niway-dev/rumik-workspace/issues/502)) ([8ae10b6](https://github.com/niway-dev/rumik-workspace/commit/8ae10b6ce3a63cfcb2c78edde10062f31f86e1f4))
+* **docs:** show where a document is used and why it left an issue ([#512](https://github.com/niway-dev/rumik-workspace/issues/512)) ([efae23c](https://github.com/niway-dev/rumik-workspace/commit/efae23c7303c81f628120c472f9d80e939a33b96))
+* **docs:** undo an accidental publish for 24 hours ([#495](https://github.com/niway-dev/rumik-workspace/issues/495)) ([77d872c](https://github.com/niway-dev/rumik-workspace/commit/77d872c5103717b339935ab743cfa07166a84c41))
+* **home:** Home data and an atomic issue Take ([#498](https://github.com/niway-dev/rumik-workspace/issues/498)) ([ba760f6](https://github.com/niway-dev/rumik-workspace/commit/ba760f68e21a500d503d29bf108146a7ef5de12a))
+* **home:** open and create issues outside the team screen ([#501](https://github.com/niway-dev/rumik-workspace/issues/501)) ([0956b28](https://github.com/niway-dev/rumik-workspace/commit/0956b286259fe023cb993ab3c9b946fb93c415da))
+* **home:** the shared Home view that fits ([#500](https://github.com/niway-dev/rumik-workspace/issues/500)) ([63e0f9a](https://github.com/niway-dev/rumik-workspace/commit/63e0f9a6b6b684f3624c79369474e83aeea09596))
+* **issues:** add several documents from a search dialog ([#511](https://github.com/niway-dev/rumik-workspace/issues/511)) ([ec03959](https://github.com/niway-dev/rumik-workspace/commit/ec03959c3da452504e2956e7852ebb5774fa5c04))
+* **issues:** link several documents to an issue on the server ([#506](https://github.com/niway-dev/rumik-workspace/issues/506)) ([79c95eb](https://github.com/niway-dev/rumik-workspace/commit/79c95eb7986c49a4cec2f5cc3cd8883c75c41b99))
+* **issues:** show and manage several documents on an issue ([#510](https://github.com/niway-dev/rumik-workspace/issues/510)) ([cbd383f](https://github.com/niway-dev/rumik-workspace/commit/cbd383fcefc93d3bb323198e18161b8125dbb349))
+* **people:** usernames, and comment mentions that notify by username ([#493](https://github.com/niway-dev/rumik-workspace/issues/493)) ([ccb8096](https://github.com/niway-dev/rumik-workspace/commit/ccb8096c649ad47359e15c90da47025904013bff))
+* **rail:** white New button at the top of the rail ([#497](https://github.com/niway-dev/rumik-workspace/issues/497)) ([ea69802](https://github.com/niway-dev/rumik-workspace/commit/ea69802d10e5e442bcf58b6ec1453b6a9576ab35))
+* **web:** the new Home without the area panel ([#503](https://github.com/niway-dev/rumik-workspace/issues/503)) ([c9c38e6](https://github.com/niway-dev/rumik-workspace/commit/c9c38e6e778b69f6cced114ccaee1967d8638dfe))
+
+
+### Bug Fixes
+
+* **ui:** branch icon, selectable transcripts, empty list statuses and a visible mention list ([#492](https://github.com/niway-dev/rumik-workspace/issues/492)) ([dee6aee](https://github.com/niway-dev/rumik-workspace/commit/dee6aeeeef15229576207038bd0cfc4e6f92f49a))
+
 ## [0.7.0](https://github.com/niway-dev/rumik-workspace/compare/v0.6.2...v0.7.0) (2027-01-01)
 
 
