@@ -11,10 +11,6 @@ export function docKeyNumber(query: string): number | undefined {
   return number === undefined ? undefined : Number(number);
 }
 
-/**
- * The folder names from the scope root to the doc's folder, outermost first. A folder that is not
- * held ends the walk, and so does a loop of folders that contain each other.
- */
 export function docFolderPath(
   doc: { folderId?: string },
   folders: readonly DocFolderRow[],

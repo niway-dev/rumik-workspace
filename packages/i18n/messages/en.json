@@ -2505,7 +2505,6 @@
         "project": "Project",
         "dates": "Dates",
         "estimate": "Estimate",
-        "spec": "Spec",
         "noLabels": "No labels",
         "unassigned": "Unassigned",
         "formerMember": "Former member",
@@ -3309,7 +3308,6 @@
         "teamFallback": "Team",
         "unknownDoc": "A document you cannot read here",
         "addPicker": "Add document to this issue",
-        "choose": "Choose a document…",
         "pickerSearch": "Search documents…"
       },
       "bank": {

@@ -17,9 +17,7 @@ export type IssueSpecDocPickerProps = {
   disabled?: boolean;
   /** Shown when `value` is not among the candidates (a doc the member cannot read from here). */
   unknownLabel?: string;
-  /** The accessible name of the picker; the spec picker's label by default. */
   label?: string;
-  /** `false` replaces `No spec` with a neutral placeholder (the temporary add-document picker). */
   includeNone?: boolean;
   searchPlaceholder?: string;
 };

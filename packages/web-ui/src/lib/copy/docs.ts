@@ -310,7 +310,6 @@ export const DOCS_COPY = {
     teamFallback: "Team",
     unknownDoc: "A document you cannot read here",
     addPicker: "Add document to this issue",
-    choose: "Choose a document…",
     pickerSearch: "Search documents…",
   },
   bank: {

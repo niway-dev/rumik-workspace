@@ -899,8 +899,13 @@ describe("the Documents section in the desktop peek", () => {
     await waitFor(() => expect(writeCalls(view.engine)).toHaveLength(2));
     expect(writeCalls(view.engine)[1]).toMatchObject({
       fn: "issues:updateIssue",
-      args: { patch: { specDocId: null } },
+      args: { patch: { specDocId: null, docIds: ["d1", "d2"] } },
     });
+    await waitFor(async () =>
+      expect((await view.store.getRow("issues", "i1"))?.data).toMatchObject({
+        docIds: ["d1", "d2"],
+      }),
+    );
 
     const current = await screen.findByRole("complementary", { name: "Issue peek" });
     await user.click(
@@ -910,7 +915,7 @@ describe("the Documents section in the desktop peek", () => {
     await waitFor(() => expect(writeCalls(view.engine)).toHaveLength(3));
     expect(writeCalls(view.engine)[2]).toMatchObject({
       fn: "issues:updateIssue",
-      args: { patch: { docIds: [] } },
+      args: { patch: { docIds: ["d1"] } },
     });
   });
 
@@ -936,6 +941,45 @@ describe("the Documents section in the desktop peek", () => {
       }),
     );
     expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+  });
+
+  it("resets the expanded section when the peek switches issue", async () => {
+    const user = userEvent.setup();
+    const ids = ["d1", "d2", "d3", "d4", "d5", "d6", "d7"];
+    const store = await issueDocsSeed(
+      { specDocId: "d1", docIds: ids.slice(1) },
+      ids
+        .slice(1)
+        .map((id, index) =>
+          doc(id, index + 2, "team:t1", `Extra ${index + 2}`, { folderId: "f2" }),
+        ),
+    );
+    const second = ROWS.find((entry) => entry.id === "i2")!;
+    await store.applyBatch({
+      upserts: [
+        row("issues", "i2", "team:t1", {
+          ...second.data,
+          specDocId: "d1",
+          docIds: ids.slice(1),
+        }),
+      ],
+      deletes: [],
+    });
+    await renderShell({ store, live });
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    let peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    let section = await within(peek).findByRole("region", { name: "Documents" });
+    await user.click(within(section).getByRole("button", { name: "Show 3 more" }));
+    expect(within(section).getAllByRole("listitem")).toHaveLength(7);
+
+    await user.click(within(peek).getByRole("button", { name: "Next issue" }));
+    peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await waitFor(() =>
+      expect(within(peek).getByDisplayValue("Write the docs")).toBeInTheDocument(),
+    );
+    section = await within(peek).findByRole("region", { name: "Documents" });
+    expect(within(section).getByRole("button", { name: "Show 3 more" })).toBeInTheDocument();
+    expect(within(section).getAllByRole("listitem")).toHaveLength(4);
   });
 
   it("saves an unsaved description before navigating to a document from the peek", async () => {

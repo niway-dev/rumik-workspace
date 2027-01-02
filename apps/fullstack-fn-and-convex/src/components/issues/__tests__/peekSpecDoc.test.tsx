@@ -163,12 +163,9 @@ describe("the Documents section in the web peek", () => {
 
     const arrow = within(section).getByRole("link", { name: "Open Team runbook in a new tab" });
     expect(arrow).toHaveAttribute("target", "_blank");
+    expect(arrow).toHaveAttribute("rel", "noopener noreferrer");
     expect(arrow).toHaveAttribute("href", "/w/acme/team/CORE/docs?doc=d-team&tab=editor");
-    fireEvent.click(arrow);
-    expect(onOpenDoc).toHaveBeenLastCalledWith(
-      { docId: "d-team", teamKey: "CORE" },
-      { newTab: true },
-    );
+    expect(onOpenDoc).toHaveBeenCalledTimes(1);
 
     const user = userEvent.setup();
     await user.click(within(section).getByRole("button", { name: "Actions for Team runbook" }));
@@ -179,7 +176,7 @@ describe("the Documents section in the web peek", () => {
     );
   });
 
-  it("adds a document through the existing picker, appending or making it the spec", async () => {
+  it("adds a document through the existing picker, appending to the attachments", async () => {
     const user = userEvent.setup();
     const { engine } = renderInSync(
       <TeamIssues {...props} peek="NIW-1" slug="acme" />,
@@ -213,7 +210,7 @@ describe("the Documents section in the web peek", () => {
     });
   });
 
-  it("uses an attachment as spec in one patch and stops using the spec without promoting", async () => {
+  it("uses an attachment as spec in one patch and stops using the spec without removing it", async () => {
     const user = userEvent.setup();
     const { engine } = renderInSync(
       <TeamIssues {...props} peek="NIW-1" slug="acme" />,
@@ -226,6 +223,15 @@ describe("the Documents section in the web peek", () => {
       fn: "issues:updateIssue",
       args: {
         patch: { specDocId: "d-ws", docIds: ["d-team"] },
+      },
+    });
+
+    await openRowMenu(user, "Team runbook", "Stop using as spec");
+    await waitFor(() => expect(writes(engine)).toHaveLength(2));
+    expect(writes(engine)[1]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: {
+        patch: { specDocId: null, docIds: ["d-team", "d-ws"] },
       },
     });
   });

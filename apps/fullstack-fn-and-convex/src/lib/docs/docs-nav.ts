@@ -18,7 +18,6 @@ export function docsPath(slug: string, teamKey?: string): string {
   return teamKey === undefined ? `/w/${slug}/docs` : `/w/${slug}/team/${teamKey}/docs`;
 }
 
-/** The in-app URL of one doc's editor, in the workspace or a team's docs. */
 export function docHref(slug: string, docId: string, teamKey?: string): string {
   return `${docsPath(slug, teamKey)}?doc=${encodeURIComponent(docId)}&tab=editor`;
 }

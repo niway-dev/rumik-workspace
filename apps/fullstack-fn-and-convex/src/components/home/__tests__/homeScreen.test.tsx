@@ -194,6 +194,31 @@ describe("Home", () => {
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Issue" })).toBeNull());
   });
 
+  it("opens an inbox issue's peek with its notification team when the issue row is not in the replica", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, {
+      extra: [
+        TEAMMATE,
+        row("notifications", "n1", "user:M", {
+          workspaceId: "w1",
+          recipientMemberId: "M",
+          actorMemberId: "B",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "missing",
+          teamId: "T",
+          issueKey: "RMK-9",
+          issueTitle: "Not here",
+          createdAt: NOW,
+          updatedAt: NOW,
+        }),
+      ],
+    });
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    fireEvent.click(await screen.findByRole("button", { name: /Grace Hopper/ }));
+    expect(await screen.findByText("Peek of missing")).toBeInTheDocument();
+  });
+
   it("gives the peek the full width on a phone", async () => {
     box = { width: 390, height: 800 };
     await home([issue("a", 1)], "assigned");
@@ -270,7 +295,7 @@ describe("Home", () => {
     expect(open).toHaveBeenCalledWith(
       "/w/acme/team/WEB/docs?doc=d1&tab=editor",
       "_blank",
-      "noopener",
+      "noopener,noreferrer",
     );
     open.mockRestore();
   });

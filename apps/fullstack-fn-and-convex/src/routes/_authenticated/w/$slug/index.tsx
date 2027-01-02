@@ -2,9 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { HomeScreen } from "@/components/home/home-screen";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
-import { parseHomeSearch, type HomeSearch } from "@/lib/home-search";
-
-export type { HomeSearch };
+import { parseHomeSearch } from "@/lib/home-search";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/")({
   validateSearch: parseHomeSearch,

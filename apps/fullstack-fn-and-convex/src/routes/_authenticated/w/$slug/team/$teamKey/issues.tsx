@@ -78,7 +78,7 @@ function TeamLoader(props: {
       slug={slug}
       onOpenDoc={(target, options) => {
         if (options.newTab) {
-          window.open(docHref(slug, target.docId, target.teamKey), "_blank", "noopener");
+          window.open(docHref(slug, target.docId, target.teamKey), "_blank", "noopener,noreferrer");
           return;
         }
         if (target.teamKey !== undefined) {

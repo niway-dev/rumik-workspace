@@ -2505,7 +2505,6 @@
         "project": "Proyecto",
         "dates": "Fechas",
         "estimate": "Estimación",
-        "spec": "Spec",
         "noLabels": "Sin etiquetas",
         "unassigned": "Sin asignar",
         "formerMember": "Antiguo miembro",
@@ -2925,7 +2924,6 @@
         "teamFallback": "Equipo",
         "unknownDoc": "Un documento que no puedes leer aquí",
         "addPicker": "Añadir documento a esta incidencia",
-        "choose": "Elige un documento…",
         "pickerSearch": "Buscar documentos…"
       },
       "bank": {

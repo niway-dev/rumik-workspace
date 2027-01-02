@@ -140,7 +140,10 @@ describe("IssueDocsSection", () => {
       />,
     );
     expect(screen.queryByText("Nested")).toBeNull();
-    expect(screen.getByRole("button", { name: "Show 2 more" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list")).getByRole("button", { name: "Show 2 more" }),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(4);
 
     const seven = [...six, "d7"];
     rerender(
@@ -157,6 +160,7 @@ describe("IssueDocsSection", () => {
     await user.click(screen.getByRole("button", { name: "Show 3 more" }));
     expect(screen.getByText("No folder")).toBeInTheDocument();
     expect(mainLinks()).toHaveLength(7);
+    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(7);
     expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
   });
 
@@ -235,8 +239,7 @@ describe("IssueDocsSection", () => {
     expect(arrow).toHaveAttribute("href", "/docs/d1");
     expect(arrow).toHaveAttribute("target", "_blank");
     expect(arrow).toHaveAttribute("rel", "noopener noreferrer");
-    fireEvent.click(arrow);
-    expect(onOpenDoc).toHaveBeenCalledWith("d1", { newTab: true });
+    expect(onOpenDoc).not.toHaveBeenCalled();
   });
 
   it("opens the row menu with Use as spec or Stop using as spec, open and remove", async () => {
@@ -264,7 +267,10 @@ describe("IssueDocsSection", () => {
     await user.click(screen.getByRole("button", { name: "Actions for Tiered sync" }));
     expect(await screen.findByRole("menuitem", { name: "Stop using as spec" })).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "Stop using as spec" }));
-    expect(onSave).toHaveBeenLastCalledWith({ specDocId: null });
+    expect(onSave).toHaveBeenLastCalledWith({
+      specDocId: null,
+      docIds: ["d1", "d2", "d3"],
+    });
 
     await user.click(screen.getByRole("button", { name: "Actions for Conflict policy" }));
     await user.click(await screen.findByRole("menuitem", { name: "Remove from issue" }));
@@ -277,6 +283,33 @@ describe("IssueDocsSection", () => {
     await user.click(screen.getByRole("button", { name: "Actions for Why we left CRDTs" }));
     await user.click(await screen.findByRole("menuitem", { name: "Open in a new tab" }));
     expect(onOpenDoc).toHaveBeenLastCalledWith("d2", { newTab: true });
+  });
+
+  it("disables Stop using as spec when keeping the spec attached would exceed docIds", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const twenty = Array.from({ length: 20 }, (_, index) => `x${index + 1}`);
+    renderSection({ specDocId: "d1", docIds: twenty, onSave });
+    await user.click(screen.getByRole("button", { name: "Actions for Tiered sync" }));
+    const stop = await screen.findByRole("menuitem", { name: "Stop using as spec" });
+    expect(stop).toHaveAttribute("aria-disabled", "true");
+    await user.click(stop);
+    expect(onSave).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Actions for Tiered sync" }));
+    await user.keyboard("{Escape}");
+  });
+
+  it("offers Stop using as spec when one slot is left for the spec", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const nineteen = Array.from({ length: 19 }, (_, index) => `x${index + 1}`);
+    renderSection({ specDocId: "d1", docIds: nineteen, onSave });
+    await user.click(screen.getByRole("button", { name: "Actions for Tiered sync" }));
+    const stop = await screen.findByRole("menuitem", { name: "Stop using as spec" });
+    expect(stop).not.toHaveAttribute("aria-disabled", "true");
+    await user.click(stop);
+    expect(onSave).toHaveBeenCalledWith({ specDocId: null, docIds: ["d1", ...nineteen] });
   });
 
   it("adds one document through the existing picker", async () => {

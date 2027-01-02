@@ -106,7 +106,6 @@ export function IssuePeek({
   onOpenFull,
   onCreateProject,
   onCreateLabel,
-  readOnly = false,
 }: {
   /** `null` until the workspace row is on this device: a body save needs its id. */
   workspaceId: string | null;
@@ -161,8 +160,6 @@ export function IssuePeek({
   /** Creates a project or a label in the issue's team and resolves to its id (the picker selects it). */
   onCreateProject?(name: string): Promise<string>;
   onCreateLabel?(name: string): Promise<string>;
-  /** Documents and their actions are shown, never changed. */
-  readOnly?: boolean;
 }) {
   const t = useTranslations("issuePeek");
   const online = useSyncStatus().state !== "offline";
@@ -309,11 +306,11 @@ export function IssuePeek({
           }}
         />
         <IssueDocsSection
+          key={item.id}
           specDocId={item.specDocId}
           docIds={item.docIds}
           candidates={specCandidates}
           teamNames={teamNames}
-          readOnly={readOnly}
           onOpenDoc={(docId, { newTab }) => openDoc(docId, newTab)}
           onSave={(patch) => save(patch)}
         />

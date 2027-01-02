@@ -354,11 +354,8 @@ export type SpecDocCandidate = {
   key: string;
   title: string;
   source: "workspace" | "team" | "shared";
-  /** The owning team of a team doc, or the source team of a shared doc; absent for workspace docs. */
   teamId?: string;
-  /** The folder names from the scope root to the doc's folder; empty at the root or for a shared doc. */
   folderPath: string[];
-  /** The manual tags and the `#tags` of the body together, normalized, in order. */
   tags: string[];
 };
 

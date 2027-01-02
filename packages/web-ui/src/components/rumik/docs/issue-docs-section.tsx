@@ -5,8 +5,8 @@ import {
   addIssueDocs,
   MAX_ISSUE_DOC_IDS,
   removeIssueDoc,
+  setIssueDocAsSpec,
   stopUsingIssueDocAsSpec,
-  useIssueDocAsSpec,
   type IssueDocsPatch,
   type SpecDocCandidate,
 } from "@rumik/domain/docs";
@@ -121,18 +121,17 @@ const styles = stylex.create({
   arrowLink: { textDecoration: "none" },
   showMore: {
     alignItems: "center",
-    alignSelf: "flex-start",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderStyle: "none",
-    borderRadius: radii.chip,
     color: v5.ink2,
     cursor: "pointer",
-    display: "inline-flex",
+    display: "flex",
     fontFamily: "inherit",
     fontSize: typeScale.label,
-    height: "26px",
-    marginInlineStart: "-6px",
-    paddingInline: "6px",
+    minHeight: "42px",
+    paddingInline: "12px",
+    textAlign: "left",
+    width: "100%",
   },
   span: {
     fontWeight: 500,
@@ -147,23 +146,14 @@ export type IssueDocsSectionProps = {
   specDocId: string | null;
   docIds: readonly string[];
   candidates: readonly SpecDocCandidate[];
-  /** Team names by id, for the row location (`Dev / Specs`, `from Design`). */
   teamNames?: Readonly<Record<string, string>>;
-  /** Documents still open; adding and the menu's changing actions are off. */
   readOnly?: boolean;
-  /** The in-app URL of a doc. With it the rows render as links (web). */
   docHref?: (docId: string) => string;
-  /** Opens a doc; a new tab on the desktop, the app's own route on the web. */
   onOpenDoc?: (docId: string, options: { newTab: boolean }) => void;
-  /** Saves the patch computed from add, use as spec, stop using as spec and remove. */
   onSave?: (patch: IssueDocsPatch) => void;
-  /** A one-line reason under the section when changing is off (optional). */
 };
 
-/**
- * An issue's linked documents: the spec, then the documents in the order they were added, with
- * open, use as spec, stop using as spec and remove. Presentational: the host saves the patches.
- */
+// See docs/features/issues.md (Documents on an issue).
 export function IssueDocsSection({
   specDocId,
   docIds,
@@ -223,6 +213,7 @@ export function IssueDocsSection({
 
   const entriesFor = (docId: string, isSpec: boolean): MenuEntry[] => {
     const changingDisabled = !canEdit;
+    const specAtLimit = isSpec && attachments.length >= MAX_ISSUE_DOC_IDS;
     return [
       {
         kind: "item",
@@ -243,9 +234,9 @@ export function IssueDocsSection({
         id: "spec",
         label: isSpec ? copy.stopUsingAsSpec : copy.useAsSpec,
         icon: <Asterisk size={ICON} aria-hidden />,
-        disabled: changingDisabled,
+        disabled: changingDisabled || specAtLimit,
         onSelect: () =>
-          save(isSpec ? stopUsingIssueDocAsSpec(state) : useIssueDocAsSpec(state, docId)),
+          save(isSpec ? stopUsingIssueDocAsSpec(state) : setIssueDocAsSpec(state, docId)),
       },
       {
         kind: "item",
@@ -318,7 +309,7 @@ export function IssueDocsSection({
         <p {...stylex.props(styles.empty)}>{copy.empty}</p>
       ) : (
         <>
-          <div {...stylex.props(styles.list)}>
+          <div role="list" {...stylex.props(styles.list)}>
             {visible.map((docId, index) => {
               const isSpec = docId === spec;
               const name = titleOf(docId);
@@ -385,26 +376,16 @@ export function IssueDocsSection({
                         {...stylex.props(styles.arrowLink)}
                       />
                     }
-                    onClick={(event) => {
-                      if (
-                        event.button !== 0 ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey ||
-                        onOpenDoc === undefined
-                      ) {
-                        return;
-                      }
-                      event.preventDefault();
-                      open(docId, true);
-                    }}
                   >
                     <ExternalLink size={ICON} aria-hidden />
                   </Button>
                 );
               return (
-                <div key={docId} {...stylex.props(styles.row, index > 0 && styles.rowSeparator)}>
+                <div
+                  key={docId}
+                  role="listitem"
+                  {...stylex.props(styles.row, index > 0 && styles.rowSeparator)}
+                >
                   {main}
                   {arrow}
                   <RowMenuButton
@@ -415,16 +396,16 @@ export function IssueDocsSection({
                 </div>
               );
             })}
+            {hidden > 0 ? (
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                {...stylex.props(styles.showMore, styles.rowSeparator)}
+              >
+                {copy.showMore({ count: hidden })}
+              </button>
+            ) : null}
           </div>
-          {hidden > 0 ? (
-            <button
-              type="button"
-              onClick={() => setExpanded(true)}
-              {...stylex.props(styles.showMore)}
-            >
-              {copy.showMore({ count: hidden })}
-            </button>
-          ) : null}
         </>
       )}
     </section>

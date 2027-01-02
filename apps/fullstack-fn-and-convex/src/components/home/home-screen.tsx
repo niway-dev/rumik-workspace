@@ -110,7 +110,6 @@ export function HomeScreen({
   isAdmin?: boolean;
   /** The list tab the URL opens; absent is Today. */
   filter?: "assigned" | "created" | undefined;
-  /** The open issue from the route search (`?peek=`); absent when none. */
   peek?: string | undefined;
   onPeekChange?(peek: string | undefined): void;
 }) {
@@ -164,6 +163,7 @@ export function HomeScreen({
   const os = currentOs();
 
   const [localPeekId, setLocalPeekId] = useState<string | undefined>(undefined);
+  const [peekTeam, setPeekTeam] = useState<{ issueId: string; teamId: string } | null>(null);
   const peekId = onPeekChange === undefined ? localPeekId : peekFromSearch;
   const setPeekId = (next: string | undefined) => {
     if (next === peekId) return;
@@ -200,8 +200,9 @@ export function HomeScreen({
           : "";
       if (teamId !== "") return { teamId, issueId: peekId };
     }
+    if (peekTeam?.issueId === peekId) return { teamId: peekTeam.teamId, issueId: peekId };
     return null;
-  }, [peekId, ready, takes, issueRows]);
+  }, [peekId, ready, takes, issueRows, peekTeam]);
 
   const replicaMoved = (issueId: string): boolean => {
     if (issueRows === undefined) return false;
@@ -317,6 +318,7 @@ export function HomeScreen({
       return;
     }
     setNewIssue(null);
+    setPeekTeam({ issueId, teamId });
     setPeekId(issueId);
   };
 
@@ -719,7 +721,7 @@ export function HomeScreen({
         onOpenDoc={(target, options) => {
           const href = docHref(slug, target.docId, target.teamKey);
           if (options.newTab) {
-            window.open(href, "_blank", "noopener");
+            window.open(href, "_blank", "noopener,noreferrer");
             return;
           }
           if (target.teamKey !== undefined) {
@@ -817,6 +819,7 @@ export function HomeScreen({
             found ?? Object.values(takes).find((entry) => entry.issue.id === issue.id)?.issue;
           if (base === undefined) return;
           setNewIssue(null);
+          setPeekTeam({ issueId: base.id, teamId: base.teamId });
           setPeekId(base.id);
         }}
         onTakeIssue={takeIssue}

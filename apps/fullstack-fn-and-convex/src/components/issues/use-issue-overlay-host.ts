@@ -120,9 +120,7 @@ export type WebIssueOverlayHostOptions = {
   initialDraftMode?: boolean;
   copyCurrentUrl?: boolean;
   issuePageUrl?: (teamKey: string, token: string) => string;
-  /** The workspace slug, for the docs links inside the peek. */
   slug?: string;
-  /** Opens a document from the peek: the app's docs route, or a new tab. */
   onOpenDoc?: (target: IssueDocTarget, options: { newTab: boolean }) => void;
 };
 

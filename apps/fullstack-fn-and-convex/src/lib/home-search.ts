@@ -3,7 +3,6 @@ export type HomeSearch = {
   peek?: string;
 };
 
-/** The Home route search: the list tab and the issue whose peek is open. */
 export function parseHomeSearch(search: Record<string, unknown>): HomeSearch {
   return {
     ...(search.filter === "assigned" || search.filter === "created"

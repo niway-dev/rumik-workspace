@@ -42,7 +42,6 @@ export type ItemView = {
   dueDate: string | null;
   /** The doc that specifies this issue, or `null`. */
   specDocId: string | null;
-  /** The other documents linked to the issue, in the order they were added. */
   docIds: string[];
   /** The sprint the issue is in, or `null` (backlog). */
   sprintId: string | null;

@@ -4,7 +4,7 @@ import {
   MAX_ISSUE_DOC_IDS,
   removeIssueDoc,
   stopUsingIssueDocAsSpec,
-  useIssueDocAsSpec,
+  setIssueDocAsSpec,
 } from "../issue-docs";
 
 describe("addIssueDocs", () => {
@@ -51,45 +51,54 @@ describe("addIssueDocs", () => {
   });
 });
 
-describe("useIssueDocAsSpec", () => {
+describe("setIssueDocAsSpec", () => {
   it("moves an attachment to the spec and demotes the old spec in one patch", () => {
-    expect(useIssueDocAsSpec({ specDocId: "s", docIds: ["d1", "d2"] }, "d2")).toEqual({
+    expect(setIssueDocAsSpec({ specDocId: "s", docIds: ["d1", "d2"] }, "d2")).toEqual({
       specDocId: "d2",
       docIds: ["s", "d1"],
     });
   });
 
   it("sets a spec when there was none", () => {
-    expect(useIssueDocAsSpec({ specDocId: null, docIds: ["d1", "d2"] }, "d2")).toEqual({
+    expect(setIssueDocAsSpec({ specDocId: null, docIds: ["d1", "d2"] }, "d2")).toEqual({
       specDocId: "d2",
       docIds: ["d1"],
     });
-    expect(useIssueDocAsSpec({}, ["d1", "d2"][0]!)).toEqual({
+    expect(setIssueDocAsSpec({}, "d1")).toEqual({
       specDocId: "d1",
     });
   });
 
   it("is null when the document already is the spec or is empty", () => {
-    expect(useIssueDocAsSpec({ specDocId: "s", docIds: ["d1"] }, "s")).toBeNull();
-    expect(useIssueDocAsSpec({ specDocId: "s" }, "")).toBeNull();
+    expect(setIssueDocAsSpec({ specDocId: "s", docIds: ["d1"] }, "s")).toBeNull();
+    expect(setIssueDocAsSpec({ specDocId: "s" }, "")).toBeNull();
   });
 
   it("refuses to overflow docIds when demoting the old spec", () => {
     const twenty = Array.from({ length: MAX_ISSUE_DOC_IDS }, (_, index) => `d${index + 1}`);
-    expect(useIssueDocAsSpec({ specDocId: "s", docIds: twenty }, "d1")).toEqual({
+    expect(setIssueDocAsSpec({ specDocId: "s", docIds: twenty }, "d1")).toEqual({
       specDocId: "d1",
       docIds: ["s", ...twenty.slice(1)],
     });
-    expect(() => useIssueDocAsSpec({ specDocId: "s", docIds: twenty }, "new")).toThrow(RangeError);
+    expect(() => setIssueDocAsSpec({ specDocId: "s", docIds: twenty }, "new")).toThrow(RangeError);
   });
 });
 
 describe("stopUsingIssueDocAsSpec", () => {
-  it("clears the spec and promotes nothing", () => {
+  it("keeps the former spec attached as the first attachment", () => {
     expect(stopUsingIssueDocAsSpec({ specDocId: "s", docIds: ["d1", "d2"] })).toEqual({
       specDocId: null,
+      docIds: ["s", "d1", "d2"],
     });
-    expect(stopUsingIssueDocAsSpec({ specDocId: "s" })).toEqual({ specDocId: null });
+    expect(stopUsingIssueDocAsSpec({ specDocId: "s" })).toEqual({
+      specDocId: null,
+      docIds: ["s"],
+    });
+  });
+
+  it("refuses to exceed the docIds cap", () => {
+    const twenty = Array.from({ length: MAX_ISSUE_DOC_IDS }, (_, index) => `d${index + 1}`);
+    expect(() => stopUsingIssueDocAsSpec({ specDocId: "s", docIds: twenty })).toThrow(RangeError);
   });
 
   it("is null when there is no spec", () => {

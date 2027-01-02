@@ -136,7 +136,6 @@ type Props = {
   autoStart: boolean;
   onAutoStartChange(value: boolean): void;
   onClose(): void;
-  /** The workspace slug and the issue team's key, for opening documents. */
   slug?: string;
   teamKey?: string;
   onOpenDoc?: (target: IssueDocTarget, options: { newTab: boolean }) => void;
@@ -326,6 +325,7 @@ function PeekBody({
         }}
       />
       <IssueDocsSection
+        key={issue.id}
         specDocId={view.specDocId ?? null}
         docIds={view.docIds ?? []}
         candidates={specCandidates}

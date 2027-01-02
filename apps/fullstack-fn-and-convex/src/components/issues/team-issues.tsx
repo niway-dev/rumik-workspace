@@ -117,9 +117,7 @@ export type TeamIssuesProps = {
   onOpenTrash?(): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
-  /** The workspace slug, for opening documents from the peek. */
   slug?: string;
-  /** Opens a document from the peek: this app's docs route, or a new tab. */
   onOpenDoc?: (target: IssueDocTarget, options: { newTab: boolean }) => void;
 };
 

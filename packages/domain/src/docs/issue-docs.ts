@@ -1,4 +1,4 @@
-/** The most documents an issue links through `docIds`; the spec is separate. */
+// See docs/features/issues.md (Documents on an issue).
 export const MAX_ISSUE_DOC_IDS = 20;
 
 export type IssueDocsState = {
@@ -26,11 +26,6 @@ function limitReached(): RangeError {
   return new RangeError(`An issue links at most ${MAX_ISSUE_DOC_IDS} documents through docIds.`);
 }
 
-/**
- * The patch that adds `ids` to the issue: a deduplicated append that skips what is already on the
- * issue. With no document on the issue yet, the first id becomes the spec. `null` when nothing is
- * added.
- */
 export function addIssueDocs(state: IssueDocsState, ids: readonly string[]): IssueDocsPatch | null {
   const spec = state.specDocId ?? null;
   const current = [...(state.docIds ?? [])];
@@ -47,12 +42,7 @@ export function addIssueDocs(state: IssueDocsState, ids: readonly string[]): Iss
   return { docIds: next };
 }
 
-/**
- * The patch that makes `docId` the spec. A document leaving `docIds` and the old spec becoming an
- * attachment are sent together, so the server validates one consistent state. `null` when the
- * document already is the spec.
- */
-export function useIssueDocAsSpec(state: IssueDocsState, docId: string): IssueDocsPatch | null {
+export function setIssueDocAsSpec(state: IssueDocsState, docId: string): IssueDocsPatch | null {
   if (docId === "") return null;
   const spec = state.specDocId ?? null;
   if (docId === spec) return null;
@@ -69,16 +59,15 @@ export function useIssueDocAsSpec(state: IssueDocsState, docId: string): IssueDo
   };
 }
 
-/** The patch that unsets the spec without promoting another document. `null` when there is none. */
 export function stopUsingIssueDocAsSpec(state: IssueDocsState): IssueDocsPatch | null {
-  if ((state.specDocId ?? null) === null) return null;
-  return { specDocId: null };
+  const spec = state.specDocId ?? null;
+  if (spec === null) return null;
+  const current = state.docIds ?? [];
+  const next = [spec, ...current.filter((id) => id !== spec)];
+  if (next.length > MAX_ISSUE_DOC_IDS) throw limitReached();
+  return { specDocId: null, docIds: next };
 }
 
-/**
- * The patch that removes one document from the issue. Removing the spec promotes nothing; removing
- * the last document in `docIds` sends `[]`, which clears the stored list. `null` when not attached.
- */
 export function removeIssueDoc(state: IssueDocsState, docId: string): IssueDocsPatch | null {
   if (docId === "") return null;
   const spec = state.specDocId ?? null;
