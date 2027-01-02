@@ -332,7 +332,6 @@ fn engine_stall_keeps_saved_audio() {
     a.listen();
     a.capture.push(&burst());
     wait_for("the decode to start", || a.stt.entered() == 1);
-    // Small chunks, as a sound card hands them over: 30 s wait for the decoding thread.
     for _ in 0..3_000 {
         a.capture.push(&speech(10));
     }
