@@ -169,6 +169,31 @@ describe("the SDK against /agent/v1", () => {
     expect(released.lease).toBeDefined();
   });
 
+  it("links documents to an issue by key, reads them back and clears them", async () => {
+    const x = await setup();
+    const keys: string[] = [];
+    for (const title of ["Spec", "Notes", "Research"]) {
+      const doc = await x.client.docs.create({ teamKey: "TMA", title });
+      keys.push(doc.key);
+    }
+    const [spec, notes, research] = keys as [string, string, string];
+    const created = await x.client.issues.create({
+      teamKey: "TMA",
+      title: "Three documents",
+      specDocKey: spec,
+      docKeys: [notes, research.toLowerCase()],
+    });
+    if (created.draft) throw new Error("expected a live issue");
+    const read = await x.client.issues.get(created.key);
+    expect(read.issue.docIds).toHaveLength(2);
+    expect(read.docs?.map((doc) => doc.key)).toEqual(keys);
+
+    await x.client.issues.update(created.key, { patch: { docKeys: [] } });
+    const cleared = await x.client.issues.get(created.key);
+    expect(cleared.issue.docIds).toBeUndefined();
+    expect(cleared.docs?.map((doc) => doc.key)).toEqual([spec]);
+  });
+
   it("creates, reads, updates and publishes a doc as Markdown", async () => {
     const x = await setup();
     const created = await x.client.docs.create({

@@ -99,6 +99,8 @@ export type CreateIssueInput = {
   sortKey?: string;
   specDocId?: string;
   specDocKey?: string;
+  docIds?: string[];
+  docKeys?: string[];
   /** The description as Markdown, checked locally before the request. */
   description?: string;
   descriptionContent?: ProseMirrorDoc;
@@ -126,6 +128,8 @@ export type UpdateIssueInput = {
     dueDate?: string | null;
     specDocId?: string | null;
     specDocKey?: string | null;
+    docIds?: string[];
+    docKeys?: string[];
   };
   /** A new description; `baseRev` is the `description.bodyRev` you read it at. */
   description?: {
@@ -398,6 +402,8 @@ export class RumikClient {
       }
       if (input.specDocKey !== undefined)
         body.specDocKey = parseDocKeyArg(input.specDocKey, "specDocKey");
+      if (input.docKeys !== undefined)
+        body.docKeys = input.docKeys.map((value) => parseDocKeyArg(value, "docKeys"));
       for (const name of [
         "priority",
         "assigneeMemberId",
@@ -407,6 +413,7 @@ export class RumikClient {
         "dueDate",
         "sortKey",
         "specDocId",
+        "docIds",
       ] as const) {
         if (has(input, name)) body[name] = input[name];
       }
@@ -429,7 +436,7 @@ export class RumikClient {
       const operationId = input.operationId ?? newUuidV7();
       const body: Json = { key, operationId };
       if (input.patch !== undefined) {
-        const { status, labels, project, specDocKey, ...plain } = input.patch;
+        const { status, labels, project, specDocKey, docKeys, ...plain } = input.patch;
         const patch: Json = { ...plain };
         const needsTeam =
           status !== undefined ||
@@ -450,6 +457,9 @@ export class RumikClient {
         }
         if (specDocKey !== undefined) {
           patch.specDocKey = specDocKey === null ? null : parseDocKeyArg(specDocKey, "specDocKey");
+        }
+        if (docKeys !== undefined) {
+          patch.docKeys = docKeys.map((value) => parseDocKeyArg(value, "docKeys"));
         }
         body.patch = patch;
       }

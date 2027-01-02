@@ -102,6 +102,8 @@ describe("docs create", () => {
       patch: { specDocKey: "DOC-4" },
     });
     expect(env.server.issues.get("CORE-11")!.issue.specDocId).toBe("doc-4");
+    const got = await env.rumik(["issues", "get", "CORE-11"]);
+    expect(got.out).toContain("\nspec doc: DOC-4\n");
     const human = await env.rumik([
       "docs",
       "create",

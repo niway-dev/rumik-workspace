@@ -143,6 +143,39 @@ describe("reading", () => {
   });
 });
 
+describe("reading linked documents", () => {
+  it("shows them by key, the spec as the one to read first", async () => {
+    const m = await connect({
+      "issues.get": () =>
+        ok({
+          issue: {
+            id: "i1",
+            key: "CORE-11",
+            number: 11,
+            title: "Fix login",
+            scopeKey: "team:t1",
+            statusId: "s1",
+            priority: 2,
+            labelIds: [],
+            rev: 3,
+            specDocId: "doc-3",
+            docIds: ["doc-4", "doc-5"],
+          },
+          docs: [
+            { id: "doc-3", key: "DOC-3" },
+            { id: "doc-4", key: "DOC-4" },
+          ],
+          lease: null,
+          description: null,
+          branchName: "core-11-fix-login",
+        }),
+    });
+    const r = await m.call("rumik_issue_get", { key: "CORE-11" });
+    expect(r.text).toContain("- Spec document (read it first): DOC-3");
+    expect(r.text).toContain("- Linked documents (attachments): DOC-4, doc-5");
+  });
+});
+
 describe("writing issues", () => {
   it("creates an issue from names and Markdown, linked to a spec by key", async () => {
     const m = await connect({
@@ -168,6 +201,26 @@ describe("writing issues", () => {
       specDocKey: "DOC-3",
     });
     expect(JSON.parse(body.descriptionJson).type).toBe("doc");
+  });
+
+  it("sends the other linked documents as docKeys, and [] unlinks them", async () => {
+    const m = await connect({
+      "issues.create": () => ok({ draft: false, issueId: "i9", number: 12, key: "CORE-12" }),
+      "issues.update": () => ok({ rev: 4 }),
+    });
+    await m.call("rumik_issue_write", { teamKey: "CORE", title: "T", docKeys: ["doc-4"] });
+    await m.call("rumik_issue_write", { key: "CORE-11", docKeys: [] });
+    expect(m.callsTo("issues.create")[0]!.body.docKeys).toEqual(["DOC-4"]);
+    expect(m.callsTo("issues.update")[0]!.body.patch).toEqual({ docKeys: [] });
+  });
+
+  it("reports an unreadable document key as an error result", async () => {
+    const m = await connect({
+      "issues.update": () => fail(404, "NOT_FOUND", "Document not found"),
+    });
+    const r = await m.call("rumik_issue_write", { key: "CORE-11", docKeys: ["DOC-99"] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("Document not found");
   });
 
   it("says a draft was parked when the key cannot publish", async () => {

@@ -150,7 +150,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   {
     name: "issues.get",
     summary:
-      "One issue with its lease holder, description (ProseMirror JSON with bodyRev) and branch name.",
+      "One issue with its lease holder, description (ProseMirror JSON with bodyRev), branch name and the keys of its documents: specDocId is the one to read first, docIds are attachments.",
     args: [ISSUE_KEY],
     kind: "read",
     scope: "read",
@@ -240,6 +240,12 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
         "Id of the document that specifies the issue; not with specDocKey",
       ),
       optional("specDocKey", "string", "Key of that document such as DOC-3; not with specDocId"),
+      optional(
+        "docIds",
+        "string[]",
+        "Ids of the other linked documents (attachments; the spec is the one to read first), in order, at most 20; not with docKeys",
+      ),
+      optional("docKeys", "string[]", "Keys of those documents such as DOC-4; not with docIds"),
       optional(
         "descriptionJson",
         "string (ProseMirror JSON text)",
@@ -370,7 +376,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
       optional(
         "patch",
         "object",
-        "{ title?, statusId?, priority?, labelIds?, projectId? | null, assigneeMemberId? | null, startDate? | null, dueDate? | null, specDocId? | null, specDocKey? | null }; specDocId and specDocKey are mutually exclusive",
+        "{ title?, statusId?, priority?, labelIds?, projectId? | null, assigneeMemberId? | null, startDate? | null, dueDate? | null, specDocId? | null, specDocKey? | null, docIds?, docKeys? }; specDocId and specDocKey are mutually exclusive, and so are docIds and docKeys; docIds or docKeys replace the whole list of attachments (the spec is the document to read first) and [] clears it",
       ),
       optional(
         "body",

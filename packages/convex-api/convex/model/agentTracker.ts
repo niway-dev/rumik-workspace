@@ -5,7 +5,7 @@ import type { Access } from "../lib/guard";
 import { canWrite, canWriteProject } from "../lib/policy";
 import { readableTeamByKey } from "../lib/teamByKey";
 import { addComment, listComments, saveBody, type CommentView } from "./children";
-import { requireDocByKey } from "./agentDocs";
+import { requireDocByKey, requireDocIdsByKeys } from "./agentDocs";
 import {
   getIssueByKey,
   listIssueActivity,
@@ -150,9 +150,11 @@ export type AgentIssuePatch = Pick<
   | "startDate"
   | "dueDate"
   | "specDocId"
+  | "docIds"
 > & {
   /** The spec document by key (`DOC-3`), resolved to `specDocId`; `null` clears it. Not with `specDocId`. */
   specDocKey?: string | null;
+  docKeys?: string[];
 };
 
 /**
@@ -165,19 +167,22 @@ async function resolveIssuePatch(
   access: Access,
   patch: AgentIssuePatch,
 ): Promise<IssuePatch> {
-  const { specDocKey, ...rest } = patch;
-  if (specDocKey === undefined) return rest;
-  if (patch.specDocId !== undefined) {
-    throw appError("VALIDATION", "Send specDocId or specDocKey, not both", { field: "specDocKey" });
+  const { specDocKey, docKeys, ...resolved }: AgentIssuePatch = patch;
+  const next: IssuePatch = resolved;
+  if (specDocKey !== undefined) {
+    next.specDocId =
+      specDocKey === null ? null : (await requireDocByKey(ctx, access, specDocKey)).id;
   }
-  if (specDocKey === null) return { ...rest, specDocId: null };
-  return { ...rest, specDocId: (await requireDocByKey(ctx, access, specDocKey)).id };
+  if (docKeys !== undefined) next.docIds = await requireDocIdsByKeys(ctx, access, docKeys);
+  return next;
 }
 
-/** The `specDocId` and `specDocKey` of one patch are mutually exclusive, checked before any read. */
-function requireOneSpecDoc(patch: AgentIssuePatch | undefined): void {
+function requireOneDocForm(patch: AgentIssuePatch | undefined): void {
   if (patch?.specDocId !== undefined && patch.specDocKey !== undefined) {
     throw appError("VALIDATION", "Send specDocId or specDocKey, not both", { field: "specDocKey" });
+  }
+  if (patch?.docIds !== undefined && patch.docKeys !== undefined) {
+    throw appError("VALIDATION", "Send docIds or docKeys, not both", { field: "docKeys" });
   }
 }
 
@@ -206,7 +211,7 @@ export async function updateIssueForAgent(
       field: "body",
     });
   }
-  requireOneSpecDoc(input.patch);
+  requireOneDocForm(input.patch);
   const issue = await writableIssue(ctx, access, input.key);
   // A description is refused on an archived issue like a patch is (`applyIssueUpdate`); `saveBody` alone is not.
   if (input.body !== undefined && issue.archivedAt !== undefined) {

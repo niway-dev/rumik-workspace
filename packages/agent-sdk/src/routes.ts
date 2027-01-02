@@ -69,6 +69,8 @@ export const ROUTES = {
       sortKey: false,
       specDocId: false,
       specDocKey: false,
+      docIds: false,
+      docKeys: false,
       descriptionJson: false,
     },
   },

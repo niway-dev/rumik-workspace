@@ -33,6 +33,7 @@ export type IssueView = {
   projectId?: string;
   parentIssueId?: string;
   specDocId?: string;
+  docIds?: string[];
   archivedAt?: number;
   /** Set while the issue is in the Trash; `archivedAt` is then set too. */
   deletedAt?: number;
@@ -102,7 +103,10 @@ export type IssueDetail = {
   lease: LeaseView | null;
   description: { doc: ProseMirrorDoc; bodyRev: number } | null;
   branchName: string;
+  docs?: LinkedDoc[];
 };
+
+export type LinkedDoc = { id: string; key: string };
 
 export type IssueActivityEntry = {
   seq: number;

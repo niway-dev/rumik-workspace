@@ -111,6 +111,26 @@ export function leaseMarkdown(lease: LeaseView | null): string {
   }`;
 }
 
+function documentFacts(detail: IssueDetail): string[] {
+  const { specDocId, docIds = [] } = detail.issue;
+  const keys = new Map((detail.docs ?? []).map((doc) => [doc.id, doc.key]));
+  const lines: string[] = [];
+  if (specDocId !== undefined) {
+    const key = keys.get(specDocId);
+    lines.push(
+      key === undefined
+        ? `- Spec document id (read it first): ${specDocId}`
+        : `- Spec document (read it first): ${key}`,
+    );
+  }
+  if (docIds.length > 0) {
+    lines.push(
+      `- Linked documents (attachments): ${docIds.map((id) => keys.get(id) ?? id).join(", ")}`,
+    );
+  }
+  return lines;
+}
+
 export function issueMarkdown(
   detail: IssueDetail & { descriptionMarkdown: string | null },
   comments: readonly CommentView[],
@@ -123,7 +143,7 @@ export function issueMarkdown(
     ...issueFacts(issue, names),
     leaseMarkdown(detail.lease),
     `- Branch: \`${detail.branchName}\``,
-    ...(issue.specDocId === undefined ? [] : [`- Spec document id: ${issue.specDocId}`]),
+    ...documentFacts(detail),
     `- Description revision: ${detail.description?.bodyRev ?? 0} (pass it as \`descriptionBaseRev\` to change the description)`,
     ``,
     `## Description`,

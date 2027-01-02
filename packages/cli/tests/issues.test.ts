@@ -260,6 +260,28 @@ describe("issues create", () => {
     expect(env.server.callsTo("issues.create")[0]!.body.specDocKey).toBe("DOC-3");
   });
 
+  it("--spec and --docs create an issue with three documents, shown by key", async () => {
+    const env = makeEnv();
+    env.server.addDoc({ title: "API notes" });
+    env.server.addDoc({ title: "Research" });
+    const create = ["issues", "create", "--team", "CORE", "--title", "T"];
+    const r = await env.rumik([...create, "--spec", "DOC-3", "--docs", "DOC-4,DOC-5"]);
+    expect(r.code).toBe(0);
+    expect(env.server.callsTo("issues.create")[0]!.body).toMatchObject({
+      specDocKey: "DOC-3",
+      docKeys: ["DOC-4", "DOC-5"],
+    });
+    const got = await env.rumik(["issues", "get", "CORE-12"]);
+    expect(got.out).toContain("\nspec doc: DOC-3\nlinked docs: DOC-4, DOC-5\n");
+    const json = await env.rumik(["issues", "get", "CORE-12", "--json"]);
+    expect(json.json.issue.docIds).toEqual(["doc-4", "doc-5"]);
+    expect(json.json.docs).toEqual([
+      { id: "doc-3", key: "DOC-3" },
+      { id: "doc-4", key: "DOC-4" },
+      { id: "doc-5", key: "DOC-5" },
+    ]);
+  });
+
   it("takes the body from stdin with --body-file -", async () => {
     const env = makeEnv({ stdin: "From stdin.\n" });
     await env.rumik(["issues", "create", "--team", "CORE", "--title", "T", "--body-file", "-"]);
@@ -949,6 +971,88 @@ describe("issues update", () => {
       "--clear-spec",
     ]);
     expect(both.code).toBe(2);
+  });
+
+  it("replaces and clears the linked documents", async () => {
+    const env = makeEnv();
+    env.server.addDoc({ title: "API notes" });
+    await env.rumik(["issues", "update", "CORE-11", "--docs", "DOC-3,DOC-4"]);
+    await env.rumik(["issues", "update", "CORE-11", "--clear-docs"]);
+    await env.rumik(["issues", "update", "CORE-11", "--docs", ""]);
+    expect(env.server.callsTo("issues.update").map((call) => call.body.patch)).toEqual([
+      { docKeys: ["DOC-3", "DOC-4"] },
+      { docKeys: [] },
+      { docKeys: [] },
+    ]);
+    expect(env.server.issues.get("CORE-11")!.issue.docIds).toBeUndefined();
+    const both = await env.rumik([
+      "issues",
+      "update",
+      "CORE-11",
+      "--docs",
+      "DOC-3",
+      "--clear-docs",
+    ]);
+    expect(both.code).toBe(2);
+    const unknown = await env.rumik(["issues", "update", "CORE-11", "--docs", "DOC-99"]);
+    expect(unknown.code).toBe(1);
+    expect(unknown.err).toContain("Document not found");
+  });
+
+  it("compares linked documents sorted: a reorder is not a change, a new one is", async () => {
+    const env = makeEnv();
+    env.server.addDoc({ title: "API notes" });
+    env.server.addDoc({ title: "Research" });
+    await env.rumik(["issues", "update", "CORE-11", "--docs", "DOC-3,DOC-4"]);
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { docIds: ["doc-4", "doc-3"] });
+    const reordered = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(reordered.json.fields).toEqual([]);
+    env.server.humanEdit("CORE-11", { docIds: ["doc-4", "doc-3", "doc-5"] });
+    const diff = await env.rumik(["issues", "diff", "CORE-11"]);
+    expect(diff.out).toContain("linked docs: DOC-3, DOC-4 -> DOC-3, DOC-4, DOC-5");
+  });
+
+  it("names a document that is no longer linked in diff and history", async () => {
+    const env = makeEnv();
+    env.server.addDoc({ title: "API notes" });
+    await env.rumik(["issues", "update", "CORE-11", "--docs", "DOC-3,DOC-4"]);
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { docIds: ["doc-4", "doc-99"] });
+    const lists = () => env.server.callsTo("docs.list").length;
+
+    const json = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(json.json.fields[0].before).toEqual(["doc-3", "doc-4"]);
+    await env.rumik(["issues", "history", "CORE-11", "--json"]);
+    expect(lists()).toBe(0);
+
+    const diff = await env.rumik(["issues", "diff", "CORE-11"]);
+    expect(diff.out).toContain("linked docs: DOC-3, DOC-4 -> DOC-4, doc-99");
+    const history = await env.rumik(["issues", "history", "CORE-11"]);
+    expect(history.out).toContain("linked docs: DOC-4, doc-99");
+    expect(lists()).toBe(2);
+  });
+
+  it("reads a snapshot saved before linked documents were tracked as having none", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    const saved = readSnap(env);
+    delete saved.synced.fields.docIds;
+    writeFileSync(snapshotPath(env), JSON.stringify(saved));
+    const diff = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(diff.json).toMatchObject({ changed: false, fields: [] });
+  });
+
+  it("its own spec and docs writes do not show up in the next diff", async () => {
+    const env = makeEnv();
+    env.server.addDoc({ title: "API notes" });
+    await env.rumik(["issues", "update", "CORE-11", "--docs", "DOC-3,DOC-4"]);
+    await env.rumik(["issues", "start", "CORE-11"]);
+    await env.rumik(["issues", "update", "CORE-11", "--spec", "DOC-3"]);
+    const diff = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(diff.json.changed).toBe(false);
+    expect(diff.json.fields).toEqual([]);
+    expect(env.server.issues.get("CORE-11")!.issue.docIds).toEqual(["doc-4"]);
   });
 
   it("refuses to write over changes made since the snapshot, then --force writes", async () => {

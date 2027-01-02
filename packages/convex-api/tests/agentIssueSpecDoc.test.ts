@@ -419,3 +419,172 @@ describe("issues.update: specDocId and specDocKey in the patch", () => {
     expect((await x.issueRow(issue.issueId))?.specDocId).toBe(spec.docId);
   });
 });
+
+describe("issues: docIds and docKeys, the documents linked besides the spec", () => {
+  async function three(x: Setup) {
+    return {
+      spec: await x.createDoc("ws", "Spec"),
+      notes: await x.createDoc(`team:${x.s.teamA}`, "Notes"),
+      research: await x.createDoc("ws", "Research"),
+    };
+  }
+  const update = (x: Setup, key: string, patch: Record<string, unknown>) =>
+    x.run("issues.update", { key, operationId: newLogicalId(), patch });
+
+  it("creates with three documents by key; issues.get returns the ids and the keys, spec first", async () => {
+    const x = await setup();
+    const { spec, notes, research } = await three(x);
+    const created = await x.run(
+      "issues.create",
+      base({ specDocKey: spec.key, docKeys: [notes.key, research.key, notes.key] }),
+    );
+    expect(created.status).toBe(200);
+    const got = await x.run("issues.get", { key: created.json.key });
+    expect(got.json.issue.specDocId).toBe(spec.docId);
+    expect(got.json.issue.docIds).toEqual([notes.docId, research.docId]);
+    expect(got.json.docs).toEqual([
+      { id: spec.docId, key: spec.key },
+      { id: notes.docId, key: notes.key },
+      { id: research.docId, key: research.key },
+    ]);
+  });
+
+  it("leaves a linked document the key cannot read out of docs, without its key", async () => {
+    const x = await setup();
+    const { spec, notes, research } = await three(x);
+    const draft = await x.createDoc(`user:${x.s.olivia.memberId}`, "Private");
+    const created = await x.createIssue("Stale link", {
+      specDocKey: spec.key,
+      docKeys: [notes.key, research.key],
+    });
+    const row = (await x.issueRow(created.json.issueId))!;
+    await x.t.run((ctx) =>
+      ctx.db.patch(row._id, { docIds: [notes.docId, draft.docId, research.docId] }),
+    );
+
+    const got = await x.run("issues.get", { key: created.json.key });
+    expect(got.status).toBe(200);
+    expect(got.json.issue.docIds).toEqual([notes.docId, draft.docId, research.docId]);
+    expect(got.json.docs).toEqual([
+      { id: spec.docId, key: spec.key },
+      { id: notes.docId, key: notes.key },
+      { id: research.docId, key: research.key },
+    ]);
+    expect(JSON.stringify(got.json)).not.toContain(draft.key);
+  });
+
+  it("creates with docIds, and an issue without documents has neither field", async () => {
+    const x = await setup();
+    const { notes } = await three(x);
+    const linked = await x.createIssue("By id", { docIds: [notes.docId] });
+    expect((await x.issueRow(linked.json.issueId))?.docIds).toEqual([notes.docId]);
+    const empty = await x.createIssue("None", { docKeys: [] });
+    const got = await x.run("issues.get", { key: empty.json.key });
+    expect(got.json.issue.docIds).toBeUndefined();
+    expect(got.json.docs).toBeUndefined();
+  });
+
+  it("replaces the list on update, keeps it on an unrelated patch and clears it with []", async () => {
+    const x = await setup();
+    const { notes, research } = await three(x);
+    const { json } = await x.createIssue("Update", { docKeys: [notes.key] });
+    const ids = async () => (await x.issueRow(json.issueId))?.docIds;
+
+    expect((await update(x, json.key, { docKeys: [research.key, notes.key] })).status).toBe(200);
+    expect(await ids()).toEqual([research.docId, notes.docId]);
+    await update(x, json.key, { title: "Renamed" });
+    expect(await ids()).toEqual([research.docId, notes.docId]);
+    await update(x, json.key, { docIds: [notes.docId] });
+    expect(await ids()).toEqual([notes.docId]);
+    await update(x, json.key, { docKeys: [] });
+    expect(await ids()).toBeUndefined();
+    await update(x, json.key, { docIds: [notes.docId] });
+    await update(x, json.key, { docIds: [] });
+    expect(await ids()).toBeUndefined();
+  });
+
+  it("keeps the other documents on an old call that only sends specDocId", async () => {
+    const x = await setup();
+    const { spec, notes, research } = await three(x);
+    const { json } = await x.createIssue("Old call", { docKeys: [notes.key, research.key] });
+    expect((await update(x, json.key, { specDocId: spec.docId })).status).toBe(200);
+    expect(await x.issueRow(json.issueId)).toMatchObject({
+      specDocId: spec.docId,
+      docIds: [notes.docId, research.docId],
+    });
+    await update(x, json.key, { specDocId: null });
+    expect((await x.issueRow(json.issueId))?.docIds).toEqual([notes.docId, research.docId]);
+  });
+
+  it("refuses docIds with docKeys, and more than 20, on create and update", async () => {
+    const x = await setup();
+    const { notes } = await three(x);
+    const both = { docIds: [notes.docId], docKeys: [notes.key] };
+    const create = await x.run("issues.create", base(both));
+    expect(create.status).toBe(400);
+    expect(create.error).toMatchObject({ code: "VALIDATION", data: { field: "docKeys" } });
+    const many = Array.from({ length: 21 }, (_, i) => `DOC-${i + 100}`);
+    const tooMany = await x.run("issues.create", base({ docKeys: many }));
+    expect(tooMany.error).toMatchObject({ code: "VALIDATION", data: { field: "docIds" } });
+    expect(await x.issuesCount()).toBe(0);
+
+    const { json } = await x.createIssue("Update");
+    const patched = await update(x, json.key, { ...both, title: "Renamed" });
+    expect(patched.error).toMatchObject({ code: "VALIDATION", data: { field: "docKeys" } });
+    expect((await x.issueRow(json.issueId))?.title).toBe("Update");
+  });
+
+  it("answers an unknown and an unreadable key alike: 404, and writes nothing", async () => {
+    const x = await setup();
+    const { notes } = await three(x);
+    const hidden = await x.createDoc(`user:${x.s.olivia.memberId}`, "Olivia's private draft");
+    const { json } = await x.createIssue("Keys");
+    for (const bad of ["DOC-999", hidden.key, "nope"]) {
+      const docKeys = [notes.key, bad];
+      for (const response of [
+        await x.run("issues.create", base({ docKeys })),
+        await update(x, json.key, { docKeys }),
+      ]) {
+        expect(response.status).toBe(404);
+        expect(response.error).toEqual({ code: "NOT_FOUND", message: "Document not found" });
+      }
+    }
+    expect(await x.issuesCount()).toBe(1);
+    expect((await x.issueRow(json.issueId))?.docIds).toBeUndefined();
+  });
+
+  it("refuses a doc the issue's team cannot read", async () => {
+    const x = await setup();
+    const other = await x.createDoc(`team:${x.s.teamB}`, "Team B only");
+    const created = await x.run("issues.create", base({ docKeys: [other.key] }));
+    expect(created.error).toMatchObject({ code: "VALIDATION", data: { field: "docIds" } });
+    const { json } = await x.createIssue("Team");
+    const patched = await update(x, json.key, { docIds: [other.docId] });
+    expect(patched.error).toMatchObject({ code: "VALIDATION", data: { field: "docIds" } });
+  });
+
+  it("refuses the spec doc among the other documents of the same call", async () => {
+    const x = await setup();
+    const { spec } = await three(x);
+    const request = { specDocKey: spec.key, docKeys: [spec.key] };
+    const created = await x.run("issues.create", base(request));
+    expect(created.error).toMatchObject({ code: "VALIDATION", data: { field: "docIds" } });
+    const { json } = await x.createIssue("Same");
+    const patched = await update(x, json.key, request);
+    expect(patched.error).toMatchObject({ code: "VALIDATION", data: { field: "docIds" } });
+  });
+
+  it("keeps the ids in the private draft's create op", async () => {
+    const x = await setup({ scopes: ["read", "drafts:write"] });
+    const { spec, notes } = await three(x);
+    const request = base({ specDocKey: spec.key, docKeys: [notes.key] });
+    const drafted = await x.run("issues.create", request);
+    expect(drafted.json).toMatchObject({ draft: true });
+    const [op] = await x.operationsOf(request.operationId);
+    expect((op!.patch as Json).patch).toMatchObject({
+      specDocId: spec.docId,
+      docIds: [notes.docId],
+    });
+    expect((op!.patch as Json).patch.docKeys).toBeUndefined();
+  });
+});
