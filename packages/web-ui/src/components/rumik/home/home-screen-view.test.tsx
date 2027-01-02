@@ -796,6 +796,13 @@ describe("HomeScreenView with a long expanded list", () => {
       0,
     );
   const fullHeight = () => emptyHeight() + titles().length * ROW;
+  const wrapperHeights = () => [
+    ...new Set(
+      [...scroller().querySelectorAll<HTMLElement>("[data-issue-row]")].map(
+        (row) => row.style.minHeight,
+      ),
+    ),
+  ];
   const scrollToRow = (index: number) => {
     scrollTop = index * ROW;
     act(() => void fireEvent.scroll(scroller()));
@@ -817,6 +824,7 @@ describe("HomeScreenView with a long expanded list", () => {
     expect(titles().length).toBeGreaterThan(VIEW / ROW);
     expect(titles().length).toBeLessThan(100);
     expect(fullHeight()).toBe(COUNT * ROW);
+    expect(wrapperHeights()).toEqual([`${ROW}px`]);
     scrollToRow(1000);
     expect(title(1000)).toBeInTheDocument();
     expect(titles().length).toBeLessThan(100);
@@ -832,6 +840,7 @@ describe("HomeScreenView with a long expanded list", () => {
       expand();
       const row = ROW * 1.25;
       expect(emptyHeight() + titles().length * row).toBe(COUNT * row);
+      expect(wrapperHeights()).toEqual([`${row}px`]);
     } finally {
       style.fontSize = before;
     }
