@@ -1,6 +1,6 @@
 [package]
 name = "desktop-tauri"
-version = "0.3.0" # x-release-please-version
+version = "0.4.0" # x-release-please-version
 license = "AGPL-3.0-only"
 description = "Local-first Tauri app: the desktop client of Rumik"
 edition = "2021"

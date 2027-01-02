@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/niway-dev/rumik-workspace/compare/desktop-tauri-v0.3.0...desktop-tauri-v0.4.0) (2027-01-02)
+
+
+### Features
+
+* **cloud:** set the free plan limits and move early access to Rumik Cloud Pro ([#519](https://github.com/niway-dev/rumik-workspace/issues/519)) ([bb7ccdb](https://github.com/niway-dev/rumik-workspace/commit/bb7ccdb712a65face2b5d45b9e24d529b1c750a1))
+* **convex:** optional operator waitlist on niway-admin-kit 1.5 ([#513](https://github.com/niway-dev/rumik-workspace/issues/513)) ([769beac](https://github.com/niway-dev/rumik-workspace/commit/769beaccb0d45d0bd052e322835f85dfee4c6d5c))
+* **web:** report errors, server failures and product events to PostHog ([#522](https://github.com/niway-dev/rumik-workspace/issues/522)) ([8834496](https://github.com/niway-dev/rumik-workspace/commit/8834496e9955604073499d862e4f383d5d3d5dbd))
+
 ## [0.3.0](https://github.com/niway-dev/rumik-workspace/compare/desktop-tauri-v0.2.1...desktop-tauri-v0.3.0) (2027-01-02)
 
 
