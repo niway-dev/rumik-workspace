@@ -35,7 +35,7 @@ import {
   type Access,
 } from "./lib/guard";
 import { reconcileAttachments } from "./model/attachments";
-import { commitBody } from "./model/children";
+import { advanceDocHead, commitBody, type BodyWriteCtx } from "./model/children";
 import { rebuildDocLinks, recordDocRevision } from "./model/docBodies";
 import { loadDoc } from "./model/docs";
 import type { ReadCtx, WriteCtx } from "./model/shared";
@@ -81,6 +81,28 @@ async function bodyOf(
       q.and(q.eq(q.field("workspaceId"), doc.workspaceId), q.eq(q.field("rootKind"), "doc")),
     )
     .first();
+}
+
+async function latestRevisionOf(
+  ctx: { db: MutationCtxLike["db"] | MutationCtx["db"] },
+  doc: Pick<Doc<"docs">, "id" | "workspaceId">,
+): Promise<Doc<"docRevisions"> | null> {
+  return await ctx.db
+    .query("docRevisions")
+    .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", doc.id))
+    .filter((q) => q.eq(q.field("workspaceId"), doc.workspaceId))
+    .order("desc")
+    .first();
+}
+
+/** For a session that ends without writing its body: docs/features/docs-bank.md */
+async function advanceHeldHead(ctx: BodyWriteCtx, doc: Doc<"docs">): Promise<void> {
+  const existing = await bodyOf(ctx, doc);
+  if (existing === null) return;
+  const latest = await latestRevisionOf(ctx, doc);
+  if (latest === null || latest.bodyRev !== existing.rev) {
+    await advanceDocHead(ctx, doc, existing);
+  }
 }
 
 type OtState = { doc: Node; version: number; snapshotVersion: number };
@@ -580,6 +602,14 @@ export const materializeOt = internalMutation({
       }
     };
 
+    const actor = { kind: "member", id: session.lastEditorId } as const;
+    const writer: BodyWriteCtx = {
+      db: ctx.db,
+      sys: {
+        appendOperation: (op) =>
+          appendOperationWith(ctx.db, doc.workspaceId, actor, { ...op, source: "app" }),
+      },
+    };
     let state: OtState;
     try {
       state = await readOtState(ctx, docId, otEpoch);
@@ -589,6 +619,7 @@ export const materializeOt = internalMutation({
         otEpoch,
         error: String(error),
       });
+      await advanceHeldHead(writer, doc);
       await close(true);
       return null;
     }
@@ -606,37 +637,20 @@ export const materializeOt = internalMutation({
       });
     }
     const existing = await bodyOf(ctx, doc);
-    const actor = { kind: "member", id: session.lastEditorId } as const;
-    const latest = await ctx.db
-      .query("docRevisions")
-      .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", docId))
-      .filter((q) => q.eq(q.field("workspaceId"), doc.workspaceId))
-      .order("desc")
-      .first();
+    const latest = await latestRevisionOf(ctx, doc);
     if (version > materializedVersion && !tooLarge) {
       const recordRevision =
         closing || latest === null || now - latest.createdAt >= OT_REVISION_EVERY_MS;
-      await commitBody(
-        {
-          db: ctx.db,
-          sys: {
-            appendOperation: (op) =>
-              appendOperationWith(ctx.db, doc.workspaceId, actor, { ...op, source: "app" }),
-          },
-        },
-        { workspaceId: doc.workspaceId, actor },
-        "doc",
-        doc,
-        {
-          operationId: newLogicalId(),
-          existing,
-          contentJson,
-          content: json,
-          source: "ot_snapshot",
-          recordRevision,
-          rebuildLinks: false,
-        },
-      );
+      await commitBody(writer, { workspaceId: doc.workspaceId, actor }, "doc", doc, {
+        operationId: newLogicalId(),
+        existing,
+        contentJson,
+        content: json,
+        source: "ot_snapshot",
+        recordRevision,
+        advanceHead: recordRevision,
+        rebuildLinks: false,
+      });
       materializedVersion = version;
       await reconcileAttachments(ctx, { workspaceId: doc.workspaceId, rootId: docId }, json);
       await refreshLinks(ctx, doc, session.lastEditorId, json);
@@ -646,6 +660,7 @@ export const materializeOt = internalMutation({
       (latest === null || latest.bodyRev !== existing.rev)
     ) {
       // Everything was materialized on earlier runs without a revision: the session's end keeps one.
+      await advanceDocHead(writer, doc, existing);
       await recordDocRevision(ctx, { workspaceId: doc.workspaceId, actor }, doc, {
         rev: existing.rev,
         contentJson: existing.contentJson,
@@ -769,6 +784,8 @@ export async function flushOtSession(
     );
     // The guarded writer cannot attach another member's pending upload: a system job does.
     await ctx.scheduler.runAfter(0, internal.attachments.reconcileDoc, { docId: doc.id });
+  } else {
+    await advanceHeldHead(ctx, doc);
   }
   await ctx.scheduler.runAfter(0, internal.docsCollab.pruneOtEpoch, {
     docId: doc.id,
