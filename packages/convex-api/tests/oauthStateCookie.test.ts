@@ -132,9 +132,17 @@ describe("the state cookie and the state live equally long", () => {
   it("sends a consent slower than that back to the sign-in screen, which offers a retry", async () => {
     const { t, requested } = setup();
     vi.useFakeTimers({ toFake: ["Date"] });
-    const { state } = await start(t, "/auth/callback");
+    const { state, cookie } = await start(t, "/auth/callback");
     vi.setSystemTime(Date.now() + 11 * 60_000);
-    expectRefused(await callback(t, state), requested);
+    expectRefused(await callback(t, state, cookie), requested);
+  });
+
+  it("signs in a consent that takes most of those ten minutes", async () => {
+    const { t } = setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { state, cookie } = await start(t, "/auth/callback");
+    vi.setSystemTime(Date.now() + 9 * 60_000);
+    expect(sessionCookie(await callback(t, state, cookie))).toBeDefined();
   });
 });
 
