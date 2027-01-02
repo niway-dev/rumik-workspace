@@ -5,8 +5,19 @@ const KEY = "phc_test";
 const relayRequest = (init: RequestInit = {}, path = "/relay/batch/") =>
   new Request(`https://app.example.test${path}`, {
     method: "POST",
+    headers: { "sec-fetch-site": "same-origin" },
     body: JSON.stringify({ api_key: KEY, batch: [] }),
     ...init,
+  });
+
+/** A body of unknown length, as a script can send it. */
+const streamOf = (chunks: number, pulled: () => void) =>
+  new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled();
+      if (chunks-- > 0) controller.enqueue(new Uint8Array(100_000));
+      else controller.close();
+    },
   });
 
 function setup() {
@@ -43,12 +54,34 @@ describe("the relay", () => {
     ["another path", relayRequest({}, "/relay/flags/"), 404],
     ["another method", new Request("https://app.example.test/relay/batch/"), 405],
     ["another site", relayRequest({ headers: { "sec-fetch-site": "cross-site" } }), 403],
+    ["a caller that is not a browser", relayRequest({ headers: {} }), 403],
+    [
+      "another origin in an old browser",
+      relayRequest({ headers: { origin: "https://evil.test" } }),
+      403,
+    ],
     ["another key", relayRequest({ body: '{"api_key":"phc_other"}' }), 403],
     ["a body that is not JSON", relayRequest({ body: "nope" }), 400],
     ["a body that is too large", relayRequest({ body: "x".repeat(1_000_001) }), 413],
   ])("refuses %s", async (_name, request, status) => {
     const { send, telemetry } = setup();
     expect((await telemetry.relay(request))?.status).toBe(status);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("accepts an old browser that names only its origin", async () => {
+    const { telemetry } = setup();
+    const request = relayRequest({ headers: { origin: "https://app.example.test" } });
+    expect((await telemetry.relay(request))?.status).toBe(200);
+  });
+
+  it("stops reading a body without a length once it passes the limit", async () => {
+    const { send, telemetry } = setup();
+    const pulled = vi.fn();
+    const body = streamOf(1_000, pulled);
+    const request = relayRequest({ body, duplex: "half" } as RequestInit);
+    expect((await telemetry.relay(request))?.status).toBe(413);
+    expect(pulled.mock.calls.length).toBeLessThan(20);
     expect(send).not.toHaveBeenCalled();
   });
 

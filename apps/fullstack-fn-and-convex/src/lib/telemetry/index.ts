@@ -37,7 +37,6 @@ const EXTENSION_FRAME = /(?:chrome|moz|safari-web)-extension:\/\//;
 /** Whether an error is part of normal use, and not a fault to fix. */
 function isExpected(error: unknown): boolean {
   if (errorData(error) !== null) return true;
-  // A DOMException is not an Error in every browser.
   if ((error as { name?: unknown } | null)?.name === "AbortError") return true;
   if (!(error instanceof Error)) return false;
   if (NOISE.test(error.message)) return true;

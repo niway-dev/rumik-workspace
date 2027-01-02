@@ -76,7 +76,7 @@ export function PrivacyPolicyContent() {
             when something fails in the web app we record the error, the kind of page it happened
             on, your browser and operating system, and your account identifier. We also record which
             kinds of pages are opened, and when an account or a workspace is created. We do not
-            record your screen or what you type, we remove email addresses, links and quoted text
+            record your screen or what you type, we remove email addresses, links and quoted phrases
             from error messages, and we set no cookie for this. If your browser sends Global Privacy
             Control or Do Not Track, we receive only error reports, without your identifier.
           </li>

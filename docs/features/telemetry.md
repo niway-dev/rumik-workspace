@@ -31,8 +31,11 @@ Without a key, as on a self-hosted server, nothing is installed, downloaded or s
   listens at once, keeps up to 100 reports in memory, and loads `sink.ts`, which holds the PostHog
   client, when the browser is idle.
 - The browser posts to `/relay/batch` on the app's own address. The Worker checks the method,
-  origin, size (1 MB) and project key, then passes the body on without cookies or the visitor's
-  address.
+  origin, size (1 MB, counted while it reads) and project key, then passes the body on without
+  cookies or the visitor's address. These checks stop other sites and large bodies, not a script
+  that copies a browser's headers: the key is public, and such a script could send the same
+  invented events straight to PostHog. Treat the numbers as indicative, never as proof of an
+  account or a payment.
 - `reportError(error, { source })` is the one call for a failure nobody expected, and
   `logWarning(message, detail)` for one the app recovered from. Both are safe with telemetry off.
   A `ConvexError` (a limit, a validation), an aborted request, an extension's error and a network
@@ -45,8 +48,9 @@ Without a key, as on a self-hosted server, nothing is installed, downloaded or s
 
 ## Privacy
 
-- `scrub.ts` replaces emails, links, quoted text and the variable parts of app paths in every
-  report. Addresses are sent as the route template (`/w/$slug/issues/$issueKey`).
+- `scrub.ts` replaces emails, links, quoted phrases and the variable parts of app paths in every
+  report, in the browser before it is sent; the relay does not clean bodies again. One quoted
+  identifier stays (`reading 'title'`), because it names the fault. Addresses are sent as the route template (`/w/$slug/issues/$issueKey`).
 - A signed-in person is identified by their account ID only. Nothing is stored in the browser: no
   cookie and no local storage. There is no session recording and no click capture.
 - Global Privacy Control or Do Not Track leaves only error reports, without the account ID.
@@ -64,6 +68,9 @@ Without a key, as on a self-hosted server, nothing is installed, downloaded or s
 - **The small client, `posthog-js-lite`, loaded late:** the app needs events and errors only, and
   the full client brings recording and click capture that must stay off. _Reopen when:_ the product
   needs feature flags or surveys.
+- **Failed Convex writes are caught once, on the client object, not at each call:** every mutation
+  and action of the app is covered, including the ones added later. _Rejected:_ a wrapper that each
+  call site must remember to use. _Reopen when:_ Convex offers its own hook for failed calls.
 - **Nothing is stored in the browser:** no cookie notice is needed for it. The cost is that a
   person who is not signed in counts as new on each page load, so visits before sign-in are an upper
   bound. _Reopen when:_ the sign-up funnel needs returning visitors.
@@ -76,6 +83,8 @@ Without a key, as on a self-hosted server, nothing is installed, downloaded or s
 
 - A Worker refuses its `fetch` when a library calls it as a method of its own object. `server.ts`
   passes a wrapper; without it every server report is lost in silence.
+- A `DOMException`, such as an aborted request, is not an `Error` in every browser, so it is
+  recognized by its name.
 - The router announces no navigation for the first page, because it came rendered from the server,
   so `startTelemetry` counts that one itself.
 - The SQLite worker (`open-opfs-replica.ts`) writes to the console only. Its failures are reported

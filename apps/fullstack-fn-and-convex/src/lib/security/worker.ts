@@ -25,8 +25,19 @@ export function createWebWorker({
       _env?: unknown,
       context?: { waitUntil: (work: Promise<unknown>) => void },
     ): Promise<Response> {
+      const nonce = createCspNonce();
+      const secure = (response: Response) =>
+        applySecurityHeaders(
+          response,
+          buildSecurityHeaders({
+            url: request.url,
+            host: request.headers.get("host") ?? undefined,
+            nonce,
+            env,
+          }),
+        );
       const relayed = await telemetry?.relay(request);
-      if (relayed) return relayed;
+      if (relayed) return secure(relayed);
       const startedAt = Date.now();
       const details = (status: number) => ({
         area: areaOf(new URL(request.url).pathname),
@@ -34,7 +45,6 @@ export function createWebWorker({
         status,
         durationMs: Date.now() - startedAt,
       });
-      const nonce = createCspNonce();
       const headers = new Headers(request.headers);
       headers.set(NONCE_REQUEST_HEADER, nonce);
       let response: Response;
@@ -52,15 +62,7 @@ export function createWebWorker({
           headers: { "Content-Type": "text/plain; charset=utf-8" },
         });
       }
-      return applySecurityHeaders(
-        response,
-        buildSecurityHeaders({
-          url: request.url,
-          host: request.headers.get("host") ?? undefined,
-          nonce,
-          env,
-        }),
-      );
+      return secure(response);
     },
   };
 }

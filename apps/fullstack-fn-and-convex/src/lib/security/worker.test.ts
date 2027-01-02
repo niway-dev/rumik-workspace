@@ -109,7 +109,9 @@ describe("web worker telemetry", () => {
 
   it("answers the relay itself and reports nothing for a normal page", async () => {
     const page = setup(() => new Response("page"));
-    expect(await (await page.visit("/relay/batch/")).text()).toBe("relayed");
+    const relayed = await page.visit("/relay/batch/");
+    expect(await relayed.text()).toBe("relayed");
+    expect(relayed.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await (await page.visit("/")).text()).toBe("page");
     expect(page.failures).toEqual([]);
     expect(page.logged).toEqual([]);

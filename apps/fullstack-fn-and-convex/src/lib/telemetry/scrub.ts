@@ -2,6 +2,8 @@
 const MAX_TEXT = 300;
 /** Read at most this much: the rest is cut anyway, and a long text would make the patterns slow. */
 const MAX_READ = 2_000;
+/** Not an apostrophe ("can't"), and not one identifier (`reading 'title'`), which names the fault. */
+const QUOTED_PHRASE = /(^|[\s(:=[,])(['`])(?![\w$.]+\2(?!\w)).+?\2(?![\w])/g;
 const OWN_BUNDLE = /^https?:\/\/[^/\s]+\/assets\/[\w./-]+\.js$/;
 
 /** Removes what a person wrote, and who and where they are, from the text of an error. */
@@ -12,6 +14,7 @@ export function scrubText(text: string): string {
     .replace(/\s*\[Request ID: \w+\]/g, "")
     .replace(/"(?:\\.|[^"\\])*(?:"|$)/g, '"…"')
     .replace(/“[^”]*(?:”|$)/g, "“…”")
+    .replace(QUOTED_PHRASE, (_match, before: string, quote: string) => `${before}${quote}…${quote}`)
     .replace(/(?:https?|wss?|file|blob):\/*[^\s)]+/g, (url) =>
       OWN_BUNDLE.test(url) ? url : "<url>",
     )

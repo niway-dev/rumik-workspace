@@ -16,6 +16,33 @@ export function areaOf(pathname: string): string {
   return `/${first}`;
 }
 
+/** A browser names the page a request comes from; old ones send only `Origin`. */
+function isFromThisApp(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null) return site === "same-origin";
+  return request.headers.get("origin") === new URL(request.url).origin;
+}
+
+/** The body as text, or `null` as soon as it passes the limit. */
+async function readBody(request: Request): Promise<string | null> {
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_RELAY_BYTES) return null;
+  const reader = request.body?.getReader();
+  if (reader === undefined) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_RELAY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 const answer = (status: number) => new Response(null, { status });
 
 export type ServerTelemetry = ReturnType<typeof createServerTelemetry>;
@@ -54,11 +81,9 @@ export function createServerTelemetry({
       if (pathname !== RELAY_PATH && !pathname.startsWith(`${RELAY_PATH}/`)) return null;
       if (pathname.replace(/\/$/, "") !== `${RELAY_PATH}/batch`) return answer(404);
       if (request.method !== "POST") return answer(405);
-      const site = request.headers.get("sec-fetch-site");
-      if (site !== null && site !== "same-origin") return answer(403);
-      if (Number(request.headers.get("content-length") ?? 0) > MAX_RELAY_BYTES) return answer(413);
-      const body = await request.text();
-      if (body.length > MAX_RELAY_BYTES) return answer(413);
+      if (!isFromThisApp(request)) return answer(403);
+      const body = await readBody(request);
+      if (body === null) return answer(413);
       try {
         if ((JSON.parse(body) as { api_key?: unknown }).api_key !== key) return answer(403);
       } catch {
