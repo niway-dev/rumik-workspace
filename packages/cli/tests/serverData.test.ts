@@ -14,8 +14,7 @@ import type { FetchLike } from "@rumik/agent-sdk";
 import { removeOwnDir, writeFileAtomic } from "../src/checkout/paths";
 import { makeEnv, type Env } from "./harness";
 
-// Keys that climb never go more than two folders above where they start, and every test starts
-// several folders deep inside a fresh temporary directory.
+// See docs/features/cli.md, Decisions
 
 /** The server answers `route` with `hostile` wherever it would answer the key `honest`. */
 const answering =
@@ -48,10 +47,8 @@ function tree(root: string, skip: string[] = []): Record<string, string> {
 }
 
 const CHECKOUT = "a/b/c/docs";
-/** Raw HTML makes it `invalid` to a push, so it is never sent as a new document. */
 const RULES = "my rules<br>\n";
 
-/** A checkout folder nested in the temporary directory, with files around it that must survive. */
 function nested() {
   const env = makeEnv();
   const dir = join(env.cwd, "a", "b", "c", "docs");
@@ -68,7 +65,6 @@ const keyFor = (env: Env, key: string) => (key === "ABSOLUTE" ? join(env.root, "
 describe("a document key from the server", () => {
   it.each(HOSTILE)("%s writes nothing outside a new checkout", async (name) => {
     const { env, dir } = nested();
-    // The CLI writes its own cache under the home folder; everything else must stay as it was.
     const skip = [dir, env.home];
     const before = tree(env.root, skip);
     const r = await env.rumik(["docs", "checkout", CHECKOUT], {
@@ -166,7 +162,6 @@ describe("the checkout's own path helpers", () => {
 
 // oxlint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
-/** OSC 52, a clear screen, a carriage return, DEL and a C1 CSI around plain words. */
 const dirty = (word: string) => `${word}\u001b]52;c;aGk=\u0007\u001b[2J\r\u007f\u009b3J`;
 const cleaned = (word: string) => `${word}]52;c;aGk=[2J3J`;
 
@@ -186,7 +181,6 @@ describe("control characters in server text", () => {
       expect(r.code).toBe(0);
       expect(r.out + r.err).not.toMatch(CONTROLS);
     }
-    // A table collapses the carriage return to a space before the controls are dropped.
     expect(list.out).toContain("Title]52;c;aGk=[2J 3J");
     expect(get.out).toContain(cleaned("Comment"));
     expect(get.out).toContain("\tindented");
