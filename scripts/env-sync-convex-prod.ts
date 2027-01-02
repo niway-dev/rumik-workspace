@@ -28,8 +28,8 @@ import { spawnRunner, type Runner } from "./infisical";
 
 export const CONVEX_PACKAGE = "packages/convex-api";
 const SUPPORTED_EMAIL_PROVIDERS = ["none", "cloudflare", "resend"] as const;
-export const UNLIMITED = "unlimited";
-/** Must match `DEFAULT_TRIAL_LIMITS` in `packages/convex-api/convex/lib/trialQuotas.ts`. */
+const UNLIMITED = "unlimited";
+/** Must match `DEFAULT_TRIAL_LIMITS` and `UNLIMITED` in `packages/convex-api/convex/lib/trialQuotas.ts`. */
 const TRIAL_INT_DEFAULTS = [
   ["TRIAL_MAX_WORKSPACES", "1"],
   ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", UNLIMITED],

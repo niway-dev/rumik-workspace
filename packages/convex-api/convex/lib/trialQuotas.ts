@@ -42,9 +42,8 @@ function positiveInt(value: string | undefined, fallback: number): number {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-/** `TRIAL_MAX_MEMBERS_PER_WORKSPACE` as the production sync writes "no member cap". */
+// See docs/features/workspace-and-teams.md.
 export const UNLIMITED = "unlimited";
-/** A member cap nobody can read still caps: a typo must not open what someone meant to close. */
 const UNREADABLE_MEMBER_CAP = 3;
 
 function memberCap(value: string | undefined): number | null {

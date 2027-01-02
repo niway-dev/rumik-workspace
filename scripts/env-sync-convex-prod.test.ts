@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { MIN_ADMIN_KIT_SECRET_LENGTH as KIT_MINIMUM } from "../packages/convex-api/convex/lib/adminKitConfig";
 import { MIN_AUTH_PROXY_SECRET_LENGTH as PROXY_MINIMUM } from "../packages/convex-api/convex/lib/visitorAddress";
 import { MIN_OPS_SECRET_LENGTH } from "../packages/convex-api/convex/lib/opsRoutes";
-import { DEFAULT_TRIAL_LIMITS } from "../packages/convex-api/convex/lib/trialQuotas";
+import { DEFAULT_TRIAL_LIMITS, UNLIMITED } from "../packages/convex-api/convex/lib/trialQuotas";
 import {
   buildProdEnvPlan,
   MIN_ADMIN_KIT_SECRET_LENGTH,
@@ -11,7 +11,6 @@ import {
   MIN_OPS_API_SECRET_LENGTH,
   parseEnvNames,
   syncProd,
-  UNLIMITED,
 } from "./env-sync-convex-prod";
 import type { RunResult, Runner } from "./infisical";
 
