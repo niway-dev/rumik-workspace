@@ -1,4 +1,5 @@
 import { defineRateLimits, type RateLimitConfig } from "convex-helpers/server/rateLimit";
+import { hashToken } from "./tokens";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -7,8 +8,16 @@ const DAY = 24 * HOUR;
 /** One bucket per client IP (hashed) is kept this long: as long as the slowest bucket takes to refill. */
 export const AUTH_BUCKET_RETENTION_MS = HOUR;
 
-/** The per-recipient buckets of auth mail, and how long one is kept: as long as it takes to refill. */
-export const AUTH_MAIL_BUCKET_NAMES = ["authResetMail", "authVerificationMail"] as const;
+export const AUTH_MAIL_KINDS = ["authResetMail", "authVerificationMail"] as const;
+export type AuthMailKind = (typeof AUTH_MAIL_KINDS)[number];
+
+export const AUTH_MAIL_BUCKET_NAMES = [
+  ...AUTH_MAIL_KINDS,
+  "authResetMailCeiling",
+  "authVerificationMailCeiling",
+] as const;
+
+// Keep a mail bucket at least as long as its refill: docs/features/auth.md
 export const AUTH_MAIL_BUCKET_RETENTION_MS = DAY;
 
 export function bucketRetentionMs(name: string): number {
@@ -66,8 +75,7 @@ export const PRUNED_BUCKET_NAMES = [
  * routes that check the password share another 10 per 5 minutes.
  * `authTwoFactorAccount`: one bucket per user (pass the Better Auth user id as `key`) shared by the
  * two-step routes when the caller is signed in, 10 per 5 minutes, whatever the address.
- * `authResetMail` and `authVerificationMail`: one bucket per recipient (pass the SHA-256 of the
- * normalized email as `key`), burst 5, refills 5 per 24 hours, whoever asks for the mail.
+ * The auth mail buckets: docs/features/auth.md.
  * `authCallbackFailures`: one bucket per client address (hashed) for failed OAuth callback audit
  * writes, 5 per 10 minutes.
  * `opsCalls` and `opsAuthFailures`: the operator API call bucket (120 per minute, one key) and
@@ -94,6 +102,8 @@ export const RATE_LIMIT_CONFIGS = {
   authTwoFactorAccount: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
   authResetMail: { kind: "token bucket", rate: 5, period: DAY, capacity: 5 },
   authVerificationMail: { kind: "token bucket", rate: 5, period: DAY, capacity: 5 },
+  authResetMailCeiling: { kind: "token bucket", rate: 20, period: DAY, capacity: 20 },
+  authVerificationMailCeiling: { kind: "token bucket", rate: 20, period: DAY, capacity: 20 },
   authCallbackFailures: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 5 },
   opsCalls: { kind: "token bucket", rate: 120, period: MINUTE, capacity: 120 },
   opsAuthFailures: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 30 },
@@ -103,5 +113,7 @@ export const RATE_LIMIT_CONFIGS = {
 } as const satisfies Record<string, RateLimitConfig>;
 
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits(RATE_LIMIT_CONFIGS);
+
+export const recipientKey = (email: string) => hashToken(email.trim().toLowerCase());
 
 export const actorBucketKey = (workspaceId: string, actorId: string) => `${workspaceId}:${actorId}`;

@@ -19,12 +19,15 @@ import {
   EMAIL_TEMPLATE_VALUES,
   createEmailService,
   describeEmailFailure,
+  emailProviderSends,
   readEmailConfig,
 } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
+import { addressKey } from "./lib/authRateLimit";
+import { recipientKey, type AuthMailKind } from "./lib/rateLimits";
 import { securityLogPlugin } from "./lib/securityLogPlugin";
-import { hashToken } from "./lib/tokens";
 import { twoStepGuardPlugin } from "./lib/twoStepGuardPlugin";
+import { visitorAddress } from "./lib/visitorAddress";
 import {
   SIGNUP_WAITLIST_MESSAGE,
   SIGNUP_WAITLIST_ONLY,
@@ -68,23 +71,34 @@ export async function assertSignupAllowed(
   });
 }
 
-/**
- * Takes one of the recipient's mails of this kind for the day, whoever asked for it. On `false` the
- * caller sends nothing and returns as usual, so the response says nothing about the limit or the
- * account. The bucket key is a hash: the table never holds an email.
- */
-async function mayMailRecipient(
+// See docs/features/auth.md
+async function sendCappedMail(
   ctx: GenericCtx<DataModel>,
-  name: "authResetMail" | "authVerificationMail",
+  kind: AuthMailKind,
   email: string,
-): Promise<boolean> {
-  if (!canRunMutations(ctx)) return false;
-  const verdict = await ctx.runMutation(internal.authRateLimit.consume, {
-    name,
-    key: await hashToken(email.trim().toLowerCase()),
-  });
-  if (!verdict.ok) console.log(`[auth] ${name}: recipient limit reached, mail not sent`);
-  return verdict.ok;
+  request: Request | undefined,
+  send: () => Promise<boolean | void>,
+): Promise<void> {
+  if (!emailProviderSends(process.env)) {
+    await send();
+    return;
+  }
+  if (!canRunMutations(ctx)) return;
+  const mail = {
+    kind,
+    recipient: await recipientKey(email),
+    address: await addressKey(request ? await visitorAddress(request.headers) : "unknown"),
+  };
+  if (!(await ctx.runMutation(internal.authRateLimit.takeMail, mail))) {
+    console.log(`[auth] ${kind}: recipient limit reached, mail not sent`);
+    return;
+  }
+  let sent = false;
+  try {
+    sent = (await send()) !== false;
+  } finally {
+    if (!sent) await ctx.runMutation(internal.authRateLimit.refundMail, mail);
+  }
 }
 
 async function isBeingDeleted(ctx: GenericCtx<DataModel>, userId: string): Promise<boolean> {
@@ -124,7 +138,7 @@ export const createAuth = (
       ? [siteUrl, ...desktopOrigins(siteUrl), ...(bridgeOrigin ? [bridgeOrigin] : [])]
       : [],
     database: authComponent.adapter(ctx),
-    // No code by mail or text, and no client asks for the password outside sign-in and two-step.
+    // Keep these disabled: docs/features/auth.md
     disabledPaths: [
       "/two-factor/send-otp",
       "/two-factor/verify-otp",
@@ -158,10 +172,10 @@ export const createAuth = (
       revokeSessionsOnPasswordReset: true,
       // Never rejects: a delivery failure must not reveal that the account exists (a 500 for a
       // real account vs the neutral 200 for an unknown one). See `deliverResetPasswordEmail`.
-      sendResetPassword: async ({ user, url }) => {
-        if (!(await mayMailRecipient(ctx, "authResetMail", user.email))) return;
-        await deliverResetPasswordEmail({ email: user.email, url }, process.env);
-      },
+      sendResetPassword: ({ user, url }, request) =>
+        sendCappedMail(ctx, "authResetMail", user.email, request, () =>
+          deliverResetPasswordEmail({ email: user.email, url }, process.env),
+        ),
     },
     ...(google
       ? {
@@ -179,30 +193,32 @@ export const createAuth = (
     emailVerification: {
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
-      sendVerificationEmail: async ({ user, url }) => {
-        if (!(await mayMailRecipient(ctx, "authVerificationMail", user.email))) return;
-        // `none` (or unset) keeps the log line used before email existed; a real provider sends
-        // the message, and a misconfigured one throws naming the missing variable.
-        const config = readEmailConfig(process.env);
-        if (config.provider === "none") {
-          console.log(`[auth] verification link for ${user.email}: ${url}`);
-          return;
-        }
-        try {
-          const result = await createEmailService(config).sendEmail(
-            EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL,
-            user.email,
-            { url, siteUrl },
-          );
-          if (result.id) {
-            console.log(`[auth] sent verification email via ${config.provider} (id=${result.id})`);
+      sendVerificationEmail: ({ user, url }, request) =>
+        sendCappedMail(ctx, "authVerificationMail", user.email, request, async () => {
+          // `none` (or unset) keeps the log line used before email existed; a real provider sends
+          // the message, and a misconfigured one throws naming the missing variable.
+          const config = readEmailConfig(process.env);
+          if (config.provider === "none") {
+            console.log(`[auth] verification link for ${user.email}: ${url}`);
+            return;
           }
-        } catch (err) {
-          const { summary, fields } = describeEmailFailure(err);
-          console.error(`[auth] failed to send verification email: ${summary}`, fields);
-          throw err;
-        }
-      },
+          try {
+            const result = await createEmailService(config).sendEmail(
+              EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL,
+              user.email,
+              { url, siteUrl },
+            );
+            if (result.id) {
+              console.log(
+                `[auth] sent verification email via ${config.provider} (id=${result.id})`,
+              );
+            }
+          } catch (err) {
+            const { summary, fields } = describeEmailFailure(err);
+            console.error(`[auth] failed to send verification email: ${summary}`, fields);
+            throw err;
+          }
+        }),
     },
     plugins: [
       convex({

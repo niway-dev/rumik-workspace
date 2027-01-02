@@ -42,7 +42,7 @@ describe("deliverResetPasswordEmail", () => {
     );
     await expect(
       deliverResetPasswordEmail(input, resendEnv, fetchImpl as never, log),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
     expect(log.error).toHaveBeenCalledOnce();
     expect(JSON.stringify(log.error.mock.calls)).not.toContain(input.email);
   });
@@ -51,7 +51,7 @@ describe("deliverResetPasswordEmail", () => {
     const log = logger();
     await expect(
       deliverResetPasswordEmail(input, { EMAIL_PROVIDER: "resend" }, vi.fn() as never, log),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
     expect(log.error).toHaveBeenCalledOnce();
   });
 });

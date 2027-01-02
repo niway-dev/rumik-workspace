@@ -1,12 +1,17 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { PRUNED_BUCKET_NAMES, bucketRetentionMs, rateLimit } from "./lib/rateLimits";
+import {
+  PRUNED_BUCKET_NAMES,
+  bucketRetentionMs,
+  checkRateLimit,
+  rateLimit,
+  type AuthMailKind,
+} from "./lib/rateLimits";
 
 /**
- * Takes one token from an address-keyed auth bucket, the account-keyed two-step bucket, a
- * recipient-keyed auth mail bucket or an operator limit bucket. An address or recipient key is
- * already a hash. Returns whether the call may go on and, when not, how long to
+ * Takes one token from an address-keyed auth bucket, the account-keyed two-step bucket or an operator
+ * limit bucket. An address key is already a hash. Returns whether the call may go on and, when not, how long to
  * wait. `rateLimits` is `serverOnly`, which an internal mutation's raw `db` can write.
  */
 export const consume = internalMutation({
@@ -19,8 +24,6 @@ export const consume = internalMutation({
       v.literal("authTwoFactor"),
       v.literal("authTwoFactorPassword"),
       v.literal("authTwoFactorAccount"),
-      v.literal("authResetMail"),
-      v.literal("authVerificationMail"),
       v.literal("opsCalls"),
       v.literal("opsAuthFailures"),
       v.literal("adminKitJoin"),
@@ -36,6 +39,40 @@ export const consume = internalMutation({
     const result = await rateLimit(ctx, { name, key, throws: false });
     if (result.ok) return { ok: true };
     return { ok: false, retryAfterMs: Math.max(0, (result.retryAt ?? Date.now()) - Date.now()) };
+  },
+});
+
+const mail = {
+  kind: v.union(v.literal("authResetMail"), v.literal("authVerificationMail")),
+  recipient: v.string(),
+  address: v.string(),
+};
+
+const mailBuckets = (kind: AuthMailKind, recipient: string, address: string) =>
+  [
+    { name: kind, key: `${recipient}:${address}` },
+    { name: `${kind}Ceiling`, key: recipient },
+  ] as const;
+
+// See docs/features/auth.md
+export const takeMail = internalMutation({
+  args: mail,
+  handler: async (ctx, { kind, recipient, address }): Promise<boolean> => {
+    const buckets = mailBuckets(kind, recipient, address);
+    for (const bucket of buckets) {
+      if (!(await checkRateLimit(ctx, bucket)).ok) return false;
+    }
+    for (const bucket of buckets) await rateLimit(ctx, bucket);
+    return true;
+  },
+});
+
+export const refundMail = internalMutation({
+  args: mail,
+  handler: async (ctx, { kind, recipient, address }): Promise<void> => {
+    for (const bucket of mailBuckets(kind, recipient, address)) {
+      await rateLimit(ctx, { ...bucket, count: -1 });
+    }
   },
 });
 

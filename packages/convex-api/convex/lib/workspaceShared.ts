@@ -25,6 +25,8 @@ const BUCKET_OWNERS: Record<keyof typeof RATE_LIMIT_CONFIGS, BucketOwner> = {
   authTwoFactorAccount: "notOfAWorkspace",
   authResetMail: "notOfAWorkspace",
   authVerificationMail: "notOfAWorkspace",
+  authResetMailCeiling: "notOfAWorkspace",
+  authVerificationMailCeiling: "notOfAWorkspace",
   authCallbackFailures: "notOfAWorkspace",
   opsCalls: "notOfAWorkspace",
   opsAuthFailures: "notOfAWorkspace",

@@ -114,7 +114,9 @@ describe("auth rate-limit bucket pruning", () => {
     await t.mutation(internal.authRateLimit.pruneExpiredBuckets, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
-    expect(await t.run((ctx) => ctx.db.query("rateLimits").collect())).toHaveLength(2);
+    expect(await t.run((ctx) => ctx.db.query("rateLimits").collect())).toHaveLength(
+      AUTH_MAIL_BUCKET_NAMES.length,
+    );
   });
 
   it("keeps every allowlisted auth limit safe to delete after its retention", () => {

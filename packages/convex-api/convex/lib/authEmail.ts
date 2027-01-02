@@ -22,12 +22,12 @@ export async function deliverResetPasswordEmail(
   env: Record<string, string | undefined>,
   fetchImpl: typeof fetch = fetch,
   logger: Logger = console,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const config = readEmailConfig(env);
     if (config.provider === "none") {
       logger.log(`[auth] password reset link for ${input.email}: ${input.url}`);
-      return;
+      return true;
     }
     const result = await createEmailService(config, fetchImpl).sendEmail(
       EMAIL_TEMPLATE_VALUES.RESET_PASSWORD,
@@ -37,8 +37,10 @@ export async function deliverResetPasswordEmail(
     if (result.id) {
       logger.log(`[auth] sent password reset email via ${config.provider} (id=${result.id})`);
     }
+    return true;
   } catch (err) {
     const { summary, fields } = describeEmailFailure(err);
     logger.error(`[auth] failed to send password reset email: ${summary}`, fields);
+    return false;
   }
 }

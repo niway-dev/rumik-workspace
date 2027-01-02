@@ -3,6 +3,8 @@ import { Presence } from "@convex-dev/presence";
 import { newLogicalId } from "@rumik/domain/scope";
 import { expect, vi } from "vitest";
 import { api, components } from "../convex/_generated/api";
+import { addressKey } from "../convex/lib/authRateLimit";
+import { recipientKey } from "../convex/lib/rateLimits";
 import { componentDocId, presenceRoomId } from "../convex/lib/docOt";
 import { agentKeyPrefix, hashToken, newAgentKey } from "../convex/lib/tokens";
 import {
@@ -400,6 +402,19 @@ async function makeThePersonOwnIt(
     await db.patch(state!._id, { userId: tid });
     await db.insert("rateLimits", { name: "workspaceCreates", key: tid, value: 1, ts: now });
     await db.insert("rateLimits", { name: "authTwoFactorAccount", key: userId, value: 1, ts: now });
+    for (const email of [EMAIL, OTHER_EMAIL]) {
+      const recipient = await recipientKey(email);
+      for (const name of ["authResetMail", "authVerificationMail"]) {
+        const pair = `${recipient}:${await addressKey("192.0.2.1")}`;
+        await db.insert("rateLimits", { name, key: pair, value: 1, ts: now });
+        await db.insert("rateLimits", {
+          name: `${name}Ceiling`,
+          key: recipient,
+          value: 1,
+          ts: now,
+        });
+      }
+    }
     for (const name of ["bodySaves", "commentCreates"] as const) {
       await db.insert("rateLimits", { name, key: `${ws}:${world.agent}`, value: 1, ts: now });
     }

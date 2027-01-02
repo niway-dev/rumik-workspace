@@ -1,6 +1,7 @@
 import { Presence } from "@convex-dev/presence";
 import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { recipientKey } from "../convex/lib/rateLimits";
 import { api, components, internal } from "../convex/_generated/api";
 import crons from "../convex/crons";
 import { componentDocId, presenceRoomId } from "../convex/lib/docOt";
@@ -175,6 +176,12 @@ describe("deleting an account", () => {
     const after = await allRows(world.t);
     expect(after.comments.find((c) => c["id"] === mention)?.["body"]).toBe(`@${NAME} please check`);
     expect((await authRows(world.t))["user"]!.map((u) => u["email"])).toEqual([OTHER_EMAIL]);
+    const mailBuckets = async (email: string) => {
+      const recipient = await recipientKey(email);
+      return after.rateLimits.filter((r) => String(r["key"]).startsWith(recipient));
+    };
+    expect(await mailBuckets(EMAIL)).toEqual([]);
+    expect((await mailBuckets(OTHER_EMAIL)).length).toBeGreaterThanOrEqual(4);
 
     for (const own of [world.acme, world.globex]) {
       const mine = `user:${own.member}`;
