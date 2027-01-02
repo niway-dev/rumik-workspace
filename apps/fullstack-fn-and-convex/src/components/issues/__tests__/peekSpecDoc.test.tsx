@@ -102,6 +102,48 @@ describe("the Documents section in the web peek", () => {
     expect(within(section).getByText("Spec")).toBeInTheDocument();
   });
 
+  it("shows loading rows and disables editing until the docs explorer is ready", async () => {
+    const user = userEvent.setup();
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [
+      issueRow("i1", 1, {
+        title: "Loading docs",
+        sortKey: "a0",
+        specDocId: "d1",
+        docIds: ["d2"],
+      }),
+    ]);
+    await store.setAccessState({
+      accessVersion: 2,
+      scopes: ["ws", TEAM_SCOPE, "user:m1"],
+    });
+    const onOpenDoc = vi.fn();
+    const { engine } = renderInSync(
+      <TeamIssues {...props} peek="NIW-1" slug="acme" onOpenDoc={onOpenDoc} />,
+      store,
+    );
+    const section = await screen.findByRole("region", { name: "Documents" });
+    await waitFor(() => expect(within(section).getAllByText("Loading…")).toHaveLength(2));
+    expect(section).toHaveAttribute("aria-busy", "true");
+    expect(within(section).queryByText("A document you cannot read here")).toBeNull();
+    expect(within(section).getByRole("button", { name: "Add document" })).toBeDisabled();
+
+    await user.click(within(section).getAllByRole("button", { name: "Actions for Loading…" })[0]!);
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "Remove from issue" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      ),
+    );
+    expect(screen.getByRole("menuitem", { name: "Stop using as spec" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Open" }));
+    expect(onOpenDoc).toHaveBeenLastCalledWith({ docId: "d1" }, { newTab: false });
+    expect(engine.write).not.toHaveBeenCalled();
+  });
+
   it("shows the empty line with no documents", async () => {
     renderInSync(<TeamIssues {...props} peek="NIW-1" slug="acme" />, await seeded());
     const section = await screen.findByRole("region", { name: "Documents" });

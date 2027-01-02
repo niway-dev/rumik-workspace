@@ -154,6 +154,8 @@ export type IssueDocsSectionProps = {
   candidates: readonly SpecDocCandidate[];
   teamNames?: Readonly<Record<string, string>>;
   readOnly?: boolean;
+  /** The docs explorer has not answered yet: linked rows have no titles and editing is off. */
+  loading?: boolean;
   docHref?: (docId: string) => string;
   onOpenDoc?: (docId: string, options: { newTab: boolean }) => void;
   onSave?: (patch: IssueDocsPatch) => void;
@@ -166,12 +168,15 @@ export function IssueDocsSection({
   candidates,
   teamNames = {},
   readOnly = false,
+  loading = false,
   docHref,
   onOpenDoc,
   onSave,
 }: IssueDocsSectionProps) {
-  const docsCopy = useUiCopy().docs;
+  const uiCopy = useUiCopy();
+  const docsCopy = uiCopy.docs;
   const copy = docsCopy.issueDocs;
+  const loadingLabel = uiCopy.common.loading;
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
   const spec = specDocId ?? "";
@@ -180,13 +185,13 @@ export function IssueDocsSection({
   const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
   const visible = expanded || ordered.length <= MAX_VISIBLE ? ordered : ordered.slice(0, COLLAPSED);
   const hidden = ordered.length - visible.length;
-  const canEdit = onSave !== undefined && !readOnly;
+  const canEdit = onSave !== undefined && !readOnly && !loading;
   const canAddMore = attachments.length < MAX_ISSUE_DOC_IDS;
   const unattached = candidates.filter((candidate) => !ordered.includes(candidate.id));
 
   const titleOf = (docId: string) => {
     const candidate = byId.get(docId);
-    if (candidate === undefined) return copy.unknownDoc;
+    if (candidate === undefined) return loading ? loadingLabel : copy.unknownDoc;
     return candidate.title === "" ? docsCopy.specPicker.untitled : candidate.title;
   };
 
@@ -269,7 +274,7 @@ export function IssueDocsSection({
   };
 
   return (
-    <section aria-label={copy.heading} {...stylex.props(styles.section)}>
+    <section aria-label={copy.heading} aria-busy={loading} {...stylex.props(styles.section)}>
       <div {...stylex.props(styles.header)}>
         <div {...stylex.props(styles.headingGroup)}>
           <h2 {...stylex.props(styles.heading)}>{copy.heading}</h2>

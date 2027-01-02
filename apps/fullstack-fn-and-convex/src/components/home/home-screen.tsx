@@ -57,7 +57,7 @@ import { copyToClipboard, rejectedReasonOf } from "@/components/sync/sync-footer
 import { useOpenDraft } from "@/hooks/use-draft";
 import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
-import { docHref } from "@/lib/docs/docs-nav";
+import { useOpenIssueDoc } from "@/lib/docs/use-docs-navigate";
 
 const HOME_NOTES = 5;
 
@@ -115,6 +115,7 @@ export function HomeScreen({
 }) {
   const shell = useHomeShell();
   const navigate = useNavigate();
+  const openIssueDoc = useOpenIssueDoc(slug);
   const copy = HOME_SCREEN_COPY;
   const needsConnection = useUiCopy().feedback.app.needsConnection;
 
@@ -718,26 +719,7 @@ export function HomeScreen({
         {...overlayProps}
         peek={peek}
         slug={slug}
-        onOpenDoc={(target, options) => {
-          const href = docHref(slug, target.docId, target.teamKey);
-          if (options.newTab) {
-            window.open(href, "_blank", "noopener,noreferrer");
-            return;
-          }
-          if (target.teamKey !== undefined) {
-            void navigate({
-              to: "/w/$slug/team/$teamKey/docs",
-              params: { slug, teamKey: target.teamKey },
-              search: { doc: target.docId, tab: "editor" },
-            });
-          } else {
-            void navigate({
-              to: "/w/$slug/docs",
-              params: { slug },
-              search: { doc: target.docId, tab: "editor" },
-            });
-          }
-        }}
+        onOpenDoc={openIssueDoc}
         onOpenFull={(target) => {
           setPeekId(undefined);
           const teamKey = shell.teams.find((team) => team.id === target.teamId)?.key;

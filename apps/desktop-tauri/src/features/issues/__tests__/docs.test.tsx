@@ -725,9 +725,11 @@ describe("images in the desktop doc editor", () => {
 const issueDocsSeed = (
   issueExtra: Record<string, unknown> = {},
   extraDocs: ReturnType<typeof doc>[] = [],
+  options: { cursors?: string[] } = {},
 ) =>
   seedStore({
     scopes: SCOPES,
+    ...(options.cursors === undefined ? {} : { cursors: options.cursors }),
     rows: [
       ...ROWS.map((entry) =>
         entry.id === "i1"
@@ -756,6 +758,41 @@ const writeCalls = (engine: unknown) =>
   );
 
 describe("the Documents section in the desktop peek", () => {
+  it("shows loading rows and disables editing until the docs explorer is ready", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({
+      store: await issueDocsSeed({ specDocId: "d1", docIds: ["d2"] }, [], {
+        cursors: ["ws", "team:t1", "team:t2"],
+      }),
+      live,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const section = await within(peek).findByRole("region", { name: "Documents" });
+    await waitFor(() => expect(within(section).getAllByText("Loading…")).toHaveLength(2));
+    expect(section).toHaveAttribute("aria-busy", "true");
+    expect(within(section).queryByText("A document you cannot read here")).toBeNull();
+    expect(within(section).getByRole("button", { name: "Add document" })).toBeDisabled();
+
+    await user.click(within(section).getAllByRole("button", { name: "Actions for Loading…" })[0]!);
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "Remove from issue" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      ),
+    );
+    expect(screen.getByRole("menuitem", { name: "Stop using as spec" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Open" }));
+    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "docs", docId: "d1" }));
+    expect(
+      (shell.engine as unknown as { write: { mock: { calls: unknown[][] } } }).write.mock.calls,
+    ).toHaveLength(0);
+  });
+
   it("offers only the docs the team can read in the add picker and writes the first as the spec", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell({ store: await issueDocsSeed(), live });

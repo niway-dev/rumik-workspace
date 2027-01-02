@@ -371,6 +371,57 @@ describe("IssueDocsSection", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it("shows loading rows without the unknown label and disables editing until ready", async () => {
+    const user = userEvent.setup();
+    const onOpenDoc = vi.fn();
+    const onSave = vi.fn();
+    const { rerender } = renderSection({
+      specDocId: "d1",
+      docIds: ["d2"],
+      candidates: [],
+      loading: true,
+      onOpenDoc,
+      onSave,
+      docHref: (id) => `/docs/${id}`,
+    });
+    const section = screen.getByRole("region", { name: "Documents" });
+    expect(section).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("A document you cannot read here")).toBeNull();
+    expect(within(section).getAllByText("Loading…")).toHaveLength(2);
+    expect(within(section).getByRole("button", { name: "Add document" })).toBeDisabled();
+
+    await user.click(within(section).getAllByRole("button", { name: "Actions for Loading…" })[0]!);
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "Stop using as spec" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      ),
+    );
+    expect(screen.getByRole("menuitem", { name: "Remove from issue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Open" }));
+    expect(onOpenDoc).toHaveBeenLastCalledWith("d1", { newTab: false });
+    expect(onSave).not.toHaveBeenCalled();
+
+    rerender(
+      <IssueDocsSection
+        specDocId="d1"
+        docIds={["d2"]}
+        candidates={candidates}
+        teamNames={teamNames}
+        loading={false}
+        onOpenDoc={onOpenDoc}
+        onSave={onSave}
+        docHref={(id) => `/docs/${id}`}
+      />,
+    );
+    expect(section).toHaveAttribute("aria-busy", "false");
+    expect(within(section).queryByText("Loading…")).toBeNull();
+    expect(within(section).getByRole("button", { name: "Add document" })).toBeEnabled();
+  });
+
   it("keeps the keyboard contract of the add popover", async () => {
     renderSection({ specDocId: "d1", docIds: [], onSave: vi.fn() });
     await expectOverlayContract({

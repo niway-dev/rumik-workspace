@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_ID, renderInSync, team } from "./replicaFixtures";
 
+const USER_SCOPE = "user:m1";
+
 let live: Record<string, unknown> = {};
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@tanstack/react-query", () => ({
@@ -61,7 +63,10 @@ describe("the Documents section for a read-only admin outside the team", () => {
     const user = userEvent.setup();
     const onOpenDoc = vi.fn();
     const store = new MemoryLocalStore();
-    await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", USER_SCOPE] });
+    for (const scopeKey of ["ws", USER_SCOPE]) {
+      await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey, seq: 0 } });
+    }
     const { engine } = renderInSync(
       <TeamIssues {...props} peek="NIW-1" onOpenDoc={onOpenDoc} />,
       store,

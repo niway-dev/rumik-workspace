@@ -331,6 +331,7 @@ function PeekBody({
         candidates={specCandidates}
         teamNames={teamNames}
         readOnly={readOnly}
+        loading={docs.state !== "ready"}
         docHref={
           slug === undefined
             ? undefined

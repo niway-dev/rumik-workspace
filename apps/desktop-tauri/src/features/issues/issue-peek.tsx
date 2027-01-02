@@ -311,6 +311,7 @@ export function IssuePeek({
           docIds={item.docIds}
           candidates={specCandidates}
           teamNames={teamNames}
+          loading={docs.state !== "ready"}
           onOpenDoc={(docId, { newTab }) => openDoc(docId, newTab)}
           onSave={(patch) => save(patch)}
         />
