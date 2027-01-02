@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import { buildGuardedCtx } from "../convex/lib/guard";
 import schema from "../convex/schema";
+import { drain } from "./deletionWorld";
 import { modules, seedWorkspace } from "./helpers";
 
 // docs/features/docs-bank.md, "Undo publish".
 
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 /** With this text, 35 revisions pass the 16 MiB one transaction may read. */
 const LARGE = 500_000;
 
@@ -109,6 +111,67 @@ async function setup({ revisions, size = 0 }: { revisions: number; size?: number
       return rows.map((row) => row.contentJson);
     });
   const drop = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const publishChangesetOver = async (text: string) => {
+    const changesetId = newLogicalId();
+    await alice.mutation(api.changesets.createChangeset, {
+      ...op(),
+      changesetId,
+      name: "Docs",
+    });
+    const current = await alice.query(api.bodies.getBody, { ...w, rootKind: "doc", rootId: docId });
+    await alice.mutation(api.changesets.appendChangesetOp, {
+      ...op(),
+      changesetId,
+      op: {
+        opType: "update",
+        targetKind: "doc",
+        targetId: docId,
+        targetScopeKey: `team:${s.teamA}`,
+        baseRev: current!.rev,
+        patch: { contentJson: JSON.stringify(body(text)) },
+      },
+    });
+    await alice.mutation(api.changesets.publishChangeset, { ...op(), changesetId });
+  };
+  const seedOldRevisions = (count: number) =>
+    t.run(async (ctx) => {
+      const { _id, _creationTime, ...revision } = (await ctx.db
+        .query("docRevisions")
+        .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", docId))
+        .first())!;
+      for (let n = 0; n < count; n += 1) {
+        const id = newLogicalId();
+        await ctx.db.insert("docRevisions", { ...revision, id, rev: 0, bodyRev: 0 });
+        await ctx.db.insert("docRevisionBodies", {
+          id: newLogicalId(),
+          workspaceId: s.workspaceId,
+          rootKind: "doc",
+          rootId: docId,
+          revisionId: id,
+          contentJson: JSON.stringify(body("old")),
+        });
+      }
+    });
+  const deleteForever = async () => {
+    await alice.mutation(api.docs.deleteDoc, { ...op(), docId });
+    const olivia = t.withIdentity(s.olivia.identity);
+    await olivia.mutation(api.docs.purgeDoc, { ...op(), docId });
+    await drain(t);
+  };
+  const purgeTheWorkspace = async () => {
+    const args = { slug: "rumik", confirmSlug: "rumik" };
+    await t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query("_scheduled_functions").collect()) {
+        if (job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
+      }
+    });
+    await t.action(internal.workspaceDeletion.requestWorkspaceDeletion, args);
+    vi.setSystemTime(Date.now() + 15 * DAY);
+    await t.action(internal.workspaceDeletion.purgeWorkspace, args);
+    await drain(t);
+  };
+  const revisionCount = () =>
+    t.run(async (ctx) => (await ctx.db.query("docRevisions").collect()).length);
 
   return {
     t,
@@ -127,6 +190,11 @@ async function setup({ revisions, size = 0 }: { revisions: number; size?: number
     exportedPayloads,
     visiblePayloads,
     drop,
+    publishChangesetOver,
+    seedOldRevisions,
+    deleteForever,
+    purgeTheWorkspace,
+    revisionCount,
   };
 }
 
@@ -181,6 +249,34 @@ describe("publishing a draft with a large history", { timeout: 120_000 }, () => 
     await x.save(35 + 51, "again");
 
     expect(await x.history(x.alice)).toHaveLength(kept - 1);
+  });
+
+  it("prunes one revision in a changeset publish and two in another save", async () => {
+    const x = await setup({ revisions: 3 });
+    await x.publish();
+    await x.seedOldRevisions(59);
+    const kept = (await x.history(x.alice)).length;
+    expect(kept).toBe(60);
+
+    await x.publishChangesetOver("from a changeset");
+    expect(await x.history(x.alice)).toHaveLength(kept);
+
+    vi.advanceTimersByTime(60_000);
+    await x.save(2, "again");
+    expect(await x.history(x.alice)).toHaveLength(kept - 1);
+  });
+
+  it.each([
+    ["the doc is deleted for good", "deleteForever"],
+    ["the workspace is purged", "purgeTheWorkspace"],
+  ] as const)("leaves no revision or payload row when %s", async (_name, remove) => {
+    const x = await setup({ revisions: 35, size: LARGE });
+    await x.publish();
+
+    await x[remove]();
+
+    expect(await x.revisionCount()).toBe(0);
+    expect(await x.payloadCount()).toBe(0);
   });
 
   it("drops the parked history, payloads included, when the window ends", async () => {

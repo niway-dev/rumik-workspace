@@ -348,7 +348,7 @@ export async function saveBody(
   ctx: WriteCtx,
   access: Access,
   input: RootRef & { operationId: string; baseRev: number; content: unknown; publish?: boolean },
-  options: { skipRateLimit?: boolean } = {},
+  options: { skipRateLimit?: boolean; maxPrunedRevisions?: number } = {},
 ): Promise<{ rev: number }> {
   const replay = await findChildReplay(ctx, access, input.operationId, {
     rootKind: input.rootKind,
@@ -404,6 +404,7 @@ export async function saveBody(
       contentJson,
       content: normalizedContent,
       source: access.actor.kind === "agent" ? "agent" : "save",
+      maxPrunedRevisions: options.maxPrunedRevisions,
     },
   );
   await orphanUnreferenced(
@@ -435,6 +436,8 @@ export async function commitBody(
     envelope?: { source: OperationSource; onBehalfOf: Actor | undefined };
     /** Default true; the OT materialization skips a revision while people are still typing. */
     recordRevision?: boolean;
+    /** See docs/features/docs-bank.md, "Undo publish". */
+    maxPrunedRevisions?: number;
     /** Default true; skipped when the caller has no policy db to resolve link targets safely. */
     rebuildLinks?: boolean;
     /**
@@ -484,6 +487,7 @@ export async function commitBody(
         rev,
         contentJson,
         source: input.source,
+        maxPruned: input.maxPrunedRevisions,
       });
     }
     if (input.rebuildLinks !== false) {

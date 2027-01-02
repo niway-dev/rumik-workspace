@@ -34,7 +34,13 @@ export async function recordDocRevision(
   ctx: DbCtx,
   access: BodyWriter,
   doc: Pick<Doc<"docs">, "id" | "otEpoch">,
-  input: { rev: number; contentJson: string; source: RevisionSource; changesetId?: string },
+  input: {
+    rev: number;
+    contentJson: string;
+    source: RevisionSource;
+    changesetId?: string;
+    maxPruned?: number;
+  },
 ): Promise<void> {
   const revisionId = newLogicalId();
   await ctx.db.insert("docRevisions", {
@@ -67,7 +73,9 @@ export async function recordDocRevision(
     .filter((q) => q.eq(q.field("workspaceId"), access.workspaceId))
     .order("desc")
     .collect();
-  for (const stale of all.slice(MAX_DOC_REVISIONS).slice(-MAX_PRUNED_PER_SAVE)) {
+  for (const stale of all
+    .slice(MAX_DOC_REVISIONS)
+    .slice(-(input.maxPruned ?? MAX_PRUNED_PER_SAVE))) {
     const bodies = await ctx.db
       .query("docRevisionBodies")
       .withIndex("by_revision", (q) => q.eq("revisionId", stale.id))
