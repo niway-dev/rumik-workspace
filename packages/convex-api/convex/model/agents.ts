@@ -23,6 +23,7 @@ const KEY_SCOPES: readonly KeyScope[] = [
   "publish",
   "lease",
   "workflow:write",
+  "structure:write",
 ];
 const EXPIRY_DAYS: readonly number[] = [30, 90, 365];
 

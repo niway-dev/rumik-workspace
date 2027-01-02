@@ -56,7 +56,14 @@ export class FakeServer {
   readonly baseUrl: string;
   workspace: { id: string; name: string; slug: string; issuePrefix: string };
   validKeys = new Set<string>([KEY]);
-  scopes: string[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
+  scopes: string[] = [
+    "read",
+    "drafts:write",
+    "publish",
+    "lease",
+    "workflow:write",
+    "structure:write",
+  ];
   /** The team keys this key covers, as `agent.whoami` reports them. */
   coveredTeams: string[];
   keyExpiresAt: number | undefined;
@@ -79,6 +86,13 @@ export class FakeServer {
   teamProjects = new Map<string, Array<{ id: string; name: string; scopeKey: string }>>([
     ["CORE", [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }]],
   ]);
+  /** The labels `labels.create` added, by team key; the context lists them after the seeded ones. */
+  teamLabels = new Map<
+    string,
+    Array<{ id: string; name: string; color: string; scopeKey: string }>
+  >();
+  /** The teams `teams.create` added: key to name. */
+  createdTeams = new Map<string, string>();
   /** The operations `drafts.create` appended, by changeset id. */
   proposals = new Map<string, Array<Record<string, any>>>();
   /** A canned answer for the next call of a route. */
@@ -129,7 +143,7 @@ export class FakeServer {
   }
 
   private teamName(key: string): string {
-    return key === "CORE" ? "Core" : key === "WEB" ? "Web" : key;
+    return this.createdTeams.get(key) ?? (key === "CORE" ? "Core" : key === "WEB" ? "Web" : key);
   }
 
   private teamId(key: string): string {
@@ -234,6 +248,13 @@ export class FakeServer {
       expiresAt: this.now + 15 * 60_000,
     };
     row.leaseToken = "held-elsewhere";
+  }
+
+  /** A person moves the issue to the Trash, or purges it: a replayed `issues.create` says `deleted`. */
+  deleteIssue(key: string, options: { purge?: boolean } = {}): void {
+    const row = this.row(key);
+    if (options.purge === true) this.issues.delete(key);
+    else row.issue.deletedAt = row.issue.archivedAt = this.now;
   }
 
   /** Someone else saves a new body: the revision moves on. */
@@ -396,6 +417,17 @@ export class FakeServer {
     return `${row.issue.key.toLowerCase()}-${row.issue.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   }
 
+  private labelsOf(teamKey: string): Array<{ id: string; name: string; scopeKey: string }> {
+    const seeded =
+      teamKey === "CORE"
+        ? [
+            { id: "lb-bug", name: "Bug", scopeKey: "team:team-core" },
+            { id: "lb-api", name: "API", scopeKey: "team:team-core" },
+          ]
+        : [];
+    return [...seeded, ...(this.teamLabels.get(teamKey) ?? [])];
+  }
+
   private context(): Json {
     return {
       workspace: {
@@ -410,13 +442,7 @@ export class FakeServer {
           name: status.name,
           category: status.category,
         })),
-        labels:
-          teamKey === "CORE"
-            ? [
-                { id: "lb-bug", name: "Bug", scopeKey: "team:team-core" },
-                { id: "lb-api", name: "API", scopeKey: "team:team-core" },
-              ]
-            : [],
+        labels: this.labelsOf(teamKey),
         projects: this.teamProjects.get(teamKey) ?? [],
       })),
     };
@@ -447,6 +473,54 @@ export class FakeServer {
           whoami.context = this.context();
         }
         return whoami;
+      }
+      case "labels.create": {
+        this.teamCheck(body.teamKey);
+        const teamKey = String(body.teamKey);
+        const name = String(body.name).trim();
+        const scopeKey = `team:${this.teamId(teamKey)}`;
+        const replay = this.replays.get(`label:${body.operationId}`);
+        if (replay !== undefined) return replay;
+        const existing = [...this.labelsOf(teamKey), ...this.context().workspace.labels].find(
+          (row: Json) => row.name.toLowerCase() === name.toLowerCase(),
+        ) as Json | undefined;
+        if (existing !== undefined) {
+          const { id, color = "#808080", ...rest } = existing;
+          return { labelId: id, ...rest, color, created: false };
+        }
+        const row = {
+          id: `lb-${(this.seq += 1)}`,
+          name,
+          color: (body.color as string | undefined) ?? "#808080",
+          scopeKey,
+        };
+        this.teamLabels.set(teamKey, [...(this.teamLabels.get(teamKey) ?? []), row]);
+        const { id, ...rest } = row;
+        const answer = { labelId: id, ...rest, created: true };
+        this.replays.set(`label:${body.operationId}`, answer);
+        return answer;
+      }
+      case "teams.create": {
+        const replay = this.replays.get(`team:${body.operationId}`);
+        if (replay !== undefined) return replay;
+        const key = String(body.key);
+        const name = String(body.name).trim();
+        if (this.teamStatuses.has(key)) {
+          throw this.error(409, "CONFLICT", "Team key is already taken", { field: "key" });
+        }
+        this.createdTeams.set(key, name);
+        this.coveredTeams.push(key);
+        this.teamStatuses.set(
+          key,
+          STATUSES.map((status, position) => ({
+            ...status,
+            id: `${status.id}-${key.toLowerCase()}`,
+            position,
+          })),
+        );
+        const answer = { teamId: this.teamId(key), name, key };
+        this.replays.set(`team:${body.operationId}`, answer);
+        return answer;
       }
       case "projects.list": {
         this.teamCheck(body.teamKey);
@@ -535,8 +609,13 @@ export class FakeServer {
       }
       case "issues.create": {
         this.teamCheck(body.teamKey);
-        const replay = this.replays.get(`issue:${body.operationId}`);
-        if (replay !== undefined) return replay;
+        const replay = this.replays.get(`issue:${body.operationId}`) as Json | undefined;
+        if (replay !== undefined) {
+          const row = replay.draft === true ? undefined : this.issues.get(String(replay.key));
+          const gone =
+            replay.draft !== true && (row === undefined || row.issue.deletedAt !== undefined);
+          return { ...replay, replayed: true, ...(gone ? { deleted: true } : {}) };
+        }
         if (!this.scopes.includes("publish")) {
           const changesetId = `cs-${++this.seq}`;
           this.changesets.add(changesetId);

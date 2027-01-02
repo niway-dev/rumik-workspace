@@ -393,7 +393,16 @@ describe("closed draft cleanup", () => {
     expect(before.changesetOps).toEqual([]);
 
     for (const [i, [name, body]] of proposals.entries()) {
-      expect(await call(name, body)).toEqual(answers[i]);
+      // The proposed issue's draft was discarded, and a retried `issues.create` says so.
+      const answer = answers[i]!;
+      expect(await call(name, body)).toEqual(
+        name === "issues.create"
+          ? {
+              ...answer,
+              json: { data: { ...answer.json.data, replayed: true, deleted: true } },
+            }
+          : answer,
+      );
     }
     // A new proposal into the cleaned draft is refused too, not only a repeated one.
     const late = { operationId: newLogicalId(), changesetId, op: x.issueOp() };

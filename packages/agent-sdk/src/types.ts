@@ -72,6 +72,17 @@ export type ProjectCreateResult = {
   created: boolean;
 };
 
+/** `created: false` means the team or the workspace already had a label of that name. */
+export type LabelCreateResult = {
+  labelId: string;
+  name: string;
+  color: string;
+  scopeKey: string;
+  created: boolean;
+};
+
+export type TeamCreateResult = { teamId: string; name: string; key: string };
+
 export type AgentTeamContext = {
   teamKey: string;
   teamId: string;

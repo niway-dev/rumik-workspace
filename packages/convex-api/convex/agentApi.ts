@@ -33,6 +33,8 @@ import {
 } from "./model/agentIssues";
 import {
   createCommentForAgent,
+  createLabelForAgent,
+  createTeamForAgent,
   createProjectForAgent,
   listActivityForAgent,
   listCommentsForAgent,
@@ -355,6 +357,7 @@ const issuePatch = v.object({
   specDocKey: v.optional(nullableString),
   docIds: v.optional(v.array(v.string())),
   docKeys: v.optional(v.array(v.string())),
+  parentIssueId: v.optional(nullableString),
 });
 
 /** Fields and/or the description (ProseMirror JSON with the `baseRev` it was read at), atomically. */
@@ -406,6 +409,31 @@ export const projectsCreate = agentMutation({
     requireRouteScope(ctx.access, "projects.create");
     requireLogicalId(args.operationId, "operationId");
     return await createProjectForAgent(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+/** A label in the team, or the existing one of that name. */
+export const labelsCreate = agentMutation({
+  args: {
+    operationId: v.string(),
+    teamKey: v.string(),
+    name: v.string(),
+    color: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "labels.create");
+    requireLogicalId(args.operationId, "operationId");
+    return await createLabelForAgent(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+/** A team led by the key's delegator. */
+export const teamsCreate = agentMutation({
+  args: { operationId: v.string(), name: v.string(), key: v.string() },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "teams.create");
+    requireLogicalId(args.operationId, "operationId");
+    return await createTeamForAgent(ctx as WriteCtx, ctx.access, args);
   },
 });
 

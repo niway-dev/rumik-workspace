@@ -64,6 +64,12 @@ export function canWriteLabel(a: Access, scope: string): boolean {
   return false;
 }
 
+/** A team's label by an agent with `structure:write`; never a `ws` one. */
+export function canAgentCreateLabel(a: Access, scope: string): boolean {
+  const parsed = parseOrNull(scope);
+  return parsed?.kind === "team" && a.structureTeamIds.has(parsed.teamId);
+}
+
 /** Projects: `ws` scope needs an admin, a team scope needs write access to the team (membership). */
 export function canWriteProject(a: Access, scope: string): boolean {
   const parsed = parseOrNull(scope);
@@ -351,7 +357,12 @@ export const policy: Policy = {
   labels: {
     mode: "rule",
     read: (a, row) => canRead(a, row.scopeKey),
-    insert: (a, row) => allow(canWriteLabel(a, row.scopeKey), "No permission to write this label"),
+    // Insert only: an agent never renames a label (`modify` stays as a member's).
+    insert: (a, row) =>
+      allow(
+        canWriteLabel(a, row.scopeKey) || canAgentCreateLabel(a, row.scopeKey),
+        "No permission to write this label",
+      ),
     modify: (a, row) => allow(canWriteLabel(a, row.scopeKey), "No permission to write this label"),
   },
   projects: {
@@ -758,6 +769,30 @@ export function toRules(
           };
   }
   return rules as Rules<Access, DataModel>;
+}
+
+/**
+ * The only rows `teams.create` writes for an agent, over the raw database: one new team led by the
+ * key's delegator, with its statuses and rules. Use with `defaultPolicy: "deny"`.
+ */
+export function newAgentTeamRules(): Rules<Access, DataModel> {
+  let teamId: string | null = null;
+  const ofNewTeam = async (_: Access, row: { teamId: string }) => row.teamId === teamId;
+  return {
+    teams: {
+      insert: async (a, row) => {
+        if (!a.canCreateTeam || teamId !== null || row.workspaceId !== a.workspaceId) return false;
+        teamId = row.id;
+        return true;
+      },
+    },
+    teamMembers: {
+      insert: async (a, row) =>
+        row.teamId === teamId && row.memberId === a.member.id && row.role === "lead",
+    },
+    statuses: { insert: ofNewTeam },
+    automationRules: { insert: ofNewTeam },
+  };
 }
 
 /** The inverse, for `ctx.sys.db`: every `serverOnly` table is open, every other table is denied. */

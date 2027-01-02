@@ -189,7 +189,7 @@ export async function decideJoinRequest(
     const { row, inTeam } = await isInTeam(ctx, access, team.id, requester.id);
     if (inTeam) throw appError("ALREADY_MEMBER", "The requester is already in this team");
     await writeTeamMember(ctx, access, team.id, requester.id, row, "member");
-    await bumpMember(ctx, requester);
+    await bumpMember(ctx, requester, ctx.sys.bumpAccessVersion);
   }
   await ctx.sys.db.patch(request._id, {
     status: input.approve ? "approved" : "declined",

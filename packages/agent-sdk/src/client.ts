@@ -29,6 +29,7 @@ import type {
   IssueActivity,
   IssueDetail,
   IssuePage,
+  LabelCreateResult,
   LabelRow,
   LeaseView,
   ProjectCreateResult,
@@ -36,6 +37,7 @@ import type {
   StartedIssue,
   StatusCategory,
   StatusRow,
+  TeamCreateResult,
   WhoAmI,
   WorkflowApplyResult,
   WorkflowDocument,
@@ -109,7 +111,13 @@ export type CreateIssueResult = (
   | { draft: false; issueId: string; number: number; key: string }
   | { draft: true; changesetId: string }
 ) &
-  WithRequest & { issueId: string };
+  WithRequest & {
+    issueId: string;
+    /** An earlier call with this `operationId` answered. */
+    replayed?: true;
+    /** With `replayed`: since then the issue went to the Trash, was purged or its draft discarded. */
+    deleted?: true;
+  };
 
 export type UpdateIssueInput = {
   operationId?: string;
@@ -124,6 +132,7 @@ export type UpdateIssueInput = {
     /** The id of an open sprint of the issue's team; `null` clears it. */
     sprintId?: string | null;
     assigneeMemberId?: string | null;
+    parentIssueId?: string | null;
     startDate?: string | null;
     dueDate?: string | null;
     specDocId?: string | null;
@@ -635,6 +644,48 @@ export class RumikClient {
       await this.call<{ projects: ProjectRow[] }>("projects.list", {
         teamKey: await this.resolveTeamKey(teamKey),
       }),
+    /**
+     * Creates a team led by the key's delegator, who must be an owner or admin. Needs
+     * `structure:write` on a key that is not limited to some teams.
+     */
+    create: async (input: {
+      name: string;
+      key: string;
+      operationId?: string;
+    }): Promise<TeamCreateResult & WithRequest> => {
+      const operationId = input.operationId ?? newUuidV7();
+      const result = await this.call<TeamCreateResult>("teams.create", {
+        operationId,
+        name: input.name,
+        key: input.key,
+      });
+      await this.clearContext();
+      return { ...result, operationId };
+    },
+  };
+
+  readonly labels = {
+    /**
+     * Creates a label in the team (`#808080` without a color). When the team or the workspace
+     * already has one of that name the server returns it with `created: false`.
+     */
+    create: async (input: {
+      teamKey: string;
+      name: string;
+      color?: string;
+      operationId?: string;
+    }): Promise<LabelCreateResult & WithRequest> => {
+      const operationId = input.operationId ?? newUuidV7();
+      const teamKey = await this.resolveTeamKey(input.teamKey);
+      const result = await this.call<LabelCreateResult>("labels.create", {
+        operationId,
+        teamKey,
+        name: input.name,
+        ...(input.color === undefined ? {} : { color: input.color }),
+      });
+      await this.clearContext();
+      return { ...result, operationId };
+    },
   };
 
   readonly projects = {

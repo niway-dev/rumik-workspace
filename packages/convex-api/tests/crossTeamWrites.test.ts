@@ -274,7 +274,7 @@ it("has a cross-team case for every agent write route, and no stale one", () => 
 describe.each(Object.entries(ROUTE_CASES))("agent route %s", (route, routeCase) => {
   async function seeded() {
     const w = await seedWorld();
-    const legit = await legitAgent(w, routeCase.delegator);
+    const legit = await legitAgent(w, routeCase.delegator, { allTeams: routeCase.allTeams });
     return { w, legit, body: await routeCase.body(w, legit) };
   }
 
@@ -286,7 +286,10 @@ describe.each(Object.entries(ROUTE_CASES))("agent route %s", (route, routeCase) 
     expect(changesBetween(before, await snapshot(w.t))).not.toEqual([]);
   });
 
-  it.each(Object.entries(KEY_ATTACKERS))("refuses %s", async (_name, attacker) => {
+  const attackers = Object.entries(KEY_ATTACKERS).filter(
+    ([name]) => !routeCase.notAttackers?.includes(name),
+  );
+  it.each(attackers)("refuses %s", async (_name, attacker) => {
     const { w, legit, body } = await seeded();
     const key = await attacker.key(w, legit);
     const before = await snapshot(w.t);

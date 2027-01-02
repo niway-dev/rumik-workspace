@@ -27,7 +27,7 @@ import { requireTeamByKey } from "./agentTracker";
 import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
 import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
-import { requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
 // The reads behind `issues.list` and `issues.get` (plain reads, run through the caller's guarded
 // `ctx.db`, so an unreadable row is absent) and the agent write handlers below them: `issues.start`,
@@ -399,9 +399,14 @@ export type AgentIssueFields = {
   descriptionJson?: string;
 };
 
-export type AgentCreateResult =
+/**
+ * `replayed`: an earlier call with this `operationId` answered. `deleted`: since then the issue went
+ * to the Trash or was purged, or its draft was discarded.
+ */
+export type AgentCreateResult = (
   | { draft: false; issueId: string; number: number; key: string }
-  | { draft: true; changesetId: string };
+  | { draft: true; changesetId: string }
+) & { replayed?: true; deleted?: true };
 
 /**
  * `issues.create`. A key with `publish` creates the live issue (a retry returns the first result).
@@ -445,6 +450,13 @@ export async function createIssueForAgent(
   }
 
   if (access.agentKey?.scopes.includes("publish") === true) {
+    // Before the write: afterwards every call would find the operation.
+    const replay = await findReplay(ctx, access, operationId, {
+      kind: "create",
+      rootKind: "issue",
+      rootId: issueId,
+      scopeKey: scopeKey.team(team.id),
+    });
     const created = await createIssue(ctx, access, {
       ...fields,
       operationId,
@@ -452,7 +464,10 @@ export async function createIssueForAgent(
       teamId: team.id,
       title,
     });
-    return { draft: false, ...created };
+    if (replay === null) return { draft: false, ...created };
+    const row = await ctx.sys.issueScope(issueId, access.workspaceId);
+    const gone = row.kind !== "own" || row.deletedAt !== undefined || row.purging === true;
+    return { draft: false, ...created, replayed: true, ...(gone ? { deleted: true } : {}) };
   }
 
   const earlier = await ctx.sys.db
@@ -474,7 +489,13 @@ export async function createIssueForAgent(
       patch.targetId === issueId &&
       patch.targetScopeKey === scopeKey.team(team.id)
     ) {
-      return { draft: true, changesetId: earlier.rootId };
+      const deleted = await draftIssueIsGone(ctx, access, issueId, earlier.rootId);
+      return {
+        draft: true,
+        changesetId: earlier.rootId,
+        replayed: true,
+        ...(deleted ? { deleted: true } : {}),
+      };
     }
     throw appError("CONFLICT", "operationId was used by another operation", { operationId });
   }
@@ -506,6 +527,28 @@ export async function createIssueForAgent(
     },
   });
   return { draft: true, changesetId };
+}
+
+/** The draft path's `deleted`: an open draft has no issue yet and is not deleted. */
+async function draftIssueIsGone(
+  ctx: WriteCtx,
+  access: Access,
+  issueId: string,
+  changesetId: string,
+): Promise<boolean> {
+  const row = await ctx.sys.issueScope(issueId, access.workspaceId);
+  if (row.kind === "own") return row.deletedAt !== undefined || row.purging === true;
+  // No row: a published issue that was purged keeps its `create` operation.
+  const operations = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_ws_root", (q) => q.eq("workspaceId", access.workspaceId).eq("rootId", issueId))
+    .collect();
+  if (operations.some((op) => op.rootKind === "issue" && op.kind === "create")) return true;
+  const changeset = await ctx.db
+    .query("changesets")
+    .withIndex("by_logical_id", (q) => q.eq("id", changesetId))
+    .first();
+  return changeset?.status === "discarded";
 }
 
 /**

@@ -146,6 +146,7 @@ export const agentKeyScopeValidator = v.union(
   v.literal("publish"),
   v.literal("lease"),
   v.literal("workflow:write"),
+  v.literal("structure:write"),
 );
 /**
  * The public part of an issue lease: who holds it and until when. `agentName` is a snapshot (team

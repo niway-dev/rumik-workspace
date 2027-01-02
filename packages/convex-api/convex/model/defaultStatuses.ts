@@ -1,9 +1,12 @@
-import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
+import { newLogicalId, scopeKey, type Actor, type OperationSource } from "@rumik/domain/scope";
 import type { GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appendOperationWith } from "../lib/guard";
 
 export type StatusCategory = Doc<"statuses">["category"];
+
+/** What an agent's operations carry beside their actor. */
+export type OperationStamp = { onBehalfOf?: Actor; source?: OperationSource };
 
 /** The seven default statuses of a new team, in position order (overview decision). */
 export const DEFAULT_STATUSES: readonly { name: string; category: StatusCategory }[] = [
@@ -31,6 +34,7 @@ export async function insertDefaultStatuses(
   actor: Actor,
   teamId: string,
   ids: readonly string[],
+  stamp: OperationStamp = {},
 ): Promise<{ id: string; category: StatusCategory }[]> {
   const now = Date.now();
   for (const [position, preset] of DEFAULT_STATUSES.entries()) {
@@ -50,6 +54,8 @@ export async function insertDefaultStatuses(
     };
     await writers.rows.insert("statuses", row);
     await appendOperationWith(writers.ops, workspaceId, actor, {
+      onBehalfOf: stamp.onBehalfOf,
+      source: stamp.source,
       kind: "create",
       scopeKey: row.scopeKey,
       rootKind: "status",

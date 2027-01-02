@@ -65,6 +65,15 @@ export async function createLabel(
     scopeKey: input.scopeKey,
   });
   if (replay !== null) return { labelId: replay.entityId };
+  return await insertLabel(ctx, access, input);
+}
+
+/** The new label and its operation, for `createLabel` and `labels.create`. Checks no role: callers do. */
+export async function insertLabel(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; scopeKey: string; name: string; color: string },
+): Promise<{ labelId: string }> {
   requireLogicalId(input.operationId, "operationId");
   const name = validateName(input.name, "name");
   const color = validateColor(input.color);

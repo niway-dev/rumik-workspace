@@ -1797,7 +1797,8 @@
         "draftsWrite": "write into your private drafts",
         "lease": "claim an issue and start it",
         "publish": "writes live without review",
-        "workflowWrite": "edits statuses and GitHub rules in your teams"
+        "workflowWrite": "edits statuses and GitHub rules in your teams",
+        "structureWrite": "creates labels and teams; never deletes, renames or invites"
       },
       "teams": "Teams",
       "allTeams": "All my teams",

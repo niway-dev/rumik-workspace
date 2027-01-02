@@ -1,4 +1,4 @@
-import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
+import { newLogicalId, scopeKey, type Actor, type OperationSource } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
@@ -10,6 +10,7 @@ import { requireAdmin, requireMemberActor, requireTeamManager } from "./access";
 import {
   insertDefaultStatuses,
   mintDefaultStatusIds,
+  type OperationStamp,
   type StatusCategory,
 } from "./defaultStatuses";
 import {
@@ -36,6 +37,7 @@ type WriteCtx = {
  * operations through `writers.ops`. `createWorkspace` passes its raw `ctx.db` as both (the
  * `serverOnly` restriction of the guarded `ctx.db` does not apply there); `createTeam` passes
  * `ctx.db` and `ctx.sys.db`. The key is not checked here: the caller refuses a taken key first.
+ * An agent's call sends `stamp` for the delegator and source, and `teamOperationId` to replay by.
  */
 export async function createTeamRows(
   writers: {
@@ -45,6 +47,7 @@ export async function createTeamRows(
   workspaceId: string,
   actor: Actor,
   input: { name: string; key: string; leadMemberId: string },
+  stamp: OperationStamp & { teamOperationId?: string } = {},
 ): Promise<{ teamId: string; statuses: { id: string; category: StatusCategory }[] }> {
   const now = Date.now();
   const teamId = newLogicalId();
@@ -65,6 +68,9 @@ export async function createTeamRows(
   };
   await writers.rows.insert("teams", team);
   await appendOperationWith(writers.ops, workspaceId, actor, {
+    operationId: stamp.teamOperationId,
+    onBehalfOf: stamp.onBehalfOf,
+    source: stamp.source,
     kind: "create",
     scopeKey: team.scopeKey,
     rootKind: "team",
@@ -89,6 +95,8 @@ export async function createTeamRows(
   };
   await writers.rows.insert("teamMembers", teamMember);
   await appendOperationWith(writers.ops, workspaceId, actor, {
+    onBehalfOf: stamp.onBehalfOf,
+    source: stamp.source,
     kind: "create",
     scopeKey: teamMember.scopeKey,
     rootKind: "teamMember",
@@ -99,7 +107,14 @@ export async function createTeamRows(
     patch: teamMember,
   });
 
-  const statuses = await insertDefaultStatuses(writers, workspaceId, actor, teamId, statusIds);
+  const statuses = await insertDefaultStatuses(
+    writers,
+    workspaceId,
+    actor,
+    teamId,
+    statusIds,
+    stamp,
+  );
 
   return { teamId, statuses };
 }
@@ -154,8 +169,12 @@ async function assertKeyFree(ctx: ReadCtx, access: Access, key: string): Promise
  * Raises the member's access version and appends the one `member update` operation that carries
  * it. `member` is the row as read before the bump, so the new `rev` is `member.rev + 1`.
  */
-export async function bumpMember(ctx: WriteCtx, member: Doc<"members">): Promise<void> {
-  const accessVersion = await ctx.sys.bumpAccessVersion(member.id);
+export async function bumpMember(
+  ctx: { sys: Pick<WriteCtx["sys"], "appendOperation"> },
+  member: Doc<"members">,
+  bumpAccessVersion: (memberId: string) => Promise<number>,
+): Promise<void> {
+  const accessVersion = await bumpAccessVersion(member.id);
   await ctx.sys.appendOperation({
     kind: "update",
     scopeKey: scopeKey.ws(),
@@ -199,24 +218,47 @@ export async function createTeam(
 ): Promise<{ teamId: string }> {
   requireMemberActor(access);
   requireAdmin(access);
+  const { teamId } = await addTeam(ctx, access, input, {
+    rows: ctx.db,
+    bumpAccessVersion: ctx.sys.bumpAccessVersion,
+  });
+  return { teamId };
+}
+
+/**
+ * The new team led by the caller's member, its default statuses and rules and the audit event, for
+ * `createTeam` and `teams.create`. Checks no role: callers do. `writers.rows` takes the rows: a
+ * guarded `ctx.db` for a member, the narrow `ctx.sys.newAgentTeam` writer for an agent.
+ */
+export async function addTeam(
+  ctx: { db: ReadCtx["db"]; sys: Pick<WriteCtx["sys"], "db" | "appendOperation"> },
+  access: Access,
+  input: { name: string; key: string },
+  writers: {
+    rows: GenericDatabaseWriter<DataModel>;
+    bumpAccessVersion: (memberId: string) => Promise<number>;
+    stamp?: { teamOperationId: string; onBehalfOf?: Actor; source?: OperationSource };
+  },
+): Promise<{ teamId: string; name: string; key: string }> {
   const name = validateName(input.name, "name");
   const key = validateUppercaseKey(input.key, "key");
   await assertKeyFree(ctx, access, key);
   const { teamId, statuses } = await createTeamRows(
-    { rows: ctx.db, ops: ctx.sys.db },
+    { rows: writers.rows, ops: ctx.sys.db },
     access.workspaceId,
     access.actor,
     { name, key, leadMemberId: access.member.id },
+    writers.stamp,
   );
   if ((await liveInstallations(ctx.db, access.workspaceId)).length > 0) {
-    await insertDefaultRules(ctx.db, {
+    await insertDefaultRules(writers.rows, {
       workspaceId: access.workspaceId,
       teamId,
       actor: access.actor,
       statuses,
     });
   }
-  await bumpMember(ctx, access.member);
+  await bumpMember(ctx, access.member, writers.bumpAccessVersion);
   await writeAuditEvent(ctx.sys.db, {
     workspaceId: access.workspaceId,
     action: "team.created",
@@ -225,7 +267,7 @@ export async function createTeam(
     outcome: "success",
     metadata: { teamId, scopeKeys: ["ws"] },
   });
-  return { teamId };
+  return { teamId, name, key };
 }
 
 /** Lead or admin. Nothing changed writes nothing. */
@@ -406,7 +448,7 @@ export async function addTeamMember(
   }
   const role = input.role ?? "member";
   await writeTeamMember(ctx, access, team.id, target.id, existing, role);
-  await bumpMember(ctx, target);
+  await bumpMember(ctx, target, ctx.sys.bumpAccessVersion);
   await writeAuditEvent(ctx.sys.db, {
     workspaceId: access.workspaceId,
     action: "team.member_added",
@@ -450,7 +492,7 @@ export async function removeTeamMember(
     entityId: row.id,
     patch: { archivedAt: now },
   });
-  await bumpMember(ctx, target);
+  await bumpMember(ctx, target, ctx.sys.bumpAccessVersion);
   await writeAuditEvent(ctx.sys.db, {
     workspaceId: access.workspaceId,
     action: "team.member_removed",
@@ -490,7 +532,7 @@ export async function setTeamMemberRole(
     entityId: row.id,
     patch: { role: input.role },
   });
-  await bumpMember(ctx, target);
+  await bumpMember(ctx, target, ctx.sys.bumpAccessVersion);
   await writeAuditEvent(ctx.sys.db, {
     workspaceId: access.workspaceId,
     action: "team.member_role_changed",

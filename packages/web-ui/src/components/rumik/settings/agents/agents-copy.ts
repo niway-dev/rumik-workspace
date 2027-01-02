@@ -4,7 +4,13 @@ import { CLI_COMMENTS, type CliComments } from "../../onboarding/commands";
  * English copy is the default; an app that translates passes its own full object.
  */
 
-export type AgentScope = "read" | "drafts:write" | "publish" | "lease" | "workflow:write";
+export type AgentScope =
+  | "read"
+  | "drafts:write"
+  | "publish"
+  | "lease"
+  | "workflow:write"
+  | "structure:write";
 
 export type AgentView = {
   id: string;
@@ -197,6 +203,7 @@ export const DEFAULT_AGENTS_COPY: AgentsCopy = {
       lease: "claim an issue and start it",
       publish: "writes live without review",
       "workflow:write": "edits statuses and GitHub rules in your teams",
+      "structure:write": "creates labels and teams; never deletes, renames or invites",
     },
     teams: "Teams",
     allTeams: "All my teams",

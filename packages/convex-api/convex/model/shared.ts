@@ -2,7 +2,7 @@ import { isLogicalId, parseScopeKey, ScopeKeyError } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter, Scheduler } from "convex/server";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
-import type { Access, AppendOperationInput, RawLookups } from "../lib/guard";
+import type { Access, AppendOperationInput, RawLookups, Sys } from "../lib/guard";
 import type { ClearDocLinksRequest } from "../lib/issueDocLinks";
 
 export type ReadCtx = {
@@ -50,6 +50,7 @@ export type WriteCtx = {
     issueScope: RawLookups["issueScope"];
     docRoot: RawLookups["docRoot"];
     insertNotification: (row: Omit<Doc<"notifications">, "_id" | "_creationTime">) => Promise<void>;
+    newAgentTeam: Sys["newAgentTeam"];
   };
 };
 
