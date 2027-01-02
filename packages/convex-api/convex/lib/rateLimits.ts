@@ -81,7 +81,7 @@ export const RATE_LIMIT_CONFIGS = {
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
   agentKeyWritesSoftCap: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 10 },
   invitationCreates: { kind: "token bucket", rate: 30, period: HOUR, capacity: 20 },
-  invitationCreatesByUser: { kind: "token bucket", rate: 30, period: 24 * HOUR, capacity: 30 },
+  invitationCreatesByUser: { kind: "token bucket", rate: 10, period: 24 * HOUR, capacity: 10 },
   invitationMailsByRecipient: { kind: "token bucket", rate: 3, period: 24 * HOUR, capacity: 3 },
   workspaceCreates: { kind: "token bucket", rate: 5, period: HOUR, capacity: 5 },
   bodySaves: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },

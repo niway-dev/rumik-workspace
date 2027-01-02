@@ -665,14 +665,14 @@ describe("invitation mail limits across workspaces", () => {
   it("caps the invitations of one user across their workspaces", async () => {
     sendsMail();
     const x = await twoWorkspaces();
-    for (let i = 0; i < 20; i += 1) await x.invite(x.first, `a${i}@example.com`);
-    for (let i = 0; i < 10; i += 1) await x.invite(x.second, `b${i}@example.com`);
-    await expect(x.invite(x.second, "b10@example.com")).rejects.toMatchObject({
+    for (let i = 0; i < 6; i += 1) await x.invite(x.first, `a${i}@example.com`);
+    for (let i = 0; i < 4; i += 1) await x.invite(x.second, `b${i}@example.com`);
+    await expect(x.invite(x.second, "b4@example.com")).rejects.toMatchObject({
       data: { code: "RATE_LIMITED", retryAfterMs: expect.any(Number) },
     });
     const rows = await invitationRows(x.t);
-    expect(rows).toHaveLength(30);
-    expect(rows.some((row) => row.email === "b10@example.com")).toBe(false);
+    expect(rows).toHaveLength(10);
+    expect(rows.some((row) => row.email === "b4@example.com")).toBe(false);
   });
 
   it("does not limit a user across workspaces where the deployment sends no mail", async () => {
