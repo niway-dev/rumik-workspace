@@ -8,6 +8,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { env } from "@/env/client";
 import { errorData, errorMessage } from "@/lib/convex-errors";
+import { trackEvent } from "@/lib/telemetry";
 
 export type OnboardingFlowProps = Pick<
   OnboardingFlowViewProps,
@@ -39,7 +40,12 @@ export function OnboardingFlow({
   step: resumeStep,
 }: OnboardingFlowProps) {
   const navigate = useNavigate();
-  const createWorkspace = useMutation(api.workspaces.createWorkspace);
+  const runCreateWorkspace = useMutation(api.workspaces.createWorkspace);
+  const createWorkspace = async (input: Parameters<typeof runCreateWorkspace>[0]) => {
+    const created = await runCreateWorkspace(input);
+    trackEvent("workspace_created");
+    return created;
+  };
   const createTeam = useMutation(api.teams.createTeam);
   const createInvitation = useMutation(api.invitations.createInvitation);
   const updatePrefs = useMutation(api.memberPrefs.updateMemberPrefs);

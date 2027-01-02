@@ -9,6 +9,7 @@ import { ErrorFallback, NotFoundFallback } from "./components/route-fallbacks";
 import { env } from "./env/client";
 import { NONCE_REQUEST_HEADER } from "./lib/security/headers";
 import { createQueryClient } from "./lib/query-client";
+import { startTelemetry } from "./lib/telemetry";
 import { routeTree } from "./routeTree.gen";
 
 // Nonce contract: docs/features/production-deploy.md.
@@ -38,7 +39,14 @@ export const getRouter = () => {
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
   // Browser only: the server builds a router for every request.
-  if (typeof window !== "undefined") console.info("Rumik web is running");
+  if (typeof window !== "undefined") {
+    startTelemetry({
+      router,
+      convexClient: convexQueryClient.convexClient,
+      key: env.VITE_POSTHOG_KEY,
+    });
+    console.info("Rumik web is running");
+  }
   return router;
 };
 

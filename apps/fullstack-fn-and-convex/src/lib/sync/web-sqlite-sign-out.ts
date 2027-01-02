@@ -8,6 +8,7 @@ import {
   userHashOf,
   type ChannelFactory,
 } from "@rumik/infra-sync/web-sqlite";
+import { logWarning } from "@/lib/telemetry";
 
 /** The part of `localStorage` the retired marker uses. */
 export type MarkerStorageLike = {
@@ -169,7 +170,7 @@ export async function wipeReplicasOnSignOut(
   try {
     await options.clearLegacy?.();
   } catch (error) {
-    console.warn("Clearing the legacy outbox failed", error);
+    logWarning("Clearing the legacy outbox failed", error);
   }
   if (result.failed.length === 0) await removeUserFolder(options, userHash, result);
   setWipePending(options.storage, userHash, result.failed.length > 0);
@@ -199,7 +200,7 @@ export async function retryPendingSignOutWipe(
   try {
     await options.clearLegacy?.();
   } catch (error) {
-    console.warn("Clearing the legacy outbox failed", error);
+    logWarning("Clearing the legacy outbox failed", error);
   }
   if (result.failed.length === 0) await removeUserFolder(options, userHash, result);
   if (result.failed.length === 0) setWipePending(options.storage, userHash, false);

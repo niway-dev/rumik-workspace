@@ -9,6 +9,7 @@ import {
   type ChannelFactory,
   type WorkerPortLike,
 } from "@rumik/infra-sync/web-sqlite";
+import { logWarning } from "@/lib/telemetry";
 import { createSqliteWorker } from "./create-sqlite-worker";
 import { wipeWorkspaceReplica, type WipeWorkspaceResult } from "./replica-recovery";
 import {
@@ -161,13 +162,13 @@ export async function openWebReplica(
         isCancelled: options.isCancelled,
         canSync: options.canSync,
         onDegraded: (reason, error) => {
-          console.warn(`The local replica is unavailable (${reason}); working online`, error);
+          logWarning(`The local replica is unavailable (${reason}); working online`, error);
           options.onDegraded?.(reason, error);
         },
       });
     } catch (error) {
       // `ReplicaRetiredError` (signed out here) and a worker that cannot start both land here.
-      console.warn("The local replica cannot open; working online", error);
+      logWarning("The local replica cannot open; working online", error);
     }
   }
   return coordinator === null
@@ -218,13 +219,13 @@ async function resumePendingWipe(
       lockTimeoutMs: RETRY_LOCK_TIMEOUT_MS,
     });
     if (result !== null && result.failed.length > 0) {
-      console.warn("The sign-out wipe still has folders left; the retired marker stays", result);
+      logWarning("The sign-out wipe still has folders left; the retired marker stays", result);
       return false;
     }
     if (liftWhenDone) clearRetiredMarker(deps.storage, userHash);
     return true;
   } catch (error) {
-    console.warn("The pending sign-out wipe could not be retried", error);
+    logWarning("The pending sign-out wipe could not be retried", error);
     return false;
   }
 }
@@ -399,6 +400,6 @@ export async function liftRetiredMarker(
     if (!(await resumePendingWipe(member, deps, { liftWhenDone: false }))) return;
     clearRetiredMarker(storage, await userHashOf(deploymentUrl, userId));
   } catch (error) {
-    console.warn("The retired marker could not be lifted", error);
+    logWarning("The retired marker could not be lifted", error);
   }
 }

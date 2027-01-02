@@ -17,6 +17,7 @@ import { useSession, sessionKeys, useSignOut } from "@/hooks/use-session";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import { authClient } from "@/lib/auth/auth-client";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
+import { trackEvent } from "@/lib/telemetry";
 import { buildGoogleCallbackUrls } from "@/components/auth/google-auth-button";
 import { PublicThemeFrame } from "@/components/auth/public-theme-frame";
 import { useCloudIdentity } from "@/components/auth/use-deployment-identity";
@@ -175,6 +176,7 @@ export function InvitePage() {
         setError(authErrorMessage(result.error));
         return;
       }
+      trackEvent("sign_up_completed");
       setNotice("Account created. Check your email for a verification link, then sign in.");
       await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
       await router.invalidate();

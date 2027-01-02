@@ -1,5 +1,6 @@
 import type { LockManagerLike } from "@rumik/infra-sync";
 import { lockNameOf, userHashOf, workspaceHashOf } from "@rumik/infra-sync/web-sqlite";
+import { logWarning } from "@/lib/telemetry";
 import {
   openUserFolder,
   removeWithRetry,
@@ -53,7 +54,7 @@ export async function wipeWorkspaceReplica(
     return { wiped: true };
   } catch (error) {
     const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    console.warn("Wiping a revoked workspace replica failed", error);
+    logWarning("Wiping a revoked workspace replica failed", error);
     return { wiped: false, reason };
   }
 }

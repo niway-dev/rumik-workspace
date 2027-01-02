@@ -15,6 +15,7 @@ import { BootSplash } from "@/components/boot-splash";
 import { env } from "@/env/client";
 import { useSession } from "@/hooks/use-session";
 import { restoreIdentity } from "@/lib/auth/auth-client";
+import { logWarning } from "@/lib/telemetry";
 import { useSyncRecovery } from "./use-sync-recovery";
 import { openWebReplica, type WebReplica, type WebReplicaDeps } from "./open-web-replica";
 import type { DegradeReason } from "./web-sqlite-coordinator";
@@ -237,7 +238,7 @@ function ReplicaSyncProvider({
     await engine.idle();
     const result = await replica.signOut();
     if (result.failed.length > 0) {
-      console.warn("Some replica folders could not be deleted on sign-out", result.failed);
+      logWarning("Some replica folders could not be deleted on sign-out", result.failed);
     }
   }, [engine, replica]);
 

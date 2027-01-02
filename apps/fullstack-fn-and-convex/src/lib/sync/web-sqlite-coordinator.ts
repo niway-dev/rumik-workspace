@@ -36,6 +36,7 @@ import {
   type WorkerPortLike,
   type WorkerRequest,
 } from "@rumik/infra-sync/web-sqlite";
+import { logWarning } from "@/lib/telemetry";
 import { isProfileRetired, isSignOutOf, type MarkerStorageLike } from "./web-sqlite-sign-out";
 
 /**
@@ -663,7 +664,7 @@ export class WebSqliteCoordinator {
       } catch (error) {
         if (stale()) return;
         // The items stay queued in memory; the next promotion tries again.
-        console.warn("Queued changes could not move into the replica", error);
+        logWarning("Queued changes could not move into the replica", error);
         this.degrade("open-failed", error);
         return;
       }
@@ -894,7 +895,7 @@ export class WebSqliteCoordinator {
     const fallback = this.fallback;
     void restoreQueue(fallback, queue)
       .catch((error: unknown) => {
-        console.warn("The replica's queued changes could not be rescued into memory", error);
+        logWarning("The replica's queued changes could not be rescued into memory", error);
         return 0;
       })
       .then(() => {

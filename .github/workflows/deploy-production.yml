@@ -47,6 +47,8 @@ name: Deploy web app and Convex to production
 #                          optional — Turnstile secret of the waitlist form; no join is accepted without it
 #   ADMIN_KIT_APPROVAL_WEBHOOK_SECRET
 #                          optional — bearer sent to ADMIN_KIT_APPROVAL_WEBHOOK_URL; set both or neither
+#   POSTHOG_API_KEY        optional — personal API key of PostHog with the one scope error_tracking:write;
+#                          uploads the source maps, so an error names our files (docs/features/telemetry.md)
 # GitHub Environment `production` variables (also accepted as secrets):
 #   EMAIL_PROVIDER                   optional — `cloudflare` | `resend` | `none`
 #   MAIL_FROM                        required when EMAIL_PROVIDER is `cloudflare` or `resend`
@@ -63,6 +65,9 @@ name: Deploy web app and Convex to production
 #   RUMIK_INSTANCE_MODE              optional — `cloud` | `self-hosted`; unset keeps the deployment value
 #   RUMIK_INSTANCE_LOGO_URL          optional — relative path or same-origin URL on VITE_CONVEX_SITE_URL; unset keeps the deployment value
 #   VITE_WAITLIST_URL                optional https URL where people ask for Rumik Cloud Pro or an invitation; read at build time, not synced to Convex
+#   VITE_POSTHOG_KEY                 optional — project key of PostHog (phc_...); unset turns telemetry off
+#   POSTHOG_HOST                     optional https URL — https://us.i.posthog.com (default) or https://eu.i.posthog.com
+#   POSTHOG_PROJECT_ID               optional — number of the PostHog project, for the source maps (pair with POSTHOG_API_KEY)
 #   SITE_URL                         optional override (defaults to repository var VITE_WEB_URL)
 #   TRIAL_SANDBOX_MODE               optional — `true` (Rumik Cloud caps on) | `false` (uncapped); unset keeps deployment value (required if any TRIAL_* override is set)
 #   TRIAL_MAX_WORKSPACES             optional positive int override (default 1 when TRIAL_SANDBOX_MODE=true)
@@ -214,7 +219,29 @@ jobs:
           VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
           VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
           VITE_WAITLIST_URL: ${{ vars.VITE_WAITLIST_URL }}
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          SOURCE_MAPS: ${{ secrets.POSTHOG_API_KEY != '' && vars.POSTHOG_PROJECT_ID != '' }}
         run: bun run build
+
+      # A failed upload only warns: the release still ships, with unreadable stack traces. The maps
+      # hold our source, so they are always deleted before the deploy.
+      - name: Upload source maps to PostHog
+        working-directory: apps/fullstack-fn-and-convex
+        env:
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          HOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+          INGEST_HOST: ${{ vars.POSTHOG_HOST || 'https://us.i.posthog.com' }}
+          HOG_NO_TELEMETRY: "1"
+          RELEASE_SHA: ${{ needs.commit.outputs.sha }}
+        run: |
+          if [ -n "$HOG_PERSONAL_API_KEY" ] && [ -n "$HOG_PROJECT_ID" ]; then
+            export HOG_HOST="${INGEST_HOST/.i.posthog.com/.posthog.com}"
+            bunx hog@1.3.4 error-tracking process dist/client dist/server --kind js \
+              --release-name rumik-web --release-version "$RELEASE_SHA" ||
+              echo "::warning::The source maps were not uploaded to PostHog"
+          fi
+          find dist -name '*.map' -delete
 
       - name: Deploy to Cloudflare Workers
         working-directory: apps/fullstack-fn-and-convex
@@ -225,4 +252,6 @@ jobs:
           VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
           VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
           VITE_WAITLIST_URL: ${{ vars.VITE_WAITLIST_URL }}
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         run: bun run deploy
