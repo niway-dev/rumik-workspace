@@ -777,6 +777,29 @@ describe("projects.create", () => {
     });
     const stolen = await create(x, { name: "By a member", operationId: memberOperation });
     expect(stolen.status).toBe(409);
+
+    const otherTeam = await create(x, { name: "Once", operationId, teamKey: "TMB" });
+    expect(otherTeam.status).toBe(409);
+  });
+
+  it("refuses a name two projects of one scope already share, and lists their ids", async () => {
+    const x = await setup();
+    const ids = [
+      await x.projectIn(`team:${x.s.teamA}`, "Twice"),
+      await x.projectIn(`team:${x.s.teamA}`, "twice"),
+    ];
+    const made = await create(x, { name: "Twice" });
+    expect(made.status).toBe(400);
+    expect(made.json.error.data).toMatchObject({ field: "name", reason: "ambiguous_name" });
+    for (const id of ids) expect(made.json.error.message).toContain(id);
+  });
+
+  it("prefers the team's project when the workspace has one of the same name", async () => {
+    const x = await setup();
+    await x.projectIn("ws", "Shared");
+    const inTeam = await x.projectIn(`team:${x.s.teamA}`, "Shared");
+    const made = await create(x, { name: "shared" });
+    expect(made.json.data).toMatchObject({ projectId: inTeam, created: false });
   });
 
   it("returns the team's or the workspace's project of that name instead of a second one", async () => {

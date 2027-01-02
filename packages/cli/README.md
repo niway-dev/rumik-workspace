@@ -73,7 +73,7 @@ rumik link --team CORE --queue "Ready for Agent work"   # writes rumik.json at t
 ```
 
 Commit `rumik.json`: it names the workspace and the team and holds no secret. In that repository
-`issues list`, `issues create`, `issues next`, `docs create` and `workflow show` then need no `--team`,
+`issues list`, `issues create`, `issues next`, `projects list`, `projects create`, `docs create` and `workflow show` then need no `--team`,
 and `rumik issues next --start` takes the next issue of the queue. A key of another workspace is
 refused before anything is sent. `docs publish`, `workflow apply` and `import linear` still ask for
 `--team`.

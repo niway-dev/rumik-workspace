@@ -272,7 +272,8 @@ export async function listProjectsForAgent(
 /**
  * `projects.create`: a planned project in the team, or the one that already has this name there or in
  * the workspace (`created: false`). Agents pick a project by name, so a second one with the same name
- * would make that name ambiguous for every later write. Never creates in the `ws` scope.
+ * would make that name ambiguous for every later write. Two projects that already share the name are
+ * `VALIDATION` with their ids. Never creates in the `ws` scope.
  */
 export async function createProjectForAgent(
   ctx: WriteCtx,
@@ -297,7 +298,18 @@ export async function createProjectForAgent(
   const wanted = name.toLowerCase();
   const { projects } = await listProjectsForAgent(ctx, access, { teamKey: input.teamKey });
   const sameName = projects.filter((row) => row.name.toLowerCase() === wanted);
-  const existing = sameName.find((row) => row.scopeKey === scope) ?? sameName[0];
+  // The team's wins over the workspace's, as in the SDK. Members can create two with one name; no name
+  // picks between those, so the answer is their ids.
+  const inTeam = sameName.filter((row) => row.scopeKey === scope);
+  const matches = inTeam.length > 0 ? inTeam : sameName;
+  if (matches.length > 1) {
+    const ids = matches.map((row) => row.id).join(", ");
+    throw appError("VALIDATION", `Several projects are named "${name}"; use an id: ${ids}`, {
+      field: "name",
+      reason: "ambiguous_name",
+    });
+  }
+  const existing = matches[0];
   if (existing !== undefined) {
     return {
       projectId: existing.id,

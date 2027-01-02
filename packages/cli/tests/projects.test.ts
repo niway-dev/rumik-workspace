@@ -74,10 +74,19 @@ describe("projects create", () => {
     ]);
     expect(r.json).toMatchObject({
       created: false,
+      operationId: expect.any(String),
       projectId: "pr-importer",
       name: "Importer",
       workspace: { slug: "acme" },
     });
+  });
+
+  it("prints the team's key when --team is its id", async () => {
+    const env = makeEnv();
+    const made = await env.rumik(["projects", "create", "--team", "team-core", "--name", "Site"]);
+    expect(made.out).toContain("team CORE.");
+    const none = await env.rumik(["projects", "list", "--team", "team-web"]);
+    expect(none.out).toContain("--team WEB --name");
   });
 
   it("uses the linked team, and needs a name", async () => {

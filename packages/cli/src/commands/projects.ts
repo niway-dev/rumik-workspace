@@ -1,6 +1,7 @@
 import type { Command } from "../ctx";
 import { usageError } from "../errors";
 import { resolveTeam } from "../link";
+import { resolveMeta } from "../meta";
 
 const TEAM_OPTION = {
   type: "string",
@@ -18,13 +19,15 @@ const list: Command = {
   async run(ctx) {
     const { team } = await resolveTeam(ctx, "rumik projects list --team CORE");
     const { projects } = await ctx.client().teams.projects(team);
+    // `--team` also takes an id; what is printed is always the key.
+    const { key } = (await resolveMeta(ctx, team)).team;
     const lines = projects.map(
       (project) => `${project.name}${project.scopeKey === "ws" ? " (workspace)" : ""}`,
     );
     ctx.print(
       { projects },
       lines.length === 0
-        ? `No projects yet. Create one with: rumik projects create --team ${team} --name "<name>"`
+        ? `No projects yet. Create one with: rumik projects create --team ${key} --name "<name>"`
         : lines.join("\n"),
     );
   },
@@ -49,7 +52,8 @@ const create: Command = {
     const { team } = await resolveTeam(ctx, example);
     const workspace = await ctx.workspace();
     const result = await ctx.client().projects.create({ teamKey: team, name });
-    const where = result.scopeKey === "ws" ? "for every team" : `team ${team.toUpperCase()}`;
+    const { key } = (await resolveMeta(ctx, team)).team;
+    const where = result.scopeKey === "ws" ? "for every team" : `team ${key}`;
     ctx.print(
       {
         workspace,
@@ -57,6 +61,7 @@ const create: Command = {
         name: result.name,
         scopeKey: result.scopeKey,
         created: result.created,
+        operationId: result.operationId,
       },
       result.created
         ? `Created project "${result.name}" in ${workspace.slug}, ${where}.`
