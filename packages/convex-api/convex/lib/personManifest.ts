@@ -16,7 +16,12 @@ import {
   redactedNotification,
   redactedPatch,
 } from "./personRedaction";
-import { actorBucketKey, type RATE_LIMIT_CONFIGS } from "./rateLimits";
+import {
+  AUTH_MAIL_KINDS,
+  actorBucketKey,
+  recipientKey,
+  type RATE_LIMIT_CONFIGS,
+} from "./rateLimits";
 import { cancelJob } from "./workspacePurge";
 
 // See docs/features/data-export-and-deletion.md.
@@ -195,17 +200,24 @@ function namesThePerson(row: AuthRow, on: Subject): boolean {
   );
 }
 
-type Bucket = { name: keyof typeof RATE_LIMIT_CONFIGS; key: string };
+type Bucket = { name: keyof typeof RATE_LIMIT_CONFIGS } & ({ key: string } | { keyPrefix: string });
 type RateLimit = Doc<"rateLimits">;
 
 function bucketRows(ctx: QueryCtx, buckets: () => Promise<Bucket[]>): Rows<RateLimit> {
   const take = async (limit: number) => {
     const found: RateLimit[] = [];
-    for (const { name, key } of await buckets()) {
+    for (const bucket of await buckets()) {
       if (found.length >= limit) break;
       const rows = await ctx.db
         .query("rateLimits")
-        .withIndex("name", (q) => q.eq("name", name).eq("key", key))
+        .withIndex("name", (q) =>
+          "key" in bucket
+            ? q.eq("name", bucket.name).eq("key", bucket.key)
+            : q
+                .eq("name", bucket.name)
+                .gte("key", `${bucket.keyPrefix}:`)
+                .lt("key", `${bucket.keyPrefix};`),
+        )
         .take(limit - found.length);
       found.push(...rows);
     }
@@ -215,6 +227,15 @@ function bucketRows(ctx: QueryCtx, buckets: () => Promise<Bucket[]>): Rows<RateL
     take,
     paginate: async () => ({ page: await take(BUCKET_ROWS), isDone: true, continueCursor: "" }),
   };
+}
+
+async function recipientBuckets(email: string | null): Promise<Bucket[]> {
+  if (email === null) return [];
+  const recipient = await recipientKey(email);
+  return AUTH_MAIL_KINDS.flatMap((kind): Bucket[] => [
+    { name: kind, keyPrefix: recipient },
+    { name: `${kind}Ceiling`, key: recipient },
+  ]);
 }
 
 async function memberBuckets(ctx: QueryCtx, on: Membership): Promise<Bucket[]> {
@@ -568,6 +589,7 @@ export const PERSON_MANIFEST = {
         bucketRows(ctx, async () => [
           { name: "workspaceCreates", key: on.tokenIdentifier },
           { name: "authTwoFactorAccount", key: on.userId },
+          ...(await recipientBuckets(on.email)),
         ]),
       erase: deleted,
     }),

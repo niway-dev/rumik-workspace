@@ -5,6 +5,7 @@ import {
   AUTH_RATE_LIMITED_ROUTES,
   retryAfterSeconds,
 } from "../convex/lib/authRateLimit";
+import { recipientKey } from "../convex/lib/rateLimits";
 import {
   clientAddress,
   countedAddress,
@@ -16,6 +17,7 @@ import { newTest } from "./helpers";
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -303,5 +305,192 @@ describe("visitors of the web app, who all arrive from the Worker's address", ()
       await viaWeb(t, `192.0.2.${n}`, n, sent, false);
     }
     expect((await viaWeb(t, "192.0.2.99", 5, sent)).status).toBe(429);
+  });
+});
+
+describe("password routes no client calls", () => {
+  it.each(["/api/auth/verify-password", "/api/auth/change-password"])(
+    "answers 404 on %s",
+    async (path) => {
+      const t = setup();
+      const res = await post(t, path, "198.51.100.40", {
+        password: "correct horse battery",
+        currentPassword: "correct horse battery",
+        newPassword: "new correct horse battery",
+      });
+      expect(res.status).toBe(404);
+    },
+  );
+});
+
+describe("auth mail is capped per recipient", () => {
+  const EMAIL = "recipient@example.com";
+  const OWNER = "198.51.100.50";
+
+  function stubMailProvider(): { sent: string[]; down: boolean } {
+    vi.stubEnv("EMAIL_PROVIDER", "resend");
+    vi.stubEnv("RESEND_API_KEY", "re_key");
+    vi.stubEnv("MAIL_FROM", "no-reply@rumik.dev");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const mail = { sent: [] as string[], down: false };
+    vi.stubGlobal("fetch", async (_url: unknown, init: { body: string }) => {
+      if (mail.down) return new Response("{}", { status: 503 });
+      mail.sent.push((JSON.parse(init.body) as { subject: string }).subject);
+      return new Response(JSON.stringify({ id: `msg_${mail.sent.length}` }), { status: 200 });
+    });
+    return mail;
+  }
+
+  const createAccount = (t: Fetcher) =>
+    post(t, "/api/auth/sign-up/email", OWNER, {
+      email: EMAIL,
+      password: "correct horse battery",
+      name: "Recipient",
+    });
+
+  const requestReset = (t: Fetcher, ip: string) =>
+    post(t, "/api/auth/request-password-reset", ip, { email: EMAIL });
+
+  const resendVerification = (t: Fetcher, ip: string) =>
+    post(t, "/api/auth/send-verification-email", ip, { email: EMAIL });
+
+  async function repeat(times: number, call: () => Promise<Response>): Promise<void> {
+    for (let n = 0; n < times; n += 1) await call();
+  }
+
+  const answer = async (res: Response) => ({ status: res.status, body: await res.json() });
+
+  it("sends one address 5 reset mails a day, and another address still gets its own", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const mail = stubMailProvider();
+    const t = setup();
+    expect((await createAccount(t)).status).toBe(200);
+    mail.sent.length = 0;
+
+    const first = await answer(await requestReset(t, "192.0.2.1"));
+    expect(first.status).toBe(200);
+    await repeat(4, () => requestReset(t, "192.0.2.1"));
+    expect(await answer(await requestReset(t, "192.0.2.1"))).toEqual(first);
+    expect(mail.sent).toHaveLength(5);
+
+    await requestReset(t, OWNER);
+    expect(mail.sent).toHaveLength(6);
+
+    const stored = JSON.stringify(await t.run((ctx) => ctx.db.query("rateLimits").collect()));
+    expect(stored.toLowerCase()).not.toContain(EMAIL);
+    expect(stored).not.toContain("192.0.2.1");
+
+    vi.advanceTimersByTime(5 * 60 * 60_000);
+    await repeat(2, () => requestReset(t, "192.0.2.1"));
+    expect(mail.sent).toHaveLength(7);
+  });
+
+  it("stops at 20 a day for one recipient, not counting the mails it did not send", async () => {
+    const mail = stubMailProvider();
+    const t = setup();
+    await createAccount(t);
+    mail.sent.length = 0;
+
+    await repeat(8, () => requestReset(t, "192.0.2.1"));
+    for (const ip of ["192.0.2.2", "192.0.2.3", "192.0.2.4"]) {
+      await repeat(5, () => requestReset(t, ip));
+    }
+    expect(mail.sent).toHaveLength(20);
+
+    const refused = await answer(await requestReset(t, "192.0.2.5"));
+    expect(refused.status).toBe(200);
+    expect(mail.sent).toHaveLength(20);
+  });
+
+  it("counts each web visitor apart, not the Worker they arrive through", async () => {
+    const mail = stubMailProvider();
+    const t = setup();
+    vi.stubEnv("AUTH_PROXY_SECRET", "p".repeat(32));
+    await createAccount(t);
+    mail.sent.length = 0;
+    const viaWeb = (visitor: string) =>
+      t.fetch("/api/auth/request-password-reset", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          "x-forwarded-for": "198.51.100.200",
+          [VISITOR_IP_HEADER]: visitor,
+          [PROXY_SECRET_HEADER]: "p".repeat(32),
+        },
+        body: JSON.stringify({ email: EMAIL }),
+      });
+
+    await repeat(6, () => viaWeb("192.0.2.1"));
+    await viaWeb("192.0.2.2");
+    expect(mail.sent).toHaveLength(6);
+  });
+
+  it("counts the sign-up verification mail with the resends from the same address", async () => {
+    const mail = stubMailProvider();
+    const t = setup();
+    expect((await createAccount(t)).status).toBe(200);
+    expect(mail.sent).toHaveLength(1);
+
+    const first = await answer(await resendVerification(t, OWNER));
+    expect(first.status).toBe(200);
+    await repeat(3, () => resendVerification(t, OWNER));
+    expect(await answer(await resendVerification(t, OWNER))).toEqual(first);
+    expect(mail.sent).toHaveLength(5);
+
+    await requestReset(t, OWNER);
+    expect(mail.sent).toHaveLength(6);
+  });
+
+  it("does not count a reset mail the provider refused", async () => {
+    const mail = stubMailProvider();
+    const t = setup();
+    await createAccount(t);
+    mail.sent.length = 0;
+
+    mail.down = true;
+    await repeat(5, async () => {
+      const res = await requestReset(t, OWNER);
+      expect(res.status).toBe(200);
+      return res;
+    });
+    mail.down = false;
+    await repeat(5, () => requestReset(t, OWNER));
+    expect(mail.sent).toHaveLength(5);
+  });
+
+  it("does not count a verification mail the provider refused", async () => {
+    const mail = stubMailProvider();
+    const t = setup();
+    mail.down = true;
+    await createAccount(t);
+    await repeat(4, () => resendVerification(t, OWNER));
+    mail.down = false;
+    await repeat(5, () => resendVerification(t, OWNER));
+    expect(mail.sent).toHaveLength(5);
+  });
+
+  it("does not cap the logged links while no provider sends mail", async () => {
+    const t = setup();
+    const log = vi.mocked(console.log);
+    await createAccount(t);
+    await repeat(7, () => requestReset(t, OWNER));
+    const links = log.mock.calls.filter((call) => String(call[0]).includes("password reset link"));
+    expect(links).toHaveLength(7);
+  });
+
+  it("keeps the cap on while the per-address limit is switched off", async () => {
+    const mail = stubMailProvider();
+    const t = setup();
+    vi.stubEnv("AUTH_RATE_LIMIT_DISABLED", "true");
+    await createAccount(t);
+    mail.sent.length = 0;
+    await repeat(6, () => requestReset(t, OWNER));
+    expect(mail.sent).toHaveLength(5);
+  });
+
+  it("keys a recipient by the normalized email", async () => {
+    expect(await recipientKey("  Recipient@Example.COM ")).toBe(await recipientKey(EMAIL));
+    expect(await recipientKey(EMAIL)).not.toContain("@");
   });
 });

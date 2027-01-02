@@ -1,7 +1,13 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { AUTH_BUCKET_RETENTION_MS, PRUNED_BUCKET_NAMES, rateLimit } from "./lib/rateLimits";
+import {
+  PRUNED_BUCKET_NAMES,
+  bucketRetentionMs,
+  checkRateLimit,
+  rateLimit,
+  type AuthMailKind,
+} from "./lib/rateLimits";
 
 /**
  * Takes one token from an address-keyed auth bucket, the account-keyed two-step bucket or an operator
@@ -36,10 +42,44 @@ export const consume = internalMutation({
   },
 });
 
+const mail = {
+  kind: v.union(v.literal("authResetMail"), v.literal("authVerificationMail")),
+  recipient: v.string(),
+  address: v.string(),
+};
+
+const mailBuckets = (kind: AuthMailKind, recipient: string, address: string) =>
+  [
+    { name: kind, key: `${recipient}:${address}` },
+    { name: `${kind}Ceiling`, key: recipient },
+  ] as const;
+
+// See docs/features/auth.md
+export const takeMail = internalMutation({
+  args: mail,
+  handler: async (ctx, { kind, recipient, address }): Promise<boolean> => {
+    const buckets = mailBuckets(kind, recipient, address);
+    for (const bucket of buckets) {
+      if (!(await checkRateLimit(ctx, bucket)).ok) return false;
+    }
+    for (const bucket of buckets) await rateLimit(ctx, bucket);
+    return true;
+  },
+});
+
+export const refundMail = internalMutation({
+  args: mail,
+  handler: async (ctx, { kind, recipient, address }): Promise<void> => {
+    for (const bucket of mailBuckets(kind, recipient, address)) {
+      await rateLimit(ctx, { ...bucket, count: -1 });
+    }
+  },
+});
+
 const AUTH_PRUNE_PAGE = 200;
 
 /**
- * Deletes the auth buckets that are older than AUTH_BUCKET_RETENTION_MS, one allowlisted
+ * Deletes the auth buckets that are older than their `bucketRetentionMs`, one allowlisted
  * name at a time and one 200-row page per transaction. A page always advances its cursor (even
  * when it deletes nothing) and a finished name moves to the next; the last one stops. Other rate
  * limit buckets are never touched.
@@ -60,7 +100,7 @@ export const pruneExpiredBuckets = internalMutation({
       .paginate({ numItems: AUTH_PRUNE_PAGE, cursor: args.cursor ?? null });
     let deleted = 0;
     for (const row of page.page) {
-      if (row.ts < now - AUTH_BUCKET_RETENTION_MS) {
+      if (row.ts < now - bucketRetentionMs(name)) {
         await ctx.db.delete(row._id);
         deleted++;
       }
