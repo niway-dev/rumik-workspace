@@ -2,7 +2,7 @@
 
 Descriptions and documents are Markdown. The CLI converts them before sending; anything the editor
 cannot hold is refused with its line number and nothing is sent. Fix that line, never work around
-it.
+it. `rumik import linear` is the exception: it repairs a Linear description (`rumik guide import`).
 
 Comments are not converted or checked: they are sent as written. The app shows bold, italic, inline
 code, links, lists and mentions in a comment; a heading, table or callout there loses its formatting
