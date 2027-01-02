@@ -91,6 +91,20 @@ export const PARENT = {
   },
 };
 
+/** An issue that loses nothing: every value of it has a counterpart in Rumik. */
+export const CLEAN = {
+  ...PARENT,
+  id: "i-clean",
+  identifier: "ENG-5",
+  url: "https://linear.app/acme/issue/ENG-5/clean",
+  title: "Clean issue",
+  assignee: null,
+  labels: {
+    nodes: [{ id: "l-bug" }, { id: "l-api" }],
+    pageInfo: { hasNextPage: false, endCursor: null },
+  },
+};
+
 export const CHILD = {
   id: "i-child",
   identifier: "ENG-2",
@@ -142,10 +156,21 @@ export type FakeLinear = {
   requests: { query: string; variables: Record<string, unknown>; authorization: string }[];
 };
 
+export type FakeLinearOptions = {
+  status?: number;
+  issues?: object[];
+  states?: object[];
+  labels?: object[];
+  projects?: object[];
+};
+
+export const STATES = states;
+export const LABELS = labels;
+
 /** A `fetch` that answers the queries the CLI sends, honoring `includeClosed` and comment cursors. */
-export function fakeLinear(options: { status?: number; issues?: typeof ALL } = {}): FakeLinear {
+export function fakeLinear(options: FakeLinearOptions = {}): FakeLinear {
   const requests: FakeLinear["requests"] = [];
-  const issues = options.issues ?? ALL;
+  const issues = (options.issues ?? ALL) as typeof ALL;
   const json = (payload: unknown, status = 200) =>
     new Response(JSON.stringify(payload), {
       status,
@@ -175,9 +200,12 @@ export function fakeLinear(options: { status?: number; issues?: typeof ALL } = {
         },
       });
     }
-    if (q.includes("workflowStates")) return json({ data: { workflowStates: page(states) } });
-    if (q.includes("issueLabels")) return json({ data: { issueLabels: page(labels) } });
-    if (q.includes("projects(first: 50")) return json({ data: { projects: page(projects) } });
+    if (q.includes("workflowStates"))
+      return json({ data: { workflowStates: page(options.states ?? states) } });
+    if (q.includes("issueLabels"))
+      return json({ data: { issueLabels: page(options.labels ?? labels) } });
+    if (q.includes("projects(first: 50"))
+      return json({ data: { projects: page(options.projects ?? projects) } });
     if (q.includes("comments(first: 50, after: $after)")) {
       return json({
         data: {

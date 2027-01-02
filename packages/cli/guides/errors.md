@@ -1,6 +1,7 @@
 # rumik guide errors
 
-Exit codes: 0 ok, 1 error, 2 bad input, 3 authentication or permission, 4 conflict.
+Exit codes: 0 ok, 1 error, 2 bad input, 3 authentication or permission, 4 conflict. `import linear`
+also exits 1 when a real run lost something (`rumik guide import`).
 
 With `--json` a failure is one object on stdout:
 `{"error": {"code", "message", "hint", "next", "guide"}}`, plus `field`, `reason`, `options`,

@@ -14,6 +14,8 @@ export type LinearLabel = {
   /** `null` for a workspace-wide label. */
   teamId: string | null;
   isGroup: boolean;
+  /** The label group this label belongs to, if any. */
+  parentId?: string | null;
 };
 export type LinearProject = {
   id: string;
@@ -242,7 +244,7 @@ const COMMENT_FIELDS = "id body createdAt parent { id } user { name email }";
 
 const TEAMS = `query($after: String) { teams(first: 100, after: $after) { nodes { id key name } ${PAGE_INFO} } }`;
 const STATES = `query($after: String) { workflowStates(first: 100, after: $after) { nodes { id name type team { id } } ${PAGE_INFO} } }`;
-const LABELS = `query($after: String) { issueLabels(first: 100, after: $after) { nodes { id name color isGroup team { id } } ${PAGE_INFO} } }`;
+const LABELS = `query($after: String) { issueLabels(first: 100, after: $after) { nodes { id name color isGroup parent { id } team { id } } ${PAGE_INFO} } }`;
 const PROJECTS = `query($after: String) { projects(first: 50, after: $after) { nodes { id name state startDate targetDate lead { email } teams(first: 50) { nodes { id } ${PAGE_INFO} } } ${PAGE_INFO} } }`;
 /** The fields read for one issue; the same text serves the team listing and a lookup by identifier. */
 const ISSUE_FIELDS = `
@@ -270,6 +272,14 @@ type RawComment = {
   createdAt: string;
   parent: { id: string } | null;
   user: { name: string | null; email: string | null } | null;
+};
+type RawLabel = {
+  id: string;
+  name: string;
+  color: string;
+  isGroup: boolean;
+  parent?: { id: string } | null;
+  team: { id: string } | null;
 };
 type RawProject = {
   id: string;
@@ -343,24 +353,19 @@ export async function fetchLinearReference(client: LinearClient): Promise<Linear
     >(client, STATES, {}, (d) => d.workflowStates)
   ).map((s) => ({ id: s.id, name: s.name, type: s.type, teamId: s.team.id }));
   const labels = (
-    await allPages<
-      { id: string; name: string; color: string; isGroup: boolean; team: { id: string } | null },
-      {
-        issueLabels: Connection<{
-          id: string;
-          name: string;
-          color: string;
-          isGroup: boolean;
-          team: { id: string } | null;
-        }>;
-      }
-    >(client, LABELS, {}, (d) => d.issueLabels)
+    await allPages<RawLabel, { issueLabels: Connection<RawLabel> }>(
+      client,
+      LABELS,
+      {},
+      (d) => d.issueLabels,
+    )
   ).map((l) => ({
     id: l.id,
     name: l.name,
     color: l.color,
     teamId: l.team?.id ?? null,
     isGroup: l.isGroup,
+    parentId: l.parent?.id ?? null,
   }));
   const rawProjects = await allPages<RawProject, { projects: Connection<RawProject> }>(
     client,

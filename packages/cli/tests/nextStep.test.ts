@@ -128,7 +128,7 @@ function importSetup(server = new FakeServer(), linear = fakeLinear()) {
   return (argv: string[]) => env.rumik(argv, { linearFetch: linear.fetch });
 }
 
-type Step = { warning: string; guide: string; next?: string; issues: string[] };
+type Step = { code: string; message: string; guide: string; next?: string; issues: string[] };
 
 describe("every import warning carries its next step", () => {
   const args = ["import", "linear", "ENG-1", "ENG-2", "--team", "CORE"];
@@ -138,17 +138,19 @@ describe("every import warning carries its next step", () => {
     const steps: Step[] = r.json.nextSteps;
     const warnings = [
       ...r.json.warnings,
-      ...r.json.issues.flatMap((issue: { warnings: string[] }) => issue.warnings),
+      ...r.json.issues.flatMap((issue: { warnings: Step[] }) => issue.warnings),
     ];
-    expect(new Set(steps.map((step) => step.warning))).toEqual(new Set(warnings));
+    expect(new Set(steps.map((step) => step.message))).toEqual(
+      new Set(warnings.map((warning: Step) => warning.message)),
+    );
     for (const step of steps) if (step.next !== undefined) expectRunnable(step.next);
-    const project = steps.find((step) => step.warning.startsWith("Project "))!;
+    const project = steps.find((step) => step.code === "project_missing")!;
     expect(project).toMatchObject({
       guide: "import",
       issues: ["ENG-2"],
       next: "rumik projects create --team CORE --name='Retired project'",
     });
-    expect(steps.find((step) => step.warning.startsWith("Label "))).toMatchObject({
+    expect(steps.find((step) => step.code === "label_missing")).toMatchObject({
       issues: ["ENG-1"],
       next: "rumik capabilities",
     });
@@ -164,7 +166,7 @@ describe("every import warning carries its next step", () => {
     };
     const rumik = importSetup(server, { ...linear, fetch: renamed });
     const dry = await rumik([...args, "--dry-run", "--json"]);
-    const project = (dry.json.nextSteps as Step[]).find((s) => s.warning.startsWith("Project "))!;
+    const project = (dry.json.nextSteps as Step[]).find((s) => s.code === "project_missing")!;
     expect(project.next).toBe("rumik projects create --team CORE --name='--json'");
     const created = await rumik(argvOf(project.next!));
     expect(created.err).toBe("");
@@ -174,7 +176,7 @@ describe("every import warning carries its next step", () => {
 
   it("after writing, offers no command that a second run would ignore", async () => {
     const r = await importSetup()([...args, "--json"]);
-    const project = (r.json.nextSteps as Step[]).find((s) => s.warning.startsWith("Project "))!;
+    const project = (r.json.nextSteps as Step[]).find((s) => s.code === "project_missing")!;
     expect(project.next).toBeUndefined();
     expect(project.guide).toBe("import");
   });

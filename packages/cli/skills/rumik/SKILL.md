@@ -140,8 +140,9 @@ rumik import linear ENG-12 ENG-13 --team CORE --dry-run                      # o
 
 It needs `LINEAR_API_KEY` in the environment; never ask for it in chat. `--from-team` leaves
 completed and canceled issues out without `--include-closed`. Run the dry run, tell the person what
-it leaves out (assignees, Linear files, labels and projects that do not exist yet) and create the
-missing projects **before** the first real run: a second run adds nothing and repairs nothing.
+it says is lost (start of the report, or `summary` with `--json`) and what is never read (Linear
+files, cycles, relations, history), and create the missing projects **before** the first real run:
+a second run adds nothing and repairs nothing. A real run that loses anything exits 1.
 
 ## 7. The Markdown dialect (five rules)
 

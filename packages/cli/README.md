@@ -171,7 +171,8 @@ LINEAR_API_KEY=lin_api_... rumik import linear ENG-12 ENG-13 --team CORE
 
 Use `--from-team ENG` for a whole Linear team, with `--include-closed` for completed and canceled
 issues too. Running the same import again does not duplicate anything, and does not repair an issue
-it already wrote: read `rumik guide import` before the first real run. `LINEAR_API_KEY` stays local and
+it already wrote: read `rumik guide import` before the first real run. The report says what is lost
+or changed; a real run that loses anything exits 1. `LINEAR_API_KEY` stays local and
 is never stored or sent to Rumik.
 
 ## Exit codes
@@ -179,7 +180,7 @@ is never stored or sent to Rumik.
 | Code | Meaning                                                                       |
 | ---- | ----------------------------------------------------------------------------- |
 | `0`  | Success                                                                       |
-| `1`  | Runtime / network / not-found / rate-limit error                              |
+| `1`  | Runtime / network / not-found / rate-limit error, or a lossy Linear import    |
 | `2`  | Validation or usage error (includes valid options or offending Markdown line) |
 | `3`  | Authentication, missing credentials, or permission (`FORBIDDEN`) error        |
 | `4`  | Conflict (stale revision, active lease, or merge conflict)                    |

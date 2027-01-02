@@ -21,10 +21,22 @@ rumik import linear --from-team ENG --team CORE --include-closed --dry-run
 - `--dry-run` reads Linear, prints what would be written and writes nothing. Run it first and read
   every warning.
 
+## Reading the report
+
+The report starts with what is lost or changed, counted by kind, then one line per issue.
+
+- `--json` has `lossless`, `summary` (`code`, `count`, `issues`) and, on each issue, `warnings`
+  (`code`, `message`, `field`, `next`, `guide`) and `repairs` (`line`, `construct`, `action`).
+- A dry run lists the scopes the real run needs and the key lacks (`missingScopes`).
+- `result` is `created`, `existing` (an earlier run wrote it; nothing changed), `deleted` (an
+  earlier run wrote it and it was deleted in Rumik; it stays deleted), `draft`, `failed`,
+  `not_written`, or `created_or_existing` from a server that does not say which.
+
 ## Before the first real run
 
 The first run decides what an issue gets. A second run adds nothing and **does not repair** an issue
-that already exists, although it still reports it as `created`. So settle the warnings first:
+that already exists: it reports it as `existing` and `lossless: false`, because it did not check it.
+So settle the warnings first:
 
 1. The Rumik team must exist. A person creates it in the app.
 2. Missing labels: a person creates them in the app. Names are matched ignoring case.
@@ -43,10 +55,12 @@ one block at a time: a `<placeholder>` stays as text, a few HTML tags become Mar
 mixed with checkboxes become separate bullet and task lists. A block that cannot be repaired arrives as a code block with
 its original text, with a warning. Footnotes and reference links are written inline up to a size
 limit; past it they stay as written, their definitions in a code block, also with a warning.
+Every change is listed with its line.
 
 ## What is left out
 
-- Assignees: every imported issue arrives unassigned.
+- Assignees: every imported issue arrives unassigned, with a warning.
+- Label groups: the label is kept under its own name, with a warning.
 - Files hosted by Linear: the links stay and need a Linear login to open.
 - Labels and projects with no match in Rumik.
 - Cycles, relations between issues, history and reactions are not read.
@@ -58,5 +72,13 @@ limit; past it they stay as written, their definitions in a code block, also wit
 
 ## When it does not finish
 
-A key without the `publish` scope makes private drafts and posts no comments. Exit 1 means an issue
-or a comment failed; run the same command again and it continues without duplicating.
+A key without the `publish` scope makes private drafts and posts no comments; the server refuses a
+draft whose description is over 64 KiB, and the dry run marks those.
+
+## Exit codes
+
+- 0: nothing was lost, or a dry run with no failure.
+- 1: an issue or a comment failed, or a real run lost or changed something (`lossless: false`). After
+  a failure, run the same command again: it continues without duplicating. A loss stays lost.
+- 3: a permission problem, or a workspace cap. At a cap the run stops at once and says how many
+  issues were written; a person frees room, then the same command continues.

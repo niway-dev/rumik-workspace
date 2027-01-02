@@ -2,12 +2,13 @@ import type { Command, Ctx } from "../ctx";
 import { usageError } from "../errors";
 import { table, truncate } from "../format";
 import {
-  hasFailures,
+  importExitCode,
   importFromLinear,
   parseIdentifiers,
   type ImportReport,
   type ImportSource,
   type IssueOutcome,
+  type IssueResult,
 } from "../linear-import/run";
 import { requireTeam } from "../suggest";
 
@@ -95,20 +96,29 @@ const importLinear: Command = {
       { ...report, workspace: { id: workspace.id, slug: workspace.slug } },
       render(report, workspace.slug),
     );
-    return hasFailures(report) ? 1 : 0;
+    return importExitCode(report);
   },
 };
 
 const resultCell = (outcome: IssueOutcome): string => {
+  const draft = `draft ${outcome.changesetId ?? ""}`.trim();
   switch (outcome.result) {
     case "created":
       return outcome.key ?? "created";
+    case "existing":
+      return outcome.key === undefined ? `existing ${draft}` : `${outcome.key} (existing)`;
+    case "created_or_existing":
+      return `${outcome.key ?? ""} (created or already there)`.trim();
+    case "deleted":
+      return "deleted in Rumik";
     case "draft":
-      return `draft ${outcome.changesetId ?? ""}`.trim();
+      return draft;
     case "planned":
       return "would create";
     case "failed":
       return "FAILED";
+    case "not_written":
+      return "not written";
   }
 };
 
@@ -120,39 +130,84 @@ function commentsCell(outcome: IssueOutcome): string {
   return `${posted}/${total} comment(s)${failed > 0 ? `, ${failed} failed` : ""}`;
 }
 
-function nextLines(report: ImportReport): string[] {
-  const commands = new Map<string, Set<string>>();
-  const guides = new Set<string>();
-  const failures = report.issues.flatMap((outcome) =>
-    outcome.error === undefined ? [] : [{ ...outcome.error, issues: [outcome.linear] }],
-  );
-  for (const row of [...report.nextSteps, ...failures]) {
-    guides.add(row.guide);
-    if (row.next === undefined) continue;
-    const issues = commands.get(row.next) ?? new Set<string>();
-    for (const issue of row.issues) issues.add(issue);
-    commands.set(row.next, issues);
-  }
-  if (guides.size === 0) return [];
+const named = (issues: readonly string[]) =>
+  issues.length === 0 ? "" : ` (${truncate(issues.join(", "), 60)})`;
+
+function lossLines(report: ImportReport): string[] {
+  if (report.lossless) return [report.dryRun ? "Nothing would be lost." : "Nothing was lost."];
+  if (report.summary.length === 0) return ["Not lossless: see the failures below."];
+  const tense = report.dryRun ? "would be" : report.stopped ? "was or will be" : "was";
   return [
-    ...[...commands].map(
-      ([next, issues]) =>
-        `next: ${next}${issues.size === 0 ? "" : `   (${truncate([...issues].join(", "), 60)})`}`,
-    ),
+    `Not lossless. What ${tense} lost or changed, by kind:`,
+    ...report.summary.flatMap((row) => [
+      `  ${row.code}: ${row.count}`,
+      ...report.nextSteps
+        .filter((step) => step.code === row.code)
+        .map(
+          (step) => `    ${Math.max(step.issues.length, 1)}x ${step.message}${named(step.issues)}`,
+        ),
+    ]),
+  ];
+}
+
+function detailLines(outcome: IssueOutcome): string[] {
+  const line = (text: string) => `  ${outcome.linear}: ${text}`;
+  return [
+    ...outcome.warnings.map((warning) => line(warning.message)),
+    ...outcome.repairs.map((repair) => {
+      const reason = repair.reason === undefined ? "" : ` (${repair.reason})`;
+      return line(`repair at line ${repair.line}, ${repair.construct}: ${repair.action}${reason}`);
+    }),
+    ...(outcome.error === undefined
+      ? []
+      : [line(`${outcome.error.code}: ${outcome.error.message}`)]),
+  ];
+}
+
+// Keep each command alone on its line: docs/features/cli.md (How it works), next steps.
+function nextLines(report: ImportReport): string[] {
+  const rows = [
+    ...report.nextSteps,
+    ...report.issues.flatMap((outcome) => (outcome.error === undefined ? [] : [outcome.error])),
+  ];
+  const commands = new Set(rows.flatMap((row) => (row.next === undefined ? [] : [row.next])));
+  const guides = new Set(rows.map((row) => row.guide));
+  return [
+    ...[...commands].map((next) => `next: ${next}`),
     ...[...guides].map((guide) => `guide: rumik guide ${guide}`),
   ];
 }
 
+const RESULT_WORDS: Record<IssueResult, string> = {
+  created: "created",
+  existing: "already there",
+  created_or_existing: "created or already there",
+  deleted: "deleted in Rumik",
+  draft: "draft",
+  planned: "to create",
+  failed: "failed",
+  not_written: "not written",
+};
+
 function render(report: ImportReport, workspaceSlug: string): string {
-  const count = (result: IssueOutcome["result"]) =>
-    report.issues.filter((i) => i.result === result).length;
-  const parts = (["created", "draft", "planned", "failed"] as const)
-    .map((result) => [count(result), result] as const)
-    .filter(([n]) => n > 0)
-    .map(([n, result]) => `${n} ${result === "planned" ? "to create" : result}`);
+  const parts = (Object.keys(RESULT_WORDS) as IssueResult[]).flatMap((result) => {
+    const count = report.issues.filter((i) => i.result === result).length;
+    return count === 0 ? [] : [`${count} ${RESULT_WORDS[result]}`];
+  });
   const lines = [
     `${report.dryRun ? "Dry run, nothing written. " : ""}Linear to ${report.team}: ${report.issues.length} issue(s)${parts.length === 0 ? "" : ` (${parts.join(", ")})`}. Workspace: ${workspaceSlug}.`,
   ];
+  if (report.stopped !== undefined) {
+    const { code, message, at, written, notWritten } = report.stopped;
+    lines.push(
+      `STOPPED at ${at}: ${code}: ${message}`,
+      `${written} issue(s) written, ${notWritten} not written. Once a person has freed room or raised the limit, run the same command again; it continues without duplicating.`,
+    );
+  }
+  if (report.dryRun && report.missingScopes.length > 0) {
+    lines.push(`Scopes the real run needs and this key lacks: ${report.missingScopes.join(", ")}.`);
+  }
+  lines.push(...lossLines(report));
   if (report.issues.length > 0) {
     lines.push(
       table(
@@ -165,16 +220,12 @@ function render(report: ImportReport, workspaceSlug: string): string {
       ),
     );
   }
-  for (const outcome of report.issues) {
-    for (const warning of outcome.warnings) lines.push(`  ${outcome.linear}: ${warning}`);
-    if (outcome.error !== undefined)
-      lines.push(`  ${outcome.linear}: ${outcome.error.code}: ${outcome.error.message}`);
-  }
-  for (const warning of report.warnings) lines.push(`Note: ${warning}`);
+  for (const outcome of report.issues) lines.push(...detailLines(outcome));
+  for (const note of report.notes) lines.push(`Note: ${note}`);
   lines.push(...nextLines(report));
   if (report.dryRun)
     lines.push(
-      "Run the same command without --dry-run to write it. Running it twice does not duplicate anything.",
+      "Run the same command without --dry-run to write it. Running it twice does not duplicate anything, and does not change an issue that is already there.",
     );
   return lines.join("\n");
 }

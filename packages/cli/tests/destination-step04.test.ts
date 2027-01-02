@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { COMMANDS } from "../src/main";
 import type { Runtime } from "../src/runtime";
 import { FakeServer, KEY, makeEnv, type Env } from "./harness";
-import { fakeLinear } from "./fixtures/linear";
+import { CLEAN, fakeLinear } from "./fixtures/linear";
 
 const URL_A = "https://server-a.example";
 const URL_B = "https://server-b.example";
@@ -469,11 +469,11 @@ const WRITE_CASES: WriteCase[] = [
   },
   {
     name: "import linear",
-    args: ["import", "linear", "ENG-1", "--team", "CORE"],
+    args: ["import", "linear", "ENG-5", "--team", "CORE"],
     setup: async (env) => {
       env.env.LINEAR_API_KEY = "lin_api_test_key";
     },
-    runtime: () => ({ linearFetch: fakeLinear().fetch }),
+    runtime: () => ({ linearFetch: fakeLinear({ issues: [CLEAN] }).fetch }),
   },
   {
     name: "workflow apply",

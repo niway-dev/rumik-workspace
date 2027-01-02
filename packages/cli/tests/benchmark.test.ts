@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeLinear, PARENT } from "./fixtures/linear";
+import { CLEAN, fakeLinear } from "./fixtures/linear";
 import { BASE, KEY, makeEnv, type Env, type Result } from "./harness";
 
 /**
@@ -154,7 +154,8 @@ describe("benchmark: from nothing to a linked issue and spec", () => {
       env: { RUMIK_URL: BASE, RUMIK_API_KEY: KEY, LINEAR_API_KEY: "lin_api_bench" },
     });
     const sixComments = {
-      ...PARENT,
+      ...CLEAN,
+      identifier: "ENG-1",
       parent: null,
       comments: {
         nodes: Array.from({ length: 6 }, (_, i) => ({
@@ -167,7 +168,7 @@ describe("benchmark: from nothing to a linked issue and spec", () => {
         pageInfo: { hasNextPage: false, endCursor: null },
       },
     };
-    const linear = fakeLinear({ issues: [sixComments as unknown as typeof PARENT] });
+    const linear = fakeLinear({ issues: [sixComments] });
     const { rumik, commands } = counted(env, { linearFetch: linear.fetch });
 
     // 1. One command copies the issue with its description and all six comments.

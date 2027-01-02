@@ -101,6 +101,12 @@ export class FakeServer {
   proposals = new Map<string, Array<Record<string, any>>>();
   missingRoutes = new Set<string>();
   extraRoutes: Array<{ name: string; scope: string; summary: string }> = [];
+  /** `false` answers like a server from before `replayed`, `deleted` and `labels.create`. */
+  reportsReplays = true;
+  /** How many live issues and comments the workspace takes before it refuses the next one. */
+  issueCap: number | undefined;
+  commentCap: number | undefined;
+  private created = { issues: 0, comments: 0 };
   /** A canned answer for the next call of a route. */
   failOnce = new Map<string, Response>();
   /** Answers a live merge like a server from before `content` came back with it. */
@@ -755,6 +761,7 @@ export class FakeServer {
           const row = replay.draft === true ? undefined : this.issues.get(String(replay.key));
           const gone =
             replay.draft !== true && (row === undefined || row.issue.deletedAt !== undefined);
+          if (!this.reportsReplays) return replay;
           return { ...replay, replayed: true, ...(gone ? { deleted: true } : {}) };
         }
         if (!this.scopes.includes("publish")) {
@@ -764,6 +771,12 @@ export class FakeServer {
           this.replays.set(`issue:${body.operationId}`, draft);
           return draft;
         }
+        if (this.issueCap !== undefined && this.created.issues >= this.issueCap) {
+          throw this.error(403, "TRIAL_LIMIT_REACHED", "The workspace reached its issue limit.", {
+            resource: "issues",
+          });
+        }
+        this.created.issues += 1;
         const key = this.addIssue({ title: body.title, statusId: body.statusId });
         const row = this.row(key);
         if (typeof body.issueId === "string") row.issue.id = body.issueId;
@@ -896,6 +909,10 @@ export class FakeServer {
         const row = this.row(body.key);
         const replay = this.replays.get(`comment:${body.operationId}`);
         if (replay !== undefined) return replay;
+        if (this.commentCap !== undefined && this.created.comments >= this.commentCap) {
+          throw this.error(403, "QUOTA_EXCEEDED", "The write quota is used up.");
+        }
+        this.created.comments += 1;
         this.now += 1_000;
         const id = `c-${++this.seq}`;
         row.comments.push({

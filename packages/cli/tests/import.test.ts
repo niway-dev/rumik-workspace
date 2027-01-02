@@ -22,12 +22,14 @@ function setup(options: { server?: FakeServer; linearKey?: string | undefined } 
 
 const body = (call: { body: any }) => call.body;
 const docText = (doc: unknown): string => JSON.stringify(doc);
+const messages = (row: { warnings: { message: string }[] }): string[] =>
+  row.warnings.map((warning) => warning.message);
 
 describe("rumik import linear: one issue", () => {
   it("creates the issue with its mapped fields, the Linear footer and every comment in order", async () => {
     const { rumik, server, linear } = setup();
     const r = await rumik(["import", "linear", "ENG-1", "--team", "CORE", "--json"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(r.json.dryRun).toBe(false);
     expect(r.json.issues).toHaveLength(1);
     const [issue] = r.json.issues;
@@ -44,7 +46,10 @@ describe("rumik import linear: one issue", () => {
       },
     });
     expect(issue.key).toMatch(/^CORE-\d+$/);
-    expect(issue.warnings).toEqual(['Label "Mystery" does not exist in Rumik; it was left off']);
+    expect(messages(issue)).toEqual([
+      "The assignee was not imported (the agent API cannot look up members)",
+      'Label "Mystery" does not exist in Rumik; it was left off',
+    ]);
 
     const [create] = server.callsTo("issues.create").map(body);
     expect(create).toMatchObject({
@@ -67,7 +72,7 @@ describe("rumik import linear: one issue", () => {
     const comments = server.callsTo("comments.create").map(body);
     expect(comments.map((c) => c.body)).toEqual([
       "_Originally posted by Marta Ríos on 2026-01-11 09:05 UTC_\n\nComment c-1",
-      "_Originally posted by dev@example.com on 2026-01-12 09:00 UTC_\n\nComment c-2",
+      "_Originally posted by an unknown Linear user on 2026-01-12 09:00 UTC_\n\nComment c-2",
       "_Originally posted by Zed on 2026-01-14 09:00 UTC_\n\nComment c-4",
     ]);
     // A reply points at the Rumik comment its parent became.
@@ -83,7 +88,7 @@ describe("rumik import linear: one issue", () => {
   it("accepts a lower-case identifier and ignores a repeated one", async () => {
     const { rumik, server } = setup();
     const r = await rumik(["import", "linear", "eng-1", "ENG-1", "--team", "CORE", "--json"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(r.json.issues.map((i: { linear: string }) => i.linear)).toEqual(["ENG-1"]);
     expect(server.callsTo("issues.create")).toHaveLength(1);
   });
@@ -91,7 +96,7 @@ describe("rumik import linear: one issue", () => {
   it("prints a readable summary without --json", async () => {
     const { rumik } = setup();
     const r = await rumik(["import", "linear", "ENG-1", "--team", "CORE"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(r.out).toContain("Linear to CORE: 1 issue(s) (1 created).");
     expect(r.out).toMatch(/ENG-1\s+CORE-\d+\s+Parent issue\s+3\/3 comment\(s\)/);
     expect(r.err).toContain("[1/1] ENG-1 Parent issue");
@@ -110,7 +115,7 @@ describe("rumik import linear: Markdown the editor does not hold", () => {
     const [create] = env.server.callsTo("issues.create").map(body);
     return {
       result,
-      warnings: result.json.issues[0].warnings as string[],
+      warnings: messages(result.json.issues[0]),
       blocks: JSON.parse(create.descriptionJson).content as { type: string }[],
     };
   };
@@ -119,7 +124,7 @@ describe("rumik import linear: Markdown the editor does not hold", () => {
     const { result, warnings, blocks } = await importDescription(
       "<!-- marker -->\n\n## Release\n\nShip **it** from <date>.\n\n- notes\n- [ ] tag it",
     );
-    expect(result.code).toBe(0);
+    expect(result.code).toBe(1);
     expect(blocks.map((block) => block.type)).toEqual([
       "heading",
       "paragraph",
@@ -147,7 +152,7 @@ describe("rumik import linear: Markdown the editor does not hold", () => {
     const { result, warnings, blocks } = await importDescription(
       `${"[see][r] ".repeat(20)}\n\n[r]: ${url}`,
     );
-    expect(result.code).toBe(0);
+    expect(result.code).toBe(1);
     expect(docText(blocks)).toContain("[see][r]");
     expect(warnings).toContain(
       "Some footnotes or reference links were left as written, because writing each one inline would make the description too large",
@@ -175,7 +180,7 @@ describe("rumik import linear: several issues", () => {
   it("creates the parent first and links the sub-issue to it, whatever the order given", async () => {
     const { rumik, server } = setup();
     const r = await rumik(["import", "linear", "ENG-2", "ENG-1", "--team", "CORE", "--json"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(r.json.issues.map((i: { linear: string }) => i.linear)).toEqual(["ENG-1", "ENG-2"]);
     const [parent, child] = server.callsTo("issues.create").map(body);
     expect(parent.title).toBe("Parent issue");
@@ -189,20 +194,22 @@ describe("rumik import linear: several issues", () => {
     const r = await rumik(["import", "linear", "ENG-1", "ENG-2", "--team", "CORE", "--json"]);
     const child = r.json.issues[1];
     expect(child.result).toBe("created");
-    expect(child.warnings).toEqual([
+    expect(messages(child)).toEqual([
       "Estimate 0.5 is not a whole number; it was dropped",
       "The issue started after its due date; the start date was dropped",
       'Project "Retired project" does not exist in Rumik; the project was left empty',
-      'Linear state "Triage" has no Rumik status; the team\'s default status was used',
+      'Linear status "Triage" (triage) has no Rumik counterpart; the team\'s default status was used',
     ]);
     const sent = server.callsTo("issues.create").map(body)[1];
     expect(sent.statusId).toBeUndefined();
     expect(sent.estimate).toBeUndefined();
     expect(sent.startDate).toBeUndefined();
     expect(sent.projectId).toBeUndefined();
-    expect(r.json.warnings).toContain(
-      "Assignees are not imported (the agent API cannot look up members).",
-    );
+    expect(r.json.summary).toContainEqual({
+      code: "assignee_not_imported",
+      count: 1,
+      issues: ["ENG-1"],
+    });
   });
 
   it("maps a state by name first, then by category", async () => {
@@ -216,7 +223,7 @@ describe("rumik import linear: several issues", () => {
     const { rumik, server } = setup();
     const r = await rumik(["import", "linear", "ENG-2", "--team", "CORE", "--json"]);
     expect(r.json.issues[0].mapped.parent).toBeNull();
-    expect(r.json.issues[0].warnings).toContain(
+    expect(messages(r.json.issues[0])).toContain(
       "The parent issue is not part of this import; the sub-issue link was dropped",
     );
     expect(server.callsTo("issues.create").map(body)[0].parentIssueId).toBeUndefined();
@@ -227,7 +234,7 @@ describe("rumik import linear: a whole team", () => {
   it("imports the open issues of the team, parents first, and leaves closed ones out", async () => {
     const { rumik, server } = setup();
     const r = await rumik(["import", "linear", "--from-team", "ENG", "--team", "CORE", "--json"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(r.json.source).toBe("team");
     expect(r.json.issues.map((i: { linear: string }) => i.linear)).toEqual(["ENG-1", "ENG-2"]);
     expect(server.callsTo("issues.create")).toHaveLength(2);
@@ -245,7 +252,7 @@ describe("rumik import linear: a whole team", () => {
       "CORE",
       "--json",
     ]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(r.json.issues.map((i: { linear: string }) => i.linear)).toEqual([
       "ENG-1",
       "ENG-2",
@@ -254,7 +261,7 @@ describe("rumik import linear: a whole team", () => {
     ]);
     const duplicate = r.json.issues.find((i: { linear: string }) => i.linear === "ENG-4");
     expect(duplicate.mapped.status).toBe("Canceled");
-    expect(duplicate.warnings).toEqual([]);
+    expect(duplicate.warnings).toMatchObject([{ code: "status_replaced" }]);
     const created = server.callsTo("issues.create").map(body);
     expect(created.find((call) => call.title === "Duplicate issue")?.statusId).toBe("st-canceled");
   });
@@ -306,7 +313,7 @@ describe("rumik import linear: running it again", () => {
     const issues = server.issues.size;
     const commentsOf = (key: string) => server.issues.get(key)!.comments.length;
     const second = await rumik(argv);
-    expect(second.code).toBe(0);
+    expect(second.code).toBe(1);
     expect(server.issues.size).toBe(issues);
     expect(second.json.issues.map((i: { key: string }) => i.key)).toEqual(
       first.json.issues.map((i: { key: string }) => i.key),
@@ -354,7 +361,7 @@ describe("rumik import linear: failures", () => {
       error: { code: "VALIDATION", message: "Title is too long." },
     });
     expect(r.json.issues[1].result).toBe("created");
-    expect(r.json.issues[1].warnings).toContain(
+    expect(messages(r.json.issues[1])).toContain(
       "The parent issue is not part of this import; the sub-issue link was dropped",
     );
   });
@@ -464,11 +471,11 @@ describe("rumik import linear: a key without publish", () => {
     server.scopes = ["read", "drafts:write"];
     const { rumik } = setup({ server });
     const r = await rumik(["import", "linear", "ENG-1", "--team", "CORE", "--json"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(r.json.draftsOnly).toBe(true);
     expect(r.json.issues[0]).toMatchObject({ result: "draft", comments: { posted: 0, total: 3 } });
     expect(r.json.issues[0].changesetId).toMatch(/^cs-/);
-    expect(r.json.warnings[0]).toContain("no publish scope");
+    expect(messages(r.json)[0]).toContain("no publish scope");
     expect(server.callsTo("comments.create")).toHaveLength(0);
   });
 
@@ -477,7 +484,7 @@ describe("rumik import linear: a key without publish", () => {
     server.scopes = ["read", "drafts:write"];
     const { rumik } = setup({ server });
     const r = await rumik(["import", "linear", "ENG-1", "ENG-2", "--team", "CORE", "--json"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
     expect(server.callsTo("issues.create").map(body)[1].parentIssueId).toBeUndefined();
   });
 });

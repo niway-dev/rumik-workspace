@@ -1,3 +1,4 @@
+import { stripEmails } from "@rumik/domain/people";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 
@@ -6,18 +7,10 @@ import type { DataModel, Doc } from "../_generated/dataModel";
 type Reader = GenericDatabaseReader<DataModel>;
 type Writer = GenericDatabaseWriter<DataModel>;
 
-const EMAIL_IN_TEXT = /[^\s<>()[\]"',;:]+@[^\s<>()[\]"',;:]+/g;
-
 export const UNNAMED_PERSON = "Unnamed person";
 
-// Keep every part of an address out of the result: docs/features/linear-importer.md, "Consent".
 export function withoutEmails(text: string): string {
-  const left = text
-    .replace(EMAIL_IN_TEXT, "")
-    .replace(/<\s*>|\(\s*\)/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return left === "" ? UNNAMED_PERSON : left;
+  return stripEmails(text) || UNNAMED_PERSON;
 }
 
 export async function findPerson(db: Reader, workspaceId: string, personId: string) {
