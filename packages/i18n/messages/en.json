@@ -4064,5 +4064,9 @@
     "cancel": "Cancel",
     "purgeFailed": "{count, plural, one {Could not delete # item permanently:} other {Could not delete # items permanently:}}",
     "purgeOffline": "Connect to the internet to delete permanently."
+  },
+  "replica": {
+    "damaged": "The local copy was damaged. Working online; reload to try the local copy again.",
+    "unrecovered": "Some unsent changes could not be recovered from the damaged local copy. The damaged file was kept in this browser."
   }
 }

@@ -104,6 +104,7 @@ export type WebSqliteCoordinatorOptions = {
   isVisible?: () => boolean;
   /** Called with the reason when this tab falls back to memory. */
   onDegraded?: (reason: DegradeReason, error?: unknown) => void;
+  onUnrecovered?: () => void;
   /** How long `close()` waits for the worker to close its database. Default 2 s. */
   closeTimeoutMs?: number;
 };
@@ -115,8 +116,8 @@ type ReaderEngineExtension = {
 
 /**
  * Why a tab runs on memory. `storage-full` and `corrupt` are the replica failing for good while it
- * was open: the worker hands over what the outbox still held, the tab keeps working online, and a
- * corrupt file is rebuilt (docs/features/scoped-sync.md#decisions).
+ * was open: the worker hands over what the outbox still held and the tab keeps working online
+ * (docs/features/scoped-sync.md#decisions).
  */
 export type DegradeReason =
   | "open-failed"
@@ -591,6 +592,7 @@ export class WebSqliteCoordinator {
         this.promote();
         return;
       case "ready":
+        if (event.unrecovered) this.options.onUnrecovered?.();
         void this.onReplicaOpen();
         return;
       case "failed":
@@ -860,6 +862,7 @@ export class WebSqliteCoordinator {
         ? "corrupt"
         : "open-failed";
     const { queue } = event;
+    if ((queue?.unreadable?.length ?? 0) > 0) this.options.onUnrecovered?.();
     const handingOver = this.abandonHandover();
     // The followers queue for the lock this worker is about to release: tell them the file is
     // unusable before they take it, so no tab reopens it or queues the rescued outbox twice.

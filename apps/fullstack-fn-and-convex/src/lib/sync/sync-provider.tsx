@@ -10,6 +10,8 @@ import {
 import { toast } from "sonner";
 import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
 import { createConvexSyncTransport } from "@rumik/infra-sync";
+import { createAppTranslator } from "@rumik/i18n/core";
+import { detectLocaleWeb } from "@rumik/i18n/web";
 import { SyncContextProvider } from "@rumik/sync-react";
 import { BootSplash } from "@/components/boot-splash";
 import { env } from "@/env/client";
@@ -25,7 +27,6 @@ let openCount = 0;
 const DEGRADED_NOTICE: Partial<Record<DegradeReason, string>> = {
   "open-failed": "This browser can't keep a local copy of your workspace. Working online.",
   "storage-full": "Your browser has no room for the local copy. Working online.",
-  corrupt: "The local copy was damaged. Working online; it is rebuilt when you reload.",
   "worker-error": "The local copy stopped unexpectedly. Working online.",
 };
 
@@ -105,10 +106,20 @@ export function SyncProvider({
         // drop of a socket that was closed for a token refresh.
         canSync: () =>
           isAuthenticatedRef.current && clientRef.current.connectionState().isWebSocketConnected,
+        onUnrecovered: () => {
+          if (cancelled) return;
+          toast.warning(createAppTranslator(detectLocaleWeb())("replica.unrecovered"), {
+            id: "replica-unrecovered",
+            duration: Number.POSITIVE_INFINITY,
+          });
+        },
         // Records moved out of the legacy IndexedDB outbox are pushed by the next round.
         onMigrated: () => void engine?.syncOnce(),
         onDegraded: (reason) => {
-          const notice = DEGRADED_NOTICE[reason];
+          const notice =
+            reason === "corrupt"
+              ? createAppTranslator(detectLocaleWeb())("replica.damaged")
+              : DEGRADED_NOTICE[reason];
           if (notice !== undefined && !cancelled) toast.warning(notice, { id: "replica-degraded" });
         },
       },

@@ -14,20 +14,29 @@ beforeAll(async () => {
 
 const damagedBytes = new TextEncoder().encode("the damaged file");
 
-/** The OPFS root the kept copies are written to, as path to bytes. */
-function fakeOpfs(options: { refuseWrite?: boolean } = {}) {
-  const files = new Map<string, Uint8Array>();
+function fakeOpfs(options: { refuse?: RegExp; files?: Map<string, Uint8Array> } = {}) {
+  const files = options.files ?? new Map<string, Uint8Array>();
   const directory = (path: string): object => ({
     getDirectoryHandle: async (name: string) => directory(`${path}/${name}`),
     removeEntry: async (name: string) => {
       files.delete(`${path}/${name}`);
     },
+    keys: async function* () {
+      for (const file of [...files.keys()]) {
+        if (file.slice(0, file.lastIndexOf("/")) === path) {
+          yield file.slice(file.lastIndexOf("/") + 1);
+        }
+      }
+    },
     getFileHandle: async (name: string) => ({
+      getFile: async () => ({
+        text: async () => new TextDecoder().decode(files.get(`${path}/${name}`)),
+      }),
       createSyncAccessHandle: async () => {
         files.set(`${path}/${name}`, new Uint8Array());
         return {
           write: (bytes: Uint8Array) => {
-            if (options.refuseWrite) {
+            if (options.refuse?.test(name)) {
               throw Object.assign(new Error("no room"), { name: "QuotaExceededError" });
             }
             files.set(`${path}/${name}`, bytes.slice());
@@ -252,9 +261,10 @@ describe("openReplicaOnSqlite: corruption (AC14)", () => {
     const pool = corruptPool([]);
     pool.wipeFiles.mockRejectedValueOnce(new Error("OPFS refused"));
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(openReplicaOnSqlite(pool.api, { poolDirectory: "/d" })).rejects.toThrow(
-      "OPFS refused",
-    );
+    await expect(openReplicaOnSqlite(pool.api, { poolDirectory: "/d" })).rejects.toMatchObject({
+      name: "CorruptReplicaError",
+      cause: { message: "OPFS refused" },
+    });
     expect(pool.pauseVfs).toHaveBeenCalledTimes(1);
   });
 
@@ -275,9 +285,8 @@ describe("openReplicaOnSqlite: corruption (AC14)", () => {
 });
 
 type Statement = string | { sql: string };
-type FailureRule = { matches: RegExp; resultCode: number };
+type FailureRule = { matches: { test(sql: string): boolean }; resultCode: number };
 
-/** One pool file that keeps its content across opens and fails the statements `failure` names. */
 function onePool() {
   let disk = new sqlite3.oo1.DB(":memory:", "c");
   const state: { failure: FailureRule | null } = { failure: null };
@@ -285,11 +294,12 @@ function onePool() {
     disk = new sqlite3.oo1.DB(":memory:", "c");
     state.failure = null;
   });
+  const exportFile = vi.fn(() => damagedBytes);
   const api: Sqlite3Like = {
     installOpfsSAHPoolVfs: async () => ({
       pauseVfs: async () => {},
       wipeFiles,
-      exportFile: () => damagedBytes,
+      exportFile,
       OpfsSAHPoolDb: class {
         constructor() {
           return {
@@ -308,7 +318,7 @@ function onePool() {
       } as unknown as SahPoolLike["OpfsSAHPoolDb"],
     }),
   };
-  return { api, wipeFiles, state };
+  return { api, wipeFiles, exportFile, state };
 }
 
 const queued = {
@@ -329,7 +339,6 @@ const unsyncedDraft = {
   updatedAt: 1,
 };
 
-/** A pool that already holds a queued write and an offline draft. */
 async function poolWithUnsyncedWork() {
   const pool = onePool();
   const opened = await openReplicaOnSqlite(pool.api, { poolDirectory: "/root/u/w" });
@@ -339,6 +348,13 @@ async function poolWithUnsyncedWork() {
 }
 
 const keptPaths = () => [...kept.keys()];
+const damagedCopies = () => keptPaths().filter((path) => path.includes("replica-damaged-"));
+const rescueFiles = () => keptPaths().filter((path) => path.includes("replica-rescue-"));
+const openPool = (api: Sqlite3Like) => openReplicaOnSqlite(api, { poolDirectory: "/root/u/w" });
+const handedOver = {
+  name: "CorruptReplicaError",
+  queue: { outbox: [queued], docDrafts: [unsyncedDraft] },
+};
 
 describe("openReplicaOnSqlite: the damaged file is kept", () => {
   beforeEach(() => {
@@ -349,27 +365,148 @@ describe("openReplicaOnSqlite: the damaged file is kept", () => {
     const pool = await poolWithUnsyncedWork();
     pool.state.failure = { matches: /./, resultCode: 11 };
     pool.wipeFiles.mockImplementationOnce(async () => {
-      expect([...kept.values()]).toEqual([damagedBytes]);
+      expect(damagedCopies().map((path) => kept.get(path))).toEqual([damagedBytes]);
       pool.state.failure = null;
     });
 
-    await openReplicaOnSqlite(pool.api, { poolDirectory: "/root/u/w" });
+    const opened = await openPool(pool.api);
 
     expect(pool.wipeFiles).toHaveBeenCalledTimes(1);
-    expect(keptPaths()).toEqual([expect.stringMatching(/^\/root\/u\/w\/replica-damaged-\d+\.db$/)]);
+    expect(damagedCopies()).toEqual([
+      expect.stringMatching(/^\/root\/u\/w\/replica-damaged-\d+\.db$/),
+    ]);
+    expect(opened.unrecovered).toBe(true);
   });
 
-  it("does not wipe when the copy cannot be written, and leaves no partial copy", async () => {
+  it.each([
+    ["the copy cannot be written", /replica-damaged/],
+    ["the rescue file cannot be written", /replica-rescue/],
+  ])("keeps the file and hands the queue over when %s", async (_name, refuse) => {
     const pool = await poolWithUnsyncedWork();
-    kept = fakeOpfs({ refuseWrite: true });
+    kept = fakeOpfs({ refuse });
     pool.state.failure = { matches: /user_version/, resultCode: 11 };
 
-    await expect(
-      openReplicaOnSqlite(pool.api, { poolDirectory: "/root/u/w" }),
-    ).rejects.toMatchObject({ name: "QuotaExceededError" });
+    await expect(openPool(pool.api)).rejects.toMatchObject(handedOver);
 
     expect(pool.wipeFiles).not.toHaveBeenCalled();
-    expect(keptPaths()).toEqual([]);
+    expect(damagedCopies()).toEqual([]);
+  });
+
+  it("keeps the file and hands the queue over when it cannot be exported", async () => {
+    const pool = await poolWithUnsyncedWork();
+    pool.exportFile.mockImplementation(() => {
+      throw new Error("out of memory");
+    });
+    pool.state.failure = { matches: /user_version/, resultCode: 11 };
+
+    await expect(openPool(pool.api)).rejects.toMatchObject(handedOver);
+
+    expect(pool.wipeFiles).not.toHaveBeenCalled();
+  });
+
+  it("keeps the oldest copy and the two newest", async () => {
+    const pool = await poolWithUnsyncedWork();
+    let clock = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => (clock += 1));
+    const stamps: string[] = [];
+    for (let rebuild = 0; rebuild < 5; rebuild += 1) {
+      pool.state.failure = { matches: /user_version/, resultCode: 11 };
+      await openPool(pool.api);
+      stamps.push(
+        damagedCopies()
+          .sort((a, b) => stampOf(a) - stampOf(b))
+          .at(-1)!,
+      );
+    }
+
+    expect(damagedCopies().sort((a, b) => stampOf(a) - stampOf(b))).toEqual([
+      stamps[0],
+      stamps[3],
+      stamps[4],
+    ]);
+  });
+});
+
+const stampOf = (path: string) => Number(/-(\d+)\.db$/.exec(path)?.[1]);
+
+describe("openReplicaOnSqlite: a rebuild that is cut short", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  it("restores on the next open what a worker terminated after the wipe did not", async () => {
+    const pool = await poolWithUnsyncedWork();
+    pool.state.failure = { matches: /user_version/, resultCode: 11 };
+    const wipe = pool.wipeFiles.getMockImplementation()!;
+    let wiped = () => {};
+    const terminatedAfterWipe = new Promise<void>((resolve) => {
+      wiped = resolve;
+    });
+    pool.wipeFiles.mockImplementationOnce(async () => {
+      await wipe();
+      wiped();
+      await new Promise(() => {});
+    });
+    void openPool(pool.api);
+    await terminatedAfterWipe;
+
+    const next = await openPool(pool.api);
+
+    expect(await next.store.listOutbox()).toEqual([queued]);
+    expect(await next.store.listOfflineDrafts()).toEqual([unsyncedDraft]);
+    expect(rescueFiles()).toEqual([]);
+  });
+
+  it("hands the queue over and keeps the rescue file until everything is back", async () => {
+    const pool = await poolWithUnsyncedWork();
+    pool.state.failure = { matches: /user_version/, resultCode: 11 };
+    const wipe = pool.wipeFiles.getMockImplementation()!;
+    pool.wipeFiles.mockImplementationOnce(async () => {
+      await wipe();
+      pool.state.failure = { matches: /INTO offline_doc_drafts/, resultCode: 10 };
+    });
+
+    await expect(openPool(pool.api)).rejects.toMatchObject(handedOver);
+    expect(rescueFiles()).toHaveLength(1);
+
+    const stillShort = await openPool(pool.api);
+    expect(await stillShort.store.listOfflineDrafts()).toEqual([]);
+    expect(stillShort.unrecovered).toBe(true);
+    expect(rescueFiles()).toHaveLength(1);
+
+    pool.state.failure = null;
+    const next = await openPool(pool.api);
+    expect(await next.store.listOfflineDrafts()).toEqual([unsyncedDraft]);
+    expect(rescueFiles()).toEqual([]);
+  });
+
+  it("puts into the fresh file what only the live connection could read", async () => {
+    const pool = await poolWithUnsyncedWork();
+    const liveOnly = { ...queued, operationId: "typed-live", createdAt: 2 };
+
+    const queue = await pool.opened.reset!({ outbox: [liveOnly], rejected: [] });
+
+    expect(queue.outbox).toEqual([queued, liveOnly]);
+    const next = await openPool(pool.api);
+    expect((await next.store.listOutbox()).map((item) => item.operationId)).toEqual([
+      "typed-1",
+      "typed-live",
+    ]);
+  });
+
+  it("reports nothing lost when the live connection read what the file could not", async () => {
+    const pool = await poolWithUnsyncedWork();
+    pool.state.failure = { matches: /FROM outbox ORDER BY/, resultCode: 11 };
+
+    const queue = await pool.opened.reset!({ outbox: [queued], rejected: [] });
+
+    expect(queue.unreadable ?? []).toEqual([]);
+  });
+});
+
+describe("openReplicaOnSqlite: what does not rebuild", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
   it.each([
@@ -393,8 +530,7 @@ describe("openReplicaOnSqlite: the damaged file is kept", () => {
   });
 });
 
-/** Runs the real worker host over `pool` and resolves each request with the event it produced. */
-async function runWorker(api: Sqlite3Like) {
+async function runWorker(api: Sqlite3Like, firstEvent = "ready") {
   const events: { type: string; [key: string]: unknown }[] = [];
   const waiting: (() => void)[] = [];
   let replica: OpenedReplica | null = null;
@@ -418,7 +554,7 @@ async function runWorker(api: Sqlite3Like) {
     openReplica: async (options) => (replica = await openReplicaOnSqlite(api, options)),
   });
   scope.onmessage?.({ data: { type: "start", lockName: "l", poolDirectory: "/root/u/w" } });
-  await event("ready");
+  await event(firstEvent);
   return {
     event,
     call: (method: string, args: unknown[]) =>
@@ -443,7 +579,8 @@ describe("a replica found corrupt while open is rebuilt", () => {
     const failed = await worker.event("failed");
 
     expect(pool.wipeFiles).toHaveBeenCalledTimes(1);
-    expect(keptPaths()).toHaveLength(1);
+    expect(damagedCopies()).toHaveLength(1);
+    expect(rescueFiles()).toEqual([]);
     expect(failed.queue).toMatchObject({ outbox: [queued], docDrafts: [unsyncedDraft] });
 
     const next = await openReplicaOnSqlite(pool.api, { poolDirectory: "/root/u/w" });
@@ -455,7 +592,7 @@ describe("a replica found corrupt while open is rebuilt", () => {
   it("keeps the file and still hands over the queue when the copy cannot be written", async () => {
     const pool = await poolWithUnsyncedWork();
     const worker = await runWorker(pool.api);
-    kept = fakeOpfs({ refuseWrite: true });
+    kept = fakeOpfs({ refuse: /replica-damaged/ });
     pool.state.failure = { matches: /FROM rows/, resultCode: 11 };
 
     worker.call("getRows", rowsRead);
@@ -463,6 +600,27 @@ describe("a replica found corrupt while open is rebuilt", () => {
 
     expect(pool.wipeFiles).not.toHaveBeenCalled();
     expect(failed.queue).toMatchObject({ outbox: [queued] });
+  });
+
+  it("reports a failed open with the queue when there is no room for the copy", async () => {
+    const pool = await poolWithUnsyncedWork();
+    kept = fakeOpfs({ refuse: /replica-damaged/ });
+    pool.state.failure = { matches: /user_version/, resultCode: 11 };
+
+    const worker = await runWorker(pool.api, "failed");
+    const failed = await worker.event("failed");
+
+    expect(failed.error).toMatchObject({ name: "CorruptReplicaError" });
+    expect(failed.queue).toMatchObject({ outbox: [queued], docDrafts: [unsyncedDraft] });
+  });
+
+  it("says so when the rebuilt replica lost something", async () => {
+    const pool = await poolWithUnsyncedWork();
+    pool.state.failure = { matches: /user_version|FROM outbox/, resultCode: 11 };
+
+    const worker = await runWorker(pool.api);
+
+    await expect(worker.event("ready")).resolves.toMatchObject({ unrecovered: true });
   });
 
   it("does not rebuild a replica whose disk is full", async () => {

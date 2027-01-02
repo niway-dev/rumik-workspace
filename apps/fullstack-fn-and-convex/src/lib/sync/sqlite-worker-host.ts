@@ -14,6 +14,16 @@ import {
   type WorkerRequest,
 } from "@rumik/infra-sync/web-sqlite";
 
+// docs/features/scoped-sync.md#decisions
+export class UnrebuiltReplicaError extends CorruptReplicaError {
+  constructor(
+    readonly queue: RescuedQueue,
+    cause: unknown,
+  ) {
+    super(cause);
+  }
+}
+
 /** An open replica as the host drives it. */
 export type OpenedReplica = {
   store: ILocalStore;
@@ -25,8 +35,8 @@ export type OpenedReplica = {
   replaceOfflineDraft?(draft: OfflineDocDraft): Promise<void>;
   /** Replaces a stored note draft atomically; absent only on test fakes. */
   replaceOfflineNoteDraft?(draft: OfflineNoteDraft): Promise<void>;
-  /** Rebuilds a corrupt file, keeping a copy of it; absent only on test fakes. */
-  reset?(): Promise<void>;
+  unrecovered?: boolean;
+  reset?(live?: RescuedQueue): Promise<RescuedQueue>;
   /** Closes the database and pauses the VFS, so the lock can be released with nothing open. */
   shutdown(): Promise<void>;
 };
@@ -80,7 +90,11 @@ export function runSqliteWorker(
           replica = await deps.openReplica({ poolDirectory: request.poolDirectory });
         } catch (error) {
           failure = error instanceof Error ? error : new Error(String(error));
-          post({ type: "failed", error: serializeError(error) });
+          post({
+            type: "failed",
+            error: serializeError(error),
+            ...(error instanceof UnrebuiltReplicaError ? { queue: error.queue } : {}),
+          });
           resolveOpen?.();
           // A full or corrupt file stays locked until the tab terminates this worker: freeing the
           // lock would let a follower's worker reopen the same file before the tab's
@@ -92,7 +106,7 @@ export function runSqliteWorker(
           }
           return;
         }
-        post({ type: "ready" });
+        post({ type: "ready", ...(replica.unrecovered ? { unrecovered: true } : {}) });
         resolveOpen?.();
         await new Promise<void>((resolve) => {
           releaseLock = resolve;
@@ -121,16 +135,14 @@ export function runSqliteWorker(
   async function giveUp(error: unknown): Promise<void> {
     abandoned = true;
     closing = true;
-    let queue: Extract<WorkerEvent, { type: "failed" }>["queue"];
-    try {
-      if (replica !== null) queue = await rescuedQueue(replica);
-    } catch {
-      // A corrupt file may not even list its outbox; the rebuild keeps a copy of it.
-    }
+    let queue = replica === null ? undefined : await rescuedQueue(replica).catch(() => undefined);
     if (error instanceof CorruptReplicaError) {
-      await replica?.reset?.().catch((resetError: unknown) => {
+      try {
+        queue = (await replica?.reset?.(queue)) ?? queue;
+      } catch (resetError) {
+        if (resetError instanceof UnrebuiltReplicaError) queue = resetError.queue;
         console.warn("The corrupt replica could not be rebuilt", resetError);
-      });
+      }
     }
     failure ??= error instanceof Error ? error : new Error(String(error));
     post({

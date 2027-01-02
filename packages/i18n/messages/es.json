@@ -4064,5 +4064,9 @@
     "cancel": "Cancelar",
     "purgeFailed": "{count, plural, one {No se pudo eliminar # elemento definitivamente:} other {No se pudieron eliminar # elementos definitivamente:}}",
     "purgeOffline": "Conéctate a internet para eliminar definitivamente."
+  },
+  "replica": {
+    "damaged": "La copia local estaba dañada. Trabajas en línea; recarga para volver a probar la copia local.",
+    "unrecovered": "No se pudieron recuperar algunos cambios sin enviar de la copia local dañada. El archivo dañado se conservó en este navegador."
   }
 }

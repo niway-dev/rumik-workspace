@@ -66,6 +66,7 @@ export type WebReplicaOptions = {
   onMigrated?: (count: number) => void;
   /** Called when this tab falls back to memory (private mode, quota, corruption, lost leader). */
   onDegraded?: (reason: DegradeReason, error?: unknown) => void;
+  onUnrecovered?: () => void;
   /** Whether this tab can reach the server as the member right now (`WebSqliteCoordinator`). */
   canSync?: () => boolean;
   deps?: Partial<WebReplicaDeps>;
@@ -157,6 +158,7 @@ export async function openWebReplica(
         createWorker,
         createChannel: deps.createChannel,
         storage: deps.storage,
+        onUnrecovered: options.onUnrecovered,
         pageEvents: deps.pageEvents,
         isCancelled: options.isCancelled,
         canSync: options.canSync,
