@@ -147,6 +147,8 @@ export function WorkspaceCommandMenu({
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
   const navigate = useNavigate();
+  const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
+  const noTeam = teams !== undefined && !teams.some((team) => team.isMember);
 
   const onCreateIssueRef = useRef(onCreateIssue);
   onCreateIssueRef.current = onCreateIssue;
@@ -199,6 +201,7 @@ export function WorkspaceCommandMenu({
           label: "Create new issue",
           icon: <Plus size={15} />,
           keys: ["C"],
+          ...(noTeam ? { disabled: true, path: "Create a team first" } : {}),
           run: () => openNewIssue(),
         },
         {

@@ -1,12 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  CoachMark,
-  GettingStartedCard,
-  GettingStartedChip,
-  type GettingStartedRow,
-} from "../rumik/getting-started";
+import { CoachMark, GettingStartedCard, type GettingStartedRow } from "../rumik/getting-started";
 
 const ROWS: GettingStartedRow[] = [
   { id: "workspace", label: "Create your workspace", cta: "Open", done: true, skipped: false },
@@ -61,26 +56,6 @@ describe("GettingStartedCard", () => {
     expect(onOpen).toHaveBeenCalledWith("keys");
     fireEvent.click(screen.getByRole("button", { name: "Hide Getting started" }));
     expect(onHide).toHaveBeenCalledOnce();
-  });
-});
-
-describe("GettingStartedChip", () => {
-  it("shows the count and brings the card back", () => {
-    const onShow = vi.fn();
-    render(
-      <GettingStartedChip
-        title="Getting started"
-        action="Show on Home"
-        stones={ROWS}
-        doneCount={1}
-        total={7}
-        onShow={onShow}
-      />,
-    );
-    const chip = screen.getByRole("button", { name: /Getting started/ });
-    expect(chip.textContent).toContain("1/7");
-    fireEvent.click(chip);
-    expect(onShow).toHaveBeenCalledOnce();
   });
 });
 

@@ -135,14 +135,7 @@ export {
   useHome,
   useMinuteNow,
 } from "./home";
-export type {
-  Home,
-  HomeDoc,
-  HomeIssue,
-  HomeSprintCard,
-  HomeSprintStrip,
-  HomeStatusGroup,
-} from "./home";
+export type { Home, HomeDoc, HomeIssue, HomeSprintCard, HomeSprintStrip } from "./home";
 export {
   useInbox,
   useNotificationActions,

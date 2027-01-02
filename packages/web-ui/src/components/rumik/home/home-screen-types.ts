@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import type { FormatAgo } from "../home-blocks";
+import type { FormatAgo } from "../format-ago";
 import type { Priority } from "../priority-icon";
 import type { StatusCategory } from "../status-glyph";
 import type { FooterStatus } from "../sync-footer";

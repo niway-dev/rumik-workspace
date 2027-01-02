@@ -20,12 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import {
-  GettingStartedCard,
-  GettingStartedChip,
-  GettingStartedHidden,
-  type GettingStartedRow,
-} from "./getting-started";
+import { GettingStartedCard, type GettingStartedRow } from "./getting-started";
 import { onboardingShortcuts, type OnboardingShortcutId } from "./onboarding/flow-model";
 import { KeysPractice } from "./onboarding/step-forms";
 
@@ -102,7 +97,7 @@ export function useGettingStartedLatch(view: ChecklistView | null, update: Updat
 }
 
 /**
- * The Getting started card on Home, its hidden line and the Practice dialog, for both apps. The
+ * The Getting started card on Home and the Practice dialog, for both apps. The
  * app passes the member's progress, what live data shows as done, and where each item opens. See
  * the decisions in `docs/features/workspace-and-teams.md`.
  */
@@ -116,22 +111,11 @@ export function GettingStartedPanel({
 }: GettingStartedPanelProps) {
   const copy = useUiCopy().gettingStarted;
   const view = checklistView(progress, derived);
-  useGettingStartedLatch(view, update);
   const [practicing, setPracticing] = useState(false);
 
-  if (progress.hidden && view.complete) return null;
+  if (progress.hidden) return null;
 
-  const setHidden = (hidden: boolean) => void update({ hidden }).catch(onFailed);
-
-  if (progress.hidden) {
-    return (
-      <GettingStartedHidden
-        text={copy.hidden}
-        action={copy.showAgain}
-        onShow={() => setHidden(false)}
-      />
-    );
-  }
+  const setHidden = () => void update({ hidden: true }).catch(onFailed);
 
   const words = wordsOf(copy, app);
   return (
@@ -153,7 +137,7 @@ export function GettingStartedPanel({
           if (item === "keys") setPracticing(true);
           else onOpen(item);
         }}
-        onHide={() => setHidden(true)}
+        onHide={setHidden}
       />
       {practicing ? (
         <PracticeDialog
@@ -205,27 +189,5 @@ function PracticeDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The sidebar chip: shown while the card is hidden and the stored list has items left. */
-export function GettingStartedReminder({
-  progress,
-  update,
-  onShow,
-  onFailed,
-}: Pick<GettingStartedPanelProps, "progress" | "update" | "onFailed"> & { onShow: () => void }) {
-  const copy = useUiCopy().gettingStarted;
-  const view = checklistView(progress);
-  if (!progress.hidden || view.complete) return null;
-  return (
-    <GettingStartedChip
-      title={copy.title}
-      action={copy.showOnHome}
-      stones={stonesOf(view)}
-      doneCount={view.doneCount}
-      total={view.total}
-      onShow={() => void update({ hidden: false }).then(onShow).catch(onFailed)}
-    />
   );
 }

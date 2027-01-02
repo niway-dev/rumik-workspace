@@ -6,10 +6,10 @@ import { SyncFooter as SyncFooterView, type RejectedEntry } from "@rumik/web-ui"
 import { errorMessage } from "@/lib/convex-errors";
 
 /** The reason in plain words: the code's copy, wrapped the way `errorMessage` reads a `ConvexError`. */
-const reasonOf = (item: RejectedEntry): string =>
+export const rejectedReasonOf = (item: RejectedEntry): string =>
   errorMessage(new ConvexError({ code: item.code, message: item.message }));
 
-async function copy(text: string): Promise<void> {
+export async function copyToClipboard(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
   } catch (error) {
@@ -27,8 +27,8 @@ export function SyncFooter() {
     <SyncFooterView
       status={status}
       items={items}
-      reasonOf={reasonOf}
-      onCopy={copy}
+      reasonOf={rejectedReasonOf}
+      onCopy={copyToClipboard}
       onDismiss={dismiss}
     />
   );

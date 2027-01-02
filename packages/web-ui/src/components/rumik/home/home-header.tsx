@@ -8,6 +8,8 @@ import { useUiCopy } from "../../../lib/copy/context";
 import type { HomeScreenCopy } from "./home-screen-copy";
 import type { HomeScreenSetup, HomeScreenSync } from "./home-screen-types";
 
+const narrow = "@media (max-width: 479px)";
+
 const styles = stylex.create({
   header: {
     alignItems: "center",
@@ -17,14 +19,18 @@ const styles = stylex.create({
     boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
+    flexWrap: { default: "nowrap", [narrow]: "wrap" },
     gap: "0.5rem",
-    height: "2.75rem",
+    height: { default: "2.75rem", [narrow]: "auto" },
+    minHeight: "2.75rem",
+    paddingBlock: { default: 0, [narrow]: "0.5rem" },
     paddingInlineEnd: "0.75rem",
     paddingInlineStart: "1rem",
     width: "100%",
   },
   greeting: {
     color: v5.ink,
+    flexBasis: { default: "auto", [narrow]: "100%" },
     fontSize: "0.9375rem",
     fontWeight: 600,
     letterSpacing: "-0.01em",

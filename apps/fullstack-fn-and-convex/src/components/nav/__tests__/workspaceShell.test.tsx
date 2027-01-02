@@ -74,7 +74,7 @@ vi.mock("@/components/sync/session-ended-notice", () => ({
   SessionEndedNotice: () => <div>Session notice</div>,
 }));
 vi.mock("@/components/home/getting-started", () => ({
-  GettingStartedSidebarChip: () => null,
+  useWebSetup: () => ({ dialog: null, listAbsent: false }),
 }));
 vi.mock("@/components/docs/docs-panel", () => ({
   DocsPanel: ({ teamKey }: { teamKey?: string }) => (
@@ -117,6 +117,12 @@ function IssuesScreen() {
   return <p>Issues screen</p>;
 }
 
+const homeNewIssueHandler = vi.fn();
+function HomeStub() {
+  useCommandHandler("new-issue", homeNewIssueHandler);
+  return <p>Home screen</p>;
+}
+
 const issuesSearch = (search: Record<string, unknown>) => ({
   layout: search.layout === "list" || search.layout === "calendar" ? search.layout : "board",
   peek: typeof search.peek === "string" ? search.peek : undefined,
@@ -154,7 +160,7 @@ async function mount(
   });
   const page = (label: string) => () => <p>{label}</p>;
   const routes = [
-    createRoute({ getParentRoute: () => root, path: "/w/$slug", component: page("Home screen") }),
+    createRoute({ getParentRoute: () => root, path: "/w/$slug", component: HomeStub }),
     createRoute({
       getParentRoute: () => root,
       path: "/w/$slug/today",
@@ -346,7 +352,7 @@ describe("the web rail shell (AC2)", () => {
   it("puts every route in its area: the rail marks it and the panel is that area's", async () => {
     const { router } = await mount("/w/acme");
     expect(selectedArea()).toEqual(["Home"]);
-    expect(await screen.findByRole("complementary", { name: "Home" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Home" })).toBeNull();
 
     const visit = async (to: string, area: string, screen_: string) => {
       await act(() => router.navigate({ to: to as never }));
@@ -354,6 +360,7 @@ describe("the web rail shell (AC2)", () => {
       expect(selectedArea()).toEqual([area]);
     };
     await visit("/w/acme/today", "Home", "Today screen");
+    expect(screen.getByRole("complementary", { name: "Home" })).toBeInTheDocument();
     await visit("/w/acme/inbox", "Inbox", "Inbox screen");
     await visit("/w/acme/team/CORE/issues", "Issues", "Issues screen");
     await visit("/w/acme/team/CORE/sprints", "Issues", "Sprints screen");
@@ -428,33 +435,23 @@ describe("the Inbox rail item", () => {
 });
 
 describe("the Home panel (AC14)", () => {
-  it("lists Today, Assigned to me and Created by me, and marks the filter Home shows", async () => {
-    const { router } = await mount("/w/acme");
+  it("lists Today, Assigned to me and Created by me off Home, and opens Home's filter", async () => {
+    const { router } = await mount("/w/acme/today");
     const panel = await screen.findByRole("complementary", { name: "Home" });
     for (const name of ["Today", "Assigned to me", "Created by me"]) {
       expect(within(panel).getByRole("link", { name: new RegExp(name) })).toBeInTheDocument();
     }
-    // The filters replace the old "This week" row; plain Home selects no row.
+    // The filters replace the old "This week" row.
     expect(within(panel).queryByRole("link", { name: /This week/ })).toBeNull();
-    expect(
-      within(panel)
-        .getAllByRole("link")
-        .filter((link) => link.getAttribute("aria-current") === "page"),
-    ).toHaveLength(0);
 
     await userEvent.click(within(panel).getByRole("link", { name: /Created by me/ }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ filter: "created" }));
-    expect(
-      within(panel)
-        .getAllByRole("link")
-        .filter((link) => link.getAttribute("aria-current") === "page")
-        .map((link) => link.textContent),
-    ).toEqual([expect.stringMatching(/^Created by me/)]);
+    expect(screen.queryByRole("complementary", { name: "Home" })).toBeNull();
   });
 
   it("unpins a Home pin from its row", async () => {
     const user = userEvent.setup();
-    const { engine } = await mount("/w/acme", {
+    const { engine } = await mount("/w/acme/today", {
       prefs: { pins: [{ kind: "team", teamId: TEAM_ID }] },
     });
     const panel = await screen.findByRole("complementary", { name: "Home" });
@@ -817,7 +814,7 @@ describe("the rail's New, Search and account", () => {
 
   it("creates an issue on C off a team screen when the member has one team", async () => {
     const user = userEvent.setup();
-    const { router } = await mount("/w/acme");
+    const { router } = await mount("/w/acme/inbox");
     await user.keyboard("c");
     await screen.findByText("Issues screen");
     expect(router.state.location.pathname).toBe("/w/acme/team/CORE/issues");
@@ -826,7 +823,7 @@ describe("the rail's New, Search and account", () => {
 
   it("opens the team picker on C with several teams and none on screen", async () => {
     const user = userEvent.setup();
-    await mount("/w/acme", {
+    await mount("/w/acme/inbox", {
       extraTeams: [{ id: "t2", key: "DES", name: "Design" }],
     });
     await user.keyboard("c");
@@ -837,7 +834,7 @@ describe("the rail's New, Search and account", () => {
 
   it("asks which team when the member has several and none is on screen", async () => {
     const user = userEvent.setup();
-    const { router } = await mount("/w/acme", {
+    const { router } = await mount("/w/acme/inbox", {
       extraTeams: [{ id: "t2", key: "DES", name: "Design" }],
     });
     await user.click(within(rail()).getByRole("button", { name: "New" }));
@@ -873,7 +870,7 @@ describe("the rail's New, Search and account", () => {
   });
 
   it("keeps the workspace overview link in the panel and the sync state in its foot", async () => {
-    await mount("/w/acme");
+    await mount("/w/acme/today");
     const panel = await screen.findByRole("complementary", { name: "Home" });
     const overview = within(panel).getByRole("link", { name: "Acme" });
     expect(overview).toHaveAttribute("href", "/w/acme/workspace");
@@ -882,6 +879,22 @@ describe("the rail's New, Search and account", () => {
     expect(within(panel).queryByText("Session notice")).not.toBeInTheDocument();
     expect(screen.getByText("Session notice")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Workspace" })).not.toBeInTheDocument();
+  });
+
+  it("hands C to Home's own new issue form and stays on Home", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme");
+    await user.keyboard("c");
+    await waitFor(() => expect(homeNewIssueHandler).toHaveBeenCalledTimes(1));
+    expect(router.state.location.pathname).toBe("/w/acme");
+  });
+
+  it("reaches the workspace overview from the switcher while Home hides the panel", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme");
+    await user.click(within(rail()).getByRole("button", { name: "Acme, switch workspace" }));
+    await user.click(await screen.findByRole("button", { name: "Workspace overview" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/workspace"));
   });
 
   it("opens the account menu with the email, Preferences and Sign out", async () => {

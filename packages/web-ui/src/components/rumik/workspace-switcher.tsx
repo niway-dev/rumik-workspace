@@ -181,6 +181,8 @@ export type WorkspaceSwitcherProps = {
   onSelect: (deploymentId: string, workspaceId: string | null) => void;
   onAdd: () => void;
   onSettings: () => void;
+  /** An optional extra row above Workspace settings. */
+  overview?: { label: string; onSelect: () => void } | undefined;
   onSignOut: () => void;
   /** Localized strings for the desktop; English defaults for the web. */
   copy?: SwitcherCopy;
@@ -201,6 +203,7 @@ export function WorkspaceSwitcher({
   onSelect,
   onAdd,
   onSettings,
+  overview,
   onSignOut,
   copy = DEFAULT_SWITCHER_COPY,
   placement = "rail",
@@ -339,6 +342,15 @@ export function WorkspaceSwitcher({
         <button type="button" {...stylex.props(styles.action)} onClick={() => run(onAdd)}>
           {copy.addWorkspace}
         </button>
+        {overview === undefined ? null : (
+          <button
+            type="button"
+            {...stylex.props(styles.action)}
+            onClick={() => run(overview.onSelect)}
+          >
+            {overview.label}
+          </button>
+        )}
         <button type="button" {...stylex.props(styles.action)} onClick={() => run(onSettings)}>
           {copy.workspaceSettings}
         </button>

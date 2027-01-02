@@ -154,7 +154,7 @@ describe("the desktop Home", () => {
     expect(within(peek).getByDisplayValue("Fix login redirect")).toBeInTheDocument();
     expect(activeLocation(shell)).toEqual({ kind: "home", filter: "assigned" });
 
-    await user.click(await await railButton("home"));
+    await user.click(await railButton("home"));
     await waitFor(() =>
       expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
     );
@@ -304,6 +304,7 @@ describe("the desktop Home", () => {
     expect(option).toHaveTextContent("Join a team to create issues");
     await user.keyboard("{Escape}");
     await user.keyboard("c");
+    expect(await screen.findByTestId("new-issue")).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("dialog", { name: /New issue/ })).not.toBeInTheDocument();
     expect(activeLocation(shell)).toEqual({ kind: "home" });
   });

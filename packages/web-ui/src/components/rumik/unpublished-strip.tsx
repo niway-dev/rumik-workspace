@@ -5,7 +5,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
-import type { FormatAgo } from "./home-blocks";
+import type { FormatAgo } from "./format-ago";
 import {
   stripVisibleItems,
   unpublishedActionState,

@@ -30,12 +30,10 @@ export function UnpublishedDocsCountSource({ onChange }: { onChange: (count: num
 export function WebUnpublishedStrip({
   slug,
   workspaceId,
-  onHome,
   activeDocId,
 }: {
   slug: string;
   workspaceId: string;
-  onHome: boolean;
   activeDocId: string | null;
 }) {
   const convex = useConvex();
@@ -85,7 +83,6 @@ export function WebUnpublishedStrip({
   });
   const show = shouldShowUnpublishedStrip({
     items: summary.docs,
-    onHome,
     inMergeScreen,
     activeDocId,
     hiddenForToday,

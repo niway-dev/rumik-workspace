@@ -22,6 +22,13 @@ import {
 } from "./use-issue-overlay-host";
 
 const styles = stylex.create({
+  peekBox: {
+    display: "flex",
+    flex: "1 1 0",
+    flexDirection: "column",
+    minHeight: 0,
+    minWidth: 0,
+  },
   unavailable: {
     backgroundColor: v5.bg,
     borderLeftColor: v5.line,
@@ -73,6 +80,7 @@ export type IssueOverlaysProps = {
   returnFocusTo?: IssueOverlayReturnTarget;
   draftMode?: boolean;
   onOpenTrash?: () => void;
+  issuePageUrl?: WebIssueOverlayHostOptions["issuePageUrl"];
 };
 
 function returnTargetOf(target: IssueOverlayReturnTarget | undefined): HTMLElement | null {
@@ -245,6 +253,7 @@ function IssueOverlaysInner({
   onOpenFull,
   draftMode,
   onOpenTrash,
+  issuePageUrl,
   handlesPeekKeys,
   onPeekFocus,
   onPeekBlur,
@@ -271,6 +280,7 @@ function IssueOverlaysInner({
     peek: activeToken,
     onClosePeek,
     ...(onOpenTrash === undefined ? {} : { onOpenTrash }),
+    ...(issuePageUrl === undefined ? {} : { issuePageUrl }),
     ...(draftMode === undefined ? {} : { initialDraftMode: draftMode }),
   };
   const host = useIssueOverlayHost(teamId, options);
@@ -361,7 +371,7 @@ function IssueOverlaysInner({
   return (
     <>
       {!peekMounted ? null : (
-        <div onFocus={onPeekFocus} onBlur={onBoxBlur}>
+        <div {...stylex.props(styles.peekBox)} onFocus={onPeekFocus} onBlur={onBoxBlur}>
           <IssuePeekPanel
             host={host}
             onClose={onClosePeek}

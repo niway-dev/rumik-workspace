@@ -24,7 +24,6 @@ const ROUTES = [
   "controls",
   "settings",
   "gallery-parts",
-  "gallery-home",
   "gallery-home-screen",
   "gallery-home-screen-busy",
   "gallery-home-screen-empty",

@@ -474,13 +474,6 @@ export type HomeIssue = {
   lease: { agentName: string; expiresAt: number; runUrl?: string } | null;
 };
 
-export type HomeStatusGroup = {
-  id: string;
-  name: string;
-  category: StatusCategory;
-  items: HomeIssue[];
-};
-
 export type HomeDoc = {
   id: string;
   /** `DOC-11`, or `DRAFT` for a private draft that has no number yet. */
@@ -535,10 +528,8 @@ export type Home =
       memberName: string;
       today: string;
       zone: string;
-      nowMs: number;
       /** My Today issues, flat and ordered by due date, priority, id. */
       todayIssues: HomeIssue[];
-      todayCount: number;
       /** Every open issue assigned to me, flat and ordered like Today. */
       assignedIssues: HomeIssue[];
       /** Every open issue I created, flat and ordered like Today. */
@@ -550,14 +541,8 @@ export type Home =
       updatedCount: number;
       /** The primary running sprint, or `null` when none is running. */
       sprint: HomeSprintStrip | null;
-      /** The viewer's open issues, grouped by status (started first, backlog last). */
-      assigned: HomeStatusGroup[];
       assignedCount: number;
-      /** The viewer's open issues that sit in a running sprint, grouped like `assigned`. */
-      inSprints: HomeStatusGroup[];
       inSprintsCount: number;
-      /** Open issues the viewer created, grouped like `assigned`. */
-      created: HomeStatusGroup[];
       createdCount: number;
       /** The viewer's newest private drafts. */
       drafts: HomeDoc[];
@@ -571,16 +556,6 @@ export type Home =
     };
 
 const SYNCING: Home = { state: "syncing" };
-
-/** The order of the status groups: what is being worked on comes before what waits. */
-const CATEGORY_RANK: Record<StatusCategory, number> = {
-  started: 0,
-  review: 1,
-  unstarted: 2,
-  backlog: 3,
-  completed: 4,
-  canceled: 5,
-};
 
 /** "now", "6m", "3h", "2d", then "Dec 4": the age of a row, never a full date for fresh rows. */
 export function formatAgo(
@@ -603,7 +578,7 @@ export function formatAgo(
 
 /**
  * The current time, moved every minute. Home's relative times ("6m") and its greeting follow it:
- * the replica does not re-read when only time passes, so `Home.nowMs` alone would stay frozen.
+ * the replica does not re-read when only time passes, so a stored time alone would stay frozen.
  */
 export function useMinuteNow({ enabled = true }: { enabled?: boolean } = {}): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -691,36 +666,6 @@ export function useHome(unknownStatus = "Unknown"): Home {
       };
     };
 
-    // One group per status name and category: two teams that both have "In Progress" share a group.
-    const groupIssues = (list: readonly HomeSnapshotIssue[]): HomeStatusGroup[] => {
-      const groups = new Map<string, HomeStatusGroup & { position: number }>();
-      for (const issue of [...list].sort(byUpdated)) {
-        const status = statusById.get(issue.statusId);
-        const name = status?.name ?? unknownStatus;
-        const category = status?.category ?? "backlog";
-        const id = `${category}|${name}`;
-        const group = groups.get(id) ?? {
-          id,
-          name,
-          category,
-          position: status?.position ?? 0,
-          items: [],
-        };
-        group.position = Math.min(group.position, status?.position ?? 0);
-        group.items.push(resolve(issue));
-        groups.set(id, group);
-      }
-      return [...groups.values()]
-        .sort(
-          (a, b) =>
-            CATEGORY_RANK[a.category] - CATEGORY_RANK[b.category] ||
-            a.position - b.position ||
-            a.name.localeCompare(b.name),
-        )
-        .map(({ position: _position, ...group }) => group);
-    };
-    const assigned = groupIssues(ready.mine);
-
     // A running sprint: open and inside its dates in its own team's zone. A team has at most one.
     const running = ready.sprints.filter(
       (sprint) =>
@@ -797,9 +742,7 @@ export function useHome(unknownStatus = "Unknown"): Home {
       memberName: ready.memberName,
       today: clock.today,
       zone,
-      nowMs: clock.nowMs,
       todayIssues: todayIssues.map(resolve),
-      todayCount: todayIssues.length,
       assignedIssues: [...ready.mine].sort(compareTodayOrder).map(resolve),
       createdIssues: [...ready.created].sort(compareTodayOrder).map(resolve),
       unassigned: ready.unassigned.map(resolve),
@@ -807,11 +750,8 @@ export function useHome(unknownStatus = "Unknown"): Home {
       updated: ready.updated.map(resolve),
       updatedCount: ready.updatedCount,
       sprint: primarySprint,
-      assigned,
       assignedCount: ready.mine.length,
-      inSprints: groupIssues(inSprint),
       inSprintsCount: inSprint.length,
-      created: groupIssues(ready.created),
       createdCount: ready.created.length,
       drafts: ready.drafts.map(docOf),
       sprintCards,

@@ -162,7 +162,7 @@ describe("useHome readiness", () => {
 });
 
 describe("useHome blocks", () => {
-  it("groups my open issues by status, started first, and drops closed and others' issues", async () => {
+  it("lists my open issues and drops closed, archived and others' issues", async () => {
     const { wrapper, seedStore } = harness({
       issues: [
         { id: "i1", number: 1, assigneeMemberId: "M", statusId: "s-todo" },
@@ -177,8 +177,8 @@ describe("useHome blocks", () => {
     await until(() => expect(result.current.state).toBe("ready"));
     const home = ready(result);
     expect(home.assignedCount).toBe(2);
-    expect(home.assigned.map((group) => group.name)).toEqual(["In Progress", "Todo"]);
-    expect(home.assigned[0]?.items[0]).toMatchObject({
+    expect(home.assignedIssues.map((issue) => issue.key).sort()).toEqual(["RMK-1", "RMK-2"]);
+    expect(home.assignedIssues.find((issue) => issue.key === "RMK-2")).toMatchObject({
       key: "RMK-2",
       teamKey: "WEB",
       labels: [{ name: "sync", color: "#7C9BEA" }],
@@ -267,7 +267,7 @@ describe("useHome blocks", () => {
     const { result } = renderHook(() => useHome(), { wrapper });
     await until(() => expect(result.current.state).toBe("ready"));
     const home = ready(result);
-    expect(home.assigned).toEqual([]);
+    expect(home.assignedIssues).toEqual([]);
     expect(home.recent).toEqual([]);
     expect(home.leases).toEqual([]);
     expect(home.docs).toEqual([]);
@@ -285,7 +285,7 @@ describe("useHome sprints, created and drafts", () => {
     endsOn: "2026-12-27",
   };
 
-  it("keeps only my open issues of a running sprint in `inSprints`, grouped by status", async () => {
+  it("counts only my open issues of a running sprint", async () => {
     const { wrapper, seedStore } = harness({
       sprints: [SPRINT, { id: "sp2", number: 5, startsOn: "2026-12-28", endsOn: "2027-01-10" }],
       issues: [
@@ -301,7 +301,6 @@ describe("useHome sprints, created and drafts", () => {
     await until(() => expect(result.current.state).toBe("ready"));
     const home = ready(result);
     expect(home.inSprintsCount).toBe(1);
-    expect(home.inSprints.map((group) => group.items.map((item) => item.key))).toEqual([["RMK-1"]]);
     // The other filters still see the issue that has no sprint.
     expect(home.assignedCount).toBe(3);
   });
@@ -388,7 +387,7 @@ describe("useHome sprints, created and drafts", () => {
     await until(() => expect(result.current.state).toBe("ready"));
     const home = ready(result);
     expect(home.createdCount).toBe(1);
-    expect(home.created[0]?.items[0]?.key).toBe("RMK-1");
+    expect(home.createdIssues[0]?.key).toBe("RMK-1");
   });
 
   it("lists only my private drafts, newest first, never workspace or team docs", async () => {
@@ -448,7 +447,7 @@ describe("useHome Today, Assigned, Created, Unassigned and Updated", () => {
     await until(() => expect(result.current.state).toBe("ready"));
     const home = ready(result);
     expect(home.todayIssues.map((issue) => issue.id)).toEqual(["i3", "i2", "i1", "i4"]);
-    expect(home.todayCount).toBe(4);
+    expect(home.todayIssues).toHaveLength(4);
     expect(home.assignedIssues.map((issue) => issue.id)).toEqual(["i3", "i2", "i1", "i4", "i5"]);
     expect(home.assignedCount).toBe(5);
     expect(home.createdIssues.map((issue) => issue.id)).toEqual(["i8"]);
@@ -721,7 +720,7 @@ describe("useHome Today, Assigned, Created, Unassigned and Updated", () => {
     expect(home.unassignedCount).toBe(400);
     expect(home.updatedCount).toBe(500);
     expect(home.assignedCount).toBe(100);
-    expect(home.todayCount).toBe(50);
+    expect(home.todayIssues).toHaveLength(50);
   });
 });
 
