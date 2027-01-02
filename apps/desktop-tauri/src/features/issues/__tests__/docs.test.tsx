@@ -979,7 +979,7 @@ describe("the Documents section in the desktop peek", () => {
     );
     section = await within(peek).findByRole("region", { name: "Documents" });
     expect(within(section).getByRole("button", { name: "Show 3 more" })).toBeInTheDocument();
-    expect(within(section).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(section).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("saves an unsaved description before navigating to a document from the peek", async () => {

@@ -143,7 +143,11 @@ describe("IssueDocsSection", () => {
     expect(
       within(screen.getByRole("list")).getByRole("button", { name: "Show 2 more" }),
     ).toBeInTheDocument();
-    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(4);
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    expect(
+      within(items[items.length - 1]!).getByRole("button", { name: "Show 2 more" }),
+    ).toBeInTheDocument();
 
     const seven = [...six, "d7"];
     rerender(

@@ -205,7 +205,7 @@ export function DesktopHomeScreen({
   const timeZone = ready?.zone ?? "UTC";
 
   const [newIssue, setNewIssue] = useState<NewIssueRequest | null>(null);
-  const peekTeamRef = useRef<{ issueId: string; teamId: string } | null>(null);
+  const [peekTeam, setPeekTeam] = useState<{ issueId: string; teamId: string } | null>(null);
   const [takes, setTakes] = useState<Record<string, TakeEntry>>({});
   const takesRef = useRef(takes);
   takesRef.current = takes;
@@ -241,10 +241,11 @@ export function DesktopHomeScreen({
           : "";
       if (teamId !== "") return { teamId, issueId: peekIssueId };
     }
-    const fallback = peekTeamRef.current;
-    if (fallback?.issueId === peekIssueId) return { teamId: fallback.teamId, issueId: peekIssueId };
+    if (peekTeam?.issueId === peekIssueId) {
+      return { teamId: peekTeam.teamId, issueId: peekIssueId };
+    }
     return null;
-  }, [peekIssueId, ready, takes, issueRows]);
+  }, [peekIssueId, ready, takes, issueRows, peekTeam]);
 
   // Whether the replica has moved past the state the Take started from.
   const replicaMoved = (issueId: string): boolean => {
@@ -357,7 +358,7 @@ export function DesktopHomeScreen({
       return;
     }
     setNewIssue(null);
-    peekTeamRef.current = { issueId, teamId };
+    setPeekTeam({ issueId, teamId });
     setPeekId(issueId);
   };
 
@@ -824,7 +825,7 @@ export function DesktopHomeScreen({
             found ?? Object.values(takes).find((entry) => entry.issue.id === issue.id)?.issue;
           if (base !== undefined) {
             setNewIssue(null);
-            peekTeamRef.current = { issueId: base.id, teamId: base.teamId };
+            setPeekTeam({ issueId: base.id, teamId: base.teamId });
             setPeekId(base.id);
           }
         }}

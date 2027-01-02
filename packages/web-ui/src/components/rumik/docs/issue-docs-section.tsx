@@ -22,10 +22,12 @@ import { RowMenuButton, type MenuEntry } from "../row-menu";
 const MAX_VISIBLE = 5;
 const COLLAPSED = 4;
 const ICON = 14;
+const NARROW = "@container (max-width: 300px)";
 
 const styles = stylex.create({
   section: {
     borderTopColor: v5.line,
+    containerType: "inline-size",
     borderTopStyle: "solid",
     borderTopWidth: "1px",
     display: "flex",
@@ -71,7 +73,7 @@ const styles = stylex.create({
     display: "flex",
     gap: "4px",
     minHeight: "42px",
-    paddingInline: "12px",
+    paddingInline: { default: "12px", [NARROW]: "8px" },
   },
   rowSeparator: { borderTopColor: v5.line, borderTopStyle: "solid", borderTopWidth: "1px" },
   rowMain: {
@@ -85,7 +87,7 @@ const styles = stylex.create({
     flex: "1 1 0",
     fontFamily: "inherit",
     fontSize: typeScale.ui,
-    gap: "8px",
+    gap: { default: "8px", [NARROW]: "6px" },
     minWidth: 0,
     padding: 0,
     textAlign: "left",
@@ -112,11 +114,15 @@ const styles = stylex.create({
   },
   location: {
     color: v5.ink3,
-    flexShrink: 0,
+    flexShrink: 1000,
     fontSize: typeScale.label,
     marginInlineStart: "auto",
+    minWidth: 0,
+    overflow: "hidden",
     paddingInlineStart: "8px",
+    textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+    [NARROW]: { display: "none" },
   },
   arrowLink: { textDecoration: "none" },
   showMore: {
@@ -139,7 +145,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  spacer: { flex: "1 1 0" },
+  spacer: { flex: "1 1 0", [NARROW]: { display: "none" } },
 });
 
 export type IssueDocsSectionProps = {
@@ -397,13 +403,15 @@ export function IssueDocsSection({
               );
             })}
             {hidden > 0 ? (
-              <button
-                type="button"
-                onClick={() => setExpanded(true)}
-                {...stylex.props(styles.showMore, styles.rowSeparator)}
-              >
-                {copy.showMore({ count: hidden })}
-              </button>
+              <div role="listitem" {...stylex.props(styles.rowSeparator)}>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(true)}
+                  {...stylex.props(styles.showMore)}
+                >
+                  {copy.showMore({ count: hidden })}
+                </button>
+              </div>
             ) : null}
           </div>
         </>
