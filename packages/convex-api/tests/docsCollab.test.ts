@@ -838,8 +838,7 @@ describe("presence (AC13)", () => {
         .sort();
 
     await beat(x.bob, "session-bbbb1");
-    const first = await beat(x.alice, tab(0));
-    for (let index = 1; index < 20; index += 1) await beat(x.alice, tab(index));
+    for (let index = 0; index < 20; index += 1) await beat(x.alice, tab(index));
     expect(await onlineOf(x.s.alice.memberId)).toEqual(
       Array.from({ length: 20 }, (_, i) => tab(i)),
     );
@@ -850,10 +849,13 @@ describe("presence (AC13)", () => {
     );
     expect(await onlineOf(x.s.bob.memberId)).toEqual(["session-bbbb1"]);
 
-    await x.alice.mutation(api.docsPresence.leave, { ...x.w, sessionToken: first.sessionToken });
+    const live = await beat(x.alice, tab(5));
+    await x.alice.mutation(api.docsPresence.leave, { ...x.w, sessionToken: live.sessionToken });
+    const others = Array.from({ length: 20 }, (_, i) => tab(i + 3)).filter((id) => id !== tab(5));
+    expect(await onlineOf(x.s.alice.memberId)).toEqual(others);
+
     await beat(x.alice, tab(0));
-    expect(await onlineOf(x.s.alice.memberId)).toContain(tab(0));
-    expect(await onlineOf(x.s.alice.memberId)).toHaveLength(20);
+    expect(await onlineOf(x.s.alice.memberId)).toEqual([tab(0), ...others]);
   });
 });
 
