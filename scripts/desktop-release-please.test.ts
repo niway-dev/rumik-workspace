@@ -269,26 +269,42 @@ describe("desktop release-please configuration", () => {
       expect(called).toContain("if: github.event_name != 'release' || startsWith(");
     });
 
+    test("neither publishes nor moves the feed back behind a newer version", () => {
+      const check = 'run: apps/desktop-tauri/scripts/check-newest-release.sh "$TAG"';
+      expect(publish.indexOf(check)).toBeGreaterThan(-1);
+      expect(publish.indexOf(check)).toBeLessThan(publish.indexOf("--draft=false"));
+      const moves = jobOf(FEED_PATH, "publish-feed");
+      // A rollback is a manual dispatch, the one event that may serve an older version.
+      const guard = moves.indexOf(`if: github.event_name != 'workflow_dispatch'\n        ${check}`);
+      expect(guard).toBeGreaterThan(-1);
+      expect(guard).toBeLessThan(moves.indexOf("gh release upload"));
+    });
+
     test.each([
-      ["0.3.0", ["0.2.1", "0.3.0"], 0],
-      ["0.10.0", ["0.9.0", "0.2.1"], 0],
-      ["0.3.0", ["0.2.1", "0.4.0"], 1],
+      ["0.3.0", ["desktop-tauri-v0.2.1", "desktop-tauri-v0.3.0"], 0],
+      ["0.10.0", ["desktop-tauri-v0.9.0", "desktop-tauri-v0.2.1"], 0],
+      ["0.3.0", ["desktop-tauri-v0.2.1", "desktop-tauri-v0.4.0"], 1],
+      ["0.3.0", ["desktop-tauri-latest", "v9.0.0", "rumik-cli-v9.0.0"], 0],
       ["0.1.0", [], 0],
-    ])("version %s with %p published exits %i", (version, published, status) => {
-      const script = publish
-        .split("        run: |\n")[1]
-        ?.split("\n\n      - name:")[0]
-        ?.replaceAll(/^ {10}/gm, "");
-      const tags = published.map((each) => `desktop-tauri-v${each}`).join("\n");
-      const run = spawnSync("bash", ["-c", `gh() { printf '%s\\n' "$FAKE_TAGS"; }\n${script}`], {
-        env: {
-          PATH: process.env["PATH"],
-          FAKE_TAGS: tags,
-          GITHUB_REPOSITORY: "owner/repo",
-          TAG: `desktop-tauri-v${version}`,
+    ])("check-newest-release.sh: %s with %p published exits %i", (version, published, status) => {
+      const releases = [
+        ...published.map((tag_name) => ({ tag_name, draft: false })),
+        { tag_name: "desktop-tauri-v99.0.0", draft: true },
+      ];
+      const fakeGh = `gh() { while [ "$1" != "--jq" ]; do shift; done; jq -r "$2" <<< "$RELEASES"; }`;
+      const run = spawnSync(
+        "bash",
+        ["-c", `${fakeGh}\nexport -f gh\nbash "$SCRIPT" "desktop-tauri-v${version}"`],
+        {
+          env: {
+            PATH: process.env["PATH"],
+            RELEASES: JSON.stringify(releases),
+            SCRIPT: join(ROOT, "apps/desktop-tauri/scripts/check-newest-release.sh"),
+            GITHUB_REPOSITORY: "owner/repo",
+          },
+          encoding: "utf8",
         },
-        encoding: "utf8",
-      });
+      );
       expect(run.status).toBe(status);
       expect(run.stdout.includes("::error::")).toBe(status === 1);
     });
