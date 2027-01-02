@@ -10,7 +10,7 @@ import type { StatusCategory } from "@rumik/domain/views";
 import type { DocsExplorer } from "./docs";
 import { isAgentProposal, type DocProposalView } from "./doc-proposals";
 import { issueKeyOf } from "./issue-key";
-import type { UnpublishedDocEntry, UnpublishedDocState } from "./unpublished-docs";
+import type { UnpublishedDocEntry, UnpublishedDocState } from "./unpublished-summary";
 
 export type ReplicaDocView = DocRow & { key: string; access: "write" | "view" };
 

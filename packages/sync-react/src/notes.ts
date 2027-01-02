@@ -15,8 +15,7 @@ import {
   bodySize,
   type BodySize,
 } from "@rumik/domain/docs";
-import type { LocalRow, OfflineNoteDraft } from "@rumik/domain/repositories";
-import { blocksToMarkdown } from "@rumik/markdown";
+import type { LocalRow } from "@rumik/domain/repositories";
 import { useReplicaRows, useReplicaScopes, useReplicaSnapshot, useSyncEngine } from "./hooks";
 import { OFFLINE_NOTE_DRAFTS_TABLE } from "./replica-reader";
 import { cacheNoteBody } from "./note-body-cache";
@@ -424,17 +423,4 @@ export function useNoteActions(
     () => ({ createNote, saveNoteBody, updateNote, archiveNote }),
     [createNote, saveNoteBody, updateNote, archiveNote],
   );
-}
-
-/** A note draft as a file, for the export-before-purge warning: Markdown of its text. */
-export function noteDraftExport(draft: OfflineNoteDraft): {
-  filename: string;
-  mime: string;
-  text: string;
-} {
-  return {
-    filename: `${draft.noteId}.md`,
-    mime: "text/markdown",
-    text: blocksToMarkdown(blocksOfDoc(draft.draftContent)),
-  };
 }

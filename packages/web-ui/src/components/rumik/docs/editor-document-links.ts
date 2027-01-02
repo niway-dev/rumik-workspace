@@ -13,7 +13,7 @@
  */
 import { DOCS_COPY } from "../../../lib/copy/docs";
 import type { Localized } from "../../../lib/copy/messages";
-import { isGhostTitle } from "@rumik/markdown";
+import { isGhostTitle } from "@rumik/markdown/links";
 
 // ── What the host feeds in ───────────────────────────────────────────────────────────────────
 

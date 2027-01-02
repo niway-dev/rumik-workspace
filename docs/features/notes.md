@@ -9,6 +9,7 @@ paths:
   - packages/domain/src/sync/replica-v6.sql
   - packages/application/src/docs/offline-note-merge.ts
   - packages/sync-react/src/notes.ts
+  - packages/sync-react/src/note-draft-export.ts
   - packages/sync-react/src/offline-note-merge.ts
   - apps/desktop-tauri/src/features/notes
   - apps/desktop-tauri/src-tauri/src/dictation
