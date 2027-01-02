@@ -108,6 +108,11 @@ export function capabilitiesOf(who: WhoAmI, routes: readonly CatalogRoute[]): Ca
     notes.push("Without read, `rumik context` and looking up names do not work.");
   }
   notes.push(importNote(has));
+  if ([...can, ...needsScope].some((row) => row.command === null)) {
+    notes.push(
+      "A route with no rumik command (`command` is null in --json) cannot be done with this CLI yet. Never call the HTTP API for it.",
+    );
+  }
 
   return {
     workspace: { id: who.workspace.id, slug: who.workspace.slug },
@@ -116,7 +121,8 @@ export function capabilitiesOf(who: WhoAmI, routes: readonly CatalogRoute[]): Ca
     can,
     needsScope,
     personOnly: PERSON_ACTIONS.filter(
-      (entry) => entry.route === undefined || !offered.has(entry.route),
+      ({ route }) =>
+        route === undefined || !offered.has(route) || ROUTE_COMMANDS[route] === undefined,
     ).map((entry) => entry.action),
     notOnServer: Object.entries(ROUTE_COMMANDS)
       .filter(([route]) => !offered.has(route))
@@ -125,7 +131,11 @@ export function capabilitiesOf(who: WhoAmI, routes: readonly CatalogRoute[]): Ca
   };
 }
 
-const label = (row: Capability) => row.command ?? `${row.route} (no rumik command)`;
+const label = (row: Capability) => row.command ?? row.route;
+
+const hasCommand = (row: Capability) => row.command !== null;
+
+const needs = (scopes: readonly string[]) => `needs ${scopes.join(" or ")}`;
 
 const unique = (rows: string[][]) => [
   ...new Map(rows.map((row) => [`${row[0]}\n${row[1]}`, row])).values(),
@@ -144,17 +154,29 @@ export function renderCapabilities(value: Capabilities): string {
     `workspace ${value.workspace.slug}; teams ${value.teams.join(", ") || "none"}; scopes ${value.scopes.join(", ") || "none"}`,
     "",
     "THIS KEY CAN",
-    table(canRows(value.can)),
+    table(canRows(value.can.filter(hasCommand))),
   ];
-  if (value.needsScope.length > 0) {
+  const needsScope = value.needsScope.filter(hasCommand);
+  if (needsScope.length > 0) {
     lines.push(
       "",
       "NEEDS ANOTHER SCOPE (a person mints a key with it: Settings, Agents, Mint key)",
-      table(
-        unique(
-          value.needsScope.map((row) => [`  ${label(row)}`, `needs ${row.scopes.join(" or ")}`]),
-        ),
-      ),
+      table(unique(needsScope.map((row) => [`  ${label(row)}`, needs(row.scopes)]))),
+    );
+  }
+  const noCommand = [
+    ...value.can
+      .filter((row) => !hasCommand(row))
+      .map((row) => [row.route, "the key has its scope"]),
+    ...value.needsScope
+      .filter((row) => !hasCommand(row))
+      .map((row) => [row.route, needs(row.scopes)]),
+  ];
+  if (noCommand.length > 0) {
+    lines.push(
+      "",
+      "NO RUMIK COMMAND YET",
+      table(noCommand.map(([route, scope]) => [`  ${route}`, scope!])),
     );
   }
   lines.push("", "ONLY A PERSON, IN THE APP", ...value.personOnly.map((action) => `  - ${action}`));

@@ -54,7 +54,8 @@ A wrong name is not a dead end: errors list the valid values, so fix a typo and 
 person named a project or label that is not in `rumik context --json`, **stop before you write**. Say
 it does not exist and ask: create it, or go on without it? Never drop it in silence, pick another
 one or fake it with a `[Project]` title prefix. `rumik projects create --team CORE --name "Trip Planner"`
-makes the project (needs `publish`); labels are created in the app.
+makes the project (needs `publish`). There is no `rumik` command for labels or teams yet: a person
+creates them in the app.
 
 ## 2. Work on an issue
 
@@ -160,6 +161,7 @@ fix that line, never work around it. Comments are sent as written, without this 
 
 - A key has scopes. `read` lists and reads. `drafts:write` makes **private drafts**. `publish`
   writes live, comments included. `lease` lets you start an issue. `rumik whoami` shows yours.
+  No `rumik` command uses `structure:write` (labels, teams) or `people:import` yet.
 - Exit 3 (auth or permission) is not a retry: say which scope is missing and stop.
 - Without `publish`, `issues create` and `docs create` print a changeset id and nothing is live;
   ask the person to publish it (`rumik drafts publish <changesetId>`); never work around the scope.

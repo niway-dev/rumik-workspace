@@ -13,6 +13,9 @@ can do, which scope each other action needs, and what only a person can do in th
 
 - `read` lists and reads. `drafts:write` makes **private drafts**. `publish` writes live, comments
   included. `lease` starts issues. `workflow:write` changes a team's statuses and rules.
+- `structure:write` (create labels and teams) and `people:import` (keep the name and email of people
+  from an imported tool) are off unless a person ticks them. No `rumik` command uses either yet: a
+  person creates labels and teams in the app.
 - A person picks the scopes when they mint the key: Settings, then Agents, then Mint key.
 - Without `publish`, `issues create` and `docs create` make private drafts; a person publishes them.
 - The key never does more than the person behind it: their role and teams are checked on each call.

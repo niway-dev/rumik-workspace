@@ -12,11 +12,18 @@ const ALL_SCOPES = [
   ),
 ] as string[];
 
-const NEWER_ROUTES = ["teams.create", "labels.create"];
+const NO_COMMAND_YET = [
+  "attachments.get",
+  "import.assign",
+  "import.forget",
+  "import.people",
+  "import.record",
+  "labels.create",
+  "teams.create",
+];
 
 function setup(change: (server: FakeServer) => void) {
   const server = new FakeServer();
-  for (const route of NEWER_ROUTES) server.missingRoutes.add(route);
   change(server);
   return makeEnv({ server });
 }
@@ -76,25 +83,52 @@ describe("rumik capabilities", () => {
     );
   });
 
-  it("follows a newer server: a route it gains leaves the people-only list", async () => {
-    const env = setup((server) => {
-      server.missingRoutes.clear();
-      server.extraRoutes = [
-        { name: "labels.create", scope: "structure:write", summary: "Creates a label." },
-        { name: "teams.create", scope: "structure:write", summary: "Creates a team." },
-      ];
-    });
+  it("lists a route this CLI cannot call apart, and keeps that action a person's", async () => {
+    const env = setup((server) => (server.scopes = ["read", "publish", "people:import"]));
     const r = await env.rumik(["capabilities", "--json"]);
-    expect(r.json.personOnly).not.toContain("Create a label");
-    expect(r.json.personOnly).not.toContain("Create a team");
+    expect(r.json.personOnly).toContain("Create a label");
+    expect(r.json.personOnly).toContain("Create a team");
     expect(r.json.needsScope).toContainEqual({
       route: "labels.create",
       command: null,
-      summary: "Creates a label.",
+      summary: "Summary of labels.create.",
       scopes: ["structure:write"],
     });
+    expect(r.json.notes.join(" ")).toContain("Never call the HTTP API");
     const text = (await env.rumik(["capabilities"])).out;
-    expect(text).toContain("labels.create (no rumik command)  needs structure:write");
+    const section = (title: string) => text.split("\n\n").find((part) => part.startsWith(title))!;
+    expect(section("NO RUMIK COMMAND YET")).toMatch(/labels\.create +needs structure:write/);
+    expect(section("NO RUMIK COMMAND YET")).toMatch(/import\.people +the key has its scope/);
+    expect(section("THIS KEY CAN")).not.toMatch(/import\.|labels\.create|teams\.create/);
+    expect(section("NEEDS ANOTHER SCOPE")).not.toMatch(/labels\.create|teams\.create/);
+  });
+
+  it("lists a route only a newer server has, with no CLI release", async () => {
+    const env = setup((server) => {
+      server.scopes = ["read"];
+      server.extraRoutes = [
+        { name: "sprints.create", scope: "structure:write", summary: "Creates a sprint." },
+      ];
+    });
+    expect((await env.rumik(["capabilities"])).out).toMatch(
+      /sprints\.create +needs structure:write/,
+    );
+  });
+
+  it("names every route of the SDK that has no command", () => {
+    const missing = Object.keys(ROUTES).filter((route) => ROUTE_COMMANDS[route] === undefined);
+    expect(missing.sort()).toEqual(NO_COMMAND_YET);
+  });
+
+  it("does not make doctor warn about the scopes no command needs", async () => {
+    for (const extra of [[], ["workflow:write", "structure:write", "people:import"]]) {
+      const env = setup((server) => {
+        server.scopes = ["read", "drafts:write", "publish", "lease", ...extra];
+      });
+      const r = await env.rumik(["doctor", "--json"]);
+      const scopes = r.json.checks.find((check: { name: string }) => check.name === "scopes");
+      expect(scopes.status).toBe("ok");
+    }
   });
 
   it("on a server without newer routes, offers no command the server cannot answer", async () => {
