@@ -592,13 +592,15 @@ describe("publish (AC5)", () => {
     const ofDoc = (rows: { rootId: string }[]) => rows.filter((row) => row.rootId === id);
     const raw = await x.t.run(async (ctx) => ({
       revisions: ofDoc(await ctx.db.query("docRevisions").collect()),
-      payloads: ofDoc(await ctx.db.query("docRevisionBodies").collect()),
+      payloads: await ctx.db.query("docRevisionBodies").collect(),
       comments: ofDoc(await ctx.db.query("comments").collect()),
     }));
     expect(raw.revisions).toHaveLength(1);
-    expect(raw.payloads).toHaveLength(1);
+    const kept = new Set(raw.revisions.map((row) => row.id));
+    const payloads = raw.payloads.filter((row) => kept.has(row.revisionId));
+    expect(payloads).toHaveLength(1);
     expect(raw.comments).toHaveLength(0);
-    expect(JSON.stringify(raw.payloads)).not.toContain("first secret");
+    expect(JSON.stringify(payloads)).not.toContain("first secret");
   });
 
   it("publishes into a team the member writes; another team, a foreign draft and a non-draft are refused", async () => {

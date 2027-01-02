@@ -14,6 +14,7 @@ import { operatorAuditActor, writeAuditEvent } from "./lib/auditLog";
 import { BATCH_ROWS } from "./lib/batchBudget";
 import { appError } from "./lib/errors";
 import { erasureOverlaps } from "./lib/personRedaction";
+import { loadPayloadRevision } from "./lib/policy";
 import { MANIFEST_TABLES, ruleOf, type ExportMode } from "./lib/workspaceManifest";
 import { assertConfirmation } from "./workspaceDeletion";
 
@@ -35,6 +36,7 @@ type ExportRow = Record<string, unknown> & {
   rootKind?: "doc" | "issue";
   rootId?: string;
   state?: string;
+  revisionId?: string;
 };
 
 async function isShared(
@@ -63,10 +65,11 @@ async function isExported(
   if (row.workspaceId !== workspaceId) return false;
   if (mode === "teamScopes") return !row.scopeKey?.startsWith(PRIVATE_SCOPE_PREFIX);
   if (mode === "ofExportedRoot") {
-    if (row.state === "pending" || row.rootKind === undefined || row.rootId === undefined) {
-      return false;
-    }
-    return await isShared(db, workspaceId, row.rootKind, row.rootId);
+    const place: ExportRow | null =
+      row.revisionId === undefined ? row : await loadPayloadRevision(db, row.revisionId);
+    if (place === null || row.state === "pending") return false;
+    if (place.rootKind === undefined || place.rootId === undefined) return false;
+    return await isShared(db, workspaceId, place.rootKind, place.rootId);
   }
   return mode === "all";
 }

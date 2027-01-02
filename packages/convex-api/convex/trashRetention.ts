@@ -567,15 +567,26 @@ async function removeChildren(ctx: MutationCtx, { row, kind }: ChildrenOf, budge
         )
         .first(),
   ];
+  const removeRevision = async (revision: Doc<"docRevisions">) => {
+    const bodies = await ctx.db
+      .query("docRevisionBodies")
+      .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
+      .collect();
+    for (const body of bodies) {
+      budget.read(body);
+      await ctx.db.delete(body._id);
+    }
+    await ctx.db.delete(revision._id);
+  };
+  const nextRevision = () =>
+    ctx.db
+      .query("docRevisions")
+      .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", id))
+      .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
+      .first();
   const own =
     kind === "doc"
       ? [
-          () =>
-            ctx.db
-              .query("docRevisions")
-              .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", id))
-              .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
-              .first(),
           () =>
             ctx.db
               .query("docRevisionBodies")
@@ -596,7 +607,11 @@ async function removeChildren(ctx: MutationCtx, { row, kind }: ChildrenOf, budge
               .withIndex("by_ws_issue", (q) => q.eq("workspaceId", workspaceId).eq("issueId", id))
               .first(),
         ];
-  for (const next of [...shared, ...own]) {
+  for (const next of shared) {
+    if (!(await drain(budget, next, remove))) return false;
+  }
+  if (kind === "doc" && !(await drain(budget, nextRevision, removeRevision))) return false;
+  for (const next of own) {
     if (!(await drain(budget, next, remove))) return false;
   }
   if (kind === "issue") {

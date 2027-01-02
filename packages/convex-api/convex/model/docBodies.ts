@@ -12,6 +12,7 @@ type DbCtx = Pick<WriteCtx, "db">;
 
 /** A doc keeps its latest 50 revisions (`docRevisions` metadata + `docRevisionBodies` payload). */
 export const MAX_DOC_REVISIONS = 50;
+const MAX_PRUNED_PER_SAVE = 2;
 /** More links than this in one body are dropped from `docLinks` (the body itself is untouched). */
 export const MAX_DOC_LINKS = 500;
 
@@ -24,8 +25,8 @@ export async function sha256Hex(text: string): Promise<string> {
 type RevisionSource = Doc<"docRevisions">["source"];
 
 /**
- * Writes one revision of `doc` (metadata and payload) and trims the history to the latest
- * {@link MAX_DOC_REVISIONS}. `rev` is the body's `rev`, so within one `otEpoch` it counts up from
+ * Writes one revision of `doc` (metadata and payload) and trims the history toward the latest
+ * {@link MAX_DOC_REVISIONS} (docs/features/docs-bank.md, "Undo publish"). `rev` is the body's `rev`, so within one `otEpoch` it counts up from
  * the epoch's first save; a publish restarts both at 1.
  */
 export async function recordDocRevision(
@@ -65,7 +66,7 @@ export async function recordDocRevision(
     .filter((q) => q.eq(q.field("workspaceId"), access.workspaceId))
     .order("desc")
     .collect();
-  for (const stale of all.slice(MAX_DOC_REVISIONS)) {
+  for (const stale of all.slice(MAX_DOC_REVISIONS).slice(-MAX_PRUNED_PER_SAVE)) {
     const bodies = await ctx.db
       .query("docRevisionBodies")
       .withIndex("by_revision", (q) => q.eq("revisionId", stale.id))

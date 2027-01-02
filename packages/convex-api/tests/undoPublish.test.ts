@@ -215,7 +215,9 @@ describe("undo publish", () => {
         ...first,
         memberId: x.s.alice.memberId,
       });
-      expect(publisher.lines.join("\n"), `publisher ${table}`).toContain(undoId);
+      expect(publisher.lines.join("\n"), `publisher ${table}`).toContain(
+        table === "docRevisionBodies" ? "first secret" : undoId,
+      );
     }
     const exported = await x.t.query(internal.workspaceExport.exportPage, {
       workspaceId: x.s.workspaceId,
