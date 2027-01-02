@@ -33,6 +33,7 @@ describe("trialLimitsFromEnv", () => {
     expect(trialLimitsFromEnv({ TRIAL_SANDBOX_MODE: "true" })).toEqual({
       maxWorkspaces: 1,
       maxMembersPerWorkspace: null,
+      maxTeamsPerWorkspace: 2,
       maxIssuesPerWorkspace: 500,
       maxDocsPerWorkspace: 50,
       allowAgentKeys: false,
@@ -45,6 +46,7 @@ describe("trialLimitsFromEnv", () => {
         TRIAL_SANDBOX_MODE: "true",
         TRIAL_MAX_WORKSPACES: "2",
         TRIAL_MAX_MEMBERS_PER_WORKSPACE: " 10 ",
+        TRIAL_MAX_TEAMS_PER_WORKSPACE: "4",
         TRIAL_MAX_ISSUES_PER_WORKSPACE: "20",
         TRIAL_MAX_DOCS_PER_WORKSPACE: "5",
         TRIAL_ALLOW_AGENT_KEYS: "true",
@@ -52,6 +54,7 @@ describe("trialLimitsFromEnv", () => {
     ).toEqual({
       maxWorkspaces: 2,
       maxMembersPerWorkspace: 10,
+      maxTeamsPerWorkspace: 4,
       maxIssuesPerWorkspace: 20,
       maxDocsPerWorkspace: 5,
       allowAgentKeys: true,
@@ -98,7 +101,7 @@ describe("assertUnderTrialCap", () => {
       resource: "workspaces",
       limit: 1,
     });
-    expect(errorMessage(thrown)).toMatch(/Rumik Cloud Early Access.*1 workspace\b/i);
+    expect(errorMessage(thrown)).toMatch(/Your plan allows.*1 workspace\b/i);
     expect(errorMessage(thrown)).not.toMatch(/own Rumik server/i);
     expect(statusForCode("TRIAL_LIMIT_REACHED")).toBe(403);
   });
@@ -170,6 +173,20 @@ describe("uncapped deployment (TRIAL_SANDBOX_MODE unset)", () => {
 });
 
 describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
+  it("refuses a team past the cap, and an operator can raise it for one workspace", async () => {
+    const x = await setup(); // the seeded workspace already has two teams
+    const createTeam = (name: string, key: string) =>
+      x.olivia.mutation(api.teams.createTeam, { ...x.w, name, key });
+    await createTeam("Uncapped", "UNC");
+    trialOn({ TRIAL_MAX_TEAMS_PER_WORKSPACE: "3" });
+    await expect(createTeam("Fourth", "FOUR")).rejects.toMatchObject({
+      data: { code: "TRIAL_LIMIT_REACHED", resource: "teams", limit: 3 },
+    });
+    await x.t.mutation(internal.workspaces.setWorkspaceQuota, { ...x.w, maxTeams: 4 });
+    await createTeam("Fourth", "FOUR");
+    await expect(createTeam("Fifth", "FIVE")).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+  });
+
   it("allows one workspace per person and refuses the second", async () => {
     const x = await setup(); // Olivia already owns the seeded workspace
     trialOn();

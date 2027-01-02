@@ -234,6 +234,7 @@ describe("ops API: quotas.override", () => {
 
     const body = {
       workspaceSlug: slug,
+      maxTeams: 5,
       maxIssues: 700,
       maxDocs: 80,
       allowAgentKeys: true,
@@ -247,6 +248,7 @@ describe("ops API: quotas.override", () => {
     expect(view.data.slug).toBe(slug);
     expect(view.data.overrides).toEqual({
       maxMembers: null,
+      maxTeams: 5,
       maxIssues: 700,
       maxDocs: 80,
       allowAgentKeys: true,
@@ -254,6 +256,7 @@ describe("ops API: quotas.override", () => {
       plan: "pro",
     });
     expect(view.data.effectiveLimits).toMatchObject({
+      maxTeamsPerWorkspace: 5,
       maxIssuesPerWorkspace: 700,
       maxDocsPerWorkspace: 80,
       allowAgentKeys: true,
@@ -266,6 +269,7 @@ describe("ops API: quotas.override", () => {
 
     const cleared = await call(t, "quotas.override", {
       workspaceId,
+      maxTeams: null,
       maxIssues: null,
       maxDocs: null,
       allowAgentKeys: null,
@@ -273,6 +277,7 @@ describe("ops API: quotas.override", () => {
     });
     const after = (await cleared.json()) as { data: { overrides: Record<string, unknown> } };
     expect(after.data.overrides).toMatchObject({
+      maxTeams: null,
       maxIssues: null,
       maxDocs: null,
       allowAgentKeys: null,

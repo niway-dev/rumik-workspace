@@ -1746,9 +1746,9 @@
       "alreadyMember": "Already a member.",
       "demoteFirst": "Change this owner's role first, then remove them.",
       "rateLimited": "Too many requests. Wait a moment and try again.",
-      "memberLimit": "This workspace reached the Rumik Cloud Early Access member limit, pending invitations included. Contact us for higher limits.",
+      "memberLimit": "This workspace reached its plan's member limit, pending invitations included. Rumik Cloud Pro, in early access, has higher limits.",
       "conflict": "Not possible: the invitation was already accepted, or there are too many pending invitations. Revoke one and try again.",
-      "memberLimitCount": "This workspace reached the Rumik Cloud Early Access limit of {limit, plural, one {# member} other {# members}}, pending invitations included. Contact us for higher limits."
+      "memberLimitCount": "This workspace reached its plan's limit of {limit, plural, one {# member} other {# members}}, pending invitations included. Rumik Cloud Pro, in early access, has higher limits."
     }
   },
   "agentsSettings": {
@@ -1849,7 +1849,7 @@
       "offline": "This needs a connection.",
       "loadFailed": "The server did not give the agents. Close this page and open it again.",
       "keysLoadFailed": "The server did not give this agent’s keys. Close this page and open it again.",
-      "trial": "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.",
+      "trial": "Your plan does not include agent keys. Rumik Cloud Pro, in early access, includes them.",
       "tooManyAgents": "You have the most active agents allowed. Archive one to create another.",
       "tooManyKeys": "This agent has the most active keys allowed. Revoke one to mint another.",
       "name": "Use a name of 1 to 60 characters.",
@@ -1892,7 +1892,7 @@
       "branchPattern": "Use a branch pattern without spaces, at most 128 characters.",
       "ruleStatus": "Pick one of this team’s statuses.",
       "repo": "That repository is not available to the GitHub App.",
-      "trial": "Your plan does not allow another team.",
+      "trial": "Your plan does not allow another team. Rumik Cloud Pro, in early access, has higher limits.",
       "rateLimited": "Too many attempts. Wait a moment and try again."
     },
     "zone": {
@@ -3951,7 +3951,7 @@
       "VALIDATION": "Check the form and try again.",
       "LAST_OWNER": "A workspace needs at least one active owner.",
       "ALREADY_MEMBER": "Already a member.",
-      "TRIAL_LIMIT_REACHED": "This workspace reached a Rumik Cloud Early Access limit. Contact us for higher limits.",
+      "TRIAL_LIMIT_REACHED": "This workspace reached a limit of its plan. Rumik Cloud Pro, in early access, has higher limits.",
       "RATE_LIMITED": "Too many requests. Wait a moment and try again.",
       "QUOTA_EXCEEDED": "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. See Settings → Usage & Quotas, then ask the deployment operator to raise the budget or move to your own deployment to resume."
     },
@@ -3978,18 +3978,20 @@
         "folderScope": "The parent folder is not in this scope"
       }
     },
-    "trialAgents": "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.",
+    "trialAgents": "Your plan does not include agent keys. Rumik Cloud Pro, in early access, includes them.",
     "trialLimit": {
-      "workspaces": "Rumik Cloud Early Access allows at most {limit, plural, one {# workspace} other {# workspaces}} per account. Contact us for higher limits.",
-      "members": "Rumik Cloud Early Access allows at most {limit, plural, one {# member} other {# members}} (including pending invitations) per workspace. Contact us for higher limits.",
-      "issues": "Rumik Cloud Early Access allows at most {limit, plural, one {# issue} other {# issues}} per workspace. Contact us for higher limits.",
-      "docs": "Rumik Cloud Early Access allows at most {limit, plural, one {# doc} other {# docs}} per workspace. Contact us for higher limits."
+      "workspaces": "Your plan allows at most {limit, plural, one {# workspace} other {# workspaces}} per account. Rumik Cloud Pro, in early access, has higher limits.",
+      "members": "Your plan allows at most {limit, plural, one {# member} other {# members}} (including pending invitations) per workspace. Rumik Cloud Pro, in early access, has higher limits.",
+      "teams": "Your plan allows at most {limit, plural, one {# team} other {# teams}} per workspace. Rumik Cloud Pro, in early access, has higher limits.",
+      "issues": "Your plan allows at most {limit, plural, one {# issue} other {# issues}} per workspace. Rumik Cloud Pro, in early access, has higher limits.",
+      "docs": "Your plan allows at most {limit, plural, one {# doc} other {# docs}} per workspace. Rumik Cloud Pro, in early access, has higher limits."
     },
     "trialReached": {
-      "workspaces": "You reached the Rumik Cloud Early Access workspace limit. Contact us for higher limits.",
-      "members": "This workspace reached the Rumik Cloud Early Access member (including pending invitations) limit. Contact us for higher limits.",
-      "issues": "This workspace reached the Rumik Cloud Early Access issue limit. Contact us for higher limits.",
-      "docs": "This workspace reached the Rumik Cloud Early Access doc limit. Contact us for higher limits."
+      "workspaces": "You reached your plan's workspace limit. Rumik Cloud Pro, in early access, has higher limits.",
+      "members": "This workspace reached its plan's member (including pending invitations) limit. Rumik Cloud Pro, in early access, has higher limits.",
+      "teams": "This workspace reached its plan's team limit. Rumik Cloud Pro, in early access, has higher limits.",
+      "issues": "This workspace reached its plan's issue limit. Rumik Cloud Pro, in early access, has higher limits.",
+      "docs": "This workspace reached its plan's doc limit. Rumik Cloud Pro, in early access, has higher limits."
     },
     "sprint": {
       "nameTooLong": "name must be at most {max} characters",

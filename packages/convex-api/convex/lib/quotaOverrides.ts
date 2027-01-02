@@ -11,6 +11,7 @@ export const quotaOverrideArgs = {
   workspaceId: v.optional(v.string()),
   workspaceSlug: v.optional(v.string()),
   maxMembers: v.optional(v.union(v.number(), v.null())),
+  maxTeams: v.optional(v.union(v.number(), v.null())),
   maxIssues: v.optional(v.union(v.number(), v.null())),
   maxDocs: v.optional(v.union(v.number(), v.null())),
   allowAgentKeys: v.optional(v.union(v.boolean(), v.null())),
@@ -21,6 +22,7 @@ export type QuotaOverrideArgs = {
   workspaceId?: string;
   workspaceSlug?: string;
   maxMembers?: number | null;
+  maxTeams?: number | null;
   maxIssues?: number | null;
   maxDocs?: number | null;
   allowAgentKeys?: boolean | null;
@@ -76,6 +78,7 @@ export function validateQuotaCap(
 export async function applyQuotaOverride(ctx: Pick<MutationCtx, "db">, args: QuotaOverrideArgs) {
   const workspaceId = await resolveTargetWorkspaceId(ctx.db, args);
   const maxMembers = validateQuotaCap(args.maxMembers, "maxMembers");
+  const maxTeams = validateQuotaCap(args.maxTeams, "maxTeams");
   const maxIssues = validateQuotaCap(args.maxIssues, "maxIssues");
   const maxDocs = validateQuotaCap(args.maxDocs, "maxDocs");
   let note: string | undefined;
@@ -96,6 +99,7 @@ export async function applyQuotaOverride(ctx: Pick<MutationCtx, "db">, args: Quo
 
   const next = {
     maxMembers: args.maxMembers === undefined ? existing?.maxMembers : maxMembers,
+    maxTeams: args.maxTeams === undefined ? existing?.maxTeams : maxTeams,
     maxIssues: args.maxIssues === undefined ? existing?.maxIssues : maxIssues,
     maxDocs: args.maxDocs === undefined ? existing?.maxDocs : maxDocs,
     allowAgentKeys:
@@ -109,6 +113,7 @@ export async function applyQuotaOverride(ctx: Pick<MutationCtx, "db">, args: Quo
 
   const hasOverride =
     next.maxMembers !== undefined ||
+    next.maxTeams !== undefined ||
     next.maxIssues !== undefined ||
     next.maxDocs !== undefined ||
     next.allowAgentKeys !== undefined;
@@ -148,6 +153,7 @@ export async function applyQuotaOverride(ctx: Pick<MutationCtx, "db">, args: Quo
     workspaceId,
     ...preserved,
     ...(next.maxMembers === undefined ? {} : { maxMembers: next.maxMembers }),
+    ...(next.maxTeams === undefined ? {} : { maxTeams: next.maxTeams }),
     ...(next.maxIssues === undefined ? {} : { maxIssues: next.maxIssues }),
     ...(next.maxDocs === undefined ? {} : { maxDocs: next.maxDocs }),
     ...(next.allowAgentKeys === undefined ? {} : { allowAgentKeys: next.allowAgentKeys }),

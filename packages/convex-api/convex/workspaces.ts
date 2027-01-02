@@ -89,6 +89,7 @@ export const clearWorkspaceQuota = internalMutation({
     for (const row of rows) {
       const hasTrial =
         row.maxMembers !== undefined ||
+        row.maxTeams !== undefined ||
         row.maxIssues !== undefined ||
         row.maxDocs !== undefined ||
         row.allowAgentKeys !== undefined ||

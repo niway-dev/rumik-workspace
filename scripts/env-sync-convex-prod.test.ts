@@ -219,9 +219,10 @@ describe("buildProdEnvPlan", () => {
     });
     expect("desired" in res).toBe(true);
     if (!("desired" in res)) return;
-    expect([...res.desired.entries()].slice(-6)).toEqual([
+    expect([...res.desired.entries()].slice(-7)).toEqual([
       ["TRIAL_MAX_WORKSPACES", String(DEFAULT_TRIAL_LIMITS.maxWorkspaces)],
       ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", DEFAULT_TRIAL_LIMITS.maxMembersPerWorkspace ?? UNLIMITED],
+      ["TRIAL_MAX_TEAMS_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxTeamsPerWorkspace)],
       ["TRIAL_MAX_ISSUES_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxIssuesPerWorkspace)],
       ["TRIAL_MAX_DOCS_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxDocsPerWorkspace)],
       ["TRIAL_ALLOW_AGENT_KEYS", String(DEFAULT_TRIAL_LIMITS.allowAgentKeys)],
@@ -235,15 +236,17 @@ describe("buildProdEnvPlan", () => {
       TRIAL_SANDBOX_MODE: "true",
       TRIAL_MAX_WORKSPACES: " 2 ",
       TRIAL_MAX_MEMBERS_PER_WORKSPACE: "10",
+      TRIAL_MAX_TEAMS_PER_WORKSPACE: "3",
       TRIAL_MAX_ISSUES_PER_WORKSPACE: "0250",
       TRIAL_MAX_DOCS_PER_WORKSPACE: "25",
       TRIAL_ALLOW_AGENT_KEYS: "true",
     });
     expect("desired" in res).toBe(true);
     if (!("desired" in res)) return;
-    expect([...res.desired.entries()].slice(-6)).toEqual([
+    expect([...res.desired.entries()].slice(-7)).toEqual([
       ["TRIAL_MAX_WORKSPACES", "2"],
       ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", "10"],
+      ["TRIAL_MAX_TEAMS_PER_WORKSPACE", "3"],
       ["TRIAL_MAX_ISSUES_PER_WORKSPACE", "250"],
       ["TRIAL_MAX_DOCS_PER_WORKSPACE", "25"],
       ["TRIAL_ALLOW_AGENT_KEYS", "true"],
@@ -281,6 +284,7 @@ describe("buildProdEnvPlan", () => {
     for (const key of [
       "TRIAL_MAX_WORKSPACES",
       "TRIAL_MAX_MEMBERS_PER_WORKSPACE",
+      "TRIAL_MAX_TEAMS_PER_WORKSPACE",
       "TRIAL_MAX_ISSUES_PER_WORKSPACE",
       "TRIAL_MAX_DOCS_PER_WORKSPACE",
     ]) {
@@ -1301,6 +1305,7 @@ describe("syncProd", () => {
     expect(ok.sets).toEqual([
       "TRIAL_MAX_WORKSPACES",
       "TRIAL_MAX_MEMBERS_PER_WORKSPACE",
+      "TRIAL_MAX_TEAMS_PER_WORKSPACE",
       "TRIAL_MAX_ISSUES_PER_WORKSPACE",
       "TRIAL_MAX_DOCS_PER_WORKSPACE",
       "TRIAL_ALLOW_AGENT_KEYS",

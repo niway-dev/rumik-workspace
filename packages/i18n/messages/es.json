@@ -1746,9 +1746,9 @@
       "alreadyMember": "Ya es miembro.",
       "demoteFirst": "Primero cambia el rol de este propietario y luego quítalo.",
       "rateLimited": "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
-      "memberLimit": "Este espacio de trabajo llegó al límite de miembros del acceso anticipado de Rumik Cloud, contando las invitaciones pendientes. Contáctanos para ampliar el límite.",
+      "memberLimit": "Este espacio de trabajo llegó al límite de miembros de su plan, contando las invitaciones pendientes. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
       "conflict": "No es posible: la invitación ya se aceptó o hay demasiadas invitaciones pendientes. Revoca alguna e inténtalo de nuevo.",
-      "memberLimitCount": "Este espacio de trabajo llegó al límite de {limit, plural, one {# miembro} other {# miembros}} del acceso anticipado de Rumik Cloud, contando las invitaciones pendientes. Contáctanos para ampliar el límite."
+      "memberLimitCount": "Este espacio de trabajo llegó al límite de {limit, plural, one {# miembro} other {# miembros}} de su plan, contando las invitaciones pendientes. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos."
     }
   },
   "agentsSettings": {
@@ -1849,7 +1849,7 @@
       "offline": "Esto necesita conexión.",
       "loadFailed": "El servidor no entregó los agentes. Cierra esta página y vuelve a abrirla.",
       "keysLoadFailed": "El servidor no entregó las claves de este agente. Cierra esta página y ábrela de nuevo.",
-      "trial": "Las claves de agente no están habilitadas en este espacio de trabajo en Rumik Cloud Early Access. Contáctanos para pedir acceso anticipado para tu equipo.",
+      "trial": "Tu plan no incluye claves de agentes. Rumik Cloud Pro, en acceso anticipado, sí las incluye.",
       "tooManyAgents": "Tienes el máximo de agentes activos. Archiva uno para crear otro.",
       "tooManyKeys": "Este agente tiene el máximo de claves activas. Revoca una para crear otra.",
       "name": "Usa un nombre de 1 a 60 caracteres.",
@@ -1892,7 +1892,7 @@
       "branchPattern": "Usa un patrón de rama sin espacios, de 128 caracteres como máximo.",
       "ruleStatus": "Elige un estado de este equipo.",
       "repo": "La App de GitHub no tiene acceso a ese repositorio.",
-      "trial": "Tu plan no permite otro equipo.",
+      "trial": "Tu plan no permite otro equipo. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
       "rateLimited": "Demasiados intentos. Espera un momento e inténtalo de nuevo."
     },
     "zone": {
@@ -3951,7 +3951,7 @@
       "VALIDATION": "Revisa el formulario e inténtalo de nuevo.",
       "LAST_OWNER": "Un espacio de trabajo necesita al menos un propietario activo.",
       "ALREADY_MEMBER": "Ya es miembro.",
-      "TRIAL_LIMIT_REACHED": "Este espacio de trabajo llegó a un límite de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
+      "TRIAL_LIMIT_REACHED": "Este espacio de trabajo llegó a un límite de su plan. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
       "RATE_LIMITED": "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
       "QUOTA_EXCEEDED": "Este espacio de trabajo agotó su presupuesto de uso, así que las escrituras de agentes están en pausa. Leer, exportar y administrar claves de agentes sigue funcionando. Revisa Ajustes → Uso y cuotas y pide a quien opera el despliegue que suba el presupuesto, o pásate a tu propio despliegue."
     },
@@ -3978,18 +3978,20 @@
         "folderScope": "La carpeta superior no está en este ámbito"
       }
     },
-    "trialAgents": "Las claves de agentes no están habilitadas en este espacio de trabajo en Rumik Cloud Early Access. Contáctanos para pedir acceso anticipado.",
+    "trialAgents": "Tu plan no incluye claves de agentes. Rumik Cloud Pro, en acceso anticipado, sí las incluye.",
     "trialLimit": {
-      "workspaces": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# espacio de trabajo} other {# espacios de trabajo}} por cuenta. Contáctanos para ampliar el límite.",
-      "members": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# miembro} other {# miembros}} (contando invitaciones pendientes) por espacio de trabajo. Contáctanos para ampliar el límite.",
-      "issues": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# incidencia} other {# incidencias}} por espacio de trabajo. Contáctanos para ampliar el límite.",
-      "docs": "Rumik Cloud Early Access permite como máximo {limit, plural, one {# doc} other {# docs}} por espacio de trabajo. Contáctanos para ampliar el límite."
+      "workspaces": "Tu plan permite como máximo {limit, plural, one {# espacio de trabajo} other {# espacios de trabajo}} por cuenta. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "members": "Tu plan permite como máximo {limit, plural, one {# miembro} other {# miembros}} (contando invitaciones pendientes) por espacio de trabajo. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "teams": "Tu plan permite como máximo {limit, plural, one {# equipo} other {# equipos}} por espacio de trabajo. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "issues": "Tu plan permite como máximo {limit, plural, one {# incidencia} other {# incidencias}} por espacio de trabajo. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "docs": "Tu plan permite como máximo {limit, plural, one {# doc} other {# docs}} por espacio de trabajo. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos."
     },
     "trialReached": {
-      "workspaces": "Llegaste al límite de espacios de trabajo de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
-      "members": "Este espacio de trabajo llegó al límite de miembros (contando invitaciones pendientes) de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
-      "issues": "Este espacio de trabajo llegó al límite de incidencias de Rumik Cloud Early Access. Contáctanos para ampliarlo.",
-      "docs": "Este espacio de trabajo llegó al límite de docs de Rumik Cloud Early Access. Contáctanos para ampliarlo."
+      "workspaces": "Llegaste al límite de espacios de trabajo de tu plan. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "members": "Este espacio de trabajo llegó al límite de miembros (contando invitaciones pendientes) de su plan. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "teams": "Este espacio de trabajo llegó al límite de equipos de su plan. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "issues": "Este espacio de trabajo llegó al límite de incidencias de su plan. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos.",
+      "docs": "Este espacio de trabajo llegó al límite de docs de su plan. Rumik Cloud Pro, en acceso anticipado, tiene límites más altos."
     },
     "sprint": {
       "nameTooLong": "El nombre admite hasta {max} caracteres",

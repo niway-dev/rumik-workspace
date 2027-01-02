@@ -60,16 +60,14 @@ export function TermsOfServiceContent() {
       </section>
 
       <section {...stylex.props(legalStyles.section)}>
-        <h2 {...stylex.props(legalStyles.h2)}>3. Early Access, Trial Quotas, and Acceptable Use</h2>
+        <h2 {...stylex.props(legalStyles.h2)}>3. Plans, Limits, and Acceptable Use</h2>
         <p {...stylex.props(legalStyles.p)}>
-          Rumik Cloud is currently provided in Early Access and may enforce trial sandbox quotas
-          (such as workspace, member, issue, and document limits) and rate limits to protect service
-          reliability. You agree not to:
+          Rumik Cloud has a free plan, open to everyone, and a Pro plan that is in early access.
+          Each plan may have limits (such as workspaces, teams, issues, documents, and file
+          storage), and rate limits protect service reliability. You agree not to:
         </p>
         <ul {...stylex.props(legalStyles.list)}>
-          <li>
-            Attempt to bypass authentication, scope isolation, rate limits, or trial sandbox quotas.
-          </li>
+          <li>Attempt to bypass authentication, scope isolation, rate limits, or plan limits.</li>
           <li>
             Use Rumik Cloud or its invitation emails to send spam, phishing, malware, or unlawful
             content.
@@ -93,12 +91,12 @@ export function TermsOfServiceContent() {
           5. Availability, Warranty Disclaimer, and Liability
         </h2>
         <p {...stylex.props(legalStyles.p)}>
-          Rumik Cloud is provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo; during Early
-          Access without warranties of any kind, whether express or implied, including implied
-          warranties of merchantability, fitness for a particular purpose, or uninterrupted
-          availability. To the maximum extent permitted by law, Niway is not liable for indirect,
-          incidental, special, consequential, or punitive damages, or for loss of data or profits
-          arising from your use of the hosted service.
+          Rumik Cloud is provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo; without
+          warranties of any kind, whether express or implied, including implied warranties of
+          merchantability, fitness for a particular purpose, or uninterrupted availability. To the
+          maximum extent permitted by law, Niway is not liable for indirect, incidental, special,
+          consequential, or punitive damages, or for loss of data or profits arising from your use
+          of the hosted service.
         </p>
       </section>
 

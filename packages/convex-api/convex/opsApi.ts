@@ -17,6 +17,7 @@ export type QuotaOverrideView = {
   slug: string;
   overrides: {
     maxMembers: number | null;
+    maxTeams: number | null;
     maxIssues: number | null;
     maxDocs: number | null;
     allowAgentKeys: boolean | null;
@@ -45,6 +46,7 @@ export const overrideQuota = internalMutation({
     const workspaceId = await resolveTargetWorkspaceId(ctx.db, override);
     const touchesOverride =
       override.maxMembers !== undefined ||
+      override.maxTeams !== undefined ||
       override.maxIssues !== undefined ||
       override.maxDocs !== undefined ||
       override.allowAgentKeys !== undefined ||
@@ -82,6 +84,7 @@ export const overrideQuota = internalMutation({
       .first();
     const quotaState = (value: typeof row) => ({
       maxMembers: value?.maxMembers ?? null,
+      maxTeams: value?.maxTeams ?? null,
       maxIssues: value?.maxIssues ?? null,
       maxDocs: value?.maxDocs ?? null,
       allowAgentKeys: value?.allowAgentKeys ?? null,
@@ -103,6 +106,7 @@ export const overrideQuota = internalMutation({
       slug: workspace?.slug ?? "",
       overrides: {
         maxMembers: row?.maxMembers ?? null,
+        maxTeams: row?.maxTeams ?? null,
         maxIssues: row?.maxIssues ?? null,
         maxDocs: row?.maxDocs ?? null,
         allowAgentKeys: row?.allowAgentKeys ?? null,

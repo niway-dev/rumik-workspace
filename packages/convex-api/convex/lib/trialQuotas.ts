@@ -18,6 +18,7 @@ export type TrialLimits = {
   maxWorkspaces: number;
   /** Active members of one workspace, pending invitations included when inviting; `null`: no cap. */
   maxMembersPerWorkspace: number | null;
+  maxTeamsPerWorkspace: number;
   maxIssuesPerWorkspace: number;
   maxDocsPerWorkspace: number;
   /** Creating an agent or minting an agent key. */
@@ -27,6 +28,7 @@ export type TrialLimits = {
 export const DEFAULT_TRIAL_LIMITS: TrialLimits = {
   maxWorkspaces: 1,
   maxMembersPerWorkspace: null,
+  maxTeamsPerWorkspace: 2,
   maxIssuesPerWorkspace: 500,
   maxDocsPerWorkspace: 50,
   allowAgentKeys: false,
@@ -54,8 +56,9 @@ function memberCap(value: string | undefined): number | null {
 
 /**
  * Pure. `null` (uncapped) unless `TRIAL_SANDBOX_MODE` is exactly `"true"`. Optional overrides:
- * `TRIAL_MAX_WORKSPACES`, `TRIAL_MAX_MEMBERS_PER_WORKSPACE`, `TRIAL_MAX_ISSUES_PER_WORKSPACE`,
- * `TRIAL_MAX_DOCS_PER_WORKSPACE` (positive integers; members also take `unlimited`) and `TRIAL_ALLOW_AGENT_KEYS` (`"true"`).
+ * `TRIAL_MAX_WORKSPACES`, `TRIAL_MAX_MEMBERS_PER_WORKSPACE`, `TRIAL_MAX_TEAMS_PER_WORKSPACE`,
+ * `TRIAL_MAX_ISSUES_PER_WORKSPACE`, `TRIAL_MAX_DOCS_PER_WORKSPACE` (positive integers; members also
+ * take `unlimited`) and `TRIAL_ALLOW_AGENT_KEYS` (`"true"`).
  */
 export function trialLimitsFromEnv(env: Env): TrialLimits | null {
   if (env.TRIAL_SANDBOX_MODE !== "true") return null;
@@ -63,6 +66,7 @@ export function trialLimitsFromEnv(env: Env): TrialLimits | null {
   return {
     maxWorkspaces: positiveInt(env.TRIAL_MAX_WORKSPACES, d.maxWorkspaces),
     maxMembersPerWorkspace: memberCap(env.TRIAL_MAX_MEMBERS_PER_WORKSPACE),
+    maxTeamsPerWorkspace: positiveInt(env.TRIAL_MAX_TEAMS_PER_WORKSPACE, d.maxTeamsPerWorkspace),
     maxIssuesPerWorkspace: positiveInt(env.TRIAL_MAX_ISSUES_PER_WORKSPACE, d.maxIssuesPerWorkspace),
     maxDocsPerWorkspace: positiveInt(env.TRIAL_MAX_DOCS_PER_WORKSPACE, d.maxDocsPerWorkspace),
     allowAgentKeys: env.TRIAL_ALLOW_AGENT_KEYS === "true",
@@ -113,6 +117,7 @@ export async function effectiveWorkspaceTrialLimits(
   return {
     maxWorkspaces: base.maxWorkspaces,
     maxMembersPerWorkspace: positiveOverride(override.maxMembers, base.maxMembersPerWorkspace),
+    maxTeamsPerWorkspace: positiveOverride(override.maxTeams, base.maxTeamsPerWorkspace),
     maxIssuesPerWorkspace: positiveOverride(override.maxIssues, base.maxIssuesPerWorkspace),
     maxDocsPerWorkspace: positiveOverride(override.maxDocs, base.maxDocsPerWorkspace),
     allowAgentKeys:
@@ -167,6 +172,25 @@ export async function requireTrialMemberQuota(
     ).length;
   }
   assertUnderTrialCap("members", total, cap);
+}
+
+/**
+ * Before a team is created. `db` is the guarded reader: every member reads every team of the
+ * workspace, and the first team of a new workspace does not come through here.
+ */
+export async function requireTrialTeamQuota(
+  db: Db,
+  sysDb: Db,
+  workspaceId: string,
+  baseLimits: TrialLimits | null = currentTrialLimits(),
+): Promise<void> {
+  const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
+  if (limits === null) return;
+  const teams = await db
+    .query("teams")
+    .withIndex("by_ws_scope", (q) => q.eq("workspaceId", workspaceId))
+    .take(limits.maxTeamsPerWorkspace);
+  assertUnderTrialCap("teams", teams.length, limits.maxTeamsPerWorkspace);
 }
 
 /**
@@ -233,6 +257,7 @@ export type TrialQuotaUsage =
         workspaces: TrialQuotaMeter;
         /** Active members plus live pending invitations, as an invitation is checked. */
         members: { used: number; limit: number | null };
+        teams: TrialQuotaMeter;
         /** Issue numbers ever allocated; archiving does not free quota. */
         issues: TrialQuotaMeter;
         docs: TrialQuotaMeter;
@@ -244,7 +269,7 @@ export type TrialQuotaUsage =
  * What the trial meter shows: the effective limits of one workspace and how much of each is used,
  * with the same counting the create paths enforce (the issue and doc counters, active members plus
  * pending invitations, the caller's owner memberships in every workspace). `membersDb` reads this
- * workspace's `members` (the guarded reader, which hides other workspaces' rows), `ownedWorkspaces`
+ * workspace's `members` and `teams` (the guarded reader, which hides other workspaces' rows), `ownedWorkspaces`
  * is the caller's owner count from the raw lookup `ctx.sys.ownedWorkspaceCount`, and `sysDb` reads
  * the server-only tables. A read: it writes nothing and never returns a title, name or body.
  * `{ enforced: false }` on a deployment that is not a trial.
@@ -258,10 +283,14 @@ export async function readTrialQuotaUsage(
 ): Promise<TrialQuotaUsage> {
   const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
   if (limits === null) return { enforced: false };
-  const [activeMembers, invitations, issueCounter, docCounter] = await Promise.all([
+  const [activeMembers, teams, invitations, issueCounter, docCounter] = await Promise.all([
     membersDb
       .query("members")
       .withIndex("by_ws_status", (q) => q.eq("workspaceId", workspaceId).eq("status", "active"))
+      .collect(),
+    membersDb
+      .query("teams")
+      .withIndex("by_ws_scope", (q) => q.eq("workspaceId", workspaceId))
       .collect(),
     sysDb
       .query("invitations")
@@ -289,6 +318,7 @@ export async function readTrialQuotaUsage(
         limit: limits.maxWorkspaces,
       },
       members: { used: activeMembers.length + pending, limit: limits.maxMembersPerWorkspace },
+      teams: { used: teams.length, limit: limits.maxTeamsPerWorkspace },
       issues: {
         used: issueCounter === null ? 0 : issueCounter.next - 1,
         limit: limits.maxIssuesPerWorkspace,

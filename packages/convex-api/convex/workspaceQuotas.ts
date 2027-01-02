@@ -52,6 +52,7 @@ export const setWorkspaceQuota = internalMutation({
       // The tier setter never changes the storage plan or trial overrides: `replace` would drop them otherwise.
       ...(existing?.plan === undefined ? {} : { plan: existing.plan }),
       ...(existing?.maxMembers === undefined ? {} : { maxMembers: existing.maxMembers }),
+      ...(existing?.maxTeams === undefined ? {} : { maxTeams: existing.maxTeams }),
       ...(existing?.maxIssues === undefined ? {} : { maxIssues: existing.maxIssues }),
       ...(existing?.maxDocs === undefined ? {} : { maxDocs: existing.maxDocs }),
       ...(existing?.allowAgentKeys === undefined

@@ -624,7 +624,7 @@ export function OnboardingFlowView({
           });
         } catch (error) {
           onNotify(
-            `Team ${row.key}: ${describeError(error).message} Add it later from the Workspace page.`,
+            `Team ${row.key} was not created. ${describeError(error).message} Teams live on the Workspace page.`,
           );
         }
       }

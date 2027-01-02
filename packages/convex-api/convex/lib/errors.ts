@@ -34,7 +34,7 @@ const ERROR_COPY: Record<ErrorCode, string> = {
   LAST_OWNER: "A workspace needs at least one active owner.",
   ALREADY_MEMBER: "Already a member.",
   TRIAL_LIMIT_REACHED:
-    "This workspace reached a Rumik Cloud Early Access limit. Contact us for higher limits.",
+    "This workspace reached a limit of its plan. Rumik Cloud Pro, in early access, has higher limits.",
   RATE_LIMITED: "Too many requests. Wait a moment and try again.",
   QUOTA_EXCEEDED:
     "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. See Settings → Usage & Quotas, then ask the deployment operator to raise the budget or move to your own deployment to resume.",
@@ -72,7 +72,9 @@ const REASON_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
   },
 };
 
-export type TrialLimitResource = "workspaces" | "members" | "issues" | "docs" | "agents";
+export type TrialLimitResource = "workspaces" | "members" | "teams" | "issues" | "docs" | "agents";
+
+const MORE = "Rumik Cloud Pro, in early access, has higher limits.";
 
 const TRIAL_LIMIT_NOUNS: Record<
   Exclude<TrialLimitResource, "agents">,
@@ -80,6 +82,7 @@ const TRIAL_LIMIT_NOUNS: Record<
 > = {
   workspaces: { singular: "workspace", plural: "workspaces", scope: "per account" },
   members: { singular: "member", plural: "members", scope: "per workspace" },
+  teams: { singular: "team", plural: "teams", scope: "per workspace" },
   issues: { singular: "issue", plural: "issues", scope: "per workspace" },
   docs: { singular: "doc", plural: "docs", scope: "per workspace" },
 };
@@ -92,24 +95,22 @@ function isTrialLimitResource(value: string | undefined): value is TrialLimitRes
 }
 
 /**
- * Specific user-facing Rumik Cloud Early Access copy for a `TRIAL_LIMIT_REACHED` resource.
+ * Specific user-facing plan-limit copy for a `TRIAL_LIMIT_REACHED` resource.
  * Shared by `trialQuotas.ts` (as the server error message) and `errorCopy` (on clients).
  */
 export function trialLimitCopy(resource: TrialLimitResource, limit?: number): string {
   if (resource === "agents") {
-    return "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.";
+    return "Your plan does not include agent keys. Rumik Cloud Pro, in early access, includes them.";
   }
   const noun = TRIAL_LIMIT_NOUNS[resource];
   const qualifier = resource === "members" ? " (including pending invitations)" : "";
   if (limit !== undefined && Number.isSafeInteger(limit) && limit > 0) {
     const label = limit === 1 ? noun.singular : noun.plural;
-    return `Rumik Cloud Early Access allows at most ${limit} ${label}${qualifier} ${noun.scope}. Contact us for higher limits.`;
+    return `Your plan allows at most ${limit} ${label}${qualifier} ${noun.scope}. ${MORE}`;
   }
   const prefix =
-    resource === "workspaces"
-      ? "You reached the Rumik Cloud Early Access"
-      : "This workspace reached the Rumik Cloud Early Access";
-  return `${prefix} ${noun.singular}${qualifier} limit. Contact us for higher limits.`;
+    resource === "workspaces" ? "You reached your plan's" : "This workspace reached its plan's";
+  return `${prefix} ${noun.singular}${qualifier} limit. ${MORE}`;
 }
 
 /**

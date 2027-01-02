@@ -20,9 +20,10 @@ export type CoercedEnvSchema = {
   
   /**
    * **VITE_WAITLIST_URL**  
-   * Where a person who has no invite can ask for access (a waitlist page). Optional: shown as a  
-   * "Request access" link on the sign-up page of an invite-only deployment (SIGNUP_INVITE_ONLY on  
-   * Convex); unset, the page shows the notice alone. Must be an https URL.  
+   * Where a person asks for Rumik Cloud Pro, or for an invitation while sign-up is closed. Optional:  
+   * a link in Settings -> Usage & Quotas under the plan limits, and "Request access" on the sign-up  
+   * page of an invite-only deployment (SIGNUP_INVITE_ONLY on Convex). Unset, neither link shows.  
+   * Must be an https URL.  
    */
   VITE_WAITLIST_URL?: string;
   
