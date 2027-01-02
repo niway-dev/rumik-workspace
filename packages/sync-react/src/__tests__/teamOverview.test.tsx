@@ -115,6 +115,21 @@ describe("useTeamOverview: a member's view", () => {
     ]);
   });
 
+  it("lists lent docs in the order of the team's docs, whatever order the answer has", async () => {
+    const sharedOut: SharedOutGrant[] = [
+      { docId: "d2", granteeTeamId: "T2", role: "view" },
+      { docId: "d1", granteeTeamId: "T2", role: "edit" },
+    ];
+    const value = (await mount(
+      { viewer: "CS", teams: ["T1"] },
+      { teamId: "T1" },
+      { agents: AGENTS, sharedOut },
+      TEAM_WORK,
+    )) as Ready;
+    if (value.work.state !== "ready") throw new Error("work not ready");
+    expect(value.work.sharedOut?.map((grant) => grant.docId)).toEqual(value.work.docIds);
+  });
+
   it("says the work is loading until the team scope has a cursor, and the agents need a connection offline", async () => {
     const value = (await mount(
       { viewer: "CS", teams: ["T1"], notReady: ["team:T1"] },

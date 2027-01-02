@@ -69,22 +69,47 @@ export function ActionError({ message }: { message: string | null }): ReactNode 
   );
 }
 
-/**
- * The docs a team lends to other teams, asked one doc at a time from `listDocGrants` (grants sync
- * only to the grantee, so the source team's replica does not hold them) and kept live. `undefined`
- * while any answer is loading or the app is offline; a failed answer counts as no grants, so the
- * page does not claim a connection problem the server did not report.
- */
-export function useSharedOut(
+const NO_GRANTS: readonly SharedOutGrant[] = [];
+
+function useSharedOutOfTeam(
   workspaceId: string,
-  docIds: readonly string[],
+  teamId: string | undefined,
+): readonly SharedOutGrant[] | "failed" | undefined {
+  const client = useConvexClient();
+  const [answer, setAnswer] = useState<{
+    teamId: string;
+    grants: readonly SharedOutGrant[] | "failed";
+  }>();
+  useEffect(() => {
+    if (teamId === undefined) {
+      setAnswer(undefined);
+      return;
+    }
+    const watch = client.watchQuery(api.docGrants.listSharedOut, { workspaceId, teamId });
+    const read = () => {
+      try {
+        const grants = watch.localQueryResult();
+        setAnswer(grants === undefined ? undefined : { teamId, grants });
+      } catch {
+        setAnswer({ teamId, grants: "failed" });
+      }
+    };
+    const unsubscribe = watch.onUpdate(read);
+    read();
+    return unsubscribe;
+  }, [client, workspaceId, teamId]);
+  return answer !== undefined && answer.teamId === teamId ? answer.grants : undefined;
+}
+
+function useSharedOutByDoc(
+  workspaceId: string,
+  docIds: readonly string[] | undefined,
 ): readonly SharedOutGrant[] | undefined {
-  const online = useIsOnline();
   const client = useConvexClient();
   const [answer, setAnswer] = useState<readonly SharedOutGrant[] | undefined>(undefined);
-  const key = docIds.join("|");
+  const key = docIds?.join("|");
   useEffect(() => {
-    if (!online) {
+    if (docIds === undefined) {
       setAnswer(undefined);
       return;
     }
@@ -99,7 +124,6 @@ export function useSharedOut(
         try {
           result = watch.localQueryResult();
         } catch {
-          // A failed answer counts as no grants.
           continue;
         }
         if (result === undefined) return setAnswer(undefined);
@@ -112,8 +136,21 @@ export function useSharedOut(
     const unsubscribes = watches.map(({ watch }) => watch.onUpdate(read));
     read();
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
-    // `docIds` is stood for by `key`: a new array with the same ids must not resubscribe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, online, workspaceId, key]);
-  return online ? answer : undefined;
+  }, [client, workspaceId, key]);
+  return answer;
+}
+
+/** See `docs/features/workspace-and-teams.md` (team overview, "shared out"). */
+export function useSharedOut(
+  workspaceId: string,
+  teamId: string | undefined,
+  docIds: readonly string[],
+): readonly SharedOutGrant[] | undefined {
+  const online = useIsOnline();
+  const whole = useSharedOutOfTeam(workspaceId, online ? teamId : undefined);
+  const byDoc = useSharedOutByDoc(workspaceId, online && whole === "failed" ? docIds : undefined);
+  if (!online) return undefined;
+  if (teamId === undefined) return NO_GRANTS;
+  return whole === "failed" ? byDoc : whole;
 }

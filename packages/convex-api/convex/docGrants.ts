@@ -23,3 +23,8 @@ export const listDocGrants = guardedQuery({
   args: { docId: v.string() },
   handler: (ctx, args) => model.listDocGrants(ctx, ctx.access, args),
 });
+
+export const listSharedOut = guardedQuery({
+  args: { teamId: v.string() },
+  handler: (ctx, args) => model.listSharedOut(ctx, ctx.access, args),
+});

@@ -2,7 +2,7 @@ import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { appendOperationWith, type Access } from "../lib/guard";
-import { canWrite } from "../lib/policy";
+import { canRead, canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
 import { loadDoc } from "./docs";
@@ -11,6 +11,8 @@ import { requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 
 export const MAX_ACTIVE_GRANTS_PER_DOC = 20;
+export const MAX_SHARED_OUT_GRANTS = 1000;
+const MAX_SHARED_OUT_TEAMS = 500;
 
 export type DocGrantView = Omit<Doc<"docGrants">, "_id" | "_creationTime">;
 const toGrantView = ({ _id, _creationTime, ...rest }: Doc<"docGrants">): DocGrantView => rest;
@@ -276,4 +278,60 @@ export async function listDocGrants(
     .withIndex("by_ws_doc", (q) => q.eq("workspaceId", access.workspaceId).eq("docId", doc.id))
     .collect();
   return rows.filter((row) => row.archivedAt === undefined).map(toGrantView);
+}
+
+export type SharedOutView = Pick<Doc<"docGrants">, "docId" | "granteeTeamId" | "role">;
+
+/** See `docs/features/docs-bank.md` (cross-team grants). */
+export async function listSharedOut(
+  ctx: ReadCtx,
+  access: Access,
+  input: { teamId: string },
+): Promise<SharedOutView[]> {
+  const source = await loadTeam(ctx, access, input.teamId);
+  const sourceScopeKey = `team:${source.id}` as const;
+  if (!canRead(access, sourceScopeKey)) {
+    throw appError("FORBIDDEN", "No read access to this scope");
+  }
+  const teams = await ctx.db
+    .query("teams")
+    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId))
+    .take(MAX_SHARED_OUT_TEAMS);
+
+  const rows: Doc<"docGrants">[] = [];
+  for (const grantee of teams) {
+    if (grantee.id === source.id) continue;
+    if (rows.length === MAX_SHARED_OUT_GRANTS) break;
+    rows.push(
+      ...(await ctx.db
+        .query("docGrants")
+        .withIndex("by_ws_scope_source_archived_docNumber", (q) =>
+          q
+            .eq("workspaceId", access.workspaceId)
+            .eq("scopeKey", `team:${grantee.id}`)
+            .eq("sourceScopeKey", sourceScopeKey)
+            .eq("archivedAt", undefined),
+        )
+        .take(MAX_SHARED_OUT_GRANTS - rows.length)),
+    );
+  }
+
+  const inScope = new Map<string, boolean>();
+  for (const { docId } of rows) {
+    if (inScope.has(docId)) continue;
+    const doc = await ctx.db
+      .query("docs")
+      .withIndex("by_logical_id", (q) => q.eq("id", docId))
+      .first();
+    inScope.set(
+      docId,
+      doc !== null &&
+        doc.workspaceId === access.workspaceId &&
+        doc.scopeKey === sourceScopeKey &&
+        doc.archivedAt === undefined,
+    );
+  }
+  return rows
+    .filter((row) => inScope.get(row.docId) === true)
+    .map(({ docId, granteeTeamId, role }) => ({ docId, granteeTeamId, role }));
 }
