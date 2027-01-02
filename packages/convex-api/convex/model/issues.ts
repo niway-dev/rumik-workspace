@@ -10,8 +10,14 @@ import { generateKeyBetween } from "fractional-indexing";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
+import {
+  normalizeIssueDocIdsForCreate,
+  resolveIssueDocIdsUpdate,
+  syncIssueDocLinks,
+} from "../lib/issueDocLinks";
 import { formatIssueKey, parseIssueKey } from "../lib/issueKey";
 import { canRead, canWrite } from "../lib/policy";
+import { publicDocRemoval } from "../lib/validators";
 import { loadLabel } from "./labels";
 import { loadProject } from "./projects";
 import { loadSprint } from "./sprints";
@@ -292,6 +298,8 @@ export type IssueCreateInput = {
   sortKey?: string;
   /** The document that specifies this issue; every member of the issue's team must be able to read it. */
   specDocId?: string;
+  /** Other documents linked to this issue, in order; at most 20, none equal to `specDocId`. */
+  docIds?: string[];
   /** The description as ProseMirror JSON text; written as the issue's body in the same mutation. */
   descriptionJson?: string;
 };
@@ -348,6 +356,10 @@ export async function applyIssueCreate(
     await validateParent(ctx, access, input.parentIssueId, input.issueId);
   }
   if (input.specDocId !== undefined) await validateSpecDocId(ctx, input.specDocId, team.id);
+  const docIds = await normalizeIssueDocIdsForCreate(ctx, team.id, {
+    ...(input.docIds === undefined ? {} : { docIds: input.docIds }),
+    ...(input.specDocId === undefined ? {} : { specDocId: input.specDocId }),
+  });
   const descriptionJson =
     input.descriptionJson === undefined
       ? undefined
@@ -394,6 +406,7 @@ export async function applyIssueCreate(
     ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
     ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
     ...(input.specDocId === undefined ? {} : { specDocId: input.specDocId }),
+    ...(docIds === undefined ? {} : { docIds }),
     ...(completion.completedAt === undefined ? {} : { completedAt: completion.completedAt }),
     ...(completion.canceledAt === undefined ? {} : { canceledAt: completion.canceledAt }),
   };
@@ -410,6 +423,9 @@ export async function applyIssueCreate(
     ...fields,
   };
   const insertedId = await ctx.db.insert("issues", row);
+  if (docIds !== undefined) {
+    await syncIssueDocLinks(ctx.sys.db, access.workspaceId, input.issueId, docIds);
+  }
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
@@ -502,6 +518,8 @@ export type IssuePatch = {
   dueDate?: string | null;
   sortKey?: string;
   specDocId?: string | null;
+  /** Replaces the whole list; `[]` clears it. Never contains `specDocId`. */
+  docIds?: string[];
 };
 
 export async function applyIssueUpdate(
@@ -590,6 +608,22 @@ export async function applyIssueUpdate(
     if (patch.specDocId !== null) await validateSpecDocId(ctx, patch.specDocId, issue.teamId);
     changed("specDocId", patch.specDocId ?? undefined, issue.specDocId, patch.specDocId);
   }
+  const docIdsUpdate = await resolveIssueDocIdsUpdate(
+    ctx,
+    issue.teamId,
+    {
+      ...(issue.docIds === undefined ? {} : { docIds: issue.docIds }),
+      ...(issue.specDocId === undefined ? {} : { specDocId: issue.specDocId }),
+    },
+    {
+      ...(patch.docIds === undefined ? {} : { docIds: patch.docIds }),
+      ...(patch.specDocId === undefined ? {} : { specDocId: patch.specDocId }),
+    },
+  );
+  if (docIdsUpdate.changed) {
+    set.docIds = docIdsUpdate.value;
+    opPatch.docIds = docIdsUpdate.opValue;
+  }
   if (patch.startDate !== undefined && patch.startDate !== null) {
     validateDate(patch.startDate, "startDate");
   }
@@ -638,6 +672,9 @@ export async function applyIssueUpdate(
 
   const rev = issue.rev + 1;
   await ctx.db.patch(issue._id, { ...set, rev, updatedAt: now });
+  if (docIdsUpdate.changed) {
+    await syncIssueDocLinks(ctx.sys.db, access.workspaceId, issue.id, docIdsUpdate.value ?? []);
+  }
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
@@ -1004,6 +1041,7 @@ export async function listIssueActivity(
             },
           }),
       patch: withoutBookkeeping(moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch),
+      ...(op.docRemoval === undefined ? {} : { docRemoval: publicDocRemoval(op.docRemoval) }),
       createdAt: op.createdAt,
     });
   }

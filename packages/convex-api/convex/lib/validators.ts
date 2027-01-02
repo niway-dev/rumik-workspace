@@ -87,6 +87,23 @@ export const docStatusValidator = v.union(
   v.literal("deprecated"),
 );
 export const docGrantRoleValidator = v.union(v.literal("view"), v.literal("edit"));
+export const DOC_REMOVAL_REASONS = ["unshared", "archived", "deleted", "moved"] as const;
+export type DocRemovalReason = (typeof DOC_REMOVAL_REASONS)[number];
+export const docRemovalValidator = v.object({
+  title: v.string(),
+  reason: literalUnion(DOC_REMOVAL_REASONS),
+  teamName: v.optional(v.string()),
+  /** The removed document, server-only so a document purge can find and scrub the entry. */
+  docId: v.optional(v.string()),
+});
+export type DocRemoval = Infer<typeof docRemovalValidator>;
+
+/** The shape clients and agents see: the removed document id never leaves the server. */
+export type PublicDocRemoval = Omit<DocRemoval, "docId">;
+export function publicDocRemoval(docRemoval: DocRemoval): PublicDocRemoval {
+  const { docId: _docId, ...visible } = docRemoval;
+  return visible;
+}
 export const auditMetadataValidator = v.object({
   memberId: v.optional(v.string()),
   teamId: v.optional(v.string()),

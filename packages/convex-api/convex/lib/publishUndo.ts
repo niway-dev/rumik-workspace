@@ -1,6 +1,7 @@
 import { scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
+import { hasIssueDocLink } from "./issueDocLinks";
 
 // See docs/features/docs-bank.md, "Undo publish".
 
@@ -35,6 +36,7 @@ export async function availablePublishUndo(
     .withIndex("by_ws_spec_doc", (q) => q.eq("workspaceId", workspaceId).eq("specDocId", docId))
     .first();
   if (linked !== null) return null;
+  if (await hasIssueDocLink(db, workspaceId, docId)) return null;
   return (await hasOthersDraft(db, undo)) ? null : undo;
 }
 

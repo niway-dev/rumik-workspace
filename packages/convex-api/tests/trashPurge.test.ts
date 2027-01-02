@@ -278,10 +278,12 @@ async function draftOf(
  * Every text of the issue starts with `Zebra`.
  */
 async function populatedIssue(x: X) {
+  const linked = await x.createDoc(x.alice, x.scopeA, "Linked", "linked");
   const id = await x.createIssue({
     title: "Zebra-title",
     assigneeMemberId: x.s.bob.memberId,
     descriptionJson: JSON.stringify(content("Zebra-description")),
+    docIds: [linked],
   });
   const number = (await x.rowOf("issues", id))!.number as number;
   const createOperation = (await x.all("operations")).find(
@@ -393,6 +395,18 @@ const linkSpec = (x: X, issueId: string, docId: string) =>
     await ctx.db.patch(issue._id, { specDocId: docId });
   });
 
+/** Puts a `docIds` link and its reverse-index row back after a delete, as a raced write would. */
+const linkDoc = (x: X, issueId: string, docId: string) =>
+  x.t.run(async (ctx) => {
+    const issue = (await ctx.db.query("issues").collect()).find((row) => row.id === issueId)!;
+    await ctx.db.patch(issue._id, { docIds: [docId] });
+    await ctx.db.insert("issueDocLinks", {
+      workspaceId: x.s.workspaceId,
+      issueId,
+      docId,
+    });
+  });
+
 /** A doc that something in every table with a doc id points at. Its texts start with `Yak`. */
 async function populatedDoc(x: X) {
   const id = await x.createDoc(x.alice, x.scopeA, "Yak-title", "Yak-text #yaktag");
@@ -427,7 +441,7 @@ async function populatedDoc(x: X) {
     sessionId: "session-1234",
   });
 
-  const follower = await x.createIssue({ title: "Follows the spec" });
+  const follower = await x.createIssue({ title: "Follows the spec", specDocId: id });
   const openDraft = await draftOf(x, "doc", id, { title: "Yak-open-draft" });
   const otherDoc = await x.createDoc(x.alice, x.scopeA, "Other", "links to it");
 
@@ -522,6 +536,7 @@ describe("what a purge leaves behind", () => {
         "changesetOps",
         "comments",
         "docLinks",
+        "issueDocLinks",
         "issueLeases",
         "issues",
         "linearImportMap",
@@ -595,6 +610,7 @@ describe("what a purge leaves behind", () => {
 
     await x.trashDoc(doc.id);
     await linkSpec(x, doc.follower, doc.id);
+    await linkDoc(x, doc.follower, doc.id);
     expect(await x.tablesOf(doc.id)).toEqual(
       expect.arrayContaining([
         "attachments",
@@ -607,6 +623,7 @@ describe("what a purge leaves behind", () => {
         "docRevisionBodies",
         "docRevisions",
         "docs",
+        "issueDocLinks",
         "issues",
         "operations",
       ]),
@@ -620,6 +637,7 @@ describe("what a purge leaves behind", () => {
     expect(await x.tablesOf(doc.id)).toEqual(["auditEvents", "changesetOps", "operations"]);
     expect(await x.all("docDraftVersionBodies")).toEqual([]);
     expect(await x.rowOf("issues", doc.follower)).not.toHaveProperty("specDocId");
+    expect(await x.rowOf("issues", doc.follower)).not.toHaveProperty("docIds");
     for (const grantId of grantIds) {
       expect(await x.tablesOf(grantId)).toEqual(["auditEvents", "operations"]);
       expect(await x.exitsOf(grantId)).toHaveLength(1);
@@ -864,6 +882,124 @@ describe("what a purge leaves behind", () => {
       move: { title: "", tags: [], note: "kept" },
     });
     expect(JSON.stringify(await x.all("operations"))).not.toMatch(/Yak|yaktag/i);
+  });
+
+  it("empties docRemoval text when the document is purged, keeping the reason", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA, "Yak-removed-spec", "text");
+    const issueId = await x.createIssue({ title: "Keeps history", specDocId: docId });
+    await x.trashDoc(docId);
+    const docRemovalOp = async () =>
+      (await x.all("operations")).find(
+        (row) =>
+          row.rootId === issueId &&
+          (row.docRemoval as { reason?: string } | undefined)?.reason === "deleted",
+      )!;
+    expect((await docRemovalOp()).docRemoval).toMatchObject({
+      docId,
+      title: "Yak-removed-spec",
+      reason: "deleted",
+      teamName: "Team A",
+    });
+
+    x.expire();
+    await x.sweep();
+
+    const after = await docRemovalOp();
+    expect(after.docRemoval).toEqual({ title: "", reason: "deleted" });
+    expect(JSON.stringify(after)).not.toContain("Yak-removed-spec");
+    const activity = await x.olivia.query(api.issues.listIssueActivity, {
+      ...x.w,
+      issueId,
+    });
+    const entry = activity.find((row) => row.docRemoval !== undefined)!;
+    expect(entry.docRemoval).toEqual({ title: "", reason: "deleted" });
+  });
+
+  it("empties docRemoval text when the issue is purged, keeping the reason", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA, "Removed-doc", "text");
+    const issueId = await x.createIssue({ title: "Goes away", docIds: [docId] });
+    await x.alice.mutation(api.docs.archiveDoc, { ...x.op(), docId });
+    const docRemovalOp = async () =>
+      (await x.all("operations")).find(
+        (row) =>
+          row.rootId === issueId &&
+          (row.docRemoval as { reason?: string } | undefined)?.reason === "archived",
+      )!;
+    expect((await docRemovalOp()).docRemoval).toMatchObject({
+      docId,
+      title: "Removed-doc",
+      reason: "archived",
+      teamName: "Team A",
+    });
+
+    await x.trash([issueId]);
+    x.expire();
+    await x.sweep();
+
+    expect(await x.rowOf("issues", issueId)).toBeUndefined();
+    const after = await docRemovalOp();
+    expect(after.docRemoval).toEqual({ title: "", reason: "archived" });
+    expect(JSON.stringify(after)).not.toContain("Removed-doc");
+    expect(JSON.stringify(after)).not.toContain("Team A");
+    expect(await x.rowOf("docs", docId)).toMatchObject({ title: "Removed-doc" });
+  });
+
+  it("empties docRemoval records of a purged document across batches within the budget", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA, "Many-removed", "text");
+    const count = 250;
+    for (let start = 0; start < count; start += 50) {
+      await x.t.run(async (ctx) => {
+        for (let index = start; index < Math.min(count, start + 50); index += 1) {
+          const rootId = newLogicalId();
+          await ctx.db.insert("operations", {
+            workspaceId: x.s.workspaceId,
+            operationId: newLogicalId(),
+            scopeKey: x.scopeA,
+            seq: index + 1,
+            kind: "update",
+            rootKind: "issue",
+            rootId,
+            rootRev: 2,
+            entityKind: "issue",
+            entityId: rootId,
+            patch: {},
+            docRemoval: {
+              docId,
+              title: "Many-removed",
+              reason: "deleted",
+              teamName: "Team A",
+            },
+            actor: { kind: "member", id: x.s.alice.memberId },
+            source: "app",
+            createdAt: Date.now(),
+          });
+        }
+      });
+    }
+    await x.trashDoc(docId);
+    x.expire();
+    const remaining = async () =>
+      (await x.all("operations")).filter(
+        (row) => (row.docRemoval as { docId?: string } | undefined)?.docId === docId,
+      ).length;
+
+    expect(await x.batch("docs", docId)).toBe("more");
+    expect(await remaining()).toBeGreaterThan(0);
+    expect(await remaining()).toBeLessThan(count);
+    expect(await x.rowOf("docs", docId)).toBeDefined();
+
+    await x.drain();
+    expect(await remaining()).toBe(0);
+    expect(await x.rowOf("docs", docId)).toBeUndefined();
+    const scrubbed = (await x.all("operations")).filter(
+      (row) => (row.docRemoval as { reason?: string } | undefined)?.reason === "deleted",
+    );
+    expect(scrubbed).toHaveLength(count);
+    for (const row of scrubbed) expect(row.docRemoval).toEqual({ title: "", reason: "deleted" });
+    expect(JSON.stringify(scrubbed)).not.toContain("Many-removed");
   });
 });
 

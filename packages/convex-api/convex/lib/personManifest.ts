@@ -509,6 +509,7 @@ export const PERSON_MANIFEST = {
   docLinks: withRoot(),
   docGrants: withRoot(),
   pullRequestLinks: withRoot(),
+  issueDocLinks: withRoot(),
   ruleEvaluationState: withRoot(),
   presence: erased(
     walkRooms<"member", Doc<"docs">>("member", {

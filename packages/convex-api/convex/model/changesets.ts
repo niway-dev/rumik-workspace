@@ -250,6 +250,7 @@ const CREATE_FIELDS: Record<string, FieldSpec> = {
   dueDate: { type: "string", nullable: false },
   sortKey: { type: "string", nullable: false },
   specDocId: { type: "string", nullable: false },
+  docIds: { type: "strings", nullable: false },
 };
 const CREATE_PATCH_FIELDS: Record<string, FieldSpec> = {
   issueId: { type: "string", nullable: false },

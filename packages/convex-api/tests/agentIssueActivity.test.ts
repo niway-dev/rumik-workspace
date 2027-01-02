@@ -100,6 +100,48 @@ describe("issues.activity", () => {
     expect(json.activity).toEqual(JSON.parse(JSON.stringify(member)));
   });
 
+  it("returns docRemoval without the server-only document id", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    await x.olivia.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: `team:${x.s.teamA}`,
+      title: "Agent removed doc",
+    });
+    const issueId = newLogicalId();
+    await x.olivia.mutation(api.issues.createIssue, {
+      ...x.w,
+      operationId: newLogicalId(),
+      issueId,
+      teamId: x.s.teamA,
+      title: "Has a document",
+      docIds: [docId],
+    });
+    const issue = await x.t.run((ctx) =>
+      ctx.db
+        .query("issues")
+        .withIndex("by_logical_id", (q) => q.eq("id", issueId))
+        .first(),
+    );
+    await x.olivia.mutation(api.docs.archiveDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+    });
+
+    const { status, json } = await call(x.t, x.agent.key, { key: `RMK-${issue!.number}` });
+    expect(status).toBe(200);
+    const entry = (json.activity as Json[]).find((row) => row.docRemoval !== undefined)!;
+    expect(entry.docRemoval).toEqual({
+      title: "Agent removed doc",
+      reason: "archived",
+      teamName: "Team A",
+    });
+    expect(entry.docRemoval).not.toHaveProperty("docId");
+  });
+
   it("keeps only operations after sinceRev", async () => {
     const x = await setup();
     const issue = await x.createIssue(x.s.teamA, "First title");

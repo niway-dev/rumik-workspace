@@ -80,6 +80,16 @@ describe("buildCreateIssueRow", () => {
     expect((second.data.sortKey as string) > (first.data.sortKey as string)).toBe(true);
   });
 
+  it("carries docIds when present and omits an empty list", () => {
+    const row = buildCreateIssueRow(
+      { issueId: "i1", teamId: "t1", title: "A", docIds: ["d1", "d2"] },
+      ctx,
+    );
+    expect(row.data.docIds).toEqual(["d1", "d2"]);
+    const empty = buildCreateIssueRow({ issueId: "i2", teamId: "t1", title: "B", docIds: [] }, ctx);
+    expect(Object.keys(empty.data)).not.toContain("docIds");
+  });
+
   it("sets completedAt for a completed status", () => {
     const row = buildCreateIssueRow(
       { issueId: "i1", teamId: "t1", title: "A", statusId: "done" },
@@ -125,6 +135,14 @@ describe("buildUpdateIssueRow", () => {
     const row = buildUpdateIssueRow(existing, { assigneeMemberId: null }, 2_000);
     expect(Object.keys(row.data)).not.toContain("assigneeMemberId");
     expect(existing.data.assigneeMemberId).toBe("m2");
+  });
+
+  it("clears docIds with a null patch, like specDocId", () => {
+    const withDocs: LocalRow = { ...existing, data: { ...existing.data, docIds: ["d1", "d2"] } };
+    const replaced = buildUpdateIssueRow(withDocs, { docIds: ["d2", "d1"] }, 2_000);
+    expect(replaced.data.docIds).toEqual(["d2", "d1"]);
+    const cleared = buildUpdateIssueRow(withDocs, { docIds: null }, 2_000);
+    expect(Object.keys(cleared.data)).not.toContain("docIds");
   });
 
   it("sets and clears the completion stamps from the new status category", () => {

@@ -3,6 +3,7 @@ import type { GenericDatabaseReader, GenericDatabaseWriter, Scheduler } from "co
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access, AppendOperationInput, RawLookups } from "../lib/guard";
+import type { ClearDocLinksRequest } from "../lib/issueDocLinks";
 
 export type ReadCtx = {
   db: GenericDatabaseReader<DataModel>;
@@ -42,7 +43,7 @@ export type WriteCtx = {
     ) => Promise<void>;
     docGrantRows: (docId: string) => Promise<Doc<"docGrants">[]>;
     teamCanReadDoc: (docId: string, teamId: string) => Promise<boolean>;
-    clearUnreadableSpecDocLinks: (docId: string) => Promise<number>;
+    clearUnreadableSpecDocLinks: (docId: string, removal: ClearDocLinksRequest) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
     revokeInvitationsOfMember: (memberId: string, options?: { role?: "admin" }) => Promise<number>;
     sprintHasIssues: (sprintId: string) => Promise<boolean>;

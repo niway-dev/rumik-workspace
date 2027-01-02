@@ -171,6 +171,7 @@ export async function fillWorkspace(
       statusId: ids.status,
       priority: 0,
       labelIds: [],
+      docIds: [ids.doc],
       sortKey: "a0",
     });
     await db.insert("docFolders", {
@@ -320,6 +321,11 @@ export async function fillWorkspace(
       targetKind: "issue",
       targetId: ids.issue,
       targetKey: "INV-1",
+    });
+    await db.insert("issueDocLinks", {
+      workspaceId: ws,
+      issueId: ids.issue,
+      docId: ids.doc,
     });
     await db.insert("docGrants", {
       ...rows(newLogicalId(), teamScope),

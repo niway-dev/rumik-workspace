@@ -16,8 +16,18 @@ import { newBudget, type Budget } from "./lib/batchBudget";
 import { presenceRoomId } from "./lib/docOt";
 import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 import { appendOperationWith } from "./lib/guard";
+import {
+  deleteIssueDocLink,
+  firstIssueDocLinkForDoc,
+  firstIssueDocLinkForIssue,
+} from "./lib/issueDocLinks";
 import { publishUndoOf } from "./lib/publishUndo";
-import { markPurging, scrubbedPatch, type PurgeableRow } from "./lib/trashPurge";
+import {
+  markPurging,
+  scrubbedDocRemoval,
+  scrubbedPatch,
+  type PurgeableRow,
+} from "./lib/trashPurge";
 
 // See docs/features/issues.md, "Purge".
 
@@ -150,7 +160,13 @@ async function scrubOperations(
     budget.read(op);
     if (op.rootKind === rootKind) {
       const patch = scrubbedPatch(op.patch);
-      if (patch !== null) await ctx.db.patch(op._id, { patch });
+      const docRemoval = op.docRemoval === undefined ? null : scrubbedDocRemoval(op.docRemoval);
+      if (patch !== null || docRemoval !== null) {
+        await ctx.db.patch(op._id, {
+          ...(patch === null ? {} : { patch }),
+          ...(docRemoval === null ? {} : { docRemoval }),
+        });
+      }
     }
     if (budget.spent()) return op._creationTime;
   }
@@ -295,6 +311,7 @@ async function deleteRows(
 ): Promise<Position | null> {
   const more: Position = { ...position, phase: "delete" };
   if (!(await unlinkIssues(ctx, root, budget))) return more;
+  if (!(await scrubDocRemovalRecords(ctx, root, budget))) return more;
   const siblings = await removeSiblings(ctx, root, position.sibling, budget);
   if (siblings !== true) return { phase: "delete", after: 0, ...siblings };
   if (!(await removeLinks(ctx, root, budget))) return more;
@@ -307,45 +324,110 @@ async function deleteRows(
   return null;
 }
 
-/** Sub-issues lose their `parentIssueId`, and issues lose the `specDocId` of a purged doc. */
+async function writeUnlinkedIssue(
+  ctx: MutationCtx,
+  issue: Doc<"issues">,
+  set: Partial<Doc<"issues">>,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  // Keep this branch: an issue being purged has sent its `exit`, so unlinking it must write no
+  // operation. See docs/features/issues.md
+  if (issue.purgingAt !== undefined) {
+    await ctx.db.patch(issue._id, set);
+    return;
+  }
+  const rev = issue.rev + 1;
+  await ctx.db.patch(issue._id, { ...set, rev, updatedAt: Date.now() });
+  await appendOperationWith(ctx.db, issue.workspaceId, SYSTEM, {
+    source: "system",
+    kind: "update",
+    scopeKey: issue.scopeKey as ScopeKey,
+    rootKind: "issue",
+    rootId: issue.id,
+    rootRev: rev,
+    entityKind: "issue",
+    entityId: issue.id,
+    patch,
+  });
+}
+
+/** Sub-issues lose `parentIssueId`; a purged doc leaves every issue's `specDocId` and `docIds`. */
 async function unlinkIssues(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
-  const field = kind === "issue" ? "parentIssueId" : "specDocId";
-  return drain(
+  if (kind === "issue") {
+    return drain(
+      budget,
+      () =>
+        ctx.db
+          .query("issues")
+          .withIndex("by_ws_parent", (q) =>
+            q.eq("workspaceId", row.workspaceId).eq("parentIssueId", row.id),
+          )
+          .first(),
+      (issue) =>
+        writeUnlinkedIssue(ctx, issue, { parentIssueId: undefined }, { parentIssueId: null }),
+    );
+  }
+  const specDone = await drain(
     budget,
     () =>
-      kind === "issue"
-        ? ctx.db
-            .query("issues")
-            .withIndex("by_ws_parent", (q) =>
-              q.eq("workspaceId", row.workspaceId).eq("parentIssueId", row.id),
-            )
-            .first()
-        : ctx.db
-            .query("issues")
-            .withIndex("by_ws_spec_doc", (q) =>
-              q.eq("workspaceId", row.workspaceId).eq("specDocId", row.id),
-            )
-            .first(),
-    async (issue) => {
-      // Keep this branch: an issue being purged has sent its `exit`, so unlinking it must write no
-      // operation. See docs/features/issues.md
-      if (issue.purgingAt !== undefined) {
-        await ctx.db.patch(issue._id, { [field]: undefined });
-        return;
+      ctx.db
+        .query("issues")
+        .withIndex("by_ws_spec_doc", (q) =>
+          q.eq("workspaceId", row.workspaceId).eq("specDocId", row.id),
+        )
+        .first(),
+    (issue) => writeUnlinkedIssue(ctx, issue, { specDocId: undefined }, { specDocId: null }),
+  );
+  if (!specDone) return false;
+  return await drain(
+    budget,
+    () => firstIssueDocLinkForDoc(ctx.db, row.workspaceId, row.id),
+    async (link) => {
+      const issue = await ctx.db
+        .query("issues")
+        .withIndex("by_logical_id", (q) => q.eq("id", link.issueId))
+        .first();
+      if (issue !== null && issue.workspaceId === row.workspaceId) {
+        budget.read(issue);
+        const docIds = issue.docIds ?? [];
+        if (docIds.includes(link.docId)) {
+          const next = docIds.filter((id) => id !== link.docId);
+          await writeUnlinkedIssue(
+            ctx,
+            issue,
+            { docIds: next.length > 0 ? next : undefined },
+            { docIds: next.length > 0 ? next : null },
+          );
+        }
       }
-      const rev = issue.rev + 1;
-      await ctx.db.patch(issue._id, { [field]: undefined, rev, updatedAt: Date.now() });
-      await appendOperationWith(ctx.db, issue.workspaceId, SYSTEM, {
-        source: "system",
-        kind: "update",
-        scopeKey: issue.scopeKey as ScopeKey,
-        rootKind: "issue",
-        rootId: issue.id,
-        rootRev: rev,
-        entityKind: "issue",
-        entityId: issue.id,
-        patch: { [field]: null },
-      });
+      await deleteIssueDocLink(ctx.db, link);
+    },
+  );
+}
+
+/**
+ * Empties `docRemoval` on the issue operations that point at a purged document. Each scrubbed entry
+ * drops its `docId` (the index key), so the walk always moves forward and stays within the budget.
+ */
+async function scrubDocRemovalRecords(
+  ctx: MutationCtx,
+  { row, kind }: Root,
+  budget: Budget,
+): Promise<boolean> {
+  if (kind !== "doc") return true;
+  return await drain(
+    budget,
+    () =>
+      ctx.db
+        .query("operations")
+        .withIndex("by_ws_doc_removal", (q) =>
+          q.eq("workspaceId", row.workspaceId).eq("docRemoval.docId", row.id),
+        )
+        .first(),
+    async (op) => {
+      if (op.docRemoval === undefined) return;
+      const docRemoval = scrubbedDocRemoval(op.docRemoval);
+      if (docRemoval !== null) await ctx.db.patch(op._id, { docRemoval });
     },
   );
 }
@@ -517,7 +599,13 @@ async function removeChildren(ctx: MutationCtx, { row, kind }: ChildrenOf, budge
   for (const next of [...shared, ...own]) {
     if (!(await drain(budget, next, remove))) return false;
   }
-  if (kind !== "doc") return true;
+  if (kind === "issue") {
+    return await drain(
+      budget,
+      () => firstIssueDocLinkForIssue(ctx.db, workspaceId, id),
+      (row) => deleteIssueDocLink(ctx.db, row),
+    );
+  }
 
   const undo = await publishUndoOf(ctx.db, workspaceId, id);
   if (undo !== null) await dropUndo(ctx, undo);

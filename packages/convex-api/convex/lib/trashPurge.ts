@@ -2,6 +2,7 @@ import type { Actor, OperationSource, ScopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appendOperationWith } from "./guard";
+import type { DocRemoval } from "./validators";
 
 /** What can be in the Trash, and so can be purged. */
 export type PurgeableRow = Doc<"issues"> | Doc<"docs">;
@@ -79,4 +80,20 @@ export function scrubbedPatch(patch: unknown): Record<string, unknown> | null {
   };
   const result = walk(patch) as Record<string, unknown>;
   return changed ? result : null;
+}
+
+/**
+ * A `docRemoval` with every text emptied: the title becomes `""`, the team name is dropped and so is
+ * the removed doc id (the purge index key), while `reason` stays for the activity entry. `null`
+ * when nothing needs scrubbing.
+ */
+export function scrubbedDocRemoval(docRemoval: DocRemoval): DocRemoval | null {
+  if (
+    docRemoval.title === "" &&
+    docRemoval.teamName === undefined &&
+    docRemoval.docId === undefined
+  ) {
+    return null;
+  }
+  return { title: "", reason: docRemoval.reason };
 }
