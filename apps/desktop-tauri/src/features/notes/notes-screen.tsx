@@ -327,7 +327,7 @@ export function DesktopNotesScreen({
 
   const shown = useMemo(() => {
     if (notes === undefined) return undefined;
-    if (search.trim() === "") return notes;
+    if (search.trim() === "" || hits === undefined) return notes;
     const live = new Set(notes.map((note) => note.id));
     return hits.filter((note) => live.has(note.id) && note.archivedAt === undefined);
   }, [notes, hits, search]);

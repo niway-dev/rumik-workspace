@@ -127,7 +127,42 @@ describe("useNotes and useNoteSearch", () => {
       deletes: [],
     });
     const { result } = renderHook(() => useNoteSearch("roadm"), { wrapper });
-    await waitFor(() => expect(result.current.map((n) => n.id)).toEqual(["a"]));
+    await waitFor(() => expect(result.current?.map((n) => n.id)).toEqual(["a"]));
+  });
+
+  it("keeps the last answered rows while the next query is read", async () => {
+    const { store, wrapper } = await harness();
+    await store.applyBatch({
+      upserts: [noteRow("a", { title: "meeting" })],
+      deletes: [],
+    });
+    const seen: (string[] | undefined)[] = [];
+    const { result, rerender } = renderHook(
+      ({ query }) => {
+        const hits = useNoteSearch(query)?.map((note) => note.id);
+        if (query !== "") seen.push(hits);
+        return hits;
+      },
+      { wrapper, initialProps: { query: "" } },
+    );
+
+    rerender({ query: "m" });
+    await waitFor(() => expect(result.current).toEqual(["a"]));
+    rerender({ query: "me" });
+    expect(result.current).toEqual(["a"]);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(seen).not.toContainEqual([]);
+
+    rerender({ query: "zzz" });
+    await waitFor(() => expect(result.current).toEqual([]));
+
+    rerender({ query: "" });
+    expect(result.current).toBeUndefined();
+    rerender({ query: "meet" });
+    expect(result.current).toBeUndefined();
+    await waitFor(() => expect(result.current).toEqual(["a"]));
   });
 
   it("refreshes search results when a cached note body changes", async () => {
@@ -160,7 +195,7 @@ describe("useNotes and useNoteSearch", () => {
       deletes: [],
     });
     act(() => result.current.engine.reader.touch(["bodies"]));
-    await waitFor(() => expect(result.current.hits.map((n) => n.id)).toEqual(["a"]));
+    await waitFor(() => expect(result.current.hits?.map((n) => n.id)).toEqual(["a"]));
   });
 });
 
