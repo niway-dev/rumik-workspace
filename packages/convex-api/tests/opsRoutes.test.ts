@@ -543,6 +543,7 @@ describe("ops API: operator attribution and secret rotation", () => {
   });
 
   it("limits failed authorizations per client address with a hashed key, never blocking another address", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     enable();
     const t = newTest();
     const bad = (address: string, attempt: number) =>
