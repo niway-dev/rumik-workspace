@@ -33,7 +33,6 @@ import {
   type PeekProjectRow,
   peekSprintOptions,
   peekStatusOptions,
-  priorityName,
   PEEK_PRIORITIES,
   type IssueMoveTarget,
   type PeekSprintRow,
@@ -45,14 +44,8 @@ import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { CommentList } from "./comment-list";
 import { PullRequestsSection } from "./pull-requests-section";
 import { DescriptionEditor } from "./description-editor";
-import {
-  memberName,
-  type IssueLike,
-  type LabelRow,
-  type MemberRow,
-  type StatusRow,
-} from "@/lib/issue-board";
-import { describeMove } from "@/lib/issue-move-activity";
+import { type IssueLike, type LabelRow, type MemberRow, type StatusRow } from "@/lib/issue-board";
+import { describeChange } from "@/lib/issue-activity";
 import { docHref, type IssueDocTarget } from "@/lib/docs/docs-nav";
 import { useWebCreatableProjectAndLabel } from "./use-creatable-project-label";
 
@@ -420,11 +413,12 @@ function PeekBody({
       <IssuePeekActivity
         rows={(activity.data ?? []).map((entry) => ({
           id: String(entry.rev),
-          actor: entry.actor.name,
-          text: describeChange(entry.kind, entry.patch, {
+          ...(entry.docRemoval === undefined ? { actor: entry.actor.name } : {}),
+          text: describeChange(entry, {
             statuses,
             members,
             sprints: sprints ?? [],
+            issueTeamName: teamNames[issue.teamId] ?? teamKey,
           }),
           time: formatActivityTime(entry.createdAt),
         }))}
@@ -438,35 +432,4 @@ function formatActivityTime(ms: number): string {
   return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(
     new Date(ms),
   );
-}
-
-/** `created`, or `changed status to In Progress, priority to High`: ids are shown by name. */
-function describeChange(
-  kind: string,
-  patch: unknown,
-  lookup: { statuses: StatusRow[]; members: MemberRow[]; sprints: PeekSprintRow[] },
-): string {
-  if (kind === "create") return "created the issue";
-  if (kind === "archive") return "archived the issue";
-  if (kind === "move") return describeMove(patch);
-  if (typeof patch !== "object" || patch === null) return "changed the issue";
-  const parts = Object.entries(patch as Record<string, unknown>).map(([field, value]) => {
-    if (field === "statusId") {
-      return `status to ${lookup.statuses.find((row) => row.id === value)?.name ?? "another status"}`;
-    }
-    if (field === "assigneeMemberId") {
-      return value === null || value === undefined
-        ? "assignee to none"
-        : `assignee to ${memberName(lookup.members, String(value))}`;
-    }
-    if (field === "priority") return `priority to ${priorityName(Number(value) as Priority)}`;
-    if (field === "projectId") return value === null ? "project to none" : "project";
-    if (field === "sprintId") {
-      return value === null || value === undefined
-        ? "sprint to none"
-        : `sprint to ${lookup.sprints.find((row) => row.id === value)?.label ?? "another sprint"}`;
-    }
-    return field === "labelIds" ? "labels" : field;
-  });
-  return parts.length === 0 ? "changed the issue" : `changed ${parts.join(", ")}`;
 }

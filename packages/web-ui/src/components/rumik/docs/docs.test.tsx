@@ -677,7 +677,16 @@ describe("DocInspectorDrawer", () => {
         ]}
         revision={4}
         syncLabel="Synced"
-        linkedIssues={[{ id: "i1", key: "RMK-7", title: "Spec me" }]}
+        linkedIssues={[
+          {
+            id: "i1",
+            key: "RMK-7",
+            title: "Spec me",
+            statusName: "In Progress",
+            statusCategory: "started",
+            isSpec: false,
+          },
+        ]}
         onOpenIssue={onOpenIssue}
       />,
     );
@@ -688,8 +697,57 @@ describe("DocInspectorDrawer", () => {
     expect(screen.queryByRole("button", { name: /^Status:/ })).not.toBeInTheDocument();
     // No mirror on this host: the section is not drawn.
     expect(screen.queryByText(".md mirror")).not.toBeInTheDocument();
+    expect(screen.getByText("Used in")).toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "In Progress" })).toBeInTheDocument();
+    expect(screen.queryByText("Spec")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open RMK-7: Spec me" }));
     expect(onOpenIssue).toHaveBeenCalledWith("i1");
+  });
+
+  it("lists every issue that uses the document, marking only its spec", () => {
+    const onOpenIssue = vi.fn();
+    render(
+      <DocInspectorDrawer
+        outline={[]}
+        revision={1}
+        syncLabel="Synced"
+        linkedIssues={[
+          {
+            id: "i1",
+            key: "RMK-11",
+            title: "Tiered sync: HOT, WARM and COLD",
+            statusName: "Todo",
+            statusCategory: "unstarted",
+            isSpec: true,
+          },
+          {
+            id: "i2",
+            key: "RMK-35",
+            title: "Delta pull cursor survives an app restart",
+            statusName: "Done",
+            statusCategory: "completed",
+            isSpec: false,
+          },
+        ]}
+        onOpenIssue={onOpenIssue}
+      />,
+    );
+    expect(screen.getByText("Used in")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Todo" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getAllByText("Spec")).toHaveLength(1);
+    const specRow = screen.getByRole("button", {
+      name: "Open RMK-11: Tiered sync: HOT, WARM and COLD",
+    });
+    expect(specRow).toHaveTextContent("Spec");
+    const otherRow = screen.getByRole("button", {
+      name: "Open RMK-35: Delta pull cursor survives an app restart",
+    });
+    expect(otherRow).not.toHaveTextContent("Spec");
+    fireEvent.click(otherRow);
+    expect(onOpenIssue).toHaveBeenCalledWith("i2");
   });
 
   it("draws Properties, highlights the current section and copies the mirror path", () => {
@@ -717,7 +775,16 @@ describe("DocInspectorDrawer", () => {
           copyText: "/mirror/workspace/DOC-11-tiered-sync.md",
           active: true,
         }}
-        linkedIssues={[{ id: "i1", key: "RMK-7", title: "Spec me", meta: "spec" }]}
+        linkedIssues={[
+          {
+            id: "i1",
+            key: "RMK-7",
+            title: "Spec me",
+            statusName: "Todo",
+            statusCategory: "unstarted",
+            isSpec: true,
+          },
+        ]}
       />,
     );
     expect(screen.getByText("Lifecycle").closest("li")).toHaveAttribute("aria-current", "location");
@@ -725,7 +792,7 @@ describe("DocInspectorDrawer", () => {
     for (const text of ["Published", "Cris S.", "Dev", "12", "Online", "2 editing"]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
-    expect(screen.getByText("spec")).toBeInTheDocument();
+    expect(screen.getByText("Spec")).toBeInTheDocument();
     expect(screen.getByText("workspace/DOC-11-tiered-sync.md")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy path" }));
     expect(writeText).toHaveBeenCalledWith("/mirror/workspace/DOC-11-tiered-sync.md");
@@ -766,10 +833,11 @@ describe("DocInspectorDrawer", () => {
     expect(screen.queryByRole("button", { name: "Intro" })).toBeNull();
   });
 
-  it("says so when there is no outline and no linked issue", () => {
+  it("says so when there is no outline and no issue uses the document", () => {
     render(<DocInspectorDrawer outline={[]} revision={0} syncLabel="Offline" linkedIssues={[]} />);
     expect(screen.getByText("No headings yet.")).toBeInTheDocument();
-    expect(screen.getByText("No issue uses this doc as its spec.")).toBeInTheDocument();
+    expect(screen.getByText("No issue uses this document.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Used in 0" })).toBeInTheDocument();
   });
 });
 

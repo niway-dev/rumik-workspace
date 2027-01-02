@@ -1339,7 +1339,9 @@ function DocEditor({
             id: issue.id,
             key: issue.key,
             title: issue.title,
-            meta: "spec",
+            statusName: issue.statusName,
+            statusCategory: issue.statusCategory,
+            isSpec: issue.isSpec,
           }))}
           onOpenIssue={(issueId) => {
             const issue = linked.find((entry) => entry.id === issueId);

@@ -6,6 +6,7 @@ import {
   type ExplorerSection,
 } from "@rumik/domain/docs";
 import type { LocalRow } from "@rumik/domain/repositories";
+import type { StatusCategory } from "@rumik/domain/views";
 import type { DocsExplorer } from "./docs";
 import { isAgentProposal, type DocProposalView } from "./doc-proposals";
 import { issueKeyOf } from "./issue-key";
@@ -22,6 +23,9 @@ export type LinkedIssueSource = {
   number: unknown;
   title: string;
   teamId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  isSpec: boolean;
 };
 
 export type LinkedIssueView = {
@@ -30,6 +34,9 @@ export type LinkedIssueView = {
   title: string;
   teamId: string;
   teamKey: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  isSpec: boolean;
 };
 
 export function buildLinkedIssues(
@@ -37,13 +44,18 @@ export function buildLinkedIssues(
   workspace: LocalRow | undefined,
   teams: readonly LocalRow[] | undefined,
 ): LinkedIssueView[] {
-  return (issues ?? []).map(({ id, number, title, teamId }) => ({
-    id,
-    key: issueKeyOf({ data: { number } }, workspace) ?? "DRAFT",
-    title,
-    teamId,
-    teamKey: String((teams ?? []).find((team) => team.id === teamId)?.data.key ?? ""),
-  }));
+  return (issues ?? []).map(
+    ({ id, number, title, teamId, statusName, statusCategory, isSpec }) => ({
+      id,
+      key: issueKeyOf({ data: { number } }, workspace) ?? "DRAFT",
+      title,
+      teamId,
+      teamKey: String((teams ?? []).find((team) => team.id === teamId)?.data.key ?? ""),
+      statusName,
+      statusCategory,
+      isSpec,
+    }),
+  );
 }
 
 export function buildTeamsByMember(
