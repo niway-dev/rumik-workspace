@@ -1,5 +1,6 @@
 import type { HttpRouter } from "convex/server";
 import { httpAction } from "../_generated/server";
+import { DESKTOP_CALLBACK_PATH } from "./desktopOrigins";
 
 export type DesktopAuthRouteDef = {
   method: "GET";
@@ -13,7 +14,7 @@ export type DesktopAuthRouteDef = {
  * `tests/agentRoutes.test.ts` accepts exactly this table.
  */
 export const DESKTOP_AUTH_ROUTES: readonly DesktopAuthRouteDef[] = [
-  { method: "GET", path: "/auth/desktop/callback" },
+  { method: "GET", path: DESKTOP_CALLBACK_PATH },
 ];
 
 /**

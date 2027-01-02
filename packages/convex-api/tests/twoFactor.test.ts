@@ -67,7 +67,7 @@ const eventCount = async (t: TestConvex) =>
   (await t.run((ctx) => ctx.db.query("auditEvents").collect())).length;
 
 describe("plugin order", () => {
-  it("runs two-step sign-in before the security log, and cross-domain cookies last", () => {
+  it("runs two-step sign-in before the security log, and the state cookie check after cross-domain", () => {
     const { options } = createAuth({} as never, { optionsOnly: true });
     expect(options.plugins?.map((plugin) => plugin.id)).toEqual([
       "convex",
@@ -75,6 +75,7 @@ describe("plugin order", () => {
       "two-factor",
       "security-log",
       "cross-domain",
+      "oauth-state-cookie",
     ]);
   });
 });
