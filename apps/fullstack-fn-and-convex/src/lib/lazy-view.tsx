@@ -52,10 +52,14 @@ export function lazyView<Props extends object>(load: () => Promise<ComponentType
     onError.current = onLoadError;
     useEffect(() => {
       if (!needed || Component !== null) return;
+      let current = true;
       preload().catch(() => {
         reportLoadFailure();
-        onError.current?.();
+        if (current) onError.current?.();
       });
+      return () => {
+        current = false;
+      };
     }, [needed, Component]);
     return Component === null ? null : <Component {...(props as unknown as Props)} />;
   }

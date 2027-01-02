@@ -55,6 +55,25 @@ describe("lazyView", () => {
     expect(await screen.findByText("Hello Ada")).toBeTruthy();
   });
 
+  it("does not call back a view that is gone when its load fails late", async () => {
+    online(true);
+    let fail: (reason: Error) => void = () => {};
+    const { View } = lazyView<object>(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const onLoadError = vi.fn();
+    const view = render(<View onLoadError={onLoadError} />);
+    view.unmount();
+    await act(async () => {
+      fail(new Error("offline"));
+    });
+    expect(onLoadError).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
   it("offers no reload while offline", async () => {
     online(false);
     const { View } = lazyView<object>(() => Promise.reject(new Error("offline")));
