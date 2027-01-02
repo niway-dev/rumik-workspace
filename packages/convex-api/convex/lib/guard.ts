@@ -32,7 +32,14 @@ import {
   unparkDraftEra,
 } from "./publishUndo";
 import { clearUnreadableDocLinks, type ClearDocLinksRequest } from "./issueDocLinks";
-import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
+import {
+  canWriteDoc,
+  newAgentTeamRules,
+  policy,
+  serverOnlyRules,
+  teamCanReadDoc,
+  toRules,
+} from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
 import type { DocRemoval } from "./validators";
 import { requireActiveWorkspace } from "./workspaceState";
@@ -53,6 +60,8 @@ export type Access = {
   leadTeamIds: ReadonlySet<string>;
   /** Agent calls with `workflow:write` only: the key's effective teams where the delegator leads or is an admin. */
   workflowTeamIds: ReadonlySet<string>;
+  structureTeamIds: ReadonlySet<string>;
+  canCreateTeam: boolean;
   /** True for owners too. */
   isOwner: boolean;
   isAdmin: boolean;
@@ -160,6 +169,8 @@ export async function computeAuth(
     teamIds,
     leadTeamIds,
     workflowTeamIds: new Set(),
+    structureTeamIds: new Set(),
+    canCreateTeam: false,
     isOwner: member.role === "owner",
     isAdmin,
   };
@@ -222,16 +233,16 @@ export async function computeAgentAccess(
   ]);
   const readableScopes = new Set<string>([scopeKey.ws(), ...writableScopes]);
   const isAdminRole = member.role === "owner" || member.role === "admin";
-  const workflowTeamIds = new Set<string>();
-  if (key.scopes.includes("workflow:write")) {
-    if (isAdminRole) {
-      for (const teamId of teamIds) workflowTeamIds.add(teamId);
-    } else {
-      for (const row of memberships) {
-        if (row.role === "lead" && teamIds.has(row.teamId)) workflowTeamIds.add(row.teamId);
-      }
-    }
-  }
+  const managedTeamIds = new Set(
+    memberships
+      .filter((row) => teamIds.has(row.teamId) && (isAdminRole || row.role === "lead"))
+      .map((row) => row.teamId),
+  );
+  const workflowTeamIds = key.scopes.includes("workflow:write")
+    ? managedTeamIds
+    : new Set<string>();
+  const hasStructure = key.scopes.includes("structure:write");
+  const structureTeamIds = hasStructure ? managedTeamIds : new Set<string>();
 
   return {
     workspaceId: key.workspaceId,
@@ -244,6 +255,9 @@ export async function computeAgentAccess(
     teamIds,
     leadTeamIds: new Set(),
     workflowTeamIds,
+    structureTeamIds,
+    // Keep both checks, or a limited key reaches a new team: docs/features/agents.md
+    canCreateTeam: hasStructure && isAdminRole && key.teamIds === undefined,
     isOwner: false,
     isAdmin: false,
     agentKey: {
@@ -411,6 +425,10 @@ export type Sys = RawLookups & {
    * returns the new `accessVersion`. It writes no operation: the caller appends the `member update`.
    */
   bumpAccessVersion(memberId: string): Promise<number>;
+  newAgentTeam(): {
+    rows: GenericDatabaseWriter<DataModel>;
+    bumpAccessVersion: () => Promise<number>;
+  };
   /**
    * Sets `revokedAt` on every still-live key of every agent the member delegates (any agent
    * status) and returns how many it revoked. The raw db: `agents` reads are delegator-only.
@@ -740,6 +758,18 @@ function wrapCtx(
         bumpAccessVersion: (memberId) => {
           requireMemberSys(access);
           return bumpAccessVersion(db, access.workspaceId, memberId);
+        },
+        newAgentTeam: () => {
+          if (!access.canCreateTeam) {
+            throw appError(
+              "FORBIDDEN",
+              "Creating a team needs an owner or admin and a key that is not limited to some teams",
+            );
+          }
+          return {
+            rows: wrapDatabaseWriter(access, db, newAgentTeamRules(), deny),
+            bumpAccessVersion: () => bumpAccessVersion(db, access.workspaceId, access.member.id),
+          };
         },
         revokeAgentKeysOfMember: (memberId) => {
           requireMemberSys(access);

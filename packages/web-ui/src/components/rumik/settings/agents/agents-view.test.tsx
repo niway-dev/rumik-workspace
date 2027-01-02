@@ -241,6 +241,25 @@ describe("minting a key", () => {
     });
   });
 
+  it("offers structure:write off by default, saying what it never does", async () => {
+    const { onMint } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
+    const scope = screen.getByRole("checkbox", { name: /^structure:write/ });
+    expect(scope).not.toBeChecked();
+    expect(
+      screen.getByText("creates labels and teams; never deletes, renames or invites"),
+    ).toBeInTheDocument();
+    await userEvent.click(scope);
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
+    );
+    expect(onMint).toHaveBeenCalledWith("a1", {
+      scopes: ["read", "drafts:write", "lease", "structure:write"],
+      personalScope: false,
+      expiresInDays: 90,
+    });
+  });
+
   it("sends chosen teams, a label, publish and no expiry", async () => {
     const { onMint } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Mint key" }));

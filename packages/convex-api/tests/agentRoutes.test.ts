@@ -395,6 +395,8 @@ const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
   "labels.list": () => ({ teamKey: "TMA" }),
   "projects.list": () => ({ teamKey: "TMA" }),
   "projects.create": () => ({ operationId: newLogicalId(), teamKey: "TMA", name: "Sample" }),
+  "labels.create": () => ({ operationId: newLogicalId(), teamKey: "TMA", name: "Sample" }),
+  "teams.create": () => ({ operationId: newLogicalId(), name: "Sample", key: "SMP" }),
   "workflow.get": () => ({ teamKey: "TMA" }),
   "workflow.apply": () => ({ teamKey: "TMA", document: {} }),
   "leases.renew": () => ({
@@ -410,7 +412,14 @@ const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
 };
 
 describe("AC7: each scoped route refuses a key that lacks only its scope", () => {
-  const ALL = ["read", "drafts:write", "publish", "lease", "workflow:write"] as const;
+  const ALL = [
+    "read",
+    "drafts:write",
+    "publish",
+    "lease",
+    "workflow:write",
+    "structure:write",
+  ] as const;
 
   for (const route of AGENT_ROUTES.filter((entry) => entry.scope !== "any")) {
     const required = Array.isArray(route.scope) ? route.scope : [route.scope];

@@ -2,7 +2,7 @@ import { scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
-import { canWrite, canWriteProject } from "../lib/policy";
+import { canAgentCreateLabel, canWrite, canWriteProject } from "../lib/policy";
 import { readableTeamByKey } from "../lib/teamByKey";
 import { addComment, listComments, saveBody, type CommentView } from "./children";
 import { requireDocByKey, requireDocIdsByKeys } from "./agentDocs";
@@ -13,14 +13,16 @@ import {
   type IssuePatch,
   type IssueView,
 } from "./issues";
-import { listLabels } from "./labels";
+import { insertLabel, listLabels, loadLabel } from "./labels";
 import { createProject, listProjects, loadProject } from "./projects";
 import { listStatuses } from "./statuses";
-import { findReplay, type ReadCtx, type WriteCtx } from "./shared";
-import { validateName } from "./validation";
+import { requireOwnOperation, type ReadCtx, type WriteCtx } from "./shared";
+import { addTeam, loadTeam } from "./teams";
+import { validateColor, validateName } from "./validation";
 
 // The model functions behind the 8a.1b tracker routes: `comments.list`, `comments.create`,
-// `issues.update`, `statuses.list`, `labels.list`, `projects.list` and `projects.create`. Each runs
+// `issues.update`, `statuses.list`, `labels.list`, `projects.list`, `projects.create`,
+// `labels.create` and `teams.create`. Each runs
 // the function a member's public function runs; what it adds is the lookup by issue or team key, the
 // 404 for anything outside the key's cut, and the actor check on a replay.
 
@@ -50,26 +52,6 @@ async function writableIssue(ctx: ReadCtx, access: Access, key: string): Promise
     throw appError("FORBIDDEN", "No write access to this team");
   }
   return issue;
-}
-
-/**
- * The caller's own earlier operation under `operationId`, or `null`; `CONFLICT` when the id belongs
- * to another actor or to another kind of operation.
- */
-async function requireOwnOperation(
-  ctx: ReadCtx,
-  access: Access,
-  operationId: string,
-  expected: { kind: string; rootKind: string; rootId?: string; scopeKey?: string },
-): Promise<Doc<"operations"> | null> {
-  const earlier = await findReplay(ctx, access, operationId, expected);
-  if (
-    earlier !== null &&
-    (earlier.actor.kind !== access.actor.kind || earlier.actor.id !== access.actor.id)
-  ) {
-    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
-  }
-  return earlier;
 }
 
 /** `comments.list`: the comments of the issue behind `key`, oldest first. */
@@ -151,6 +133,7 @@ export type AgentIssuePatch = Pick<
   | "dueDate"
   | "specDocId"
   | "docIds"
+  | "parentIssueId"
 > & {
   /** The spec document by key (`DOC-3`), resolved to `specDocId`; `null` clears it. Not with `specDocId`. */
   specDocKey?: string | null;
@@ -328,6 +311,99 @@ export async function createProjectForAgent(
     name,
   });
   return { projectId, name, scopeKey: scope, created: true };
+}
+
+const DEFAULT_LABEL_COLOR = "#808080";
+
+export type AgentLabelResult = {
+  labelId: string;
+  name: string;
+  color: string;
+  scopeKey: string;
+  created: boolean;
+};
+
+export async function createLabelForAgent(
+  ctx: WriteCtx,
+  access: Access,
+  input: { teamKey: string; operationId: string; name: string; color?: string },
+): Promise<AgentLabelResult> {
+  const team = await requireTeamByKey(ctx, access, input.teamKey);
+  const scope = scopeKey.team(team.id);
+  if (!canAgentCreateLabel(access, scope)) {
+    throw appError("FORBIDDEN", "Team lead role required");
+  }
+  const replay = await requireOwnOperation(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "label",
+    scopeKey: scope,
+  });
+  if (replay !== null) {
+    const row = await loadLabel(ctx, access, replay.entityId);
+    return {
+      labelId: row.id,
+      name: row.name,
+      color: row.color,
+      scopeKey: row.scopeKey,
+      created: true,
+    };
+  }
+  const name = validateName(input.name, "name");
+  const color = validateColor(input.color ?? DEFAULT_LABEL_COLOR);
+  const wanted = name.toLowerCase();
+  const { labels } = await listLabelsForAgent(ctx, access, { teamKey: input.teamKey });
+  const sameName = labels.filter((row) => row.name.toLowerCase() === wanted);
+  const inTeam = sameName.filter((row) => row.scopeKey === scope);
+  const matches = inTeam.length > 0 ? inTeam : sameName;
+  if (matches.length > 1) {
+    const ids = matches.map((row) => row.id).join(", ");
+    throw appError("VALIDATION", `Several labels are named "${name}"; use an id: ${ids}`, {
+      field: "name",
+      reason: "ambiguous_name",
+    });
+  }
+  const existing = matches[0];
+  if (existing !== undefined) {
+    return {
+      labelId: existing.id,
+      name: existing.name,
+      color: existing.color,
+      scopeKey: existing.scopeKey,
+      created: false,
+    };
+  }
+  const { labelId } = await insertLabel(ctx, access, {
+    operationId: input.operationId,
+    scopeKey: scope,
+    name,
+    color,
+  });
+  return { labelId, name, color, scopeKey: scope, created: true };
+}
+
+export async function createTeamForAgent(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; name: string; key: string },
+): Promise<{ teamId: string; name: string; key: string }> {
+  // Keep this order: docs/features/agents.md
+  const writers = ctx.sys.newAgentTeam();
+  const replay = await requireOwnOperation(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "team",
+  });
+  if (replay !== null) {
+    const team = await loadTeam(ctx, access, replay.rootId);
+    return { teamId: team.id, name: team.name, key: team.key };
+  }
+  return await addTeam(ctx, access, input, {
+    ...writers,
+    stamp: {
+      teamOperationId: input.operationId,
+      ...(access.onBehalfOf === undefined ? {} : { onBehalfOf: access.onBehalfOf }),
+      ...(access.source === undefined ? {} : { source: access.source }),
+    },
+  });
 }
 
 export type AgentTeamContext = {

@@ -21,7 +21,8 @@ export type AgentRouteScope =
   | "drafts:write"
   | "publish"
   | "lease"
-  | "workflow:write";
+  | "workflow:write"
+  | "structure:write";
 export type AgentRouteScopeSpec = AgentRouteScope | readonly Exclude<AgentRouteScope, "any">[];
 
 type QueryRef = FunctionReference<"query", "internal", any, AgentReadEnvelope>;
@@ -218,7 +219,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   {
     name: "issues.create",
     summary:
-      "Creates a live issue with the publish scope, else a private draft in the delegator's scope.",
+      "Creates a live issue with the publish scope, else a private draft in the delegator's scope. A retry answers replayed: true, and deleted: true when that issue is gone.",
     args: [
       OPERATION_ID,
       required("issueId", "string (UUIDv7)", "Id of the new issue; you generate it"),
@@ -376,7 +377,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
       optional(
         "patch",
         "object",
-        "{ title?, statusId?, priority?, labelIds?, projectId? | null, assigneeMemberId? | null, startDate? | null, dueDate? | null, specDocId? | null, specDocKey? | null, docIds?, docKeys? }; specDocId and specDocKey are mutually exclusive, and so are docIds and docKeys; docIds or docKeys replace the whole list of attachments (the spec is the document to read first) and [] clears it",
+        "{ title?, statusId?, priority?, labelIds?, projectId? | null, assigneeMemberId? | null, parentIssueId? | null, startDate? | null, dueDate? | null, specDocId? | null, specDocKey? | null, docIds?, docKeys? }; specDocId and specDocKey are mutually exclusive, and so are docIds and docKeys; docIds or docKeys replace the whole list of attachments (the spec is the document to read first) and [] clears it",
       ),
       optional(
         "body",
@@ -386,6 +387,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     ],
     kind: "write",
     scope: "publish",
+    maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
     handler: internal.agentApi.issuesUpdate,
     handlerName: "agentApi:issuesUpdate",
     models: [
@@ -413,6 +415,45 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     handler: internal.agentApi.labelsList,
     handlerName: "agentApi:labelsList",
     models: ["model/access:requireKeyScope", "model/agentTracker:listLabelsForAgent"],
+  },
+  {
+    name: "labels.create",
+    summary:
+      "Creates a label in a team; returns the existing one (created: false) when the team or the workspace already has that name.",
+    args: [
+      OPERATION_ID,
+      TEAM_KEY,
+      required("name", "string", "The label's name"),
+      optional("color", "string (#rrggbb)", "#808080 by default"),
+    ],
+    kind: "write",
+    scope: "structure:write",
+    handler: internal.agentApi.labelsCreate,
+    handlerName: "agentApi:labelsCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentTracker:createLabelForAgent",
+    ],
+  },
+  {
+    name: "teams.create",
+    summary:
+      "Creates a team led by the delegator, who must be an owner or admin; a key limited to some teams cannot.",
+    args: [
+      OPERATION_ID,
+      required("name", "string", "The team's name"),
+      required("key", "string", "Team key such as RMK: uppercase, unused in the workspace"),
+    ],
+    kind: "write",
+    scope: "structure:write",
+    handler: internal.agentApi.teamsCreate,
+    handlerName: "agentApi:teamsCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentTracker:createTeamForAgent",
+    ],
   },
   {
     name: "projects.list",

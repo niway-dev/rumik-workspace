@@ -33,7 +33,19 @@ import type {
 import { ConnectCliBlock, ConnectMcpBlock } from "./connect-blocks";
 
 const DEFAULT_SCOPES: AgentScope[] = ["read", "drafts:write", "lease"];
-const SCOPE_ORDER: AgentScope[] = ["read", "drafts:write", "lease", "publish", "workflow:write"];
+const SCOPE_ORDER: AgentScope[] = [
+  "read",
+  "drafts:write",
+  "lease",
+  "publish",
+  "workflow:write",
+  "structure:write",
+];
+const WARNED_SCOPES: ReadonlySet<AgentScope> = new Set([
+  "publish",
+  "workflow:write",
+  "structure:write",
+]);
 const EXPIRY_VALUES = ["90", "30", "365", "none"] as const;
 type Expiry = (typeof EXPIRY_VALUES)[number];
 
@@ -259,7 +271,7 @@ export function MintKeyDialog({
                   scope,
                   {
                     text: text.scopeHints[scope],
-                    warn: scope === "publish" || scope === "workflow:write",
+                    warn: WARNED_SCOPES.has(scope),
                   },
                 ),
               )}

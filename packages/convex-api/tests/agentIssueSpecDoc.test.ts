@@ -179,7 +179,7 @@ describe("issues.create: specDocId, specDocKey and descriptionJson (publish key,
     const first = await x.run("issues.create", request);
     const retry = await x.run("issues.create", request);
     expect(retry.status).toBe(200);
-    expect(retry.json).toEqual(first.json);
+    expect(retry.json).toEqual({ ...first.json, replayed: true });
     expect(await x.issuesCount()).toBe(1);
     const got = await x.run("issues.get", { key: first.json.key });
     expect(got.json.description).toMatchObject({
@@ -248,7 +248,7 @@ describe("issues.create: the private draft path (no publish scope)", () => {
     });
     expect((op!.patch as Json).patch.specDocKey).toBeUndefined();
     const retry = await x.run("issues.create", request);
-    expect(retry.json).toEqual(first.json);
+    expect(retry.json).toEqual({ ...first.json, replayed: true });
     expect(await x.issuesCount()).toBe(0);
   });
 

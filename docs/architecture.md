@@ -70,7 +70,9 @@ Rules that hold on this branch today.
   are data with explicit tool permissions and human approval gates, never privileged code. An agent
   acts with its delegator's current access cut down by its key (no role, no admin read-all), and
   never performs a governance action (membership, roles, keys, workspace rules) whatever its
-  delegator's role. _Enforced by:_ `convex/lib/guard.ts` (`computeAgentAccess`, the agent `Access`
+  delegator's role, except what an opt-in key scope names in [agents](features/agents.md):
+  a team's workflow (`workflow:write`) and creating labels and teams led by the delegator
+  (`structure:write`). _Enforced by:_ `convex/lib/guard.ts` (`computeAgentAccess`, the agent `Access`
   and `requireMemberActor` through `model/access.ts`), `convex/lib/functionClasses.ts` with
   `tests/functionClasses.test.ts` (every public and `model/*` function is classified, and each
   governance one refuses an agent first), and `tests/agentRoutes.test.ts` (every `http.getRoutes()`

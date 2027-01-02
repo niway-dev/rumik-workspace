@@ -1797,7 +1797,8 @@
         "draftsWrite": "escribir en tus borradores privados",
         "lease": "tomar un issue y empezarlo",
         "publish": "escribe en vivo sin revisión",
-        "workflowWrite": "edita estados y reglas de GitHub en tus equipos"
+        "workflowWrite": "edita estados y reglas de GitHub en tus equipos",
+        "structureWrite": "crea etiquetas y equipos; nunca borra, renombra ni invita"
       },
       "teams": "Equipos",
       "allTeams": "Todos mis equipos",

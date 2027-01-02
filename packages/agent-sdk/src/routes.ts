@@ -4,7 +4,13 @@
  * `packages/convex-api/tests/agentSdkContract.test.ts` fails when the two differ, so a route added
  * on the server cannot be forgotten here. Runtime discovery stays with `agent.catalog`.
  */
-export type KeyScope = "read" | "drafts:write" | "publish" | "lease" | "workflow:write";
+export type KeyScope =
+  | "read"
+  | "drafts:write"
+  | "publish"
+  | "lease"
+  | "workflow:write"
+  | "structure:write";
 export type RouteScope = "any" | KeyScope | readonly KeyScope[];
 export type RouteSpec = {
   kind: "read" | "write";
@@ -112,6 +118,16 @@ export const ROUTES = {
     kind: "write",
     scope: "publish",
     args: { ...OPERATION_ID, teamKey: true, name: true },
+  },
+  "labels.create": {
+    kind: "write",
+    scope: "structure:write",
+    args: { ...OPERATION_ID, teamKey: true, name: true, color: false },
+  },
+  "teams.create": {
+    kind: "write",
+    scope: "structure:write",
+    args: { ...OPERATION_ID, name: true, key: true },
   },
   "workflow.get": { kind: "read", scope: "read", args: { teamKey: true } },
   "workflow.apply": {

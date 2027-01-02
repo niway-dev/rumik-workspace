@@ -491,7 +491,7 @@ describe("AC9 and AC13: issues.create", () => {
     const operationCount = (await operations(x)).length;
     const second = await call(x.t, "issues.create", x.agent.key, body);
     expect(second.status).toBe(200);
-    expect(second.json.data).toEqual(first.json.data);
+    expect(second.json.data).toEqual({ ...first.json.data, replayed: true });
     expect(await changesetRows(x)).toHaveLength(1);
     expect(await changesetOpRows(x)).toHaveLength(1);
     expect((await operations(x)).length).toBe(operationCount);
@@ -510,7 +510,7 @@ describe("AC9 and AC13: issues.create", () => {
     const count = (await operations(x)).length;
     const second = await call(x.t, "issues.create", x.agent.key, body, { "rumik-client": "mcp" });
     expect(second.status).toBe(200);
-    expect(second.json.data).toEqual(first.json.data);
+    expect(second.json.data).toEqual({ ...first.json.data, replayed: true });
     expect((await operations(x)).length).toBe(count);
     expectAgentAttribution(
       x,

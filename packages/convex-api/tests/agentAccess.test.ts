@@ -66,8 +66,15 @@ async function setup() {
 
 async function accessOf(t: TestConvex, keyHash: string, now = Date.now(), source?: "cli" | "mcp") {
   return await t.run(async (ctx) => {
-    const { readableScopes, writableScopes, teamIds, leadTeamIds, workflowTeamIds, ...rest } =
-      await computeAgentAccess(ctx.db, keyHash, now, source);
+    const {
+      readableScopes,
+      writableScopes,
+      teamIds,
+      leadTeamIds,
+      workflowTeamIds,
+      structureTeamIds,
+      ...rest
+    } = await computeAgentAccess(ctx.db, keyHash, now, source);
     return {
       ...rest,
       readableScopes: sorted(readableScopes),
@@ -75,6 +82,7 @@ async function accessOf(t: TestConvex, keyHash: string, now = Date.now(), source
       teamIds: sorted(teamIds),
       leadTeamIds: sorted(leadTeamIds),
       workflowTeamIds: sorted(workflowTeamIds),
+      structureTeamIds: sorted(structureTeamIds),
     };
   });
 }

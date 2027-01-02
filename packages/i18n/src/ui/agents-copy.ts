@@ -78,6 +78,7 @@ export function useAgentsCopy(page: { title: string; description: string }) {
           lease: t("mint.scopeHints.lease"),
           publish: t("mint.scopeHints.publish"),
           "workflow:write": t("mint.scopeHints.workflowWrite"),
+          "structure:write": t("mint.scopeHints.structureWrite"),
         },
         teams: t("mint.teams"),
         allTeams: t("mint.allTeams"),

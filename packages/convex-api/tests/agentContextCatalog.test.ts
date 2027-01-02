@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import * as agentApi from "../convex/agentApi";
 import { api } from "../convex/_generated/api";
 import { AGENT_ROUTES, describeAgentRoutes, routeCallable } from "../convex/lib/agentRoutes";
-import { MAX_AGENT_BODY_BYTES, MAX_AGENT_DOC_BODY_BYTES } from "../convex/lib/agentTransport";
+import { MAX_AGENT_DOC_BODY_BYTES } from "../convex/lib/agentTransport";
 import { seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace, type TestConvex } from "./helpers";
 
@@ -178,7 +178,7 @@ describe("agent.catalog", () => {
     expect(byName.get("issues.update")).toMatchObject({
       kind: "write",
       scope: "publish",
-      maxBodyBytes: MAX_AGENT_BODY_BYTES,
+      maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
     });
     expect(byName.get("docs.update")!.scope).toEqual(["drafts:write", "publish"]);
     expect(byName.get("docs.create")!.maxBodyBytes).toBe(MAX_AGENT_DOC_BODY_BYTES);

@@ -32,8 +32,15 @@ describe("the SDK route manifest", () => {
   });
 });
 
-type Scope = "read" | "drafts:write" | "publish" | "lease" | "workflow:write";
-const ALL: Scope[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
+type Scope = "read" | "drafts:write" | "publish" | "lease" | "workflow:write" | "structure:write";
+const ALL: Scope[] = [
+  "read",
+  "drafts:write",
+  "publish",
+  "lease",
+  "workflow:write",
+  "structure:write",
+];
 
 /** The SDK's `fetch`, pointed at the Convex test HTTP router. */
 const viaTest = (t: TestConvex, seen: Headers[] = []) =>
@@ -242,6 +249,44 @@ describe("the SDK against /agent/v1", () => {
     expect(first.changes.length).toBeGreaterThan(0);
     const second = await client.workflow.apply({ teamKey: "TMA", document });
     expect(second.changes).toEqual([]);
+  });
+
+  it("creates a team and a label, and replays an issue and moves it under a parent", async () => {
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    const agent = await seedAgent(t, {
+      workspaceId: s.workspaceId,
+      memberId: s.olivia.memberId,
+      scopes: ALL,
+    });
+    const client = new RumikClient({
+      baseUrl: "https://example.convex.site",
+      apiKey: agent.key,
+      fetch: viaTest(t),
+    });
+    await client.context();
+    const team = await client.teams.create({ name: "Legacy", key: "LEG" });
+    expect(team).toMatchObject({ teamId: expect.any(String), name: "Legacy", key: "LEG" });
+    const label = await client.labels.create({ teamKey: "leg", name: "Bug" });
+    expect(label).toMatchObject({
+      labelId: expect.any(String),
+      color: "#808080",
+      scopeKey: `team:${team.teamId}`,
+      created: true,
+    });
+    const operationId = newLogicalId();
+    const issueId = newLogicalId();
+    const input = { operationId, issueId, teamKey: "LEG", title: "Child", labels: ["bug"] };
+    const child = await client.issues.create(input);
+    expect(child.replayed).toBeUndefined();
+    expect(await client.issues.create(input)).toMatchObject({ replayed: true });
+
+    const parent = await client.issues.create({ teamKey: "LEG", title: "Parent" });
+    if (child.draft || parent.draft) throw new Error("expected live issues");
+    await client.issues.update(child.key, { patch: { parentIssueId: parent.issueId } });
+    expect((await client.issues.get(child.key)).issue.parentIssueId).toBe(parent.issueId);
+    await client.issues.update(child.key, { patch: { parentIssueId: null } });
+    expect((await client.issues.get(child.key)).issue.parentIssueId).toBeUndefined();
   });
 
   it("raises typed errors the caller can branch on", async () => {

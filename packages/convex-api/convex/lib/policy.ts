@@ -64,6 +64,11 @@ export function canWriteLabel(a: Access, scope: string): boolean {
   return false;
 }
 
+export function canAgentCreateLabel(a: Access, scope: string): boolean {
+  const parsed = parseOrNull(scope);
+  return parsed?.kind === "team" && a.structureTeamIds.has(parsed.teamId);
+}
+
 /** Projects: `ws` scope needs an admin, a team scope needs write access to the team (membership). */
 export function canWriteProject(a: Access, scope: string): boolean {
   const parsed = parseOrNull(scope);
@@ -351,7 +356,12 @@ export const policy: Policy = {
   labels: {
     mode: "rule",
     read: (a, row) => canRead(a, row.scopeKey),
-    insert: (a, row) => allow(canWriteLabel(a, row.scopeKey), "No permission to write this label"),
+    // Keep `modify` closed to agents: docs/features/agents.md
+    insert: (a, row) =>
+      allow(
+        canWriteLabel(a, row.scopeKey) || canAgentCreateLabel(a, row.scopeKey),
+        "No permission to write this label",
+      ),
     modify: (a, row) => allow(canWriteLabel(a, row.scopeKey), "No permission to write this label"),
   },
   projects: {
@@ -758,6 +768,28 @@ export function toRules(
           };
   }
   return rules as Rules<Access, DataModel>;
+}
+
+// Keep `defaultPolicy: "deny"` with these rules: docs/features/agents.md
+export function newAgentTeamRules(): Rules<Access, DataModel> {
+  let teamId: string | null = null;
+  const ofNewTeam = async (a: Access, row: { teamId: string; workspaceId: string }) =>
+    row.teamId === teamId && row.workspaceId === a.workspaceId;
+  return {
+    teams: {
+      insert: async (a, row) => {
+        if (!a.canCreateTeam || teamId !== null || row.workspaceId !== a.workspaceId) return false;
+        teamId = row.id;
+        return true;
+      },
+    },
+    teamMembers: {
+      insert: async (a, row) =>
+        (await ofNewTeam(a, row)) && row.memberId === a.member.id && row.role === "lead",
+    },
+    statuses: { insert: ofNewTeam },
+    automationRules: { insert: ofNewTeam },
+  };
 }
 
 /** The inverse, for `ctx.sys.db`: every `serverOnly` table is open, every other table is denied. */

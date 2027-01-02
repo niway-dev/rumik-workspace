@@ -52,8 +52,15 @@ const BARE_ERROR = { isAppError: false, code: null };
 
 async function authFor(t: ReturnType<typeof newTest>, user = USER_1, workspaceId = WORKSPACE_ID) {
   return await t.run(async (ctx) => {
-    const { readableScopes, writableScopes, teamIds, leadTeamIds, workflowTeamIds, ...rest } =
-      await computeAuth(ctx.db, identityOf(user), workspaceId);
+    const {
+      readableScopes,
+      writableScopes,
+      teamIds,
+      leadTeamIds,
+      workflowTeamIds,
+      structureTeamIds,
+      ...rest
+    } = await computeAuth(ctx.db, identityOf(user), workspaceId);
     return {
       ...rest,
       readableScopes: sorted(readableScopes),
@@ -61,6 +68,7 @@ async function authFor(t: ReturnType<typeof newTest>, user = USER_1, workspaceId
       teamIds: sorted(teamIds),
       leadTeamIds: sorted(leadTeamIds),
       workflowTeamIds: sorted(workflowTeamIds),
+      structureTeamIds: sorted(structureTeamIds),
     };
   });
 }
@@ -1108,6 +1116,7 @@ describe("wrappers at runtime", () => {
         "githubInstallationBindings",
         "insertNotification",
         "issueScope",
+        "newAgentTeam",
         "noteIdUsed",
         "ownedWorkspaceCount",
         "parkDraftEra",

@@ -10,7 +10,14 @@ import { insertTeamMember } from "./helpers";
 type Body = Record<string, unknown>;
 type Scope = Doc<"agentKeys">["scopes"][number];
 
-const ALL_SCOPES: Scope[] = ["read", "drafts:write", "publish", "lease", "workflow:write"];
+const ALL_SCOPES: Scope[] = [
+  "read",
+  "drafts:write",
+  "publish",
+  "lease",
+  "workflow:write",
+  "structure:write",
+];
 const LEASE_TOKEN = "lease-token-0123456789abcdef012345";
 
 export async function postAgent(w: World, route: string, key: string | null, body: Body) {
@@ -52,7 +59,11 @@ type Delegator = "alice" | "olivia";
 
 export type Legit = { agentId: string; key: string; delegator: Delegator };
 
-export async function legitAgent(w: World, delegator: Delegator): Promise<Legit> {
+export async function legitAgent(
+  w: World,
+  delegator: Delegator,
+  options: { allTeams?: boolean } = {},
+): Promise<Legit> {
   if (delegator === "alice") {
     await insertTeamMember(w.t, {
       id: newLogicalId(),
@@ -66,7 +77,7 @@ export async function legitAgent(w: World, delegator: Delegator): Promise<Legit>
     workspaceId: w.workspaceId,
     memberId: w.members[delegator],
     scopes: ALL_SCOPES,
-    teamIds: [w.teamA],
+    ...(options.allTeams === true ? {} : { teamIds: [w.teamA] }),
   });
   return { agentId, key, delegator };
 }
@@ -142,6 +153,9 @@ export const KEY_ATTACKERS: Record<
 
 export type RouteCase = {
   delegator: Delegator;
+  allTeams?: boolean;
+  // See docs/features/agents.md
+  notAttackers?: string[];
   body: (w: World, legit: Legit) => Promise<Body>;
 };
 
@@ -233,6 +247,16 @@ export const ROUTE_CASES: Record<string, RouteCase> = {
   "projects.create": {
     delegator: "alice",
     body: async () => ({ ...op(), teamKey: "TMA", name: "By agent" }),
+  },
+  "labels.create": {
+    delegator: "olivia",
+    body: async () => ({ ...op(), teamKey: "TMA", name: "By agent" }),
+  },
+  "teams.create": {
+    delegator: "olivia",
+    allTeams: true,
+    notAttackers: ["the legitimate key after its delegator left team A"],
+    body: async () => ({ ...op(), name: "By agent", key: "BYA" }),
   },
   "workflow.apply": {
     delegator: "olivia",
