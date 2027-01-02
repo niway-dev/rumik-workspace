@@ -556,21 +556,40 @@ const fromDesktop = (t: TestConvex, jar: Map<string, string>, address: string, c
   });
 
 describe("per-account limit on the code step of a sign-in", () => {
-  it("evaluates at most eleven codes sent at once from twenty open sign-ins", async () => {
+  it.each([
+    ["/two-factor/verify-totp", "INVALID_CODE"],
+    ["/two-factor/verify-backup-code", "INVALID_BACKUP_CODE"],
+  ])("checks at most eleven codes sent at once to %s", async (path, refusal) => {
     const { t, email, totpURI } = await enrolled();
     const waiting = [];
     for (let index = 0; index < 20; index += 1) {
       waiting.push(await challenge(t, email, `198.51.100.${100 + index}`));
     }
     const code = wrongCode(await totpFrom(totpURI));
-    const responses = await Promise.all(
-      waiting.map((visitor) => visitor.post("/two-factor/verify-totp", { code })),
-    );
+    const responses = await Promise.all(waiting.map((visitor) => visitor.post(path, { code })));
     const bodies = await Promise.all(
       responses.map(async (response) => (await response.json()) as { code?: string }),
     );
-    expect(bodies.filter((body) => body.code === "INVALID_CODE").length).toBeLessThanOrEqual(11);
+    expect(bodies.filter((body) => body.code === refusal).length).toBeLessThanOrEqual(11);
     expect(bodies.filter((body) => body.code === "RATE_LIMITED")).toHaveLength(9);
+  });
+
+  it("keeps nothing from the account for a request whose code is never checked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { t, email, totpURI } = await enrolled();
+    const open = await challenge(t, email, "198.51.100.80");
+    const bodies = [{}, { code: 123456 }];
+    const paths = ["/two-factor/verify-totp", "/two-factor/verify-backup-code"];
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const sender = browser(t, `203.0.113.${attempt + 1}`);
+      for (const [name, value] of open.jar) sender.jar.set(name, value);
+      const refused = await sender.post(paths[attempt % 2]!, bodies[attempt % 2]);
+      expect(refused.status).toBe(400);
+    }
+    const holder = await challenge(t, email, "198.51.100.81");
+    expect(
+      (await holder.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
   });
 
   it("counts the desktop's header challenge, and lets a person sign in several times", async () => {

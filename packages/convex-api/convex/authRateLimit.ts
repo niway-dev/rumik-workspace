@@ -80,3 +80,11 @@ export const pruneExpiredBuckets = internalMutation({
     return { deleted };
   },
 });
+
+export const refundSignInCode = internalMutation({
+  args: { key: v.string() },
+  handler: async (ctx, { key }): Promise<null> => {
+    await rateLimit(ctx, { name: "authTwoFactorSignIn", key, count: -1 });
+    return null;
+  },
+});
