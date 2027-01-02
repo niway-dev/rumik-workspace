@@ -537,6 +537,117 @@ describe("two-step settings of a signed-in account", () => {
   });
 });
 
+async function challenge(t: TestConvex, email: string, address: string) {
+  const visitor = browser(t, address);
+  expect(await (await visitor.signIn(email)).json()).toMatchObject(PENDING);
+  return visitor;
+}
+
+const fromDesktop = (t: TestConvex, jar: Map<string, string>, address: string, code: string) =>
+  t.fetch("/api/auth/two-factor/verify-totp", {
+    method: "POST",
+    headers: {
+      origin: "tauri://localhost",
+      "content-type": "application/json",
+      "x-forwarded-for": address,
+      "better-auth-cookie": [...jar].map(([name, value]) => `; ${name}=${value}`).join(""),
+    },
+    body: JSON.stringify({ code }),
+  });
+
+describe("per-account limit on the code step of a sign-in", () => {
+  it.each([
+    ["/two-factor/verify-totp", "INVALID_CODE"],
+    ["/two-factor/verify-backup-code", "INVALID_BACKUP_CODE"],
+  ])("checks at most eleven codes sent at once to %s", async (path, refusal) => {
+    const { t, email, totpURI } = await enrolled();
+    const waiting = [];
+    for (let index = 0; index < 20; index += 1) {
+      waiting.push(await challenge(t, email, `198.51.100.${100 + index}`));
+    }
+    const code = wrongCode(await totpFrom(totpURI));
+    const responses = await Promise.all(waiting.map((visitor) => visitor.post(path, { code })));
+    const bodies = await Promise.all(
+      responses.map(async (response) => (await response.json()) as { code?: string }),
+    );
+    expect(bodies.filter((body) => body.code === refusal).length).toBeLessThanOrEqual(11);
+    expect(bodies.filter((body) => body.code === "RATE_LIMITED")).toHaveLength(9);
+  });
+
+  it("keeps nothing from the account for a request whose code is never checked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { t, email, totpURI } = await enrolled();
+    const open = await challenge(t, email, "198.51.100.80");
+    const bodies = [{}, { code: 123456 }];
+    const paths = ["/two-factor/verify-totp", "/two-factor/verify-backup-code"];
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const sender = browser(t, `203.0.113.${attempt + 1}`);
+      for (const [name, value] of open.jar) sender.jar.set(name, value);
+      const refused = await sender.post(paths[attempt % 2]!, bodies[attempt % 2]);
+      expect(refused.status).toBe(400);
+    }
+    const holder = await challenge(t, email, "198.51.100.81");
+    expect(
+      (await holder.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
+  });
+
+  it("counts the desktop's header challenge, and lets a person sign in several times", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { t, email, totpURI, backupCodes } = await enrolled();
+    for (let device = 0; device < 5; device += 1) {
+      const visitor = await challenge(t, email, `198.51.100.${30 + device}`);
+      const response = await visitor.post("/two-factor/verify-backup-code", {
+        code: backupCodes[device],
+      });
+      expect(response.status).toBe(200);
+    }
+    const desktop = await challenge(t, email, "198.51.100.40");
+    const signedIn = await fromDesktop(t, desktop.jar, "198.51.100.40", await totpFrom(totpURI));
+    expect(signedIn.status).toBe(200);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const visitor = await challenge(t, email, `198.51.100.${50 + attempt}`);
+      const code = wrongCode(await totpFrom(totpURI));
+      expect((await visitor.post("/two-factor/verify-totp", { code })).status).toBe(401);
+    }
+    const blocked = await challenge(t, email, "198.51.100.60");
+    const response = await fromDesktop(t, blocked.jar, "198.51.100.60", await totpFrom(totpURI));
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ code: "RATE_LIMITED" });
+    expect(response.headers.get("retry-after")).toBeTruthy();
+
+    vi.setSystemTime(Date.now() + 60_000);
+    const later = await challenge(t, email, "198.51.100.61");
+    expect(
+      (await later.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
+  });
+
+  it("spends nothing for a challenge cookie with a wrong signature", async () => {
+    const { t, email, totpURI } = await enrolled();
+    const real = await challenge(t, email, "198.51.100.70");
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const forger = browser(t, `203.0.113.${attempt + 1}`);
+      for (const [name, value] of real.jar) {
+        forger.jar.set(name, `${decodeURIComponent(value).split(".")[0]!}.forged`);
+      }
+      expect((await forger.post("/two-factor/verify-totp", { code: "000000" })).status).toBe(401);
+    }
+    expect(
+      (await real.post("/two-factor/verify-totp", { code: await totpFrom(totpURI) })).status,
+    ).toBe(200);
+  });
+
+  it("does not serve the challenge lookup over HTTP", async () => {
+    const { t, email } = await enrolled();
+    const visitor = await challenge(t, email, "198.51.100.71");
+    for (const path of ["/pending-two-step-user", "/two-step-guard/pending-two-step-user"]) {
+      expect((await visitor.get(path)).status).toBe(404);
+      expect((await visitor.post(path, {})).status).toBe(404);
+    }
+  });
+});
+
 describe("two-step sign-in from the desktop webview", () => {
   it("carries the pending cookie in Set-Better-Auth-Cookie, and the code then works", async () => {
     const { t, email, totpURI } = await enrolled();

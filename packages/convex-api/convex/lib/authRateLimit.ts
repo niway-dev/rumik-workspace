@@ -1,6 +1,7 @@
 // First statement: `convex/tsconfig.json` loads no Node types, so `process.env` needs this
 // module-scoped declaration.
 declare const process: { env: Record<string, string | undefined> };
+import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins";
 import { httpActionGeneric, type HttpRouter } from "convex/server";
 import { internal } from "../_generated/api";
 import { hashToken } from "./tokens";
@@ -19,7 +20,7 @@ export type AuthRateLimitedRoute = {
   perAccount?: true;
 };
 
-export type SignedInUserId = (ctx: unknown, headers: Headers) => Promise<string | null>;
+export type RequestUserId = (ctx: unknown, headers: Headers) => Promise<string | null>;
 
 const BASE = "/api/auth";
 
@@ -76,20 +77,33 @@ type RunnableAction = {
   _handler: (ctx: unknown, request: Request) => Promise<Response>;
 };
 
+const CHECKED_CODE_REFUSALS: readonly string[] = [
+  TWO_FACTOR_ERROR_CODES.INVALID_CODE.code,
+  TWO_FACTOR_ERROR_CODES.INVALID_BACKUP_CODE.code,
+];
+
+async function checkedACode(response: Response): Promise<boolean> {
+  if (response.ok) return true;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { code?: string } | null;
+  return CHECKED_CODE_REFUSALS.includes(body?.code ?? "");
+}
+
 /**
  * Adds the exact `POST` routes of `AUTH_RATE_LIMITED_ROUTES`. Call after Better Auth's routes are
  * registered: each new route delegates to the handler already answering that path (the one that
  * adds CORS and normalizes the origin). A refused call is a `429` with `Retry-After` and a neutral
  * body; it echoes the CORS headers for `trustedOrigins` so a browser or the desktop webview can
- * read it. Preflight stays with the prefix route. `AUTH_RATE_LIMIT_DISABLED="true"` on the
- * deployment switches the address limit off: the way out if the address turns out not to identify
- * the person (every web user behind one proxy address), with no deploy needed. A `perAccount` route
- * also takes a token for the signed-in user, which the switch leaves on: docs/features/auth.md.
+ * read it. Preflight stays with the prefix route. The account limits and the off switch:
+ * docs/features/auth.md.
  */
 export function registerAuthRateLimits(
   http: HttpRouter,
   configuredOrigins: readonly string[],
-  signedInUserId: SignedInUserId,
+  signedInUserId: RequestUserId,
+  pendingTwoStepUserId: RequestUserId,
 ): void {
   // A trailing slash on `SITE_URL` must not drop the CORS headers of a 429 (a browser would see a
   // network failure instead of the status): compare origins without one.
@@ -107,17 +121,32 @@ export function registerAuthRateLimits(
       path: route.path,
       method: "POST",
       handler: httpActionGeneric(async (ctx, request) => {
-        const take = (name: AuthLimitName | "authTwoFactorAccount", key: string) =>
-          ctx.runMutation(internal.authRateLimit.consume, { name, key });
+        const take = (
+          name: AuthLimitName | "authTwoFactorAccount" | "authTwoFactorSignIn",
+          key: string,
+        ) => ctx.runMutation(internal.authRateLimit.consume, { name, key });
         let verdict: Awaited<ReturnType<typeof take>> = { ok: true };
+        let waitingUserId: string | null = null;
         if (process.env.AUTH_RATE_LIMIT_DISABLED !== "true") {
           verdict = await take(route.limit, await addressKey(clientAddress(request.headers)));
         }
         if (verdict.ok && route.perAccount) {
           const userId = await signedInUserId(ctx, request.headers);
           if (userId !== null) verdict = await take("authTwoFactorAccount", userId);
+          else if (route.limit === "authTwoFactor") {
+            waitingUserId = await pendingTwoStepUserId(ctx, request.headers);
+            if (waitingUserId !== null) {
+              verdict = await take("authTwoFactorSignIn", waitingUserId);
+            }
+          }
         }
-        if (verdict.ok) return inner._handler(ctx, request);
+        if (verdict.ok) {
+          const response = await inner._handler(ctx, request);
+          if (waitingUserId !== null && !(await checkedACode(response))) {
+            await ctx.runMutation(internal.authRateLimit.refundSignInCode, { key: waitingUserId });
+          }
+          return response;
+        }
         const headers = new Headers({
           "content-type": "application/json",
           "retry-after": String(retryAfterSeconds(verdict.retryAfterMs)),

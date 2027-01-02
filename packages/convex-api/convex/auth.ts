@@ -205,6 +205,13 @@ export async function signedInUserId(ctx: unknown, headers: Headers): Promise<st
   return found?.user.id ?? null;
 }
 
+export async function pendingTwoStepUserId(ctx: unknown, headers: Headers): Promise<string | null> {
+  const found = await createAuth(ctx as GenericCtx<DataModel>).api.pendingTwoStepUser({
+    headers: new Headers(headers),
+  });
+  return found.userId;
+}
+
 export const getCurrentUser = query({
   args: {},
   handler: async (ctx) => {

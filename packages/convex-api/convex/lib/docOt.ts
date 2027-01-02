@@ -38,6 +38,8 @@ export const MAX_BODY_BYTES_OT = MAX_SNAPSHOT_BYTES;
 
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
+export const MAX_PRESENCE_SESSIONS_PER_MEMBER = 20;
+
 /** The id the sync component stores a doc's steps under: one per handover epoch. */
 export function componentDocId(docId: string, otEpoch: number): string {
   return `${docId}:${otEpoch}`;
