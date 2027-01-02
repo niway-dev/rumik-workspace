@@ -30,11 +30,8 @@ name: Release desktop app
 #   the release config): updates the draft Release PR; builds only when that PR is merged.
 #   `paths` below and `exclude-paths` in desktop-config.json are one decision;
 #   scripts/desktop-release-please.test.ts keeps them in step with package.json.
-# - `workflow_dispatch`: empty `ref` builds the selected branch and uploads workflow
-#   artifacts only. Signing secrets are available from `main` and release tags only.
-#   The `production` environment policy in the repository settings enforces that.
-#   Passing a `desktop-tauri-v*` tag rebuilds and attaches assets to that tag's draft release,
-#   and never publishes it: publish that draft by hand.
+# - `workflow_dispatch`: no inputs, on purpose. What a manual run does, and which refs reach
+#   the signing secrets: docs/features/ci-and-release.md.
 #
 # ---------------------------------------------------------------------------
 # Secrets — store these in a GitHub Environment named `production`. The first five
@@ -70,8 +67,6 @@ name: Release desktop app
 # one SHA that every later job uses, then two Linux jobs gate every build job with
 # `needs:`: `check` runs the full gate (check-everything.yml), and `verify` runs
 # `verify:rust` and checks the tag against package.json, tauri.conf.json and Cargo.toml.
-# To rebuild a tag older than check-everything.yml, pick that tag in "Use workflow from" and in
-# `ref`: the old code does not know the parts of the gate.
 # ---------------------------------------------------------------------------
 
 on:
@@ -92,14 +87,9 @@ on:
       - ".github/release-please/desktop-manifest.json"
       - ".github/workflows/release-desktop-tauri.yml"
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Tag, branch or SHA to build (empty = current ref; desktop-tauri-v* attaches to that draft release)
-        required: false
-        type: string
 
 concurrency:
-  group: release-desktop-tauri-${{ github.event_name == 'workflow_dispatch' && (inputs.ref || github.ref) || github.ref }}
+  group: release-desktop-tauri-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -179,18 +169,15 @@ jobs:
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
-          INPUT_REF: ${{ inputs.ref }}
           DEFAULT_REF: ${{ github.ref }}
           RP_TAG: ${{ needs.release-please.outputs.tag_name }}
           RP_RELEASE_ID: ${{ needs.release-please.outputs.release_id }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            CHECKOUT_REF="${INPUT_REF:-$DEFAULT_REF}"
+            CHECKOUT_REF="$DEFAULT_REF"
             RELEASE_ID=""
-            if [[ "$CHECKOUT_REF" == desktop-tauri-v* ]]; then
-              RELEASE_TAG="$CHECKOUT_REF"
-            elif [[ "$CHECKOUT_REF" == refs/tags/desktop-tauri-v* ]]; then
+            if [[ "$CHECKOUT_REF" == refs/tags/desktop-tauri-v* ]]; then
               RELEASE_TAG="${CHECKOUT_REF#refs/tags/}"
             else
               RELEASE_TAG=""

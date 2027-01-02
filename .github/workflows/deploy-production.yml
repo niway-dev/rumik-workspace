@@ -6,15 +6,12 @@ name: Deploy web app and Convex to production
 #
 # Tier: release (docs/features/ci-and-release.md, docs/features/production-deploy.md).
 # Trigger: called by release.yml when a release is created (ref = the release tag),
-# or run by hand from the Actions tab to redeploy a ref (default: the branch run on).
-# There is no push trigger.
+# or run by hand from the Actions tab to redeploy. The manual run has no inputs, on purpose
+# (docs/features/ci-and-release.md). There is no push trigger.
 #
 # Order: the full gate (check-everything.yml) runs first, on several machines and without the
 # production secrets; Convex env sync + deploy run before the Worker so the new client never calls
 # functions or auth providers that are missing. The deploy builds from source, never from a cache.
-#
-# To redeploy a tag older than check-everything.yml, pick that tag in "Use
-# workflow from" instead of typing it in `ref`: the old code does not know the parts of the gate.
 #
 # ---------------------------------------------------------------------------
 # GitHub Environment `production` secrets:
@@ -83,11 +80,6 @@ on:
         required: true
         type: string
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Tag, branch or SHA to deploy (empty = the ref this run was started on)
-        required: false
-        type: string
 
 concurrency:
   group: deploy-production
