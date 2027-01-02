@@ -66,6 +66,8 @@ Each change is a `{ line, construct, action }`, with the line counted in the tex
 
 A tag is markup when its name, in any case, is an HTML element and it is paired, carries an attribute, or is `<br>`, `<hr>` or `<wbr>`. Anything else, such as a lone `<label>` or an `<img>` with no `src`, is a placeholder and stays as text. A link written as `<a href>` inside a `<summary>` stays a link in the heading.
 
+If the repair itself fails, the whole description is kept as one code block and the `conversionError` entry has a `reason`, which the developer script prints: the error class, plus the construct's name for an `UnsupportedMarkdownError`. The error message, and what follows a colon in a construct, are left out because both can quote the description.
+
 ## What an import keeps on the server
 
 `/agent/v1` has four routes for this ([agents](agents.md)); the SDK calls them `client.import.record`, `.people`, `.assign` and `.forget`. `rumik import linear` does not call them yet. The script above never does.

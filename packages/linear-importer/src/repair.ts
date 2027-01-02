@@ -22,7 +22,7 @@ import type {
   Table,
 } from "mdast";
 
-export type Repair = { line: number; construct: string; action: string };
+export type Repair = { line: number; construct: string; action: string; reason?: string };
 
 export const KEPT_AS_CODE = "kept as a code block";
 
@@ -725,6 +725,14 @@ function repairTree(tree: Root, source: string, lines: string[]): [ProseDoc, Rep
   return [doc(content), context.repairs.sort((a, b) => a.line - b.line)];
 }
 
+// Keep the message out: docs/features/linear-importer.md#markdown-repairs, it can quote the description.
+function failureReason(error: unknown): string {
+  if (error instanceof UnsupportedMarkdownError) {
+    return `${error.name}: ${error.construct.split(":")[0]}`;
+  }
+  return error instanceof Error ? error.name : typeof error;
+}
+
 export function repairMarkdown(markdown: string): { content: ProseDoc; repairs: Repair[] } {
   const normalized = markdown.replace(/\r\n?/g, "\n");
   // Keep the leading newline: docs/features/linear-importer.md
@@ -740,10 +748,17 @@ export function repairMarkdown(markdown: string): { content: ProseDoc; repairs: 
     }
     const [content, repairs] = repairTree(tree, source, normalized.split("\n"));
     return { content, repairs };
-  } catch {
+  } catch (error) {
     return {
       content: doc([{ type: "codeBlock", content: [{ type: "text", text: normalized }] }]),
-      repairs: [{ line: 1, construct: "conversionError", action: KEPT_AS_CODE }],
+      repairs: [
+        {
+          line: 1,
+          construct: "conversionError",
+          action: KEPT_AS_CODE,
+          reason: failureReason(error),
+        },
+      ],
     };
   }
 }

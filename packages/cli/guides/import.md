@@ -40,7 +40,7 @@ author and date written in its text.
 
 A description is repaired where Rumik's Markdown is stricter than Linear's (`rumik guide markdown`),
 one block at a time: a `<placeholder>` stays as text, a few HTML tags become Markdown, and bullets
-mixed with checkboxes become two lists. A block that cannot be repaired arrives as a code block with
+mixed with checkboxes become separate bullet and task lists. A block that cannot be repaired arrives as a code block with
 its original text, with a warning.
 
 ## What is left out

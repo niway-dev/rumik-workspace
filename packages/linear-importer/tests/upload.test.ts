@@ -70,6 +70,8 @@ describe("uploadBundle: dry run", () => {
     const text = formatReport({ ...report, repairs: [repair] });
     expect(text).toContain("Descriptions repaired (1 changes):");
     expect(text).toContain("  - ENG-1 line 2: htmlComment removed");
+    const failed = { ...repair, reason: "TypeError" };
+    expect(formatReport({ ...report, repairs: [failed] })).toContain("removed (TypeError)");
   });
 
   it("returns error gaps instead of throwing", async () => {

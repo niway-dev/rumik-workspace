@@ -415,9 +415,9 @@ const checked = (...lines: string[]) => {
 };
 
 describe("toDocument: URLs", () => {
-  const refused: [string, string, string][] = [
+  const refused: [string, string, string, string?][] = [
     ["a link the strict converter accepts", "[label](javascript:alert(1))", "javascript"],
-    ["an autolink", "<javascript:alert(1)>", "javascript"],
+    ["an autolink", "<javascript:alert(1)>", "javascript", "javascript:alert(1)"],
     ["an upper-case scheme", "[label](JavaScript:alert(1))", "javascript"],
     ["a character reference", "[label](&#106;avascript:alert(1))", "javascript"],
     ["a data image", "![label](data:text/html,x)", "data"],
@@ -438,12 +438,10 @@ describe("toDocument: URLs", () => {
     ["a callout", "> [!NOTE]\n> [label](javascript:alert(1))", "javascript"],
   ];
 
-  it.each(refused)("refuses %s and keeps its text", (_, markdown, scheme) => {
+  it.each(refused)("refuses %s and keeps its text", (_, markdown, scheme, visible = "label") => {
     const { content, repairs } = checked(markdown);
     expect(urlsOf(content)).toEqual([]);
-    expect(words(heldBy((content as Json).content!).join(" "))).toEqual(
-      expect.arrayContaining([expect.stringMatching(/label|javascript/)]),
-    );
+    expect((content as Json).content!.map(textOf).join(" ")).toContain(visible);
     expect(repairs.map((repair) => repair.construct)).toContain(`url:${scheme}`);
   });
 

@@ -283,7 +283,10 @@ export function formatReport(report: Report): string {
   if (report.repairs.length > 0) {
     lines.push("", `Descriptions repaired (${report.repairs.length} changes):`);
     lines.push(
-      ...report.repairs.map((r) => `  - ${r.issue} line ${r.line}: ${r.construct} ${r.action}`),
+      ...report.repairs.map(
+        (r) =>
+          `  - ${r.issue} line ${r.line}: ${r.construct} ${r.action}${r.reason === undefined ? "" : ` (${r.reason})`}`,
+      ),
     );
   }
   if (report.notes.length > 0) {
