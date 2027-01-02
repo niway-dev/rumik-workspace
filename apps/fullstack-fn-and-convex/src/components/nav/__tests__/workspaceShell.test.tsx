@@ -339,6 +339,56 @@ describe("the web rail shell (AC2)", () => {
     expect(await store.listRows("teams")).toEqual([]);
   });
 
+  const unsyncedButUncounted = [
+    {
+      name: "a note draft",
+      seed: (store: MemoryLocalStore) =>
+        store.putOfflineNoteDraft({
+          noteId: "n1",
+          scopeKey: "user:m1",
+          baseBodyRev: 0,
+          baseContent: {},
+          draftContent: {},
+          updatedAt: 1,
+        }),
+    },
+    {
+      name: "a refused change",
+      seed: (store: MemoryLocalStore) =>
+        store.reject(
+          {
+            operationId: "op-1",
+            fn: "issues:updateIssue",
+            args: {},
+            scopeKey: TEAM_SCOPE,
+            createdAt: 1,
+            attempts: 1,
+          },
+          "CONFLICT",
+          "Changed elsewhere",
+          2,
+        ),
+    },
+  ];
+
+  it.each(unsyncedButUncounted)("asks before a sign-out deletes $name", async ({ seed }) => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { store } = await mount("/w/acme");
+    await seed(store);
+
+    await user.click(within(rail()).getByRole("button", { name: "Account" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        "Changes and drafts that have not synced may be only on this device. They will be lost. Sign out anyway?",
+      ),
+    );
+    expect(signingOut.mutateAsync).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
   it("opens the workspace switcher from the rail and switches workspaces and footer routes", async () => {
     const user = userEvent.setup();
     liveWorkspaces = [

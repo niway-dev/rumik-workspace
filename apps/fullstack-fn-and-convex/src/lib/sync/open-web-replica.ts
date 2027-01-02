@@ -3,6 +3,7 @@ import type { ILocalStore } from "@rumik/domain/repositories";
 import { MemoryLocalStore, type LockManagerLike } from "@rumik/infra-sync";
 import {
   clearLegacyIdbOutbox,
+  hasLegacyIdbOutbox,
   migrateLegacyIdbOutbox,
   userHashOf,
   type BroadcastChannelLike,
@@ -20,6 +21,7 @@ import {
   clearRetiredMarker,
   isProfileRetired,
   isWipePending,
+  openUserFolder,
   retryPendingSignOutWipe,
   wipeReplicasOnSignOut,
   type MarkerStorageLike,
@@ -414,4 +416,27 @@ export async function wipeMemberReplicas(
     console.warn("Some replica folders could not be deleted on sign-out", result.failed);
   }
   return result;
+}
+
+// See docs/features/scoped-sync.md (Decisions: sign-out wipes).
+export async function hasLocalCopy(
+  member: { deploymentUrl: string; userId: string },
+  overrides: Partial<WebReplicaDeps> = {},
+): Promise<boolean> {
+  const deps: WebReplicaDeps = { ...browserDeps(), ...overrides };
+  try {
+    if (deps.getOpfsRoot !== null && globalThis.crypto?.subtle !== undefined) {
+      const userHash = await userHashOf(member.deploymentUrl, member.userId);
+      const folders = await openUserFolder(deps, userHash);
+      const first = await folders?.user.keys()[Symbol.asyncIterator]().next();
+      if (first !== undefined && first.done !== true) return true;
+    }
+    return await hasLegacyIdbOutbox(
+      member,
+      "indexedDB" in deps.legacy ? { indexedDB: deps.legacy.indexedDB } : {},
+    );
+  } catch (error) {
+    console.warn("The local copy could not be inspected before sign-out", error);
+    return true;
+  }
 }

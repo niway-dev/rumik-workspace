@@ -11,6 +11,7 @@ import {
 } from "@rumik/infra-sync/web-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  hasLocalCopy,
   liftRetiredMarker,
   openWebReplica,
   wipeMemberReplicas,
@@ -451,6 +452,48 @@ describe("openWebReplica", () => {
         readWorkspaceHint(world.storage, PROFILE.deploymentUrl, PROFILE.userId, "acme"),
       ).toBeNull();
       expect(await countLegacyOutboxes(indexedDB)).toBe(0);
+    });
+
+    it("knows whether this browser holds anything of a member", async () => {
+      const indexedDB = new IDBFactory();
+      const member = { deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId };
+      const userHash = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
+      const root = new FakeDirectory();
+      const deps = world.replicaDeps("none", {
+        legacy: { indexedDB },
+        getOpfsRoot: async () => root,
+      });
+      expect(await hasLocalCopy(member, deps)).toBe(false);
+
+      const replicas = root.folder(OPFS_REPLICAS_ROOT);
+      replicas.folder("another-member").folder("ws-one");
+      replicas.folder(userHash);
+      expect(await hasLocalCopy(member, deps)).toBe(false);
+
+      replicas.folder(userHash).folder("ws-one");
+      expect(await hasLocalCopy(member, deps)).toBe(true);
+    });
+
+    it("counts a legacy outbox record as a copy", async () => {
+      const indexedDB = new IDBFactory();
+      await strandLegacyWrite(indexedDB);
+      const deps = world.replicaDeps("none", { legacy: { indexedDB }, getOpfsRoot: null });
+      const member = { deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId };
+
+      expect(await hasLocalCopy(member, deps)).toBe(true);
+      expect(await hasLocalCopy({ ...member, userId: "another-member" }, deps)).toBe(false);
+    });
+
+    it("takes storage it cannot look into as holding a copy", async () => {
+      const deps = world.replicaDeps("none", {
+        getOpfsRoot: async () => {
+          throw Object.assign(new Error("denied"), { name: "SecurityError" });
+        },
+      });
+
+      expect(
+        await hasLocalCopy({ deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId }, deps),
+      ).toBe(true);
     });
 
     it("a memory replica clears its own rows", async () => {

@@ -53,6 +53,7 @@ export type { WorkerSqliteLocalStoreOptions } from "./worker-sqlite-local-store"
 export type { WorkerEvent, WorkerOnlyMethod, WorkerRequest } from "./worker-protocol";
 export {
   clearLegacyIdbOutbox,
+  hasLegacyIdbOutbox,
   legacyOutboxLockName,
   migrateLegacyIdbOutbox,
 } from "./legacy-idb-outbox";

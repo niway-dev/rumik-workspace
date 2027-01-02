@@ -1,7 +1,8 @@
 import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
-import { forgetLastSession, readLastSession } from "@/lib/auth/last-session";
-import { wipeMemberReplicas } from "@/lib/sync/open-web-replica";
+import { forgetLastSession } from "@/lib/auth/last-session";
+import { hasLocalCopy, wipeMemberReplicas } from "@/lib/sync/open-web-replica";
+import { UNSYNCED_COPY_WARNING } from "@/lib/sync/sign-out-warning";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 
@@ -39,13 +40,18 @@ export type SignOutOptions = {
   stay?: boolean;
 };
 
-async function signedInUserId(): Promise<string | undefined> {
-  const { data, error } = await authClient.getSession();
-  if (error) throw new Error(error.message ?? "Sign out failed");
-  return data?.user.id ?? readLastSession()?.userId ?? undefined;
+async function memberToErase(): Promise<{ deploymentUrl: string; userId: string } | undefined> {
+  try {
+    const { data, error } = await authClient.getSession();
+    if (error) throw error;
+    return data ? { deploymentUrl: env.VITE_CONVEX_URL, userId: data.user.id } : undefined;
+  } catch (error) {
+    console.warn("The session could not be read; signing out without erasing", error);
+    return undefined;
+  }
 }
 
-// `beforeLeaving` replaces the default erase: docs/features/scoped-sync.md (Decisions).
+// Resolves `false` when the member cancels: docs/features/scoped-sync.md (Decisions).
 export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOutOptions) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -53,7 +59,10 @@ export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOu
 
   return useMutation({
     mutationFn: async () => {
-      const userId = beforeLeaving === undefined ? await signedInUserId() : undefined;
+      const member = beforeLeaving === undefined ? await memberToErase() : undefined;
+      if (member && (await hasLocalCopy(member)) && !window.confirm(UNSYNCED_COPY_WARNING)) {
+        return false;
+      }
       const result = await authClient.signOut();
       if (result && typeof result === "object" && "error" in result && result.error) {
         const message =
@@ -68,11 +77,13 @@ export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOu
       forgetLastSession();
       if (beforeLeaving !== undefined) {
         await beforeLeaving();
-      } else if (userId !== undefined) {
-        await wipeMemberReplicas({ deploymentUrl: env.VITE_CONVEX_URL, userId });
+      } else if (member !== undefined) {
+        await wipeMemberReplicas(member);
       }
+      return true;
     },
-    onSuccess: async () => {
+    onSuccess: async (signedOut) => {
+      if (!signedOut) return;
       // Drop every cached answer: live queries hold the previous member's rows.
       queryClient.clear();
       queryClient.setQueryData(sessionKeys.session(), null);

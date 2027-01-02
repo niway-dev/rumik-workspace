@@ -6,9 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const signOut = vi.hoisted(() => vi.fn());
 const getSession = vi.hoisted(() => vi.fn());
 const wipeMemberReplicas = vi.hoisted(() => vi.fn());
+const hasLocalCopy = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth/auth-client", () => ({ authClient: { signOut, getSession } }));
-vi.mock("@/lib/sync/open-web-replica", () => ({ wipeMemberReplicas }));
+vi.mock("@/lib/sync/open-web-replica", () => ({ hasLocalCopy, wipeMemberReplicas }));
 vi.mock("@/env/client", () => ({ env: { VITE_CONVEX_URL: "https://example.convex.cloud" } }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
@@ -31,6 +32,8 @@ beforeEach(() => {
   getSession.mockReset();
   getSession.mockResolvedValue({ data: { user: { id: "ada" } }, error: null });
   wipeMemberReplicas.mockReset();
+  hasLocalCopy.mockReset();
+  hasLocalCopy.mockResolvedValue(false);
 });
 
 describe("useSignOut", () => {
@@ -94,20 +97,35 @@ describe("useSignOut", () => {
     expect(wipeMemberReplicas).not.toHaveBeenCalled();
   });
 
-  it("does not sign out when it cannot learn whose copy to erase", async () => {
-    getSession.mockResolvedValue({ data: null, error: { message: "Too many requests" } });
+  it("signs out without erasing when reading the session throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    getSession.mockRejectedValue(new TypeError("Failed to fetch"));
+    signOut.mockResolvedValue({ data: { success: true }, error: null });
     const { result } = setup();
-    await expect(result.current.mutateAsync()).rejects.toThrow("Too many requests");
-    expect(signOut).not.toHaveBeenCalled();
-    expect(navigate).not.toHaveBeenCalled();
+    await expect(result.current.mutateAsync()).resolves.toBe(true);
+    expect(wipeMemberReplicas).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
-  it("erases the last member seen when the session had already ended", async () => {
+  it("erases nothing when the session had already ended", async () => {
     getSession.mockResolvedValue({ data: null, error: null });
     signOut.mockResolvedValue({ data: { success: true }, error: null });
     keepLastSession({ token: "token-ada", userId: "ada" }, signOutCount());
     const { result } = setup();
-    await result.current.mutateAsync();
-    expect(wipeMemberReplicas).toHaveBeenCalledExactlyOnceWith(ADA);
+    await expect(result.current.mutateAsync()).resolves.toBe(true);
+    expect(hasLocalCopy).not.toHaveBeenCalled();
+    expect(wipeMemberReplicas).not.toHaveBeenCalled();
+  });
+
+  it("reports a cancelled sign-out and does not leave the page", async () => {
+    hasLocalCopy.mockResolvedValue(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { result } = setup();
+    await expect(result.current.mutateAsync()).resolves.toBe(false);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(wipeMemberReplicas).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 });
