@@ -1,4 +1,4 @@
-import { bodyMarkdown, toDocument } from "./convert";
+import { bodyMarkdown, toDocument, type Repair } from "./convert";
 import type { LinearData, LinearIssue } from "./linear";
 
 /** What `linearImport:describeTarget` returns: the Rumik workspace the import writes into. */
@@ -86,6 +86,8 @@ export type Plan = {
   gaps: Gap[];
   /** Linear objects left out on purpose, by reason (not an error). */
   skipped: { reason: string; count: number }[];
+  /** What was changed in a description so it could convert. */
+  repairs: (Repair & { issue: string })[];
 };
 
 export type PlanInput = {
@@ -145,6 +147,7 @@ export function buildPlan(input: PlanInput): Plan {
   const items: ImportItem[] = [];
   const gaps = new Map<string, Gap>();
   const skipped = new Map<string, number>();
+  const repairs: Plan["repairs"] = [];
   const gap = (level: Gap["level"], message: string) => {
     const key = `${level}|${message}`;
     const found = gaps.get(key);
@@ -281,12 +284,7 @@ export function buildPlan(input: PlanInput): Plan {
   const issueIds = new Set(ordered.map((issue) => issue.id));
   for (const issue of ordered) {
     const converted = toDocument(bodyMarkdown(issue));
-    if (converted.fallback) {
-      gap(
-        "warning",
-        "A description could not be converted from Markdown and was kept as plain text",
-      );
-    }
+    for (const repair of converted.repairs) repairs.push({ issue: issue.identifier, ...repair });
     let priority = issue.priority;
     if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
       gap("warning", `Priority ${issue.priority} is outside 0 to 4; 0 (none) was used`);
@@ -385,6 +383,7 @@ export function buildPlan(input: PlanInput): Plan {
     items,
     gaps: [...gaps.values()],
     skipped: [...skipped].map(([reason, count]) => ({ reason, count })),
+    repairs,
   };
 }
 

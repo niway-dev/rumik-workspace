@@ -20,6 +20,7 @@ export default defineConfig({
   sourcemap: true,
 
   dts: true,
+  deps: { neverBundle: ["mdast"] },
 
   target: "es2022",
 

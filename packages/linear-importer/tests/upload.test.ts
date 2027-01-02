@@ -64,6 +64,14 @@ describe("uploadBundle: dry run", () => {
     expect(formatReport(report)).toMatch(/issues\s+2\s+2\s+0/);
   });
 
+  it("prints what it repaired in a description", async () => {
+    const report = await upload(fakeConvex(), { dryRun: true });
+    const repair = { issue: "ENG-1", line: 2, construct: "htmlComment", action: "removed" };
+    const text = formatReport({ ...report, repairs: [repair] });
+    expect(text).toContain("Descriptions repaired (1 changes):");
+    expect(text).toContain("  - ENG-1 line 2: htmlComment removed");
+  });
+
   it("returns error gaps instead of throwing", async () => {
     const report = await upload(fakeConvex(), { dryRun: true, teamMap: { ENG: "MISSING" } });
     expect(report.gaps.some((g) => g.level === "error")).toBe(true);

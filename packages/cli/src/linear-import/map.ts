@@ -1,5 +1,10 @@
 import type { AgentContext, AgentTeamContext, StatusRow } from "@rumik/agent-sdk";
-import { bodyMarkdown, toDocument, type ProseDoc } from "@rumik/linear-importer/convert";
+import {
+  bodyMarkdown,
+  KEPT_AS_CODE,
+  toDocument,
+  type ProseDoc,
+} from "@rumik/linear-importer/convert";
 import type { LinearIssue, LinearReference } from "@rumik/linear-importer/linear";
 import { shellQuote, type NextStep } from "../nextStep";
 
@@ -78,13 +83,18 @@ export function mapIssue(
   const warnings: ImportWarning[] = [];
 
   const converted = toDocument(bodyMarkdown(issue));
-  if (converted.fallback) {
+  if (converted.repairs.some((repair) => repair.action === KEPT_AS_CODE)) {
     warnings.push(
       importWarning(
-        "The description could not be converted from Markdown and was kept as plain text",
+        "Part of the description could not be converted from Markdown and was kept as a code block",
         undefined,
         "markdown",
       ),
+    );
+  }
+  if (converted.repairs.some((repair) => repair.construct === "htmlComment")) {
+    warnings.push(
+      importWarning("HTML comments were removed from the description", undefined, "markdown"),
     );
   }
 

@@ -53,6 +53,7 @@ export type Report = {
   counts: Record<ImportKind, Tally>;
   gaps: Gap[];
   skipped: Plan["skipped"];
+  repairs: Plan["repairs"];
   /** Per-item notes returned by the server (a value it left empty and why), deduplicated. */
   notes: { message: string; count: number }[];
   failures: { kind: string; linearId: string; error: string }[];
@@ -132,6 +133,7 @@ export async function uploadBundle(options: UploadOptions): Promise<Report> {
     counts,
     gaps: plan.gaps,
     skipped: plan.skipped,
+    repairs: plan.repairs,
     notes: [],
     failures: [],
     keys: [],
@@ -277,6 +279,12 @@ export function formatReport(report: Report): string {
   if (report.skipped.length > 0) {
     lines.push("", "Left out on purpose:");
     lines.push(...report.skipped.map((s) => `  - ${s.reason}: ${s.count}`));
+  }
+  if (report.repairs.length > 0) {
+    lines.push("", `Descriptions repaired (${report.repairs.length} changes):`);
+    lines.push(
+      ...report.repairs.map((r) => `  - ${r.issue} line ${r.line}: ${r.construct} ${r.action}`),
+    );
   }
   if (report.notes.length > 0) {
     lines.push("", "Values the server left empty:");

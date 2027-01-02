@@ -282,6 +282,7 @@
       },
       "devDependencies": {
         "@types/bun": "catalog:",
+        "@types/mdast": "^4.0.4",
         "typescript": "catalog:",
         "varlock": "catalog:",
         "vitest": "catalog:",
@@ -298,6 +299,7 @@
         "@tiptap/extension-table": "catalog:",
         "@tiptap/pm": "catalog:",
         "@tiptap/starter-kit": "catalog:",
+        "@types/mdast": "^4.0.4",
         "mdast-util-to-markdown": "2.1.2",
         "remark-frontmatter": "5.0.0",
         "remark-gfm": "4.0.1",
@@ -306,7 +308,6 @@
         "unified": "11.0.5",
       },
       "devDependencies": {
-        "@types/mdast": "^4.0.4",
         "@types/node": "^22.14.1",
         "fast-check": "4.11.0",
         "tsdown": "catalog:",
