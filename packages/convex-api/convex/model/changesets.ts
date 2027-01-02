@@ -1260,14 +1260,20 @@ async function applyDocOp(
   if (op.baseRev !== startRev) throw stale();
   if (!writes) return;
   try {
-    await saveBody(ctx, access, {
-      operationId: newLogicalId(),
-      rootKind: "doc",
-      rootId: row.id,
-      baseRev: startRev,
-      content: body,
-      publish: true,
-    });
+    await saveBody(
+      ctx,
+      access,
+      {
+        operationId: newLogicalId(),
+        rootKind: "doc",
+        rootId: row.id,
+        baseRev: startRev,
+        content: body,
+        publish: true,
+      },
+      // Keep this limit, the publish read estimate counts one: docs/features/docs-bank.md
+      { maxPrunedRevisions: 1 },
+    );
   } catch (error) {
     if (appCodeOf(error)?.code === "CONFLICT" && appCodeOf(error)?.reason === "OT_ACTIVE") {
       throw appError("CONFLICT", "A live editing session owns this document", {

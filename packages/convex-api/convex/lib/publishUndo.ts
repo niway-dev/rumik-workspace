@@ -80,11 +80,6 @@ async function rekeyChildren(
     .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", fromRootId))
     .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
     .collect();
-  const payloads = await db
-    .query("docRevisionBodies")
-    .withIndex("by_root", (q) => q.eq("rootId", fromRootId))
-    .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
-    .collect();
   const comments = await db
     .query("comments")
     .withIndex("by_root_created", (q) => q.eq("rootId", fromRootId))
@@ -101,7 +96,7 @@ async function rekeyChildren(
       ),
     )
     .collect();
-  for (const row of [...revisions, ...payloads, ...comments, ...removedImages]) {
+  for (const row of [...revisions, ...comments, ...removedImages]) {
     await db.patch(row._id, { rootId: toRootId });
   }
 }
@@ -123,5 +118,11 @@ export async function unparkDraftEra(db: Writer, undo: Undo): Promise<void> {
     });
   }
   await rekeyChildren(db, undo.workspaceId, undo.id, undo.docId);
+  const movedPayloads = await db
+    .query("docRevisionBodies")
+    .withIndex("by_root", (q) => q.eq("rootId", undo.id))
+    .filter((q) => q.eq(q.field("workspaceId"), undo.workspaceId))
+    .collect();
+  for (const row of movedPayloads) await db.patch(row._id, { rootId: undo.docId });
   await db.delete(undo._id);
 }

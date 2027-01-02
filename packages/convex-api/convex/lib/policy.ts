@@ -96,7 +96,8 @@ export type TablePolicy<T extends TableNames = TableNames> =
     }
   // A child row has no scope of its own: it reads and writes with its root (`rootKind`, `rootId`),
   // looked up through the raw db. `rootTables` lists the root tables a row of this table may name.
-  | { mode: "child"; rootTables: readonly ("issues" | "docs")[] }
+  // `rootFromRevision`: docs/features/docs-bank.md, "Undo publish".
+  | { mode: "child"; rootTables: readonly ("issues" | "docs")[]; rootFromRevision?: true }
   // No rule through `ctx.db`; reachable through `ctx.sys.db` only.
   | { mode: "serverOnly" };
 
@@ -553,7 +554,7 @@ export const policy: Policy = {
     },
   },
   docRevisions: { mode: "child", rootTables: ["docs"] },
-  docRevisionBodies: { mode: "child", rootTables: ["docs"] },
+  docRevisionBodies: { mode: "child", rootTables: ["docs"], rootFromRevision: true },
   docLinks: { mode: "child", rootTables: ["docs"] },
   // Synced in `ws`, but never written through `ctx.db`: a member patching their own row could claim
   // another person's GitHub login. The Layer 9b.2 OAuth confirmation and disconnect write it with
@@ -648,6 +649,13 @@ export async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
     .first();
 }
 
+export async function loadPayloadRevision(rawDb: DatabaseReader, revisionId: string) {
+  return await rawDb
+    .query("docRevisions")
+    .withIndex("by_logical_id", (q) => q.eq("id", revisionId))
+    .first();
+}
+
 /**
  * `ctx.db` rules of one guarded call; `rawDb` is that call's unwrapped `ctx.db` (`child` and
  * `asyncRule` read through it). `cacheChildRoots` stays per-query-call only: concurrent child reads
@@ -693,27 +701,34 @@ export function toRules(
         byDoc.set(root.id, promise);
         return promise;
       };
+      const fromRevision = entry.rootFromRevision === true;
+      const revisionOf = (row: ChildRow): Promise<ChildRow | null> =>
+        loadPayloadRevision(rawDb, (row as ChildRow & { revisionId: string }).revisionId);
       // A denial throws FORBIDDEN (convex-helpers would throw a bare Error on `false`); a missing
       // root denies. The read rule hides the row instead.
       const writable = async (a: Access, row: ChildRow): Promise<true> => {
         requireSameWorkspace(a, row);
-        const root = await loadChildRoot(rawDb, row);
+        const place = fromRevision ? await revisionOf(row) : row;
+        const root = place === null ? null : await loadChildRoot(rawDb, place);
         if (
-          !allowed.includes(rootTable(row)) ||
+          place === null ||
+          !allowed.includes(rootTable(place)) ||
           root === null ||
           root.workspaceId !== a.workspaceId
         ) {
           throw appError("FORBIDDEN", "The root of this row is not available");
         }
-        if (row.rootKind === "doc") return await docWritable(rawDb, a, root as Doc<"docs">);
+        if (place.rootKind === "doc") return await docWritable(rawDb, a, root as Doc<"docs">);
         return await requireWrite(a, root);
       };
       rules[table] = {
         read: async (a: Access, row: ChildRow) => {
-          if (row.workspaceId !== a.workspaceId || !allowed.includes(rootTable(row))) return false;
-          const root = await rootOf(row);
+          if (row.workspaceId !== a.workspaceId) return false;
+          const place = fromRevision ? await revisionOf(row) : row;
+          if (place === null || !allowed.includes(rootTable(place))) return false;
+          const root = await rootOf(place);
           if (root === null || root.workspaceId !== a.workspaceId) return false;
-          if (row.rootKind === "doc") return await cachedDocReadable(a, root as Doc<"docs">);
+          if (place.rootKind === "doc") return await cachedDocReadable(a, root as Doc<"docs">);
           return canRead(a, root.scopeKey);
         },
         insert: writable,
