@@ -368,7 +368,9 @@ function DesktopShellBody() {
     if (registry?.request("new-note") === true) return;
     dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [registry, dispatch]);
-  const openNotes = useCallback(() => {
+  // Asked from outside the window (a global shortcut, a `rumik://` link): the Notes tab already open
+  // takes it, so the tab on screen is not moved.
+  const focusNotes = useCallback(() => {
     dispatch({ type: "focus", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [dispatch]);
   // "Record" from anywhere: the Notes screen creates the note and starts dictating into it.
@@ -392,6 +394,15 @@ function DesktopShellBody() {
   // Dictation is opt-in: while it is off (the default) `record` opens a new note, as before, and
   // says so; the microphone is never touched without the setting and a press.
   const toggleRecord = useRecordAction({ openNewNote: createNote, recordNewNote: recordNote });
+  const createNoteFromOutside = () => {
+    if (registry?.request("new-note") !== true) focusNotes();
+  };
+  const toggleRecordFromOutside = useRecordAction({
+    openNewNote: createNoteFromOutside,
+    recordNewNote: () => {
+      if (registry?.request("record-note") !== true) focusNotes();
+    },
+  });
   useOpenNoteRequests(profileKey);
   // Quick Notes from a global shortcut or a `rumik://notes/*` link, and an open-note request
   // from the tray: `focus` focuses the tab already showing that note, else moves this tab to it.
@@ -411,9 +422,9 @@ function DesktopShellBody() {
       });
       return;
     }
-    if (request === "open") openNotes();
-    else if (request === "record") toggleRecord();
-    else createNote();
+    if (request === "open") focusNotes();
+    else if (request === "record") toggleRecordFromOutside();
+    else createNoteFromOutside();
   });
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   // A screen's own "Search docs" button opens the same menu.
