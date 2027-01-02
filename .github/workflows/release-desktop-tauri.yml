@@ -7,9 +7,11 @@ name: Release desktop app
 # building and attaching to that draft the macOS DMGs (signed with the Apple
 # Developer ID and notarized), the Windows installer, the Linux AppImage, .deb and
 # .rpm, and the updater artifacts of all of them (their .sig files and latest.json).
-# Publishing the draft release triggers `publish-desktop-update-feed.yml`, which
-# moves the auto-updater feed (`desktop-tauri-latest/latest.json`), marks the release as the
-# repository's latest and deletes the desktop releases older than the newest three.
+# When every build and the feed check pass, `publish` publishes the draft and `feed` calls
+# `publish-desktop-update-feed.yml`, which moves the auto-updater feed
+# (`desktop-tauri-latest/latest.json`), marks the release as the repository's latest and
+# deletes the desktop releases older than the newest three. Merging the release PR is the
+# one approval: nobody publishes by hand. If any job fails, the release stays a draft.
 #
 # Why release-please and the build live in the same workflow (no `push: tags:`):
 # - Uses `separate-pull-requests: true` with `.github/release-please/desktop-config.json`
@@ -17,8 +19,8 @@ name: Release desktop app
 #   never collides with the root web/Convex PR (`release.yml`) or the npm
 #   PRs (`publish-npm.yml`).
 # - `draft: true` + `force-tag-creation: true` creates the Git tag immediately
-#   while keeping the release a draft so `publish-desktop-update-feed.yml` never
-#   fires before the builds finish uploading `latest.json`.
+#   while keeping the release a draft, so nobody is offered an update before every
+#   build has uploaded its files and `latest.json` is complete.
 # - Chaining the build directly after `release-please` works identically with
 #   either `GITHUB_TOKEN` or `RELEASE_PLEASE_TOKEN` (PAT), and omitting
 #   `push: tags:` prevents a PAT-created tag from triggering a duplicate build.
@@ -31,7 +33,8 @@ name: Release desktop app
 # - `workflow_dispatch`: empty `ref` builds the selected branch and uploads workflow
 #   artifacts only. Signing secrets are available from `main` and release tags only.
 #   The `production` environment policy in the repository settings enforces that.
-#   Passing a `desktop-tauri-v*` tag rebuilds and attaches assets to that tag's draft release.
+#   Passing a `desktop-tauri-v*` tag rebuilds and attaches assets to that tag's draft release,
+#   and never publishes it: publish that draft by hand.
 #
 # ---------------------------------------------------------------------------
 # Secrets — store these in a GitHub Environment named `production`. The first five
@@ -60,9 +63,8 @@ name: Release desktop app
 # Auto-update: the app reads `plugins.updater.endpoints` in tauri.conf.json, which
 # points at latest.json on the fixed `desktop-tauri-latest` release, never at
 # `releases/latest` (a person can move that label by hand in GitHub). This
-# workflow uploads latest.json to the tagged draft; publishing the draft runs
-# publish-desktop-update-feed.yml, which copies it to the feed. Updates reach
-# users only then.
+# workflow uploads latest.json to the tagged draft, and its last job (`feed`) copies it
+# to the feed. Updates reach users only then.
 #
 # Tier: release (docs/features/ci-and-release.md). `commit` turns the ref into
 # one SHA that every later job uses, then two Linux jobs gate every build job with
@@ -386,7 +388,7 @@ jobs:
           releaseId: ${{ needs.commit.outputs.release_id }}
           tagName: ${{ needs.commit.outputs.release_tag }}
           releaseName: ${{ needs.commit.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.commit.outputs.release_tag) || '' }}
-          # Draft, so a human checks the notes and assets before publishing moves the update feed.
+          # Draft until every platform is built and checked; the `publish` job publishes it.
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
@@ -512,3 +514,37 @@ jobs:
         run: |
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
           apps/desktop-tauri/scripts/check-update-feed.sh "$TAG" feed/latest.json
+
+  # Keep status functions out of this `if`: docs/features/ci-and-release.md.
+  publish:
+    name: Publish the release
+    needs: [commit, verify, check, release-mac, release-win-linux, check-feed]
+    if: ${{ github.event_name == 'push' && needs.commit.outputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # Keep GITHUB_TOKEN here, not RELEASE_PLEASE_TOKEN: docs/features/ci-and-release.md.
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.commit.outputs.release_tag }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+
+      - name: Check no newer version is published
+        run: apps/desktop-tauri/scripts/check-newest-release.sh "$TAG"
+
+      - name: Publish the draft
+        run: gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
+
+  # Keep this a called workflow: docs/features/ci-and-release.md.
+  feed:
+    name: Move the update feed
+    needs: [commit, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-desktop-update-feed.yml
+    with:
+      tag: ${{ needs.commit.outputs.release_tag }}

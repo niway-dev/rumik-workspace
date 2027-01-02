@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ const ROOT = join(import.meta.dir, "..");
 const CONFIG_PATH = ".github/release-please/desktop-config.json";
 const MANIFEST_PATH = ".github/release-please/desktop-manifest.json";
 const WORKFLOW_PATH = ".github/workflows/release-desktop-tauri.yml";
+const FEED_PATH = ".github/workflows/publish-desktop-update-feed.yml";
 const CI_PATH = ".github/workflows/ci-desktop-tauri.yml";
 const APP_PATH = "apps/desktop-tauri";
 // Server code; see docs/features/ci-and-release.md, Decisions.
@@ -240,6 +241,71 @@ describe("desktop release-please configuration", () => {
       expect(job).toContain("uploadUpdaterJson: true");
       expect(job).toContain("releaseDraft: true");
       expect(job).toMatch(/createUpdaterArtifacts":true|tauri\.updater\.conf\.json/);
+    });
+  });
+
+  describe("merging the release pull request publishes the app", () => {
+    const publish = jobOf(WORKFLOW_PATH, "publish");
+    const feed = jobOf(WORKFLOW_PATH, "feed");
+
+    test("publishes only when every build and check passed, and never on a manual dispatch", () => {
+      expect(publish).toContain(
+        "needs: [commit, verify, check, release-mac, release-win-linux, check-feed]",
+      );
+      // See docs/features/ci-and-release.md.
+      expect(publish.match(/^ {4}if: .+$/m)?.[0]).toBe(
+        "    if: ${{ github.event_name == 'push' && needs.commit.outputs.release_tag != '' }}",
+      );
+      expect(publish).toContain('gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false');
+    });
+
+    test("moves the update feed once, by calling its workflow", () => {
+      expect(publish).toContain("GH_TOKEN: ${{ github.token }}");
+      expect(feed).toContain("needs: [commit, publish]");
+      expect(feed).toContain(`uses: ./${FEED_PATH}`);
+      expect(feed).toContain("tag: ${{ needs.commit.outputs.release_tag }}");
+      const called = readFileSync(join(ROOT, FEED_PATH), "utf8");
+      expect(called).toContain("  workflow_call:\n");
+      expect(called).toContain("if: github.event_name != 'release' || startsWith(");
+    });
+
+    test("neither publishes nor moves the feed back behind a newer version", () => {
+      const check = 'run: apps/desktop-tauri/scripts/check-newest-release.sh "$TAG"';
+      expect(publish.indexOf(check)).toBeGreaterThan(-1);
+      expect(publish.indexOf(check)).toBeLessThan(publish.indexOf("--draft=false"));
+      const moves = jobOf(FEED_PATH, "publish-feed");
+      const guard = moves.indexOf(`if: github.event_name != 'workflow_dispatch'\n        ${check}`);
+      expect(guard).toBeGreaterThan(-1);
+      expect(guard).toBeLessThan(moves.indexOf("gh release upload"));
+    });
+
+    test.each([
+      ["0.3.0", ["desktop-tauri-v0.2.1", "desktop-tauri-v0.3.0"], 0],
+      ["0.10.0", ["desktop-tauri-v0.9.0", "desktop-tauri-v0.2.1"], 0],
+      ["0.3.0", ["desktop-tauri-v0.2.1", "desktop-tauri-v0.4.0"], 1],
+      ["0.3.0", ["desktop-tauri-latest", "v9.0.0", "rumik-cli-v9.0.0"], 0],
+      ["0.1.0", [], 0],
+    ])("check-newest-release.sh: %s with %p published exits %i", (version, published, status) => {
+      const releases = [
+        ...published.map((tag_name) => ({ tag_name, draft: false })),
+        { tag_name: "desktop-tauri-v99.0.0", draft: true },
+      ];
+      const fakeGh = `gh() { while [ "$1" != "--jq" ]; do shift; done; jq -r "$2" <<< "$RELEASES"; }`;
+      const run = spawnSync(
+        "bash",
+        ["-c", `${fakeGh}\nexport -f gh\nbash "$SCRIPT" "desktop-tauri-v${version}"`],
+        {
+          env: {
+            PATH: process.env["PATH"],
+            RELEASES: JSON.stringify(releases),
+            SCRIPT: join(ROOT, "apps/desktop-tauri/scripts/check-newest-release.sh"),
+            GITHUB_REPOSITORY: "owner/repo",
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(run.status).toBe(status);
+      expect(run.stdout.includes("::error::")).toBe(status === 1);
     });
   });
 
