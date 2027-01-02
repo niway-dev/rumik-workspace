@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { usageError } from "./errors";
 import { GUIDE_TOPICS } from "./guides";
@@ -74,10 +74,21 @@ function withBlock(path: string, current: string): string {
   return `${current.slice(0, start)}${block(newline)}${current.slice(end + END.length)}`;
 }
 
+function assertWritable(path: string, exists: boolean): void {
+  try {
+    accessSync(exists ? path : dirname(path), constants.W_OK);
+  } catch (error) {
+    throw usageError(`Cannot write ${path}, so nothing was written: ${(error as Error).message}`, {
+      field: "agents-md",
+    });
+  }
+}
+
 // Keep this order: docs/features/cli.md (How it works), a refusal must write nothing.
 export function prepareAgentsBlock(path: string): () => AgentsFileResult {
   const current = read(path);
   const next = withBlock(path, current ?? "");
+  if (next !== current) assertWritable(path, current !== null);
   return () => {
     if (next === current) return { path, status: "unchanged" };
     writeFileSync(path, next);

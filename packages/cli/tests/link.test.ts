@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeServer, makeEnv, type Env } from "./harness";
@@ -321,5 +328,52 @@ describe("rumik link --agents-md", () => {
     expect(r.err).toContain("symbolic link");
     expect(readFileSync(outside, "utf8")).toBe("keep\n");
     expect(existsSync(linkPath(env))).toBe(false);
+  });
+
+  it("writes nothing when AGENTS.md is read-only", async () => {
+    const env = repo();
+    writeFileSync(agents(env), "# Mine\n");
+    chmodSync(agents(env), 0o400);
+    const r = await env.rumik([...link, "--agents-md", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({ field: "agents-md" });
+    expect(r.json.error.message).toContain("nothing was written");
+    expect(existsSync(join(env.cwd, "rumik.json"))).toBe(false);
+    expect(read(env)).toBe("# Mine\n");
+  });
+
+  it("keeps rumik.json when the folder cannot take a new AGENTS.md", async () => {
+    const env = repo();
+    await env.rumik(link);
+    const before = readFileSync(join(env.cwd, "rumik.json"), "utf8");
+    chmodSync(env.cwd, 0o500);
+    try {
+      const r = await env.rumik(["link", "--team", "WEB", "--agents-md", "--json"]);
+      expect(r.code).toBe(2);
+      expect(r.json.error.field).toBe("agents-md");
+      expect(readFileSync(join(env.cwd, "rumik.json"), "utf8")).toBe(before);
+      expect(existsSync(agents(env))).toBe(false);
+    } finally {
+      chmodSync(env.cwd, 0o700);
+    }
+  });
+
+  it("refuses cleanly on a repository that is already linked", async () => {
+    const env = repo();
+    await env.rumik(link);
+    writeFileSync(agents(env), "# Mine\n");
+    chmodSync(agents(env), 0o400);
+    const r = await env.rumik(["link", "--agents-md", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error.field).toBe("agents-md");
+    expect(read(env)).toBe("# Mine\n");
+  });
+
+  it("accepts a read-only AGENTS.md that already holds the block", async () => {
+    const env = repo();
+    await env.rumik([...link, "--agents-md"]);
+    chmodSync(agents(env), 0o400);
+    const r = await env.rumik(["link", "--agents-md", "--json"]);
+    expect(r.json.agentsMd.status).toBe("unchanged");
   });
 });
