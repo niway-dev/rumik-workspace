@@ -52,10 +52,6 @@ function failed(error: unknown) {
   toast.error(error instanceof Error ? error.message : "Could not save. Try again.");
 }
 
-/**
- * Home's Setup button and the dialog it opens: the header shows "Setup done/total" while the stored
- * list has work left, and hides when it is done, hidden or absent.
- */
 export function useWebSetup({
   slug,
   workspaceId,

@@ -7,10 +7,7 @@ import { markNewDocFocus, useUiCopy } from "@rumik/web-ui";
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { errorMessage } from "@/lib/convex-errors";
 
-/**
- * The command menu's create row and Home's New doc: a doc with the typed title (or untitled) in the member's private drafts, opened
- * once the server has it. A second press while one create is in flight is ignored.
- */
+/** A second press while one create is in flight is ignored. */
 export function useCreatePrivateDoc(slug: string, workspaceId: string): (title?: string) => void {
   const actions = useDocsActions(workspaceId);
   const { store } = useSyncEngine();

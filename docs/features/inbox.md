@@ -39,7 +39,7 @@ paths:
 
 ## What it does
 
-Every member has a private Inbox of work that is waiting on them or changing on issues they follow. A notification is created by the server in the same mutation as the issue, comment or lease change; the recipient marks it read/unread, archives it, and sees an unread dot on the rail whose count stays in its accessible name. The Inbox is a first-class rail area on Web and Desktop, with **All**, **Unread**, **Waiting on you** and **Subscribed** filters, **Mark all read**, row actions, and `J`/`K`/`E`/`U` navigation. Home shows unread **Waiting on you** and **Subscribed** blocks that link to Inbox and open the issue.
+Every member has a private Inbox of work that is waiting on them or changing on issues they follow. A notification is created by the server in the same mutation as the issue, comment or lease change; the recipient marks it read/unread, archives it, and sees an unread dot on the rail whose count stays in its accessible name. The Inbox is a first-class rail area on Web and Desktop, with **All**, **Unread**, **Waiting on you** and **Subscribed** filters, **Mark all read**, row actions, and `J`/`K`/`E`/`U` navigation. Home shows the unread ones of both as one **Inbox** list that links to Inbox and opens the issue.
 
 ## How it works
 
