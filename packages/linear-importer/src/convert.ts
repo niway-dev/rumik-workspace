@@ -1,7 +1,6 @@
-import { markdownToProsemirror } from "@rumik/markdown";
+import { repairMarkdown, type ProseDoc, type Repair } from "./repair";
 
-/** A ProseMirror `doc` node, as `@rumik/markdown` returns it and the issue body stores it. */
-export type ProseDoc = { type: "doc"; content?: unknown[] };
+export { KEPT_AS_CODE, LEFT_AS_TEXT, type ProseDoc, type Repair } from "./repair";
 
 /** The line a description ends with, so an imported issue keeps its Linear identity. */
 export function footerFor(issue: { identifier: string; url: string }): string {
@@ -22,23 +21,7 @@ export function bodyMarkdown(issue: {
   return description === "" ? footer : `${description}\n\n${footer}`;
 }
 
-/**
- * Converts Markdown to the stored ProseMirror document with `@rumik/markdown`. Markdown the
- * converter rejects is kept as plain paragraphs (one per line group), never dropped, and flagged
- * so the report can say so.
- */
-export function toDocument(markdown: string): { content: ProseDoc; fallback: boolean } {
-  try {
-    // A leading newline keeps a description that opens with `---` (a thematic break) from being
-    // read as YAML frontmatter and dropped; it does not change how the Markdown renders.
-    const { content } = markdownToProsemirror(`\n${markdown}`);
-    return { content: content as ProseDoc, fallback: false };
-  } catch {
-    const paragraphs = markdown
-      .split(/\n{2,}/)
-      .map((block) => block.trim())
-      .filter((block) => block !== "")
-      .map((text) => ({ type: "paragraph", content: [{ type: "text", text }] }));
-    return { content: { type: "doc", content: paragraphs }, fallback: true };
-  }
+// See docs/features/linear-importer.md#markdown-repairs
+export function toDocument(markdown: string): { content: ProseDoc; repairs: Repair[] } {
+  return repairMarkdown(markdown);
 }

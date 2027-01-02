@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BASE, FakeServer, KEY, makeEnv } from "./harness";
-import { fakeLinear } from "./fixtures/linear";
+import { fakeLinear, PARENT } from "./fixtures/linear";
 
 const LINEAR_KEY = "lin_api_test_key";
 
@@ -95,6 +95,79 @@ describe("rumik import linear: one issue", () => {
     expect(r.out).toContain("Linear to CORE: 1 issue(s) (1 created).");
     expect(r.out).toMatch(/ENG-1\s+CORE-\d+\s+Parent issue\s+3\/3 comment\(s\)/);
     expect(r.err).toContain("[1/1] ENG-1 Parent issue");
+  });
+});
+
+describe("rumik import linear: Markdown the editor does not hold", () => {
+  const importDescription = async (description: string) => {
+    const env = makeEnv({
+      env: { RUMIK_URL: BASE, RUMIK_API_KEY: KEY, LINEAR_API_KEY: LINEAR_KEY },
+    });
+    const linear = fakeLinear({ issues: [{ ...PARENT, description }] });
+    const result = await env.rumik(["import", "linear", "ENG-1", "--team", "CORE", "--json"], {
+      linearFetch: linear.fetch,
+    });
+    const [create] = env.server.callsTo("issues.create").map(body);
+    return {
+      result,
+      warnings: result.json.issues[0].warnings as string[],
+      blocks: JSON.parse(create.descriptionJson).content as { type: string }[],
+    };
+  };
+
+  it("keeps the formatting around a placeholder, a comment and a mixed list", async () => {
+    const { result, warnings, blocks } = await importDescription(
+      "<!-- marker -->\n\n## Release\n\nShip **it** from <date>.\n\n- notes\n- [ ] tag it",
+    );
+    expect(result.code).toBe(0);
+    expect(blocks.map((block) => block.type)).toEqual([
+      "heading",
+      "paragraph",
+      "bulletList",
+      "taskList",
+      "horizontalRule",
+      "paragraph",
+    ]);
+    expect(docText(blocks)).toContain("<date>");
+    expect(warnings).toContain("HTML comments were removed from the description");
+    expect(warnings.join()).not.toContain("code block");
+  });
+
+  it("drops a URL it does not import, keeps the text and says so", async () => {
+    const { warnings, blocks } = await importDescription("Read [the note](javascript:alert(1)).");
+    expect(docText(blocks)).toContain("Read the note.");
+    expect(docText(blocks)).not.toContain("javascript:");
+    expect(warnings).toContain(
+      "Links or images whose URL is not http, https, mailto or relative were removed from the description; their text stays",
+    );
+  });
+
+  it("leaves references as written past the size limit and says so", async () => {
+    const url = `https://example.com/${"a".repeat(10_000)}`;
+    const { result, warnings, blocks } = await importDescription(
+      `${"[see][r] ".repeat(20)}\n\n[r]: ${url}`,
+    );
+    expect(result.code).toBe(0);
+    expect(docText(blocks)).toContain("[see][r]");
+    expect(warnings).toContain(
+      "Some footnotes or reference links were left as written, because writing each one inline would make the description too large",
+    );
+  });
+
+  it("keeps one block as code and says so", async () => {
+    const { warnings, blocks } = await importDescription(
+      "## Release\n\n<span>Draft</span> notes.\n\n- kept",
+    );
+    expect(blocks.map((block) => block.type)).toEqual([
+      "heading",
+      "codeBlock",
+      "bulletList",
+      "horizontalRule",
+      "paragraph",
+    ]);
+    expect(warnings).toContain(
+      "Part of the description could not be converted from Markdown and was kept as a code block",
+    );
   });
 });
 

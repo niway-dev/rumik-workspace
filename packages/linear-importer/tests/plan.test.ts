@@ -231,6 +231,25 @@ describe("buildPlan", () => {
   it("builds the same plan twice (a dry run and the real run agree)", async () => {
     expect(await plan()).toEqual(await plan());
   });
+
+  it("lists what it repaired in a description, by issue and line", async () => {
+    const linear = await linearData(false);
+    linear.issues[0]!.description = "Intro.\n\nShip it from <date>.";
+    const { repairs } = buildPlan({
+      linear,
+      target: TARGET,
+      teamMap: { ENG: "RMK" },
+      includeClosed: false,
+    });
+    expect(repairs).toEqual([
+      {
+        issue: linear.issues[0]!.identifier,
+        line: 3,
+        construct: "html",
+        action: "escaped as text",
+      },
+    ]);
+  });
 });
 
 describe("convert", () => {
@@ -246,8 +265,8 @@ describe("convert", () => {
   });
 
   it("converts Markdown to a ProseMirror document", () => {
-    const { content, fallback } = toDocument("# Title\n\n- a\n- b");
-    expect(fallback).toBe(false);
+    const { content, repairs } = toDocument("# Title\n\n- a\n- b");
+    expect(repairs).toEqual([]);
     expect(content.type).toBe("doc");
     expect(JSON.stringify(content)).toContain("Title");
   });

@@ -1,5 +1,12 @@
 export { UnsupportedMarkdownError } from "./errors";
-export { markdownToProsemirror, type MarkdownDocument } from "./from-markdown";
+export {
+  markdownToProsemirror,
+  mdastToProsemirrorBlocks,
+  parseMarkdownTree,
+  type MarkdownDocument,
+} from "./from-markdown";
+export type { Callout as CalloutMdastNode } from "./mdast";
+export { CALLOUT_KINDS } from "./callout";
 export { prosemirrorToMarkdown } from "./to-markdown";
 export { blocksToMarkdown, markdownToBlocks } from "./blocks";
 export { editorExtensions, editorSchema, createEditorExtensions } from "./schema";

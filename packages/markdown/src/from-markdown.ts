@@ -51,6 +51,10 @@ const bodyProcessor = unified()
   .use(remarkEmptyTask)
   .use(remarkCallout)
   .use(remarkWikiLink);
+
+const inlineHtmlProcessor = bodyProcessor().use(function () {
+  (this.data().micromarkExtensions ??= []).push({ disable: { null: ["htmlFlow"] } });
+});
 // No line of a YAML block starts with a code fence, so a `---` inside one (a recording block has
 // one) never closes a frontmatter block that was only a leading rule.
 const HAS_FRONTMATTER = /^---[ \t]*\n(?:(?!```|~~~)[^\n]*\n)*?---[ \t]*(?:\n|$)/;
@@ -327,14 +331,28 @@ function block(node: RootContent, place: Place = "body"): JSONContent {
   }
 }
 
+// `htmlBlocks: false` is for the import repair: docs/features/linear-importer.md
+export function parseMarkdownTree(markdown: string, options: { htmlBlocks?: boolean } = {}): Root {
+  const source = markdown.replace(/\r\n?/g, "\n");
+  const pipeline =
+    options.htmlBlocks === false
+      ? inlineHtmlProcessor
+      : HAS_FRONTMATTER.test(source)
+        ? processor
+        : bodyProcessor;
+  return pipeline.runSync(pipeline.parse(source), source) as Root;
+}
+
+export function mdastToProsemirrorBlocks(nodes: readonly RootContent[]): JSONContent[] {
+  return blocks(nodes);
+}
+
 /**
  * Throws UnsupportedMarkdownError on the first construct, by position in the file, that is outside
  * the schema. No construct is dropped silently; the docs-bank Gotchas list the text that changes.
  */
 export function markdownToProsemirror(markdown: string): MarkdownDocument {
-  const source = markdown.replace(/\r\n?/g, "\n");
-  const pipeline = HAS_FRONTMATTER.test(source) ? processor : bodyProcessor;
-  const tree = pipeline.runSync(pipeline.parse(source), source) as Root;
+  const tree = parseMarkdownTree(markdown);
 
   let frontmatter: string | null = null;
   let body = tree.children;

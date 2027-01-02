@@ -5,6 +5,7 @@ lastVerified: 2027-01-02
 paths:
   - packages/linear-importer
   - packages/cli/src/linear-import
+  - packages/markdown/src/from-markdown.ts
   - packages/convex-api/convex/linearImport.ts
   - packages/convex-api/convex/model/linearImport.ts
   - packages/convex-api/convex/schema.ts
@@ -36,13 +37,40 @@ Both run from `packages/linear-importer`. The first command reads Linear and wri
 - **Stage 1, `prepareBundle`** (`src/prepare.ts`): `createLinearClient` sends GraphQL with the personal API key raw in `Authorization`, follows every `pageInfo` cursor, retries 429, `RATELIMITED` and 5xx with backoff, and reads comments past the first page. `writeBundle` stores `manifest.json`, `linear.json` (ids and metadata, no long text), `issues/<identifier>.md` and `comments/<id>.md`. The folder is git-ignored (`.linear-bundle`): it holds private data.
 - **Stage 2, `uploadBundle`** (`src/upload.ts`): reads the bundle, calls `linearImport:describeTarget` for the workspace's teams, members and statuses, builds a pure plan (`src/plan.ts`) and sends the items in dependency order (statuses, labels, projects, issues, comments) through `linearImport:importBatch`.
 - **Mapping**: a Linear state type maps to a Rumik status category (`backlog`, `unstarted`, `started`, `completed`, `canceled`); `triage` has none. A same-name status, label or project in the same team or scope is adopted instead of duplicated. Label groups are skipped, workspace labels stay workspace labels, a project touching one mapped team becomes a team project and several make it a workspace project. Priority, estimate, due date and parent link carry over; the issue start date is Linear's `startedAt`. The assignee, project lead and comment authors are matched to members by email.
-- **Bodies**: the Linear description is converted with `@rumik/markdown` and ends with a footer, `Imported from Linear: [ENG-12](url)`. Imported issues get new Rumik keys.
+- **Bodies**: the Linear description is converted with `@rumik/markdown` and ends with a footer, `Imported from Linear: [ENG-12](url)`. Imported issues get new Rumik keys. A report lists every change made to a description (see [Markdown repairs](#markdown-repairs)) by issue and line.
 - **Comments** keep their order and thread parent. An author who is a member that can write in the issue's scope posts as themselves; anyone else is posted by the acting member with the header `Imported from Linear. Originally posted by <name> on <date UTC>.`.
 - **Writes**: `importBatch` calls `importOne` per item in its own nested mutation, so one bad item rolls back alone and is reported as `failed` while the rest commit. `importOne` builds the guarded context of a real member (the acting owner or admin) and calls the same model functions the app uses (`createIssue`, `saveBody`, `addComment`, `createStatus`, `createLabel`, `createProject`), so scope checks, validation and the sync feed behave as for a person.
 - **Idempotency**: the server-only `linearImportMap` table stores `(workspaceId, kind, linearId) -> rumikId`. A re-run, or a retried batch, finds the mapping and reports `existing`; before sending, the client also asks `mappedIds` and leaves those items out.
 - **Batch size**: at most 25 items and 90 KB of JSON per call. An issue writes about 8 documents and a comment about 4, so a full batch is near 200 writes, far inside Convex's 16,384 documents and 8 MiB per mutation. The byte cap is really the command-line argument size, because the client runs `bunx convex run --deployment dev <fn> '<json>'`.
 - **Target guard**: `refuseTarget` stops the run when `CONVEX_DEPLOY_KEY` is set (it would override `--deployment dev`) or `packages/convex-api` has no `dev:` deployment configured.
 - **Reports**: a dry run and a real run build the same plan, and a dry run also says which statuses, labels and projects the server would adopt because a same-name one exists. Error gaps block a real run: an unknown team on either side, a Linear team that `prepare` did not fetch, or an importing member who is not in a mapped Rumik team (an owner or admin writes team items only in teams they belong to). Warnings (an unknown assignee, a triage state, a label or project that is not imported, a reversed date) are listed with counts and the value is left empty. Two values are replaced by a named default, and the report says so: `#808080` for a label color that is not `#rrggbb`, and `planned` for an unknown project state.
+
+## Markdown repairs
+
+Linear accepts Markdown that Rumik's editor does not hold. `toDocument` (`src/convert.ts`, `src/repair.ts`) first runs the strict converter; input it accepts, with no refused URL, gives the same document as before. Otherwise it changes the syntax tree and converts one block at a time.
+
+| In Linear                                                              | In Rumik                                                                                                                        |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `<date>`, `<hub page>`, `Promise<User>` in prose                       | The same text                                                                                                                   |
+| HTML comment                                                           | Removed                                                                                                                         |
+| `<br>`, `<kbd>`, `<img src>`, `<details>`                              | Line break (a space in a table cell or heading), inline code, image, a level 3 heading from the summary followed by the content |
+| Bold, italic, strike or link on inline code                            | The mark stays on the words around the code; a link with no other words adds `(url)` after it                                   |
+| Bullets and checkboxes in one list                                     | Separate bullet and task lists, same order, nesting kept                                                                        |
+| A link or image whose URL is not `http`, `https`, `mailto` or relative | The link text or alt text, without the URL                                                                                      |
+| Table alignment, a row longer than its header                          | No alignment; empty header cells                                                                                                |
+| Footnotes, reference links and images                                  | Written inline; a footnote goes in parentheses. Past the size limit below they stay as written                                  |
+| `[!note]`, `[!INFO]`, a table in a callout                             | `[!NOTE]`; the table moves below the callout                                                                                    |
+| Anything else                                                          | Only that block becomes a code block with its original text, plus the definitions it points at that no earlier code block holds |
+
+Each change is a `{ line, construct, action }`, with the line counted in the text `toDocument` received. Code blocks, inline code, autolinks and `a < b` never change. The dropped words are markup only: comments, tag names, attributes other than `src`, `alt` and `title`, and the labels of footnotes and references.
+
+A tag is markup when its name, in any case, is an HTML element and it is paired, carries an attribute, or is `<br>`, `<hr>` or `<wbr>`. Anything else, such as a lone `<label>` or an `<img>` with no `src`, is a placeholder and stays as text. A link written as `<a href>` inside a `<summary>` stays a link in the heading.
+
+**Size limit.** One definition cited many times would be copied once per citation, so each description has a budget for what repairs add: twice its length plus 10,000. An inlined footnote costs the size of its definition, a reference link costs its URL and title once per run of text inside it (an image once), and a table cell added to widen a header costs 10. Past the budget a footnote or reference stays as written (`footnoteReference`, `linkReference` or `imageReference`, "left as text, over the size limit"), a definition that was never inlined is printed in a last code block, and a table that would need more cells is kept as a code block. A description that cites each footnote once stays well inside it.
+
+To classify an HTML block, comments are replaced by a space in one pass. Removing them could join the text around into a new `<!--`, and repeating the removal until nothing is left would delete words a reader sees: `<!<!-- -->-- x -->` shows `<!-- x -->`. That stays in the document as literal text, and a Markdown export escapes it.
+
+If the repair itself fails, the whole description is kept as one code block and the `conversionError` entry has a `reason`, which the developer script prints: the error class, plus the construct's name for an `UnsupportedMarkdownError`. The error message, and what follows a colon in a construct, are left out because both can quote the description.
 
 ## What an import keeps on the server
 
@@ -99,7 +127,7 @@ Retention, erasure and export: [data export and deletion](data-export-and-deleti
 - `linearImportMap` is `serverOnly` in the policy table: it is never in a feed and never read by a client. It belongs to the script only and is not related to `importedIssues`.
 - `importedIssues` and `importedPeople` are `serverOnly`, written and read only through `ctx.sys.db` in `model/agentImport.ts`, the retention job, the operator functions and the deletion paths. `tests/agentImport.test.ts` searches every response, feed row, console line, other table and export file for a stored email.
 - The argument is `importSource` on the wire (`source` is the transport's own argument); the SDK calls it `source`.
-- `@rumik/linear-importer/linear` and `/convert` are the package's public surface (`exports`): `createLinearClient`, `fetchLinearReference`, `fetchTeamIssues`, `fetchIssueByIdentifier`, `bodyMarkdown`, `toDocument`. The CLI imports only those; changing a signature there changes `rumik import linear`, and `packages/cli/tests/import.test.ts` fails first.
+- `@rumik/linear-importer/linear` and `/convert` are the package's public surface (`exports`): `createLinearClient`, `fetchLinearReference`, `fetchTeamIssues`, `fetchIssueByIdentifier`, `bodyMarkdown`, `toDocument` (returns `{ content, repairs }`), `KEPT_AS_CODE`, `LEFT_AS_TEXT`. The CLI imports only those; changing a signature there changes `rumik import linear`, and `packages/cli/tests/import.test.ts` fails first.
 - The importer never reads the environment except `LINEAR_API_KEY` in `src/cli.ts`; the stage functions take their inputs as arguments and never exit the process.
 
 ## Decisions
@@ -118,10 +146,22 @@ Retention, erasure and export: [data export and deletion](data-export-and-deleti
 - **`import.forget` needs no `people:import`:** removing data must not depend on having agreed to store it. _Reopen when:_ never.
 - **`import.assign` and `import.people` page with a cursor:** each call's reads are bounded however large the import is. _Rejected:_ reading every link in one call (passes Convex's read limits on a large import), and marking skipped links so they are not read again (every archive, Trash and restore path would have to keep the mark right). _Reopen when:_ a caller cannot carry a cursor.
 - **Imported origins and people are two tables, not issue fields:** they are server-only data with their own retention, and an issue row is synced to every device. _Reopen when:_ members need to see an issue's source link in the app.
+- **An import-only repair of the syntax tree; the editor dialect stays strict:** one refused construct used to turn a whole description into plain text. `@rumik/markdown` only exposes its parser and block converter (`parseMarkdownTree`, `mdastToProsemirrorBlocks`). _Rejected:_ relaxing the converter (authors would lose the line-numbered refusal) and editing the source text (an inserted break or a moved mark changes how the neighboring Markdown parses). _Reopen when:_ the editor holds more of GitHub's Markdown.
+- **One size budget per description for what repairs add:** inlining copies a definition at each citation, so a few hundred bytes of chained footnotes gave tens of thousands of copies. Text past the budget stays as the author wrote it. _Rejected:_ a limit on nesting depth (a footnote cited often grows without nesting) and refusing the whole description (the rest of it converts). _Reopen when:_ the editor holds footnotes and references, which need no inlining.
+- **Only `http`, `https`, `mailto` and relative URLs are imported:** Linear text is outside data. The strict converter accepts `javascript:` and `data:`, and so did the import; in the app they are inert on screen (the link renders with an empty `href`, and an image view never loads a non-web `src`), but they stayed in the stored document and in Markdown exports. The filter runs in the import, on every path, including input the converter accepts. An `attachment:` link is refused too: a Linear text cannot hold a Rumik attachment. _Rejected:_ changing the converter (authors keep the dialect as it is). _Reopen when:_ the import copies Linear files into attachments.
+- **A second parse reads HTML as inline:** CommonMark reads a line that opens with a tag as raw HTML up to the next blank line, so a placeholder there would swallow the list under it. Comment-only and unrepairable HTML blocks are set aside first, one line each, so line numbers hold. _Reopen when:_ the parser can report the Markdown inside an HTML block.
 
 ## Gotchas
 
 - Nothing matches a person automatically when they accept an invitation, and nothing matches by name: someone runs `import.assign`.
+- A 200 KB description with thousands of repairs converts in about half a second on an idle M-series laptop and needs two parses. The test's ceiling is far higher because a loaded runner takes several times longer.
+- The repair hides comment blocks and unrepairable HTML behind one-line placeholders, padded so line numbers hold. A code fence that opens only on the second parse can swallow one, so its original text is put back.
+- `toDocument` converts `\n` plus the text: without the newline a text that opens with `---` is read as frontmatter. A `<kbd>` that spans lines becomes one line, because a code span with a newline does not survive saving as Markdown.
+- `@rumik/markdown` keeps `mdast` out of its bundled types (`tsdown.config.ts`): the exported tree is typed with it, and `mdast.d.ts` augments it, which the bundler refuses to inline.
+- A description repair reaches issue bodies only. Comments are stored as text and rendered leniently.
+- The CLI's import warns only when a block was kept as code, a footnote or reference was left as text, a URL was refused or a comment was removed; the developer script lists every repair.
+- Hundreds of tables in one description take seconds, and a thousand take minutes: parsing them grows with the square of their number, in the strict converter too.
+- Thousands of unclosed `<!--` in one description take seconds: the parser scans to the end for each one, in the strict converter too.
 - A comment's Rumik creation time is the import time; the original date is in the header text.
 - `convex run` takes the arguments as one command-line argument, so an item over about 90 KB of JSON cannot be sent: the run lists it under failed items without calling Convex, and the rest goes on.
 - `bun run import` goes through Varlock, which reads `LINEAR_API_KEY` from the shell or `packages/linear-importer/.env.local` (git-ignored). Only `prepare` needs the key, so the schema does not require it and `upload` runs without it. Never create `.dev.vars`.
