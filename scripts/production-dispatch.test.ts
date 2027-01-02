@@ -9,6 +9,7 @@ const WORKFLOWS_PATH = join(import.meta.dir, "..", ".github", "workflows");
 const DESKTOP_WORKFLOW = "release-desktop-tauri.yml";
 
 type Job = {
+  uses?: string;
   environment?: string | { name: string };
   steps?: { id?: string; run?: string }[];
 };
@@ -24,15 +25,18 @@ function usesProduction(workflow: Workflow): boolean {
   });
 }
 
-const productionWorkflows = new Map(
-  readdirSync(WORKFLOWS_PATH)
-    .filter((file) => /\.ya?ml$/.test(file))
-    .map((file) => {
-      const text = readFileSync(join(WORKFLOWS_PATH, file), "utf8");
-      return [file, Bun.YAML.parse(text) as Workflow] as const;
-    })
-    .filter(([, workflow]) => usesProduction(workflow)),
-);
+const workflows = readdirSync(WORKFLOWS_PATH)
+  .filter((file) => /\.ya?ml$/.test(file))
+  .map((file) => {
+    const text = readFileSync(join(WORKFLOWS_PATH, file), "utf8");
+    return [file, Bun.YAML.parse(text) as Workflow] as const;
+  });
+
+const productionWorkflows = new Map(workflows.filter(([, workflow]) => usesProduction(workflow)));
+
+function dispatchInputs(workflow: Workflow): string[] {
+  return Object.keys(workflow.on.workflow_dispatch?.inputs ?? {});
+}
 
 describe("manual runs of the workflows that read production secrets", () => {
   test("are the deploy and the desktop release", () => {
@@ -44,9 +48,18 @@ describe("manual runs of the workflows that read production secrets", () => {
 
   for (const [file, workflow] of productionWorkflows) {
     test(`${file} takes no input`, () => {
-      expect(Object.keys(workflow.on.workflow_dispatch?.inputs ?? {})).toEqual([]);
+      expect(dispatchInputs(workflow)).toEqual([]);
     });
   }
+
+  test("no workflow that calls one of them takes an input", () => {
+    const callers = workflows.filter(([, { jobs }]) =>
+      Object.values(jobs).some(({ uses }) => productionWorkflows.has(uses?.split("/").pop() ?? "")),
+    );
+    expect(callers.map(([file, workflow]) => [file, dispatchInputs(workflow)])).toEqual([
+      ["release.yml", []],
+    ]);
+  });
 });
 
 describe("a manual run of the desktop release", () => {
