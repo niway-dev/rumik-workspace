@@ -9,11 +9,17 @@ vi.mock("@convex-dev/react-query", () => ({
   convexQuery: (_ref: unknown, args: unknown) => ({ queryKey: ["trial", args] }),
 }));
 
+const mocks = vi.hoisted(() => ({
+  env: { VITE_WAITLIST_URL: undefined as string | undefined },
+}));
+vi.mock("@/env/client", () => ({ env: mocks.env }));
+
 import { meterLevel, TrialQuotaCard, TrialQuotaMeter } from "../trial-quota-card";
 
 const usage = {
   workspaces: { used: 1, limit: 3 },
   members: { used: 4, limit: 5 },
+  teams: { used: 1, limit: 2 },
   issues: { used: 250, limit: 250 },
   docs: { used: 0, limit: 100 },
   allowAgentKeys: false,
@@ -37,7 +43,7 @@ describe("TrialQuotaCard", () => {
       "value",
       "250",
     );
-    expect(screen.getByText("Not on trial")).toBeInTheDocument();
+    expect(screen.getByText("With Rumik Cloud Pro")).toBeInTheDocument();
     const level = (label: string) =>
       screen
         .getByRole("progressbar", { name: label })
@@ -48,22 +54,43 @@ describe("TrialQuotaCard", () => {
     expect(level("Docs created")).toBe("ok");
   });
 
-  it("says archiving frees nothing while no cap is reached", () => {
+  it("shows a meter with no limit as a plain count, never near or full", () => {
+    render(<TrialQuotaCard usage={{ ...usage, members: { used: 40, limit: null } }} />);
+    expect(screen.getByText("40, no limit")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("progressbar", { name: "Members and pending invitations" }),
+    ).not.toBeInTheDocument();
+    expect(meterLevel({ used: 40, limit: null })).toBe("ok");
+  });
+
+  it("says archiving frees nothing while no limit is reached", () => {
     render(<TrialQuotaCard usage={{ ...usage, issues: { used: 10, limit: 250 } }} />);
-    expect(screen.queryByText(/A cap is reached/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A limit is reached/)).not.toBeInTheDocument();
     expect(screen.getByText(/Archiving does not free quota/)).toBeInTheDocument();
   });
 
-  it("says a cap is reached, and that reading and exporting still work", () => {
+  it("says a limit is reached, and that reading and exporting still work", () => {
     render(<TrialQuotaCard usage={usage} />);
-    expect(screen.getByText(/A cap is reached/)).toBeInTheDocument();
+    expect(screen.getByText(/A limit is reached/)).toBeInTheDocument();
     expect(screen.getByText(/Archiving does not free quota/)).toBeInTheDocument();
     expect(screen.getByText(/Reading, syncing and exporting never stop/)).toBeInTheDocument();
   });
 
+  it("links to the Pro request only when its address is an https URL", () => {
+    const { rerender } = render(<TrialQuotaCard usage={usage} />);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    mocks.env.VITE_WAITLIST_URL = "https://rumik.dev/early-access";
+    rerender(<TrialQuotaCard usage={{ ...usage }} />);
+    expect(screen.getByRole("link", { name: "Ask for Rumik Cloud Pro" })).toHaveAttribute(
+      "href",
+      "https://rumik.dev/early-access",
+    );
+    mocks.env.VITE_WAITLIST_URL = undefined;
+  });
+
   it("allows agent keys when the override says so", () => {
     render(<TrialQuotaCard usage={{ ...usage, allowAgentKeys: true }} />);
-    expect(screen.getByText("Allowed")).toBeInTheDocument();
+    expect(screen.getByText("Included")).toBeInTheDocument();
   });
 });
 
@@ -80,6 +107,6 @@ describe("TrialQuotaMeter", () => {
   it("renders the card on a trial deployment", () => {
     quotaResult = { enforced: true, usage, limits: {} };
     render(<TrialQuotaMeter workspaceId="w1" />);
-    expect(screen.getByText("Trial quotas")).toBeInTheDocument();
+    expect(screen.getByText("Plan limits")).toBeInTheDocument();
   });
 });

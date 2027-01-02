@@ -32,7 +32,8 @@ describe("trialLimitsFromEnv", () => {
   it("uses the documented defaults in trial mode", () => {
     expect(trialLimitsFromEnv({ TRIAL_SANDBOX_MODE: "true" })).toEqual({
       maxWorkspaces: 1,
-      maxMembersPerWorkspace: 3,
+      maxMembersPerWorkspace: null,
+      maxTeamsPerWorkspace: 2,
       maxIssuesPerWorkspace: 500,
       maxDocsPerWorkspace: 50,
       allowAgentKeys: false,
@@ -45,6 +46,7 @@ describe("trialLimitsFromEnv", () => {
         TRIAL_SANDBOX_MODE: "true",
         TRIAL_MAX_WORKSPACES: "2",
         TRIAL_MAX_MEMBERS_PER_WORKSPACE: " 10 ",
+        TRIAL_MAX_TEAMS_PER_WORKSPACE: "4",
         TRIAL_MAX_ISSUES_PER_WORKSPACE: "20",
         TRIAL_MAX_DOCS_PER_WORKSPACE: "5",
         TRIAL_ALLOW_AGENT_KEYS: "true",
@@ -52,6 +54,7 @@ describe("trialLimitsFromEnv", () => {
     ).toEqual({
       maxWorkspaces: 2,
       maxMembersPerWorkspace: 10,
+      maxTeamsPerWorkspace: 4,
       maxIssuesPerWorkspace: 20,
       maxDocsPerWorkspace: 5,
       allowAgentKeys: true,
@@ -71,6 +74,19 @@ describe("trialLimitsFromEnv", () => {
   });
 });
 
+describe("the member cap of a trial", () => {
+  const cap = (value: string) =>
+    trialLimitsFromEnv({
+      TRIAL_SANDBOX_MODE: "true",
+      TRIAL_MAX_MEMBERS_PER_WORKSPACE: value,
+    })?.maxMembersPerWorkspace;
+
+  it("is off when unset or unlimited, and a typo still caps", () => {
+    for (const none of ["", " ", "unlimited"]) expect(cap(none)).toBeNull();
+    for (const bad of ["0", "-1", "1.5", "Unlimited", "1e9"]) expect(cap(bad)).toBe(3);
+  });
+});
+
 describe("assertUnderTrialCap", () => {
   it("allows below the cap and throws TRIAL_LIMIT_REACHED at it, with the resource and limit", () => {
     expect(() => assertUnderTrialCap("issues", 499, 500)).not.toThrow();
@@ -85,7 +101,7 @@ describe("assertUnderTrialCap", () => {
       resource: "workspaces",
       limit: 1,
     });
-    expect(errorMessage(thrown)).toMatch(/Rumik Cloud Early Access.*1 workspace\b/i);
+    expect(errorMessage(thrown)).toMatch(/Your plan allows.*1 workspace\b/i);
     expect(errorMessage(thrown)).not.toMatch(/own Rumik server/i);
     expect(statusForCode("TRIAL_LIMIT_REACHED")).toBe(403);
   });
@@ -150,13 +166,27 @@ describe("uncapped deployment (TRIAL_SANDBOX_MODE unset)", () => {
   });
 
   it("reactivates a suspended member past the default member cap", async () => {
-    const x = await setup(); // 4 active members, over the trial default of 3
+    const x = await setup();
     await x.olivia.mutation(api.members.suspendMember, { ...x.w, memberId: x.s.alice.memberId });
     await x.olivia.mutation(api.members.reactivateMember, { ...x.w, memberId: x.s.alice.memberId });
   });
 });
 
 describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
+  it("refuses a team past the cap in a workspace seeded with two, and an operator can raise it", async () => {
+    const x = await setup();
+    const createTeam = (name: string, key: string) =>
+      x.olivia.mutation(api.teams.createTeam, { ...x.w, name, key });
+    await createTeam("Uncapped", "UNC");
+    trialOn({ TRIAL_MAX_TEAMS_PER_WORKSPACE: "3" });
+    await expect(createTeam("Fourth", "FOUR")).rejects.toMatchObject({
+      data: { code: "TRIAL_LIMIT_REACHED", resource: "teams", limit: 3 },
+    });
+    await x.t.mutation(internal.workspaces.setWorkspaceQuota, { ...x.w, maxTeams: 4 });
+    await createTeam("Fourth", "FOUR");
+    await expect(createTeam("Fifth", "FIVE")).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+  });
+
   it("allows one workspace per person and refuses the second", async () => {
     const x = await setup(); // Olivia already owns the seeded workspace
     trialOn();
@@ -185,6 +215,22 @@ describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
     trialOn({ TRIAL_MAX_DOCS_PER_WORKSPACE: "1" });
     await x.createDoc();
     await expect(x.createDoc()).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+  });
+
+  it("lets a trial workspace invite past the old cap of 3, unless the operator caps it", async () => {
+    const x = await setup();
+    trialOn();
+    await expect(x.invite("dave@example.com")).resolves.toBeDefined();
+    await x.t.run((ctx) =>
+      ctx.db.insert("workspaceQuotas", {
+        ...x.w,
+        tier: "normal",
+        budgetUsedPct: 0,
+        maxMembers: 5,
+        updatedAt: Date.now(),
+      } as never),
+    );
+    await expect(x.invite("erin@example.com")).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
   });
 
   it("refuses an invitation when active members and pending invitations fill the cap", async () => {

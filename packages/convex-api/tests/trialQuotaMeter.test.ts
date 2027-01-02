@@ -79,6 +79,7 @@ describe("workspaces:getTrialQuotaUsage", () => {
       limits: {
         maxWorkspaces: 1,
         maxMembersPerWorkspace: 6,
+        maxTeamsPerWorkspace: 2,
         maxIssuesPerWorkspace: 500,
         maxDocsPerWorkspace: 50,
         allowAgentKeys: false,
@@ -86,6 +87,7 @@ describe("workspaces:getTrialQuotaUsage", () => {
       usage: {
         workspaces: { used: 1, limit: 1 },
         members: { used: 5, limit: 6 },
+        teams: { used: 2, limit: 2 },
         issues: { used: 2, limit: 500 },
         docs: { used: 1, limit: 50 },
         allowAgentKeys: false,

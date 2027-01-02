@@ -1077,8 +1077,8 @@ export default defineSchema({
 
   // serverOnly and never synced: per-workspace quota configuration — usage degradation tier
   // (`workspaceQuotas:setWorkspaceQuota`, gated by `USAGE_DEGRADATION_ENFORCED`), storage plan
-  // (`workspaceQuotas:setWorkspacePlan`, gated by `STORAGE_QUOTA_ENFORCED`), and Early Access
-  // trial cap overrides (`workspaces:setWorkspaceQuota`, gated by `TRIAL_SANDBOX_MODE`).
+  // (`workspaceQuotas:setWorkspacePlan`, gated by `STORAGE_QUOTA_ENFORCED`), and overrides
+  // of the free plan's limits (`workspaces:setWorkspaceQuota`, gated by `TRIAL_SANDBOX_MODE`).
   workspaceQuotas: defineTable({
     workspaceId: v.string(),
     /** Degradation tier (`lib/usagePolicy.ts`); absent on a trial-override-only row, which reads as `normal`. */
@@ -1089,8 +1089,9 @@ export default defineSchema({
     budgetUsedPct: v.optional(v.number()),
     /** The storage plan (`lib/storagePlans.ts`): `free`, `pro` or `enterprise`. No row, or no plan, reads as `free`. */
     plan: v.optional(v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"))),
-    /** Operator-only per-workspace trial quota overrides (Rumik Cloud Early Access). */
+    /** Operator-only per-workspace overrides of the free plan's limits. */
     maxMembers: v.optional(v.number()),
+    maxTeams: v.optional(v.number()),
     maxIssues: v.optional(v.number()),
     maxDocs: v.optional(v.number()),
     allowAgentKeys: v.optional(v.boolean()),

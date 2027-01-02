@@ -8,12 +8,12 @@ import { appError } from "./errors";
 
 /**
  * Storage plans (decision 10): configuration, not a billing system. One table, in decimal units
- * (a "512 MB" plan is 512 000 000 bytes, as Notion and Jira quote theirs). `null` is unlimited.
+ * (a "1 GB" plan is 1 000 000 000 bytes, as Notion and Jira quote theirs). `null` is unlimited.
  * The hosted deployment enforces them (`STORAGE_QUOTA_ENFORCED="true"`); a self-hosted or BYOC
  * deployment leaves the variable unset and inherits no cap at all.
  */
 export const STORAGE_PLANS = {
-  free: { label: "Free", bytes: 512_000_000 },
+  free: { label: "Free", bytes: 1_000_000_000 },
   pro: { label: "Pro", bytes: 250_000_000_000 },
   enterprise: { label: "Enterprise", bytes: null },
 } as const satisfies Record<string, { label: string; bytes: number | null }>;

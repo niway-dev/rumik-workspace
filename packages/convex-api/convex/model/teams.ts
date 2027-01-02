@@ -6,6 +6,7 @@ import { auditActorOf, writeAuditEvent } from "../lib/auditLog";
 import { insertDefaultRules } from "../lib/githubDefaultRules";
 import { liveInstallations } from "../lib/githubInstallations";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
+import { requireTrialTeamQuota } from "../lib/trialQuotas";
 import { requireAdmin, requireMemberActor, requireTeamManager } from "./access";
 import {
   insertDefaultStatuses,
@@ -202,6 +203,7 @@ export async function createTeam(
   const name = validateName(input.name, "name");
   const key = validateUppercaseKey(input.key, "key");
   await assertKeyFree(ctx, access, key);
+  await requireTrialTeamQuota(ctx.db, ctx.sys.db, access.workspaceId);
   const { teamId, statuses } = await createTeamRows(
     { rows: ctx.db, ops: ctx.sys.db },
     access.workspaceId,
