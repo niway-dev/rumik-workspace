@@ -893,7 +893,7 @@ function DesktopShellBody() {
                 openDocs: () => openPlace(docsPlace()),
                 openIssues: () => goToArea("issues"),
                 openInbox: () => openPlace({ kind: "inbox" }),
-                openNotes: openNotes,
+                openNotes: () => openPlace({ kind: "notes", noteId: null }),
                 openSprints: (teamId) =>
                   dispatch({
                     type: "go",
