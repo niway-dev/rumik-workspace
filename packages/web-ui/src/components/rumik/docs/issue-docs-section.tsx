@@ -1,8 +1,7 @@
-import { Asterisk, ExternalLink, FileText, Plus, X } from "lucide-react";
+import { Asterisk, ExternalLink, FileText, X } from "lucide-react";
 import { useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
-  addIssueDocs,
   MAX_ISSUE_DOC_IDS,
   removeIssueDoc,
   setIssueDocAsSpec,
@@ -14,9 +13,8 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { Button } from "../../ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import { useUiCopy } from "../../../lib/copy/context";
-import { IssueSpecDocPicker } from "./issue-spec-doc-picker";
+import { AddDocDialog, type IssueDocCreate } from "./add-doc-dialog";
 import { RowMenuButton, type MenuEntry } from "../row-menu";
 
 const MAX_VISIBLE = 5;
@@ -38,6 +36,7 @@ const styles = stylex.create({
   header: {
     alignItems: "center",
     display: "flex",
+    flexWrap: "wrap",
     gap: "8px",
     justifyContent: "space-between",
     minHeight: "28px",
@@ -139,12 +138,6 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
-  span: {
-    fontWeight: 500,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
   spacer: { flex: "1 1 0", [NARROW]: { display: "none" } },
 });
 
@@ -158,7 +151,10 @@ export type IssueDocsSectionProps = {
   loading?: boolean;
   docHref?: (docId: string) => string;
   onOpenDoc?: (docId: string, options: { newTab: boolean }) => void;
-  onSave?: (patch: IssueDocsPatch) => void;
+  onSave?: (patch: IssueDocsPatch) => void | Promise<unknown>;
+  teamId?: string;
+  workspaceSlug?: string;
+  create?: IssueDocCreate;
 };
 
 // See docs/features/issues.md (Documents on an issue).
@@ -172,13 +168,15 @@ export function IssueDocsSection({
   docHref,
   onOpenDoc,
   onSave,
+  teamId,
+  workspaceSlug,
+  create,
 }: IssueDocsSectionProps) {
   const uiCopy = useUiCopy();
   const docsCopy = uiCopy.docs;
   const copy = docsCopy.issueDocs;
   const loadingLabel = uiCopy.common.loading;
   const [expanded, setExpanded] = useState(false);
-  const [adding, setAdding] = useState(false);
   const spec = specDocId ?? "";
   const attachments = [...new Set(docIds)].filter((id) => id !== spec);
   const ordered = [...(spec === "" ? [] : [spec]), ...attachments];
@@ -186,13 +184,11 @@ export function IssueDocsSection({
   const visible = expanded || ordered.length <= MAX_VISIBLE ? ordered : ordered.slice(0, COLLAPSED);
   const hidden = ordered.length - visible.length;
   const canEdit = onSave !== undefined && !readOnly && !loading;
-  const canAddMore = attachments.length < MAX_ISSUE_DOC_IDS;
-  const unattached = candidates.filter((candidate) => !ordered.includes(candidate.id));
 
   const titleOf = (docId: string) => {
     const candidate = byId.get(docId);
     if (candidate === undefined) return loading ? loadingLabel : copy.unknownDoc;
-    return candidate.title === "" ? docsCopy.specPicker.untitled : candidate.title;
+    return candidate.title === "" ? copy.untitled : candidate.title;
   };
 
   const locationOf = (docId: string): string | null => {
@@ -217,7 +213,7 @@ export function IssueDocsSection({
   };
 
   const save = (patch: IssueDocsPatch | null) => {
-    if (patch !== null && canEdit) onSave?.(patch);
+    if (patch !== null && canEdit) void Promise.resolve(onSave?.(patch)).catch(() => {});
   };
 
   const state = { specDocId: spec === "" ? null : spec, docIds: attachments };
@@ -282,38 +278,16 @@ export function IssueDocsSection({
             <span {...stylex.props(styles.count)}>{ordered.length}</span>
           ) : null}
         </div>
-        <Popover
-          open={adding && canEdit && canAddMore}
-          onOpenChange={(next) => setAdding(next && canEdit && canAddMore)}
-        >
-          <PopoverTrigger
-            render={
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!canEdit || !canAddMore}
-                aria-label={copy.add}
-              />
-            }
-          >
-            <Plus size={ICON} aria-hidden />
-            <span {...stylex.props(styles.span)}>{copy.add}</span>
-          </PopoverTrigger>
-          <PopoverContent align="end" sideOffset={6} aria-label={copy.addPicker}>
-            <IssueSpecDocPicker
-              value={null}
-              candidates={unattached}
-              label={copy.addPicker}
-              includeNone={false}
-              searchPlaceholder={copy.pickerSearch}
-              onChange={(docId) => {
-                if (docId === null) return;
-                save(addIssueDocs(state, [docId]));
-                setAdding(false);
-              }}
-            />
-          </PopoverContent>
-        </Popover>
+        <AddDocDialog
+          candidates={candidates}
+          state={state}
+          teamNames={teamNames}
+          {...(teamId === undefined ? {} : { teamId })}
+          {...(workspaceSlug === undefined ? {} : { workspaceSlug })}
+          {...(create === undefined ? {} : { create })}
+          disabled={!canEdit}
+          onSave={(patch) => onSave?.(patch)}
+        />
       </div>
 
       {ordered.length === 0 ? (

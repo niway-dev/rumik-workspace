@@ -718,6 +718,7 @@ export function useIssueOverlayHost(teamId: string, options: IssueOverlayHostOpt
     teamId,
     scopeKey,
     workspace,
+    workspaceSlug,
     warm,
     ready,
     scopes,
