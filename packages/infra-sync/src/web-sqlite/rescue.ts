@@ -110,7 +110,6 @@ function readAll<T, R>(read: () => T[], map: (record: T) => R, onLoss: () => voi
 /** Reads every rescued table from an open replica or rescue database; never closes `db`. */
 export function readRescuedQueue(db: SqlDb): RescuedQueue {
   const unreadable = new Set<string>();
-  // Reads one table on its own, so a missing or unreadable table never costs the others.
   const table = <T extends Record<string, unknown>, R>(
     name: string,
     columns: string,

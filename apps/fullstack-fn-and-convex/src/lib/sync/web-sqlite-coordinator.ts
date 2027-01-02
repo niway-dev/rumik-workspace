@@ -114,11 +114,7 @@ type ReaderEngineExtension = {
   subscribeTables(listener: (tables: readonly string[]) => void): () => void;
 };
 
-/**
- * Why a tab runs on memory. `storage-full` and `corrupt` are the replica failing for good while it
- * was open: the worker hands over what the outbox still held and the tab keeps working online
- * (docs/features/scoped-sync.md#decisions).
- */
+/** docs/features/scoped-sync.md#decisions */
 export type DegradeReason =
   | "open-failed"
   | "leader-lost"
