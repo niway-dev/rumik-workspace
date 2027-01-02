@@ -26,8 +26,10 @@ const VERB: Record<Exclude<DocRemoval["reason"], "unshared">, string> = {
 export function describeDocRemoval(removal: DocRemoval, issueTeamName?: string): string {
   const title = removal.title === "" ? null : `"${removal.title}"`;
   if (removal.reason === "unshared") {
-    const source = removal.teamName ?? "A team";
-    const target = issueTeamName ?? "the issue's team";
+    const source =
+      removal.teamName !== undefined && removal.teamName !== "" ? removal.teamName : "A team";
+    const target =
+      issueTeamName !== undefined && issueTeamName !== "" ? issueTeamName : "the issue's team";
     return title === null
       ? `${source} stopped sharing a document with ${target}, so it was removed from this issue.`
       : `${source} stopped sharing ${title} with ${target}, so it was removed from this issue.`;

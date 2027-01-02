@@ -30,6 +30,17 @@ describe("describeDocRemoval", () => {
     ).toBe(sentence);
   });
 
+  it("falls back when the source or issue team name is an empty string", () => {
+    expect(describeDocRemoval({ title: "Runbook", reason: "unshared", teamName: "" }, "Dev")).toBe(
+      'A team stopped sharing "Runbook" with Dev, so it was removed from this issue.',
+    );
+    expect(
+      describeDocRemoval({ title: "Runbook", reason: "unshared", teamName: "Design" }, ""),
+    ).toBe(
+      'Design stopped sharing "Runbook" with the issue\'s team, so it was removed from this issue.',
+    );
+  });
+
   it.each([
     ["unshared", "A team stopped sharing a document with Dev, so it was removed from this issue."],
     ["archived", "A document was archived, so it was removed from this issue."],

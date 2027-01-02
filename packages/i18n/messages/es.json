@@ -2886,7 +2886,7 @@
         "presence": "Presencia",
         "usedIn": "Se usa en",
         "unknownStatus": "Estado desconocido",
-        "noIssues": "Ninguna incidencia usa este documento como spec.",
+        "noIssues": "Ninguna incidencia usa este documento.",
         "openIssue": "Abrir {key}: {title}",
         "mirror": "Copia .md",
         "copied": "Copiado",

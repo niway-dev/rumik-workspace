@@ -596,7 +596,6 @@ export function IssuePeekProperties({
 /** One line of the activity feed: who, what changed, and when (`createdAt` formatted by the app). */
 export type IssuePeekActivityRow = {
   id: string;
-  /** Absent when the sentence already names who acted. */
   actor?: string;
   /** What changed, as one phrase: `changed status to Done`. */
   text: string;
