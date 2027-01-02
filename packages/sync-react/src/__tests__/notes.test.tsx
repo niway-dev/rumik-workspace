@@ -485,6 +485,39 @@ describe("useOfflineNoteMerge", () => {
     };
   }
 
+  it("renders nothing for a sync round that leaves the pending count alone", async () => {
+    const { engine, wrapper } = await harness();
+    const listeners = new Set<() => void>();
+    let status = engine.getStatus();
+    Object.assign(engine, {
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      getStatus: () => status,
+    });
+    let renders = 0;
+    renderHook(
+      () => {
+        renders += 1;
+        return useOfflineNoteMerge(mergeOptions(fakeServer(null), "n1"));
+      },
+      { wrapper },
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const before = renders;
+
+    for (const state of ["syncing", "idle"] as const) {
+      act(() => {
+        status = { ...status, state };
+        listeners.forEach((listener) => listener());
+      });
+    }
+    expect(renders - before).toBe(0);
+  });
+
   it("created offline then reconnected: waits for the create, then fast-forwards from revision 0", async () => {
     const { store, engine, wrapper } = await harness();
     const fake = fakeServer(null);

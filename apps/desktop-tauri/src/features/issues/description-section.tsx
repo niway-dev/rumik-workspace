@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useSyncEngine, useIsSyncOffline } from "@rumik/sync-react";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -91,7 +91,7 @@ export function DescriptionSection({
   const t = useTranslations("issuePeek");
   const client = useConvexClient();
   const { engine, store } = useSyncEngine();
-  const online = useSyncStatus().state !== "offline";
+  const online = !useIsSyncOffline();
   const { body, stale } = useIssueBody(issueId, online);
   const [message, setMessage] = useState<{ text: string; kind: "info" | "error" } | null>(null);
   const uploadImage = useImageUpload(workspaceId, teamId);

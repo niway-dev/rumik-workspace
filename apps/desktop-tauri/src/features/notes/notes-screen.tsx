@@ -18,7 +18,7 @@ import {
   useOfflineNoteMerge,
   useOrphanedNoteDrafts,
   useSettledOnline,
-  useSyncStatus,
+  useIsSyncOffline,
   type NoteBodySize,
   type NoteRow,
 } from "@rumik/sync-react";
@@ -517,7 +517,7 @@ function NoteView({
   const actions = useNoteActions(workspaceId, server);
   const note = notes?.find((entry) => entry.id === noteId);
   const handle = useRef<DescriptionEditorHandle>(null);
-  const isOnline = useSyncStatus().state !== "offline";
+  const isOnline = !useIsSyncOffline();
   const online = useSettledOnline(isOnline, handle);
   const body = useNoteBody(noteId, server, online);
   const [message, setMessage] = useState<string | null>(null);

@@ -57,7 +57,7 @@ import {
   useDocTimeline,
   useSoloMovePlanner,
   useSyncEngine,
-  useSyncStatus,
+  useIsSyncOffline,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -312,7 +312,7 @@ export function DesktopDocsScreen({
     location.tab === "editor" && docId !== null ? { workspaceId, docId } : "skip",
   );
   const client = useConvexClient();
-  const isOnline = useSyncStatus().state !== "offline";
+  const isOnline = !useIsSyncOffline();
   // Offline, a doc that was never opened has no live answer: the warm replica still lists it, and
   // a doc with an offline draft can be edited from it (the draft proves the member could write).
   const replicaDocId = docId ?? "";
@@ -849,7 +849,7 @@ function ShareHost(props: {
   const errorMessage = useErrorMessage();
   const { workspaceId, docId, sourceScopeKey } = props;
   const actions = useDocsActions(workspaceId);
-  const online = useSyncStatus().state !== "offline";
+  const online = !useIsSyncOffline();
   const grants = useLiveQuery(api.docGrants.listDocGrants, { workspaceId, docId });
   const teams = useLiveQuery(api.teams.listTeams, { workspaceId });
   const [busy, setBusy] = useState(false);

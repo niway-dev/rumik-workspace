@@ -2,7 +2,7 @@ import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import type { SyncEngine } from "@rumik/application/sync";
+import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { SyncContextProvider } from "@rumik/sync-react";
 
@@ -67,17 +67,24 @@ export function sessionOverOpenBody(engine: { openBody: (id: string) => Promise<
 }
 
 // `useSyncExternalStore` needs the same snapshot until something changes.
-const IDLE_STATUS = { state: "idle", pending: 0, rejected: 0, skippedOps: 0, lastSyncedAt: null };
+const IDLE_STATUS: SyncStatus = {
+  state: "idle",
+  pending: 0,
+  rejected: 0,
+  skippedOps: 0,
+  lastSyncedAt: null,
+};
 
 /** A fake engine over a real store: `emit` is what the engine does after a write or a round. */
 export function fakeEngine() {
+  let status = IDLE_STATUS;
   const listeners = new Set<() => void>();
   const engine = {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    getStatus: () => IDLE_STATUS,
+    getStatus: () => status,
     write: vi.fn(async () => {}),
     openBody: vi.fn(async () => null),
     openBodySession: undefined as unknown,
@@ -87,9 +94,14 @@ export function fakeEngine() {
     stop: () => {},
   };
   engine.openBodySession = sessionOverOpenBody(engine);
+  const emit = () => act(() => listeners.forEach((listener) => listener()));
   return {
+    setStatus: (next: Partial<SyncStatus>) => {
+      status = { ...status, ...next };
+      emit();
+    },
     engine: engine as unknown as SyncEngine & { write: ReturnType<typeof vi.fn> },
-    emit: () => act(() => listeners.forEach((listener) => listener())),
+    emit,
   };
 }
 
@@ -128,11 +140,11 @@ export async function seedWarmTeam(
 }
 
 export function renderInSync(ui: ReactElement, store: MemoryLocalStore) {
-  const { engine, emit } = fakeEngine();
+  const { engine, emit, setStatus } = fakeEngine();
   const result = render(
     <SyncContextProvider engine={engine} store={store}>
       {ui}
     </SyncContextProvider>,
   );
-  return { ...result, engine, emit };
+  return { ...result, engine, emit, setStatus };
 }

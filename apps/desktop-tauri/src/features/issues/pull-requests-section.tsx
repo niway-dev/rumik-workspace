@@ -1,5 +1,5 @@
 import { useTranslations } from "@rumik/i18n";
-import { useSyncStatus } from "@rumik/sync-react";
+import { useIsSyncOffline } from "@rumik/sync-react";
 import { PullRequestLinksSection, type PullRequestLinkItem } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useLiveQuery } from "@/features/docs/use-live-query";
@@ -17,7 +17,7 @@ export function PullRequestsSection({
   issueId: string;
 }) {
   const t = useTranslations("github.pullRequests");
-  const online = useSyncStatus().state !== "offline";
+  const online = !useIsSyncOffline();
   const links = useLiveQuery(
     api.github.listIssuePullRequests,
     workspaceId === null || !online ? "skip" : { workspaceId, issueId },

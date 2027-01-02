@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslations } from "@rumik/i18n";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useSyncEngine, useIsSyncOffline } from "@rumik/sync-react";
 import { markNewDocFocus, useUiCopy } from "@rumik/web-ui";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
@@ -19,7 +19,7 @@ export function useCreatePrivateDoc(workspaceId: string) {
   const offlineReason = useUiCopy().docs.landing.offlineReason;
   const actions = useDocsActions(workspaceId);
   const { store } = useSyncEngine();
-  const offline = useSyncStatus().state === "offline";
+  const offline = useIsSyncOffline();
   const { dispatch } = useDesktopTabs();
   const creating = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);

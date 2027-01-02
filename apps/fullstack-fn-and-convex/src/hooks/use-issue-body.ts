@@ -1,7 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useSyncEngine, useIsSyncOffline } from "@rumik/sync-react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 export type IssueBody = { rev: number; content: unknown };
@@ -59,7 +59,7 @@ export function useIssueBody(args: {
   );
   // A session ends and restarts with the connection: a stale body shown offline is replaced by the
   // fresh one once the engine can fetch it.
-  const online = useSyncStatus().state !== "offline";
+  const online = !useIsSyncOffline();
   // A reload that finishes after the issue changed must not write into the next issue's state.
   const current = useRef(issueId);
   current.current = issueId;

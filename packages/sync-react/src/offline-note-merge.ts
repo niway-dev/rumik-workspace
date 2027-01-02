@@ -10,7 +10,7 @@ import {
   type OfflineNoteMergeDeps,
 } from "@rumik/application/docs";
 import type { OfflineNoteDraft } from "@rumik/domain/repositories";
-import { useReaderKey, useSyncEngine, useSyncStatus } from "./hooks";
+import { useReaderKey, useSyncEngine, useSyncPendingCount } from "./hooks";
 import {
   useOfflineMergeSession,
   type MergeBackend,
@@ -86,7 +86,7 @@ export function useOfflineNoteMerge(options: OfflineNoteMergeOptions): OfflineDo
   const draft = useOfflineNoteDraft(noteId);
   const actions = useOfflineNoteDraftActions();
   // A queued create leaves the outbox when it commits, which is the cue to try the draft again.
-  const status = useSyncStatus();
+  const pending = useSyncPendingCount();
   // A body the merge published is the confirmed one: keep it for the offline reopen.
   const mergeDeps = (): OfflineNoteMergeDeps => ({
     store,
@@ -109,7 +109,7 @@ export function useOfflineNoteMerge(options: OfflineNoteMergeOptions): OfflineDo
       publishResolvedNoteMerge(mergeDeps(), conflict, resolutions),
     discard: (id) => actions.discard(id),
     refresh: () => actions.refresh(),
-    retryKey: status.pending,
+    retryKey: pending,
   };
   return useOfflineMergeSession({ ...rest, docId: noteId }, backend);
 }

@@ -175,8 +175,10 @@ async function setup(
   );
   const notices: string[] = [];
   const editor = { current: { flush: vi.fn(async () => "clean") } };
+  let renders = 0;
   const hook = renderHook(
     (props: { doc: DocPrivateDraftDoc | null; online: boolean }) => ({
+      host: (renders += 1),
       draft: useDocPrivateDraft({
         client: backend.client,
         workspaceId: "w1",
@@ -205,7 +207,18 @@ async function setup(
       await hook.result.current.draft.save({ content, rev: 1, publishedBase: BASE });
       await hook.result.current.draft.flush();
     });
-  return { store, server: backend, engine, hook, notices, editor, type, blur, held };
+  return {
+    store,
+    server: backend,
+    engine,
+    hook,
+    notices,
+    editor,
+    type,
+    blur,
+    held,
+    renders: () => renders,
+  };
 }
 
 const deviceText = async (store: MemoryLocalStore) =>
@@ -230,6 +243,22 @@ describe("useDocPrivateDraft", () => {
     await act(() => vi.advanceTimersByTimeAsync(25_000));
     expect(t.server.saves().length).toBeLessThanOrEqual(2);
     expect(t.server.open()[0]?.content).toEqual(body("typed 20"));
+  });
+
+  it("renders the host once for a run of keystrokes, not once per keystroke", async () => {
+    const t = await setup();
+    vi.useFakeTimers();
+    const before = t.renders();
+    for (let index = 1; index <= 10; index += 1) await t.type(body(`typed ${index}`));
+    expect(t.hook.result.current.draft.status).toBe("saving");
+    expect(t.renders() - before).toBe(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(t.hook.result.current.draft.status).toBe("saved");
+    const saved = t.renders();
+    await t.type(body("typed again"));
+    expect(t.hook.result.current.draft.status).toBe("saving");
+    expect(t.renders() - saved).toBe(1);
   });
 
   it("copies on blur, removes the device copy once the replica has the draft, and reuses it", async () => {

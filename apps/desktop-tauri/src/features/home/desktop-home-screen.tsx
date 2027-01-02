@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "@rumik/i18n";
 import { useErrorCopy, useErrorMessage } from "@rumik/i18n/ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
+  civilDayLabel,
   createIssueWrites,
   formatAgo,
   useHome,
@@ -104,19 +105,6 @@ type TakeEntry = {
   synced?: boolean;
 };
 type TakeCall = { done: boolean; undo: boolean };
-
-/** "Wed 6": a civil date as a weekday and day, never shifted by a local time zone. */
-function civilDayLabel(civil: string, locale: string): string {
-  const date = new Date(`${civil}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return civil;
-  return new Intl.DateTimeFormat(locale, {
-    weekday: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  })
-    .format(date)
-    .replace(",", "");
-}
 
 /**
  * Home on the desktop: the replica's `useHome` read mapped into the shared `HomeScreenView`, with

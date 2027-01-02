@@ -75,6 +75,7 @@ export {
   useIssueCalendar,
 } from "./issue-calendar";
 export type { CalendarSource, IssueCalendarInput } from "./issue-calendar";
+export { civilDayLabel } from "./civil-day-label";
 export { issueKeyOf } from "./issue-key";
 export { leasesByIssue } from "./issue-lease";
 export {

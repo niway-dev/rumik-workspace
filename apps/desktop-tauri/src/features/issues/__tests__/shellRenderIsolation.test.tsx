@@ -191,6 +191,25 @@ describe("render isolation of the desktop shell", () => {
   it.each([
     { screenName: "notes", location: { kind: "notes", noteId: "n1" } },
     { screenName: "docs", location: { kind: "docs", docId: "d1", tab: "editor" } },
+    {
+      screenName: "issues",
+      location: { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: "i1" },
+    },
+  ] as const)(
+    "commits nothing under $screenName for a sync round that changes nothing",
+    async ({ screenName, location }) => {
+      const shell = await open({ location });
+      reset();
+      await act(async () => shell.setStatus({ state: "syncing" }));
+      await act(async () => shell.setStatus({ state: "idle" }));
+      await settle();
+      expect({ screen: commits[screenName], tabs: commits.tabs }).toEqual({ screen: 0, tabs: 0 });
+    },
+  );
+
+  it.each([
+    { screenName: "notes", location: { kind: "notes", noteId: "n1" } },
+    { screenName: "docs", location: { kind: "docs", docId: "d1", tab: "editor" } },
   ] as const)(
     "commits nothing under $screenName when an assigned issue is renamed",
     async ({ screenName, location }) => {

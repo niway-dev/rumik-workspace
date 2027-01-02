@@ -31,7 +31,7 @@ import {
   useNoteActions,
   useReplicaRows,
   useSyncEngine,
-  useSyncStatus,
+  useSyncPendingCount,
   useRunningSprint,
 } from "@rumik/sync-react";
 
@@ -130,7 +130,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   }, [noteActions, navigate, slug]);
   const [notesHost, setNotesHost] = useState<HTMLElement | null>(null);
   const { store, signOutLocal } = useSyncEngine();
-  const { pending } = useSyncStatus();
+  const pending = useSyncPendingCount();
   const signOut = useSignOut(signOutLocal);
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
   const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));

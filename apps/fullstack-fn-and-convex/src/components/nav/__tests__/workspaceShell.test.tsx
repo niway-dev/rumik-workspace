@@ -272,7 +272,8 @@ async function mount(
   });
   const rendered = renderInSync(<RouterProvider router={router} />, store);
   await screen.findByRole("navigation", { name: "Areas" });
-  return { router, history, store, engine: rendered.engine, emit: rendered.emit };
+  const { engine, emit, setStatus } = rendered;
+  return { router, history, store, engine, emit, setStatus };
 }
 
 const rail = () => screen.getByRole("navigation", { name: "Areas" });
@@ -292,6 +293,15 @@ beforeEach(() => {
 });
 
 describe("the web rail shell (AC2)", () => {
+  it("does not render for a sync round that leaves the pending count alone", async () => {
+    const { setStatus } = await mount("/w/acme");
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+    const before = shell.renders;
+    setStatus({ state: "syncing" });
+    setStatus({ state: "idle" });
+    expect(shell.renders - before).toBe(0);
+  });
+
   it("has no axe violations", async () => {
     await mount("/w/acme");
     await expectNoAxeViolations(document.body);

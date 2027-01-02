@@ -3,7 +3,7 @@ import {
   countOfflineDrafts,
   unsyncedLossText,
   useSyncEngine,
-  useSyncStatus,
+  useSyncPendingCount,
 } from "@rumik/sync-react";
 import { Button } from "@rumik/web-ui";
 
@@ -34,7 +34,7 @@ type Props = { email: string; onSignOut(): Promise<void> };
  * next member on this browser never reads this one's rows or queue.
  */
 export function AccountFooter({ email, onSignOut }: Props) {
-  const { pending } = useSyncStatus();
+  const pending = useSyncPendingCount();
   const { store } = useSyncEngine();
 
   const signOut = async () => {
