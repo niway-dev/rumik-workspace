@@ -332,6 +332,10 @@ describe("undo publish ends when someone else used the doc", () => {
       },
     ],
     ["links it to an issue", (x, docId) => x.issue(x.bob, x.s.teamA, { specDocId: docId })],
+    [
+      "links it to an issue as another document",
+      (x, docId) => x.issue(x.bob, x.s.teamA, { docIds: [docId] }),
+    ],
   ];
   it.each(cases)("a teammate %s", async (_name, act) => {
     const x = await setup();

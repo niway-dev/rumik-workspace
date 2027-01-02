@@ -17,6 +17,8 @@ export type CreateIssueInput = {
   startDate?: string;
   dueDate?: string;
   sortKey?: string;
+  /** Other documents linked to the issue, in order; at most 20. */
+  docIds?: string[];
   /**
    * The description as ProseMirror JSON text. It rides the outbox item to the server, which writes
    * the body with the issue; the optimistic row has no body.
@@ -95,6 +97,7 @@ export function buildCreateIssueRow(input: CreateIssueInput, ctx: CreateIssueCon
     estimate: input.estimate,
     startDate: input.startDate,
     dueDate: input.dueDate,
+    docIds: input.docIds !== undefined && input.docIds.length > 0 ? input.docIds : undefined,
   };
   for (const [key, value] of Object.entries(optional)) if (value !== undefined) data[key] = value;
   Object.assign(data, completionFor(ctx.categoryOf(statusId), ctx.now, {}));

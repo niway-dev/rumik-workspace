@@ -609,6 +609,7 @@ export const policy: Policy = {
   installationRepos: { mode: "serverOnly" },
   pullRequestSyncCursors: { mode: "serverOnly" },
   ruleEvaluationState: { mode: "serverOnly" },
+  issueDocLinks: { mode: "serverOnly" },
   externalEvents: { mode: "serverOnly" },
   webhookDeliveryCursors: { mode: "serverOnly" },
   webhookRedeliveries: { mode: "serverOnly" },

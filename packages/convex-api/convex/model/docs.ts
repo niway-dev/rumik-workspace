@@ -699,7 +699,7 @@ export async function archiveDoc(
   });
   // An archived doc is unreadable to every grantee team and to any issue that pointed at it.
   await ctx.sys.revokeDocGrants(doc.id);
-  await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+  await ctx.sys.clearUnreadableSpecDocLinks(doc.id, { reason: "archived" });
   if (doc.otSession !== undefined) await hooks.afterArchive?.(doc);
   return null;
 }
@@ -780,7 +780,7 @@ export async function deleteDoc(
     patch,
   });
   await ctx.sys.revokeDocGrants(doc.id);
-  await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+  await ctx.sys.clearUnreadableSpecDocLinks(doc.id, { reason: "deleted" });
   return null;
 }
 
@@ -1078,6 +1078,9 @@ export async function moveDoc(
   if (!scopeChanges && folderId === doc.folderId) return { rev: doc.rev };
 
   const meta = operationMeta(access, input.operationId);
+  const sourceTeamId = doc.scopeKey.startsWith("team:")
+    ? doc.scopeKey.slice("team:".length)
+    : undefined;
   if (scopeChanges) {
     // A live session is flushed into the body and closed: its state is keyed by the old `otEpoch`
     // and `materializeOt` would keep writing as the old scope's last editor.
@@ -1100,7 +1103,10 @@ export async function moveDoc(
       meta,
     );
     await ctx.sys.revokeDocGrants(doc.id);
-    await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+    await ctx.sys.clearUnreadableSpecDocLinks(doc.id, {
+      reason: "moved",
+      ...(sourceTeamId === undefined ? {} : { sourceTeamId }),
+    });
     return { rev };
   }
   const rev = doc.rev + 1;
@@ -1355,6 +1361,9 @@ export async function undoPublish(
       ? folder.id
       : undefined;
   const otEpoch = doc.otEpoch + 1;
+  const sourceTeamId = doc.scopeKey.startsWith("team:")
+    ? doc.scopeKey.slice("team:".length)
+    : undefined;
   const { rev } = await moveDocScope(
     ctx,
     access,
@@ -1383,7 +1392,10 @@ export async function undoPublish(
     body === null ? EMPTY_CONTENT : (JSON.parse(body.contentJson) as unknown),
   );
   await ctx.sys.revokeDocGrants(doc.id);
-  await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+  await ctx.sys.clearUnreadableSpecDocLinks(doc.id, {
+    reason: "moved",
+    ...(sourceTeamId === undefined ? {} : { sourceTeamId }),
+  });
   return { rev, otEpoch };
 }
 

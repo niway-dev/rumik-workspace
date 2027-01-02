@@ -278,10 +278,12 @@ async function draftOf(
  * Every text of the issue starts with `Zebra`.
  */
 async function populatedIssue(x: X) {
+  const linked = await x.createDoc(x.alice, x.scopeA, "Linked", "linked");
   const id = await x.createIssue({
     title: "Zebra-title",
     assigneeMemberId: x.s.bob.memberId,
     descriptionJson: JSON.stringify(content("Zebra-description")),
+    docIds: [linked],
   });
   const number = (await x.rowOf("issues", id))!.number as number;
   const createOperation = (await x.all("operations")).find(
@@ -391,6 +393,18 @@ const linkSpec = (x: X, issueId: string, docId: string) =>
   x.t.run(async (ctx) => {
     const issue = (await ctx.db.query("issues").collect()).find((row) => row.id === issueId)!;
     await ctx.db.patch(issue._id, { specDocId: docId });
+  });
+
+/** Puts a `docIds` link and its reverse-index row back after a delete, as a raced write would. */
+const linkDoc = (x: X, issueId: string, docId: string) =>
+  x.t.run(async (ctx) => {
+    const issue = (await ctx.db.query("issues").collect()).find((row) => row.id === issueId)!;
+    await ctx.db.patch(issue._id, { docIds: [docId] });
+    await ctx.db.insert("issueDocLinks", {
+      workspaceId: x.s.workspaceId,
+      issueId,
+      docId,
+    });
   });
 
 /** A doc that something in every table with a doc id points at. Its texts start with `Yak`. */
@@ -522,6 +536,7 @@ describe("what a purge leaves behind", () => {
         "changesetOps",
         "comments",
         "docLinks",
+        "issueDocLinks",
         "issueLeases",
         "issues",
         "linearImportMap",
@@ -595,6 +610,7 @@ describe("what a purge leaves behind", () => {
 
     await x.trashDoc(doc.id);
     await linkSpec(x, doc.follower, doc.id);
+    await linkDoc(x, doc.follower, doc.id);
     expect(await x.tablesOf(doc.id)).toEqual(
       expect.arrayContaining([
         "attachments",
@@ -607,6 +623,7 @@ describe("what a purge leaves behind", () => {
         "docRevisionBodies",
         "docRevisions",
         "docs",
+        "issueDocLinks",
         "issues",
         "operations",
       ]),
@@ -620,6 +637,7 @@ describe("what a purge leaves behind", () => {
     expect(await x.tablesOf(doc.id)).toEqual(["auditEvents", "changesetOps", "operations"]);
     expect(await x.all("docDraftVersionBodies")).toEqual([]);
     expect(await x.rowOf("issues", doc.follower)).not.toHaveProperty("specDocId");
+    expect(await x.rowOf("issues", doc.follower)).not.toHaveProperty("docIds");
     for (const grantId of grantIds) {
       expect(await x.tablesOf(grantId)).toEqual(["auditEvents", "operations"]);
       expect(await x.exitsOf(grantId)).toHaveLength(1);

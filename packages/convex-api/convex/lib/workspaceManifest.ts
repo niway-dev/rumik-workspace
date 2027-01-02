@@ -137,6 +137,9 @@ export const WORKSPACE_MANIFEST = {
   issueLeases: indexed("teamScopes", (db, ws) =>
     db.query("issueLeases").withIndex("by_issue", (q) => q.eq("workspaceId", ws)),
   ),
+  issueDocLinks: indexed("none", (db, ws) =>
+    db.query("issueDocLinks").withIndex("by_ws_issue", (q) => q.eq("workspaceId", ws)),
+  ),
   ruleEvaluationState: indexed("none", (db, ws) =>
     db.query("ruleEvaluationState").withIndex("by_ws_issue", (q) => q.eq("workspaceId", ws)),
   ),

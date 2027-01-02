@@ -12,6 +12,7 @@ import {
   agentStatusValidator,
   changesetOpTypeValidator,
   docGrantRoleValidator,
+  docRemovalValidator,
   docStatusValidator,
   rootKindValidator,
   changesetSourceValidator,
@@ -251,6 +252,8 @@ export default defineSchema({
     canceledAt: v.optional(v.number()),
     /** The document that specifies this issue; the doc outlives the issue (`docs/features/docs-bank.md`). */
     specDocId: v.optional(v.string()),
+    /** Other documents linked to this issue, in the order added; at most 20, never the spec (`docs/features/issues.md`). */
+    docIds: v.optional(v.array(v.string())),
     /** Set while the issue is in the Trash; `archivedAt` is then set too. */
     deletedAt: v.optional(v.number()),
     /**
@@ -998,6 +1001,15 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_team", ["workspaceId", "teamId"]),
 
+  /** Server-only reverse index of `issues.docIds`; written only through `lib/issueDocLinks.ts`. */
+  issueDocLinks: defineTable({
+    workspaceId: v.string(),
+    issueId: v.string(),
+    docId: v.string(),
+  })
+    .index("by_ws_doc", ["workspaceId", "docId"])
+    .index("by_ws_issue", ["workspaceId", "issueId"]),
+
   /** Server-only edge-trigger memory per `(issueId, ruleId)`. */
   ruleEvaluationState: defineTable({
     workspaceId: v.string(),
@@ -1186,6 +1198,8 @@ export default defineSchema({
     entityKind: v.string(),
     entityId: v.string(),
     patch: v.any(),
+    /** Why a document left an issue; beside `patch` so clients never merge it into the row. */
+    docRemoval: v.optional(docRemovalValidator),
     actor: actorValidator,
     onBehalfOf: v.optional(actorValidator),
     source: v.string(),

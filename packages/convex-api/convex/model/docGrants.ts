@@ -245,7 +245,7 @@ export async function revokeDocGrant(
   );
   const revoked = await ctx.sys.revokeDocGrants(doc.id, input.granteeTeamId);
   if (revoked > 0) {
-    await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+    await ctx.sys.clearUnreadableSpecDocLinks(doc.id, { reason: "unshared" });
     await writeAuditEvent(ctx.sys.db, {
       workspaceId: access.workspaceId,
       action: "doc_grant.revoked",

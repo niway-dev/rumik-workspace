@@ -2,6 +2,7 @@ import { scopeKey, type ScopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
+import { syncIssueDocLinks } from "../lib/issueDocLinks";
 import { canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import {
@@ -33,6 +34,7 @@ export type MoveSummary = {
   sprint?: { dropped: { id: string } };
   assignee?: { dropped: Named };
   specDoc?: { dropped: { id: string } };
+  docs?: { dropped: { id: string }[] };
   lease?: { expired: true };
 };
 
@@ -75,8 +77,8 @@ async function assigneeKeepsAccess(
  * refuses the move (`leased`); the issue's lease row is archived in the old scope with it (a lease
  * row never changes scope), and `lease.expired` records a holder that had run out. `sortKey`
  * is fresh at the end of the destination, since fractional keys of two teams could collide.
- * `specDocId` is cleared when the destination team cannot read the doc (not `ws`, not its own
- * scope, no active grant to it).
+ * `specDocId` is cleared and `docIds` loses its unreadable docs when the destination team cannot
+ * read them (not `ws`, not its own scope, no active grant to it).
  */
 export async function applyIssueMove(
   ctx: WriteCtx,
@@ -242,6 +244,23 @@ export async function applyIssueMove(
     summary.specDoc = { dropped: { id: issue.specDocId } };
   }
 
+  // Linked docs: keep only the ones the destination team can read; sync the reverse index.
+  let nextDocIds: string[] | undefined;
+  if (issue.docIds !== undefined && issue.docIds.length > 0) {
+    const kept: string[] = [];
+    const dropped: { id: string }[] = [];
+    for (const id of issue.docIds) {
+      if (await ctx.sys.teamCanReadDoc(id, toTeam.id)) kept.push(id);
+      else dropped.push({ id });
+    }
+    if (dropped.length > 0) {
+      nextDocIds = kept.length > 0 ? kept : undefined;
+      if (nextDocIds === undefined) clear("docIds");
+      else set.docIds = nextDocIds;
+      summary.docs = { dropped };
+    }
+  }
+
   // Lease: an unexpired holder refused the move above; an expired one is cleared with it, and the
   // row (empty or not) is archived in the old scope.
   if (leaseRow !== null) {
@@ -251,6 +270,9 @@ export async function applyIssueMove(
 
   set.sortKey = await nextSortKey(ctx, access, toTeam.id);
   await ctx.db.patch(issue._id, set);
+  if (summary.docs !== undefined) {
+    await syncIssueDocLinks(ctx.sys.db, access.workspaceId, issue.id, nextDocIds ?? []);
+  }
 
   // The `enter` patch is the row in the `bootstrapScope` shape; a cleared field rides as `null`.
   const after: Record<string, unknown> = { ...issue, ...set };

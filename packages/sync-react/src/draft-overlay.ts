@@ -33,6 +33,8 @@ export type IssueLike = {
   sprintId?: string;
   /** The doc that specifies the issue (`docs` row id), if any. */
   specDocId?: string;
+  /** Other documents linked to the issue (`docs` row ids), in the order added. */
+  docIds?: string[];
   /** The issue this one is a sub-issue of (`issues` logical id), if any. */
   parentIssueId?: string;
   estimate?: number;

@@ -6,7 +6,6 @@ import {
   type Actor,
   type OperationEnvelope,
   type OperationSource,
-  type ScopeKey,
 } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import { customAction, customMutation, customQuery } from "convex-helpers/server/customFunctions";
@@ -32,8 +31,10 @@ import {
   touchPublishUndo,
   unparkDraftEra,
 } from "./publishUndo";
+import { clearUnreadableDocLinks, type ClearDocLinksRequest } from "./issueDocLinks";
 import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
+import type { DocRemoval } from "./validators";
 import { requireActiveWorkspace } from "./workspaceState";
 
 /** `ctx.access` in a guarded function (`ctx.auth` stays Convex's own). */
@@ -274,6 +275,8 @@ export type AppendOperationInput = Omit<
   rootRev: number;
   /** The automation rule that caused the write (`source: "integration"` only). */
   ruleId?: string;
+  /** Why a document left an issue; stored beside `patch`, never inside it. */
+  docRemoval?: DocRemoval;
 };
 
 /**
@@ -397,12 +400,12 @@ export type Sys = RawLookups & {
   /** Can every member of `teamId` read the doc (`ws`, its own scope or an active grant)? Raw db. */
   teamCanReadDoc(docId: string, teamId: string): Promise<boolean>;
   /**
-   * Clears `issues.specDocId` on every issue whose team can no longer read the doc (it was
-   * archived, moved or a grant was revoked), through the raw db: the caller may not read those
-   * issues. Each cleared issue gets `rev + 1` and an `update` operation in its own team scope.
-   * Returns how many it cleared.
+   * Clears `issues.specDocId` and drops the doc from `issues.docIds` on every issue whose team can
+   * no longer read the doc (it was archived, deleted, moved or a grant was revoked), through the
+   * raw db: the caller may not read those issues. Each cleared issue gets `rev + 1` and an `update`
+   * operation in its own team scope carrying `docRemoval`. Returns how many it cleared.
    */
-  clearUnreadableSpecDocLinks(docId: string): Promise<number>;
+  clearUnreadableSpecDocLinks(docId: string, removal: ClearDocLinksRequest): Promise<number>;
   /**
    * Patches `accessVersion + 1`, `rev + 1` and `updatedAt` on a member through the raw db and
    * returns the new `accessVersion`. It writes no operation: the caller appends the `member update`.
@@ -721,8 +724,19 @@ function wrapCtx(
             ? await teamCanReadDoc(db, doc, teamId)
             : false;
         },
-        clearUnreadableSpecDocLinks: (docId) =>
-          clearUnreadableSpecDocLinks(db, sysDb, access, docId),
+        clearUnreadableSpecDocLinks: (docId, removal) =>
+          clearUnreadableDocLinks({
+            db,
+            sysDb,
+            workspaceId: access.workspaceId,
+            actor: access.actor,
+            ...(access.onBehalfOf === undefined ? {} : { onBehalfOf: access.onBehalfOf }),
+            ...(access.source === undefined ? {} : { source: access.source }),
+            docId,
+            removal,
+            teamCanRead: (doc, teamId) => teamCanReadDoc(db, doc, teamId),
+            append: (op) => appendOperationWith(sysDb, access.workspaceId, access.actor, op),
+          }),
         bumpAccessVersion: (memberId) => {
           requireMemberSys(access);
           return bumpAccessVersion(db, access.workspaceId, memberId);
@@ -885,50 +899,6 @@ async function allocateDocNumber(
   }
   await sysDb.patch(counter._id, { next: counter.next + 1 });
   return counter.next;
-}
-
-async function clearUnreadableSpecDocLinks(
-  db: GenericDatabaseWriter<DataModel>,
-  sysDb: GenericDatabaseWriter<DataModel>,
-  access: Access,
-  docId: string,
-): Promise<number> {
-  const doc = await db
-    .query("docs")
-    .withIndex("by_logical_id", (q) => q.eq("id", docId))
-    .first();
-  if (doc !== null && doc.workspaceId !== access.workspaceId) return 0;
-  const linked = await db
-    .query("issues")
-    .withIndex("by_ws_spec_doc", (q) =>
-      q.eq("workspaceId", access.workspaceId).eq("specDocId", docId),
-    )
-    .collect();
-  let cleared = 0;
-  for (const issue of linked) {
-    if (doc !== null && (await teamCanReadDoc(db, doc, issue.teamId))) continue;
-    const rev = issue.rev + 1;
-    await db.patch(issue._id, {
-      specDocId: undefined,
-      rev,
-      updatedAt: Date.now(),
-      updatedBy: access.actor,
-    });
-    await appendOperationWith(sysDb, access.workspaceId, access.actor, {
-      ...(access.onBehalfOf === undefined ? {} : { onBehalfOf: access.onBehalfOf }),
-      ...(access.source === undefined ? {} : { source: access.source }),
-      kind: "update",
-      scopeKey: issue.scopeKey as ScopeKey,
-      rootKind: "issue",
-      rootId: issue.id,
-      rootRev: rev,
-      entityKind: "issue",
-      entityId: issue.id,
-      patch: { specDocId: null, updatedBy: access.actor },
-    });
-    cleared += 1;
-  }
-  return cleared;
 }
 
 /** The identity helpers on `ctx.sys` change who may read what: an agent never calls them. */
