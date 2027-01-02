@@ -170,9 +170,13 @@ describe("issue property shortcuts on the web", () => {
       args: { issueIds: ["i1"], patch: { priority: 2 } },
     });
 
-    act(() => document.body.focus());
+    // The closing menu hands focus back a moment later; wait, or it lands on the next menu.
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Priority:/ })).toHaveFocus());
+    act(() => (document.activeElement as HTMLElement).blur());
     await user.keyboard("s");
-    await screen.findByRole("menu", { name: "Status" });
+    const status = await screen.findByRole("menu", { name: "Status" });
+    await waitFor(() => expect(status).toHaveFocus());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(screen.getByRole("button", { name: /^Status:/ })).toHaveFocus());
@@ -256,7 +260,9 @@ describe("issue property shortcuts on the web", () => {
     const { engine } = await open();
     focus(title("Sign out"));
     await user.keyboard("p");
-    await screen.findByRole("menu", { name: "Priority" });
+    // A key sent before the menu takes focus is lost.
+    const menu = await screen.findByRole("menu", { name: "Priority" });
+    await waitFor(() => expect(menu).toHaveFocus());
     await user.keyboard("{ArrowDown}");
     const active = document.activeElement;
     expect(active).toHaveAttribute("role", "menuitemradio");
