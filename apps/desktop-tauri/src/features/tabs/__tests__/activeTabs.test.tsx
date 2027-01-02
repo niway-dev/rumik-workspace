@@ -427,6 +427,38 @@ describe("unsaved description text", () => {
     expect(screen.queryByRole("group", { name: "Unsaved description changes" })).toBeNull();
   });
 
+  it("saves the typed text before closing or switching the Home peek", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({ rev: 4 }));
+    const shell = await renderShell({ body: { rev: 3, content: doc("Steps") }, mutation });
+    await screen.findByRole("heading", { name: "Engineering" });
+    await send(shell, {
+      type: "navigate",
+      location: { kind: "home", peekIssueId: "i1" },
+      id: "home-peek",
+    });
+    const editor = await descriptionBox();
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.click(editor);
+    await user.keyboard("More ");
+    expect(shell.tabs().dirty.isDirty()).toBe(true);
+
+    await send(shell, {
+      type: "replace",
+      location: { kind: "home", peekIssueId: "i2" },
+    });
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    expect(activeLocation(shell)).toEqual({ kind: "home", peekIssueId: "i2" });
+
+    const second = await descriptionBox();
+    await waitFor(() => expect(second).toHaveAttribute("contenteditable", "true"));
+    await user.click(second);
+    await user.keyboard("Again ");
+    await send(shell, { type: "replace", location: { kind: "home" } });
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+    expect(activeLocation(shell)).toEqual({ kind: "home" });
+  });
+
   it("does not ask for a layout change, a change in another tab, or a tab that is not showing", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({ rev: 4 }));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { docKeyNumber, docPathLabel, type DocFolderRow } from "../index";
+import { docFolderPath, docKeyNumber, docPathLabel, type DocFolderRow } from "../index";
 
 const folder = (id: string, name: string, parent?: string, scopeKey = "ws"): DocFolderRow => ({
   id,
@@ -39,6 +39,13 @@ describe("docPathLabel", () => {
   it("stops on folders that contain each other", () => {
     const loop = [folder("a", "A", "b"), folder("b", "B", "a")];
     expect(docPathLabel({ scopeKey: "ws", folderId: "a" }, teams, loop)).toBe("Workspace / B / A");
+  });
+});
+
+describe("docFolderPath", () => {
+  it("walks from the outermost folder to the doc's own", () => {
+    expect(docFolderPath({ folderId: "f2" }, folders)).toEqual(["Specs", "Sync"]);
+    expect(docFolderPath({}, folders)).toEqual([]);
   });
 });
 

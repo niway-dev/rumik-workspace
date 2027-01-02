@@ -97,7 +97,7 @@ describe("issue property shortcuts on the desktop", () => {
       args: { issueIds: ["i2"], patch: { assigneeMemberId: "m2" } },
     });
 
-    act(() => document.body.focus());
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
     await user.keyboard("p");
     await screen.findByRole("menu", { name: "Priority" });
     await user.keyboard("{Escape}");

@@ -81,6 +81,8 @@ export type IssueOverlaysProps = {
   draftMode?: boolean;
   onOpenTrash?: () => void;
   issuePageUrl?: WebIssueOverlayHostOptions["issuePageUrl"];
+  slug?: string;
+  onOpenDoc?: WebIssueOverlayHostOptions["onOpenDoc"];
 };
 
 function returnTargetOf(target: IssueOverlayReturnTarget | undefined): HTMLElement | null {
@@ -158,6 +160,9 @@ export function IssuePeekPanel({
       autoStart: host.autoStart,
       onAutoStartChange: host.setAutoStart,
       onClose,
+      teamKey: host.team.key,
+      ...(host.slug === undefined ? {} : { slug: host.slug }),
+      ...(host.onOpenDoc === undefined ? {} : { onOpenDoc: host.onOpenDoc }),
       ...(onOpenFull === undefined ? {} : { onOpenFull }),
     };
   };
@@ -254,6 +259,8 @@ function IssueOverlaysInner({
   draftMode,
   onOpenTrash,
   issuePageUrl,
+  slug,
+  onOpenDoc,
   handlesPeekKeys,
   onPeekFocus,
   onPeekBlur,
@@ -281,6 +288,8 @@ function IssueOverlaysInner({
     onClosePeek,
     ...(onOpenTrash === undefined ? {} : { onOpenTrash }),
     ...(issuePageUrl === undefined ? {} : { issuePageUrl }),
+    ...(slug === undefined ? {} : { slug }),
+    ...(onOpenDoc === undefined ? {} : { onOpenDoc }),
     ...(draftMode === undefined ? {} : { initialDraftMode: draftMode }),
   };
   const host = useIssueOverlayHost(teamId, options);

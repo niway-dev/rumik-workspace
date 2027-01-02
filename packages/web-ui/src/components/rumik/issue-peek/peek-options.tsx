@@ -31,7 +31,6 @@ export type IssuePeekCopy = {
   project: string;
   dates: string;
   estimate: string;
-  spec: string;
   noLabels: string;
   unassigned: string;
   formerMember: string;

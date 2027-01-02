@@ -56,6 +56,11 @@ export function toIssueLike(row: LocalRow, workspace: LocalRow | null | undefine
     ...optional("projectId", data.projectId, "string"),
     ...optional("sprintId", data.sprintId, "string"),
     ...optional("specDocId", data.specDocId, "string"),
+    ...(Array.isArray(data.docIds)
+      ? {
+          docIds: data.docIds.filter((id): id is string => typeof id === "string"),
+        }
+      : {}),
     ...optional("parentIssueId", data.parentIssueId, "string"),
     ...optional("estimate", data.estimate, "number"),
     ...optional("startDate", data.startDate, "string"),

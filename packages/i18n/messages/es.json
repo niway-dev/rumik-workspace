@@ -2505,7 +2505,6 @@
         "project": "Proyecto",
         "dates": "Fechas",
         "estimate": "Estimación",
-        "spec": "Spec",
         "noLabels": "Sin etiquetas",
         "unassigned": "Sin asignar",
         "formerMember": "Antiguo miembro",
@@ -2902,9 +2901,30 @@
       "specPicker": {
         "unknown": "Un documento que no puedes leer aquí",
         "none": "Sin spec",
+        "choose": "Elige un documento…",
         "untitled": "Sin título",
         "label": "Documento de spec",
         "search": "Enlazar una spec…"
+      },
+      "issueDocs": {
+        "heading": "Documentos",
+        "add": "Añadir documento",
+        "empty": "Nada adjunto todavía. Añade una spec para que las personas y los agentes sepan qué construir.",
+        "spec": "Spec",
+        "showMore": "Mostrar {count} más",
+        "actionsFor": "Acciones para {name}",
+        "open": "Abrir",
+        "openInNewTab": "Abrir en una pestaña nueva",
+        "openInNewTabFor": "Abrir {name} en una pestaña nueva",
+        "useAsSpec": "Usar como spec",
+        "stopUsingAsSpec": "Dejar de usar como spec",
+        "remove": "Quitar de la incidencia",
+        "fromTeam": "de {team}",
+        "workspace": "Espacio de trabajo",
+        "teamFallback": "Equipo",
+        "unknownDoc": "Un documento que no puedes leer aquí",
+        "addPicker": "Añadir documento a esta incidencia",
+        "pickerSearch": "Buscar documentos…"
       },
       "bank": {
         "search": "Buscar en la base de conocimiento",

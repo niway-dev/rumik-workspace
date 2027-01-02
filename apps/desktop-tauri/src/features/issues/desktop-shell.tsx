@@ -878,6 +878,17 @@ function DesktopShellBody() {
               resetToken={homeResetToken}
               draftState={draft}
               webUrl={activeServer?.webUrl ?? webUrl}
+              peekIssueId={location.peekIssueId ?? null}
+              onPeekChange={(issueId) =>
+                dispatch({
+                  type: "replace",
+                  location: {
+                    kind: "home",
+                    ...(location.filter === undefined ? {} : { filter: location.filter }),
+                    ...(issueId === null ? {} : { peekIssueId: issueId }),
+                  },
+                })
+              }
               actions={{
                 openTeam: (teamId, issueId) =>
                   dispatch({

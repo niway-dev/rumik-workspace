@@ -32,7 +32,7 @@ export type DesktopLocation =
    * Home: the member's plate across teams, and where a new tab and a first launch open. `filter`
    * is the panel's Assigned to me / Created by me list; absent is the running sprints list.
    */
-  | { kind: "home"; filter?: "assigned" | "created" }
+  | { kind: "home"; filter?: "assigned" | "created"; peekIssueId?: string }
   /** Today (with tomorrow) or This week: the viewer's own issues across teams. */
   | { kind: "my-day"; view: "today" | "this-week" }
   /**
@@ -117,7 +117,12 @@ export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "issues-empty" || b.kind === "issues-empty") return a.kind === b.kind;
   if (a.kind === "inbox" || b.kind === "inbox") return a.kind === "inbox" && b.kind === "inbox";
   if (a.kind === "home" || b.kind === "home") {
-    return a.kind === "home" && b.kind === "home" && a.filter === b.filter;
+    return (
+      a.kind === "home" &&
+      b.kind === "home" &&
+      a.filter === b.filter &&
+      (a.peekIssueId ?? null) === (b.peekIssueId ?? null)
+    );
   }
   if (a.kind === "calendar" || b.kind === "calendar") return a.kind === b.kind;
   if (a.kind === "trash" || b.kind === "trash") return a.kind === b.kind;
@@ -166,10 +171,18 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   if (record.kind === "issues-empty") return { kind: "issues-empty" };
   if (record.kind === "inbox") return { kind: "inbox" };
   if (record.kind === "home") {
-    // An older envelope has no `filter`: it loads as the plain Home.
-    return record.filter === "assigned" || record.filter === "created"
-      ? { kind: "home", filter: record.filter }
-      : { kind: "home" };
+    // An older envelope has no `filter` or `peekIssueId`: it loads as the plain Home.
+    const peekIssueId =
+      typeof record.peekIssueId === "string" && record.peekIssueId !== ""
+        ? record.peekIssueId
+        : undefined;
+    return {
+      kind: "home",
+      ...(record.filter === "assigned" || record.filter === "created"
+        ? { filter: record.filter }
+        : {}),
+      ...(peekIssueId === undefined ? {} : { peekIssueId }),
+    };
   }
   if (record.kind === "calendar") return { kind: "calendar" };
   if (record.kind === "trash") return { kind: "trash" };

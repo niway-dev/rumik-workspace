@@ -111,7 +111,9 @@ const editorKey = (location: DesktopLocation) =>
       ? `docs|${location.docId}|${location.tab}`
       : location.kind === "notes"
         ? `notes|${location.noteId}`
-        : location.kind;
+        : location.kind === "home"
+          ? `home|${location.peekIssueId ?? ""}`
+          : location.kind;
 
 /** The `view` field of a location, or nothing: a tab on All issues carries no key at all. */
 const viewOf = (view: string | undefined) => (view === undefined ? {} : { view });

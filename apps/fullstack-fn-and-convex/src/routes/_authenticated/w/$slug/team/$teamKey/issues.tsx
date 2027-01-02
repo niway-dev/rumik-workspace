@@ -2,6 +2,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { TeamIssues, type Layout } from "@/components/issues/team-issues";
 import { Notice } from "@/components/page";
+import { useOpenIssueDoc } from "@/lib/docs/use-docs-navigate";
 import { useTeamByKey, useWorkspaceBySlug } from "@/hooks/use-workspace";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/team/$teamKey/issues")({
@@ -39,6 +40,7 @@ function TeamLoader(props: {
   const team = useTeamByKey(workspaceId, props.teamKey, { fromReplica: true });
   const { layout, peek, view } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  const openIssueDoc = useOpenIssueDoc(slug);
   if (team.status === "loading") return null;
   if (team.status === "missing") {
     return (
@@ -74,6 +76,8 @@ function TeamLoader(props: {
       }
       onOpenTrash={() => void navigate({ to: "/w/$slug/trash", params: { slug } })}
       onLeave={() => void navigate({ to: "/w/$slug", params: { slug } })}
+      slug={slug}
+      onOpenDoc={openIssueDoc}
     />
   );
 }

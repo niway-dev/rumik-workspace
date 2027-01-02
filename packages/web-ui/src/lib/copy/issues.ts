@@ -326,7 +326,6 @@ export const ISSUES_COPY = {
     project: "Project",
     dates: "Dates",
     estimate: "Estimate",
-    spec: "Spec",
     noLabels: "No labels",
     unassigned: "Unassigned",
     formerMember: "Former member",

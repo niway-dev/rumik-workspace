@@ -1,17 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { HomeScreen } from "@/components/home/home-screen";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
+import { parseHomeSearch } from "@/lib/home-search";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/")({
-  validateSearch: (search: Record<string, unknown>): { filter?: "assigned" | "created" } =>
-    search.filter === "assigned" || search.filter === "created" ? { filter: search.filter } : {},
+  validateSearch: parseHomeSearch,
   component: WorkspaceHome,
 });
 
 function WorkspaceHome() {
   const { slug } = Route.useParams();
-  const { filter } = Route.useSearch();
+  const { filter, peek } = Route.useSearch();
+  const navigate = useNavigate();
   const workspace = useWorkspaceBySlug(slug);
   if (workspace.status !== "ready") return null;
   return (
@@ -21,6 +22,15 @@ function WorkspaceHome() {
       workspaceId={workspace.workspaceId}
       isAdmin={workspace.role === "owner" || workspace.role === "admin"}
       filter={filter}
+      peek={peek}
+      onPeekChange={(next) =>
+        void navigate({
+          to: "/w/$slug",
+          params: { slug },
+          search: (prev) => ({ ...prev, peek: next }),
+          replace: true,
+        })
+      }
     />
   );
 }

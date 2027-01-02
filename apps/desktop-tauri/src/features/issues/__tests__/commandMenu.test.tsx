@@ -70,8 +70,10 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     const issue = await screen.findByTestId("new-issue");
     issue.focus();
     await user.keyboard("{ArrowRight}");
-    expect(await screen.findByTestId("new-issue-team-t1")).toBeVisible();
+    const firstTeam = await screen.findByTestId("new-issue-team-t1");
+    expect(firstTeam).toBeVisible();
     expect(screen.getByTestId("new-issue-team-t2")).toBeVisible();
+    await waitFor(() => expect(firstTeam).toHaveFocus());
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });

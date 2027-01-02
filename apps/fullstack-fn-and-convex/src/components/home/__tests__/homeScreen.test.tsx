@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { CommandRegistryProvider, useCommandRegistry } from "@rumik/web-ui";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -32,8 +32,22 @@ vi.mock("@/components/command-menu/use-create-private-doc", () => ({
 vi.mock("@/components/directory/directory-support", () => ({
   useWorkspaceAgents: () => [],
 }));
+const overlay = vi.hoisted(() => ({
+  current: null as null | {
+    slug?: string;
+    peek?: { issueId: string } | null;
+    onOpenDoc?: (target: { docId: string; teamKey?: string }, options: { newTab: boolean }) => void;
+  },
+}));
 vi.mock("@/components/issues/issue-overlays", () => ({
-  IssueOverlays: ({ peek }: { peek?: { issueId: string } }) => <div>Peek of {peek?.issueId}</div>,
+  IssueOverlays: (props: {
+    slug?: string;
+    peek?: { issueId: string } | null;
+    onOpenDoc?: (target: { docId: string; teamKey?: string }, options: { newTab: boolean }) => void;
+  }) => {
+    overlay.current = props;
+    return <div>Peek of {props.peek?.issueId}</div>;
+  },
 }));
 
 import { HomeScreen } from "../home-screen";
@@ -180,12 +194,110 @@ describe("Home", () => {
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Issue" })).toBeNull());
   });
 
+  it("opens an inbox issue's peek with its notification team when the issue row is not in the replica", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, {
+      extra: [
+        TEAMMATE,
+        row("notifications", "n1", "user:M", {
+          workspaceId: "w1",
+          recipientMemberId: "M",
+          actorMemberId: "B",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "missing",
+          teamId: "T",
+          issueKey: "RMK-9",
+          issueTitle: "Not here",
+          createdAt: NOW,
+          updatedAt: NOW,
+        }),
+      ],
+    });
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    fireEvent.click(await screen.findByRole("button", { name: /Grace Hopper/ }));
+    expect(await screen.findByText("Peek of missing")).toBeInTheDocument();
+  });
+
   it("gives the peek the full width on a phone", async () => {
     box = { width: 390, height: 800 };
     await home([issue("a", 1)], "assigned");
     fireEvent.click(await screen.findByRole("button", { name: "Issue a" }));
     const peek = await screen.findByRole("complementary", { name: "Issue" });
     expect(peek.style.width).toBe("100%");
+  });
+
+  it("keeps the open issue in the route search and writes it back on open and close", async () => {
+    const onPeekChange = vi.fn();
+    function RoutedHome() {
+      const [peek, setPeek] = useState<string | undefined>(undefined);
+      return (
+        <HomeScreen
+          slug="acme"
+          workspaceId="w1"
+          filter="assigned"
+          peek={peek}
+          onPeekChange={(next) => {
+            setPeek(next);
+            onPeekChange(next);
+          }}
+        />
+      );
+    }
+    const store = new MemoryLocalStore();
+    await seed(store, { extra: [issue("a", 1)] });
+    renderInSync(<RoutedHome />, store);
+    fireEvent.click(await screen.findByRole("button", { name: "Issue a" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue" });
+    expect(within(peek).getByText("Peek of a")).toBeInTheDocument();
+    expect(onPeekChange).toHaveBeenLastCalledWith("a");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Issue" })).toBeNull());
+    expect(onPeekChange).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it("restores the peek from the route search", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, { extra: [issue("a", 1)] });
+    renderInSync(
+      <HomeScreen slug="acme" workspaceId="w1" peek="a" onPeekChange={vi.fn()} />,
+      store,
+    );
+    expect(await screen.findByText("Peek of a")).toBeInTheDocument();
+  });
+
+  it("opens a document from the Home peek in the app, and in a new tab for the new-tab action", async () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const store = new MemoryLocalStore();
+    await seed(store, { extra: [issue("a", 1)] });
+    renderInSync(
+      <HomeScreen slug="acme" workspaceId="w1" peek="a" onPeekChange={vi.fn()} />,
+      store,
+    );
+    await screen.findByText("Peek of a");
+    expect(overlay.current?.slug).toBe("acme");
+
+    overlay.current!.onOpenDoc!({ docId: "d1", teamKey: "WEB" }, { newTab: false });
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/team/$teamKey/docs",
+      params: { slug: "acme", teamKey: "WEB" },
+      search: { doc: "d1", tab: "editor" },
+    });
+
+    overlay.current!.onOpenDoc!({ docId: "d2" }, { newTab: false });
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/docs",
+      params: { slug: "acme" },
+      search: { doc: "d2", tab: "editor" },
+    });
+
+    overlay.current!.onOpenDoc!({ docId: "d1", teamKey: "WEB" }, { newTab: true });
+    expect(open).toHaveBeenCalledWith(
+      "/w/acme/team/WEB/docs?doc=d1&tab=editor",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    open.mockRestore();
   });
 
   it("lists the 5 newest private notes and opens one on the Notes screen", async () => {

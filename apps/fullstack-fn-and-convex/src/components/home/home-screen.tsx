@@ -57,6 +57,7 @@ import { copyToClipboard, rejectedReasonOf } from "@/components/sync/sync-footer
 import { useOpenDraft } from "@/hooks/use-draft";
 import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
+import { useOpenIssueDoc } from "@/lib/docs/use-docs-navigate";
 
 const HOME_NOTES = 5;
 
@@ -100,6 +101,8 @@ export function HomeScreen({
   workspaceId,
   isAdmin = false,
   filter,
+  peek: peekFromSearch,
+  onPeekChange,
 }: {
   slug: string;
   workspaceId: string;
@@ -107,9 +110,12 @@ export function HomeScreen({
   isAdmin?: boolean;
   /** The list tab the URL opens; absent is Today. */
   filter?: "assigned" | "created" | undefined;
+  peek?: string | undefined;
+  onPeekChange?(peek: string | undefined): void;
 }) {
   const shell = useHomeShell();
   const navigate = useNavigate();
+  const openIssueDoc = useOpenIssueDoc(slug);
   const copy = HOME_SCREEN_COPY;
   const needsConnection = useUiCopy().feedback.app.needsConnection;
 
@@ -157,12 +163,47 @@ export function HomeScreen({
   const createPrivateDoc = useCreatePrivateDoc(slug, workspaceId);
   const os = currentOs();
 
-  const [peek, setPeek] = useState<PeekRequest | null>(null);
+  const [localPeekId, setLocalPeekId] = useState<string | undefined>(undefined);
+  const [peekTeam, setPeekTeam] = useState<{ issueId: string; teamId: string } | null>(null);
+  const peekId = onPeekChange === undefined ? localPeekId : peekFromSearch;
+  const setPeekId = (next: string | undefined) => {
+    if (next === peekId) return;
+    if (onPeekChange === undefined) setLocalPeekId(next);
+    else onPeekChange(next);
+  };
   const [newIssue, setNewIssue] = useState<{ teamId: string } | null>(null);
   const [takes, setTakes] = useState<Record<string, TakeEntry>>({});
   const attemptRef = useRef(0);
   const callsRef = useRef(new Map<number, TakeCall>());
   const issueRows = useReplicaRows("issues");
+  const peek = useMemo<PeekRequest | null>(() => {
+    if (peekId === undefined) return null;
+    if (ready !== null) {
+      const found = [
+        ...ready.todayIssues,
+        ...ready.assignedIssues,
+        ...ready.createdIssues,
+        ...ready.unassigned,
+        ...ready.updated,
+        ...ready.recent,
+        ...ready.leases,
+      ].find((entry) => entry.id === peekId);
+      if (found !== undefined) return { teamId: found.teamId, issueId: found.id };
+    }
+    const taken = takes[peekId]?.issue;
+    if (taken !== undefined) return { teamId: taken.teamId, issueId: taken.id };
+    const row = issueRows?.find((entry) => entry.id === peekId);
+    if (row !== undefined) {
+      const teamId = row.scopeKey.startsWith("team:")
+        ? row.scopeKey.slice("team:".length)
+        : typeof row.data.teamId === "string"
+          ? row.data.teamId
+          : "";
+      if (teamId !== "") return { teamId, issueId: peekId };
+    }
+    if (peekTeam?.issueId === peekId) return { teamId: peekTeam.teamId, issueId: peekId };
+    return null;
+  }, [peekId, ready, takes, issueRows, peekTeam]);
 
   const replicaMoved = (issueId: string): boolean => {
     if (issueRows === undefined) return false;
@@ -196,8 +237,9 @@ export function HomeScreen({
   useEffect(() => {
     if (shell.resetToken === seenReset.current) return;
     seenReset.current = shell.resetToken;
-    setPeek(null);
+    setPeekId(undefined);
     setNewIssue(null);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- resetToken is the signal.
   }, [shell.resetToken]);
 
   const warmTeamIds = useMemo(
@@ -216,7 +258,7 @@ export function HomeScreen({
       null,
     );
     if (target.kind === "team") {
-      setPeek(null);
+      setPeekId(undefined);
       setNewIssue({ teamId: target.teamId });
       return;
     }
@@ -229,7 +271,7 @@ export function HomeScreen({
     const request = shell.newIssueRequest;
     if (request === null || request.seq === seenRequest.current) return;
     seenRequest.current = request.seq;
-    setPeek(null);
+    setPeekId(undefined);
     setNewIssue({ teamId: request.teamId });
   }, [shell.newIssueRequest]);
 
@@ -277,7 +319,8 @@ export function HomeScreen({
       return;
     }
     setNewIssue(null);
-    setPeek({ teamId, issueId });
+    setPeekTeam({ issueId, teamId });
+    setPeekId(issueId);
   };
 
   // See docs/features/home.md#take
@@ -660,7 +703,7 @@ export function HomeScreen({
   };
 
   const closeOverlays = () => {
-    setPeek(null);
+    setPeekId(undefined);
     setNewIssue(null);
   };
   const overlayProps = {
@@ -675,8 +718,10 @@ export function HomeScreen({
       <IssueOverlays
         {...overlayProps}
         peek={peek}
+        slug={slug}
+        onOpenDoc={openIssueDoc}
         onOpenFull={(target) => {
-          setPeek(null);
+          setPeekId(undefined);
           const teamKey = shell.teams.find((team) => team.id === target.teamId)?.key;
           if (teamKey === undefined) return;
           void navigate({
@@ -756,7 +801,8 @@ export function HomeScreen({
             found ?? Object.values(takes).find((entry) => entry.issue.id === issue.id)?.issue;
           if (base === undefined) return;
           setNewIssue(null);
-          setPeek({ teamId: base.teamId, issueId: base.id });
+          setPeekTeam({ issueId: base.id, teamId: base.teamId });
+          setPeekId(base.id);
         }}
         onTakeIssue={takeIssue}
         onOpenInboxItem={openInboxItem}

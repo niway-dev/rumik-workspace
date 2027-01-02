@@ -152,7 +152,11 @@ describe("the desktop Home", () => {
     await user.click(await within(main).findByRole("button", { name: "Fix login redirect" }));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
     expect(within(peek).getByDisplayValue("Fix login redirect")).toBeInTheDocument();
-    expect(activeLocation(shell)).toEqual({ kind: "home", filter: "assigned" });
+    expect(activeLocation(shell)).toEqual({
+      kind: "home",
+      filter: "assigned",
+      peekIssueId: "i1",
+    });
 
     await user.click(await railButton("home"));
     await waitFor(() =>
@@ -213,7 +217,7 @@ describe("the desktop Home", () => {
         }),
       ).not.toBeInTheDocument(),
     );
-    expect(activeLocation(shell)).toEqual({ kind: "home" });
+    expect(activeLocation(shell)).toEqual({ kind: "home", peekIssueId: "i1" });
   });
 
   it("opens the Inbox screen instead of a peek for an issue from a team not in the replica", async () => {

@@ -72,6 +72,7 @@ import { SearchResults, useIssueSearch, type SearchResult } from "@/components/i
 import { useBoardTips } from "@/components/home/getting-started";
 import { Notice } from "@/components/page";
 import { errorMessage } from "@/lib/convex-errors";
+import type { IssueDocTarget } from "@/lib/docs/docs-nav";
 import { issuePropertiesDisabledReason } from "@/lib/issue-actions";
 import {
   buildBoard,
@@ -116,6 +117,8 @@ export type TeamIssuesProps = {
   onOpenTrash?(): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
+  slug?: string;
+  onOpenDoc?: (target: IssueDocTarget, options: { newTab: boolean }) => void;
 };
 
 const styles = stylex.create({
@@ -169,6 +172,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
     onClosePeek: () => props.onSearchChange({ peek: undefined }),
     onReplacePeekToken: (token) => props.onSearchChange({ peek: token }),
     ...(props.onOpenTrash === undefined ? {} : { onOpenTrash: props.onOpenTrash }),
+    ...(props.slug === undefined ? {} : { slug: props.slug }),
+    ...(props.onOpenDoc === undefined ? {} : { onOpenDoc: props.onOpenDoc }),
     copyCurrentUrl: true,
   });
   const views = useTeamViews({
@@ -198,6 +203,8 @@ function LiveTeam(props: TeamIssuesProps) {
     onClosePeek: () => props.onSearchChange({ peek: undefined }),
     onReplacePeekToken: (token) => props.onSearchChange({ peek: token }),
     ...(props.onOpenTrash === undefined ? {} : { onOpenTrash: props.onOpenTrash }),
+    ...(props.slug === undefined ? {} : { slug: props.slug }),
+    ...(props.onOpenDoc === undefined ? {} : { onOpenDoc: props.onOpenDoc }),
     copyCurrentUrl: true,
   });
   return <TeamIssuesView {...props} host={host} views={null} />;

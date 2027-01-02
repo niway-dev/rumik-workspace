@@ -17,6 +17,9 @@ export type IssueSpecDocPickerProps = {
   disabled?: boolean;
   /** Shown when `value` is not among the candidates (a doc the member cannot read from here). */
   unknownLabel?: string;
+  label?: string;
+  includeNone?: boolean;
+  searchPlaceholder?: string;
 };
 
 /**
@@ -29,11 +32,15 @@ export function IssueSpecDocPicker({
   onChange,
   disabled = false,
   unknownLabel,
+  label,
+  includeNone = true,
+  searchPlaceholder,
 }: IssueSpecDocPickerProps) {
   const copy = useUiCopy().docs.specPicker;
+  const pickerLabel = label ?? copy.label;
   const known = value === null || candidates.some((entry) => entry.id === value);
   const options: ChipOption[] = [
-    { value: "", label: copy.none },
+    includeNone ? { value: "", label: copy.none } : { value: "", label: copy.choose },
     ...(known ? [] : [{ value: value ?? "", label: unknownLabel ?? copy.unknown }]),
     ...candidates.map((entry) => ({
       value: entry.id,
@@ -44,8 +51,8 @@ export function IssueSpecDocPicker({
     <div {...stylex.props(styles.field)}>
       <ChipPicker
         variant="plain"
-        label={copy.label}
-        searchPlaceholder={copy.search}
+        label={pickerLabel}
+        searchPlaceholder={searchPlaceholder ?? copy.search}
         options={options}
         value={value ?? ""}
         disabled={disabled}
