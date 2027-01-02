@@ -57,6 +57,7 @@ import {
 import { useSettingsHighlight } from "@/features/settings/use-settings-highlight";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
+import { HistorySwipe } from "@/features/tabs/history-swipe";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { LeaveBar } from "@/features/tabs/leave-bar";
 import { isMac } from "@/features/tabs/native-window";
@@ -293,8 +294,7 @@ function DesktopShellBody() {
       location: { kind: "team-issues", teamId: firstWarmTeamId, layout: "list", peekIssueId: null },
     });
   }, [shellLoading, location?.kind, firstWarmTeamId, dispatch]);
-  // A sidebar click focuses the tab already showing the place, else moves this tab there. A
-  // mod-click or a middle click is the member asking for one more tab.
+  // See docs/features/desktop-tauri.md
   const openPlace = (place: DesktopLocation, event?: MouseEvent) =>
     event !== undefined && (event.metaKey || event.ctrlKey)
       ? dispatch({ type: "new-tab", location: place, id: createTabId() })
@@ -367,8 +367,9 @@ function DesktopShellBody() {
     if (registry?.request("new-note") === true) return;
     dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [registry, dispatch]);
-  const openNotes = useCallback(() => {
-    dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
+  // See docs/features/desktop-tauri.md
+  const focusNotes = useCallback(() => {
+    dispatch({ type: "focus", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [dispatch]);
   // "Record" from anywhere: the Notes screen creates the note and starts dictating into it.
   const recordNote = useCallback(() => {
@@ -383,7 +384,7 @@ function DesktopShellBody() {
     if (profileKey === null || pendingOpenNote.profileKey !== profileKey) return;
     if (Date.now() >= pendingOpenNote.expiresAtMs) return;
     dispatch({
-      type: "go",
+      type: "focus",
       location: { kind: "notes", noteId: pendingOpenNote.noteId },
       id: createTabId(),
     });
@@ -391,10 +392,17 @@ function DesktopShellBody() {
   // Dictation is opt-in: while it is off (the default) `record` opens a new note, as before, and
   // says so; the microphone is never touched without the setting and a press.
   const toggleRecord = useRecordAction({ openNewNote: createNote, recordNewNote: recordNote });
+  const createNoteFromOutside = () => {
+    if (registry?.request("new-note") !== true) focusNotes();
+  };
+  const toggleRecordFromOutside = useRecordAction({
+    openNewNote: createNoteFromOutside,
+    recordNewNote: () => {
+      if (registry?.request("record-note") !== true) focusNotes();
+    },
+  });
   useOpenNoteRequests(profileKey);
-  // Quick Notes from a global shortcut or a `rumik://notes/*` link, and an open-note request
-  // from the tray: `go` focuses the tab already showing that note, else moves this tab to it.
-  // An open note request must belong to the active profile and be within its original expiry.
+  // Keep the profile and expiry checks, and `focus`: docs/features/desktop-tauri.md
   useNoteActionRequests((request) => {
     if (typeof request !== "string") {
       if (profileKey === null || request.profileKey !== profileKey) return;
@@ -404,15 +412,15 @@ function DesktopShellBody() {
         return;
       }
       dispatch({
-        type: "go",
+        type: "focus",
         location: { kind: "notes", noteId: request.noteId },
         id: createTabId(),
       });
       return;
     }
-    if (request === "open") openNotes();
-    else if (request === "record") toggleRecord();
-    else createNote();
+    if (request === "open") focusNotes();
+    else if (request === "record") toggleRecordFromOutside();
+    else createNoteFromOutside();
   });
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   // A screen's own "Search docs" button opens the same menu.
@@ -573,8 +581,7 @@ function DesktopShellBody() {
     onClick: (event?: MouseEvent) => openPlace(place, event),
     onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
   });
-  // A rail click is the sidebar's old `go`: focus the tab already there, else move this tab (a
-  // pinned tab stays put and the place opens in another); a mod-click is one more tab.
+  // See docs/features/desktop-tauri.md
   const resolveArea: AreaResolver = (id) => {
     if (id === "home" && location?.kind === "home") {
       // Home again while on Home: back to Today and close any open issue.
@@ -668,6 +675,7 @@ function DesktopShellBody() {
         />
         {tabsState === null ? null : <ChromeSeparator />}
         <DesktopTabBar />
+        {tabsState === null ? null : <HistorySwipe />}
       </ChromeTabBarSlot>
       <NavShell
         fill
@@ -891,7 +899,7 @@ function DesktopShellBody() {
                 openDocs: () => openPlace(docsPlace()),
                 openIssues: () => goToArea("issues"),
                 openInbox: () => openPlace({ kind: "inbox" }),
-                openNotes: openNotes,
+                openNotes: () => openPlace({ kind: "notes", noteId: null }),
                 openSprints: (teamId) =>
                   dispatch({
                     type: "go",
@@ -1114,13 +1122,12 @@ function DesktopShellBody() {
                 const { view: _current, ...rest } = location;
                 const moved = nextLayout === undefined ? rest : { ...rest, layout: nextLayout };
                 dispatch({
-                  type: "replace",
+                  type: "go",
                   location: view === undefined ? moved : { ...moved, view },
+                  id: createTabId(),
                 });
               }}
-              onPeekChange={(peekIssueId) =>
-                dispatch({ type: "replace", location: { ...location, peekIssueId } })
-              }
+              onPeekChange={(issueId, options) => dispatch({ type: "peek", issueId, ...options })}
               onFocusIssue={(issueId) =>
                 dispatch({
                   type: "go",

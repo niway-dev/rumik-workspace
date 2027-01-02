@@ -479,6 +479,29 @@ describe("opening a note by id from the tray", () => {
     );
   });
 
+  it.each(["new", "record", "open"] as const)(
+    "a global %s request goes to the open Notes tab and leaves the tab on screen alone",
+    async (request) => {
+      const view = await renderShell({ store: await seedNotesWithProfile(), live });
+      await waitFor(() => expect(view.tabs().state).not.toBeNull());
+      const seedTab = () => view.tabs().state!.tabs.find((tab) => tab.id === "seed-tab")!;
+      const before = seedTab().history;
+      act(() => {
+        view.tabs().dispatch({
+          type: "new-tab",
+          location: { kind: "notes", noteId: null },
+          id: "notes-tab",
+        });
+        view.tabs().dispatch({ type: "activate", tabId: "seed-tab" });
+      });
+
+      act(() => noteActionBus.request(request));
+      await waitFor(() => expect(view.tabs().active?.tab.id).toBe("notes-tab"));
+      expect(view.tabs().state?.tabs).toHaveLength(2);
+      expect(seedTab().history).toEqual(before);
+    },
+  );
+
   it("shows the not-found message when the note no longer exists", async () => {
     await renderShell({ store: await seedNotesWithProfile(), live });
     act(() => noteActionBus.request(openNote("gone-tray")));

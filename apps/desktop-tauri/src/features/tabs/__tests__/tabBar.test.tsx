@@ -421,16 +421,17 @@ describe("pinned tabs", () => {
 });
 
 describe("sidebar, search and issue clicks", () => {
-  it("focuses the tab that already shows the team, and navigates in place when none does", async () => {
+  it("moves the active tab to the team, whatever the other tabs show", async () => {
     const user = userEvent.setup();
     const shell = await open();
     await withSecond(shell);
     await user.click(teamIssuesEntry(await panelOf("issues"), /Operations/));
-    expect(shell.tabs().state!.activeTabId).toBe("b");
+    expect(shell.tabs().state!.activeTabId).not.toBe("b");
+    expect(locationOf(shell)).toEqual(place("t2"));
     expect(shell.tabs().state!.tabs).toHaveLength(2);
 
-    await user.click(teamIssuesEntry(await panelOf("issues"), /Engineering/));
-    expect(shell.tabs().state!.tabs).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Back in this tab" }));
+    expect(locationOf(shell)).toEqual(place("t1"));
     expect(tab("Engineering")).toHaveAttribute("aria-selected", "true");
   });
 
@@ -471,7 +472,7 @@ describe("sidebar, search and issue clicks", () => {
     await waitFor(() => expect(shell.tabs().state!.tabs).toHaveLength(3));
   });
 
-  it("focuses the tab that already shows an issue found by search, instead of opening a copy", async () => {
+  it("opens an issue found by search in this tab, even when another tab shows it", async () => {
     const user = userEvent.setup();
     const shell = await open();
     await send(shell, {
@@ -484,13 +485,14 @@ describe("sidebar, search and issue clicks", () => {
     await user.type(await screen.findByRole("searchbox", { name: "Search issues" }), "login");
     const results = await screen.findByRole("list", { name: "Search results" });
     await user.click(await within(results).findByRole("button", { name: "Fix login redirect" }));
-    expect(shell.tabs().state!.activeTabId).toBe("issue");
+    expect(shell.tabs().state!.activeTabId).not.toBe("issue");
+    expect(locationOf(shell)).toEqual(place("t1", "i1"));
     expect(shell.tabs().state!.tabs).toHaveLength(2);
   });
 });
 
 describe("Settings as a tab", () => {
-  it("opens Settings from the rail as a tab, and focuses it instead of opening a second one", async () => {
+  it("opens Settings from the rail in this tab", async () => {
     const user = userEvent.setup();
     const shell = await open();
     await user.click(within(nav()).getByRole("button", { name: "Settings" }));
@@ -504,12 +506,12 @@ describe("Settings as a tab", () => {
       "page",
     );
 
-    // A second tab, then Settings again from the sidebar: the Settings tab is focused.
     await user.click(screen.getByRole("button", { name: "New tab" }));
     expect(names()).toEqual(["Settings", "Home"]);
     await user.click(within(nav()).getByRole("button", { name: "Settings" }));
+    expect(names()).toEqual(["Settings", "Settings"]);
+    await user.click(screen.getByRole("button", { name: "Back in this tab" }));
     expect(names()).toEqual(["Settings", "Home"]);
-    expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
   });
 
   it("keeps the strip's own Settings button while there is no tab state yet", async () => {

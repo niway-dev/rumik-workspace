@@ -570,16 +570,16 @@ describe("the sidebar drives the active tab", () => {
     expect(teamIssuesEntry(document.body, /Operations/)).toHaveAttribute("aria-current", "page");
   });
 
-  it("focuses the tab that already shows the team instead of opening a second one", async () => {
+  it("moves this tab to the team even when another tab shows it", async () => {
     const user = userEvent.setup();
     const shell = await renderShell();
     await twoTabs(shell, place("t2"));
     const a = firstTab(shell);
 
     await user.click(teamIssuesEntry(document.body, /Operations/));
-    await waitFor(() => expect(shell.tabs().state!.activeTabId).toBe("b"));
+    await waitFor(() => expect(shell.tabs().active!.location).toEqual(place("t2")));
+    expect(shell.tabs().state!.activeTabId).toBe(a);
     expect(shell.tabs().state!.tabs).toHaveLength(2);
-    expect(a).not.toBe("b");
   });
 
   it("opens Home on a first launch, whatever the old single-view desktop remembered", async () => {
