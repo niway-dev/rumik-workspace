@@ -41,7 +41,6 @@ const scrollerOf = (statusId: string) =>
 const heightOf = (card: HTMLElement) =>
   card.style.height === "" ? BUILT : Number.parseFloat(card.style.height);
 
-// jsdom has no layout: each column is a 600px scroller whose cards stack by their own heights.
 function mockLayout(sheet: HTMLStyleElement) {
   sheet.textContent = "[data-board-cards] { overflow-y: auto }";
   document.head.append(sheet);

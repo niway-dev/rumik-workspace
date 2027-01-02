@@ -76,7 +76,7 @@ export class CardWindow {
 
   /** `measure` for a scroll: the cards are there in the same frame and what is on screen stays put. */
   follow(scroller: HTMLElement): void {
-    // Ask the page again after the cards change: one that gets its menu is a new element.
+    // Keep asking the page for the card, never a kept element: docs/features/issues.md
     const topOf = (index: number) => cardsIn(scroller)[index]?.getBoundingClientRect().top ?? 0;
     const cards = cardsIn(scroller);
     const { top } = scroller.getBoundingClientRect();
