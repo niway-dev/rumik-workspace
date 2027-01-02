@@ -332,9 +332,9 @@ fn engine_stall_keeps_saved_audio() {
     a.listen();
     a.capture.push(&burst());
     wait_for("the decode to start", || a.stt.entered() == 1);
-    // The decoding thread is the one that feeds the recorder: these 20 s wait for it.
-    for _ in 0..200 {
-        a.capture.push(&speech(100));
+    // Small chunks, as a sound card hands them over: 30 s wait for the decoding thread.
+    for _ in 0..3_000 {
+        a.capture.push(&speech(10));
     }
     gate.release();
     a.service.stop().unwrap();
@@ -344,7 +344,7 @@ fn engine_stall_keeps_saved_audio() {
     let gaps = std::fs::read_to_string(a.part_path(NOTE, 0).with_file_name("part-0.gaps.json"));
     assert_eq!(gaps.unwrap(), "[]");
     let saved_ms = a.catalog.rows()[0].duration_ms;
-    assert!(saved_ms >= 21_000, "duration {saved_ms}");
+    assert!(saved_ms >= 31_000, "duration {saved_ms}");
 }
 
 #[test]

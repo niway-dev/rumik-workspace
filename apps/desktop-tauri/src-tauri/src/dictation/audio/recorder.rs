@@ -29,12 +29,8 @@ use super::ogg_opus::{random_serial, AudioChannels, OggOpusWriter, WriterStats, 
 use super::peaks::PeakTracker;
 use crate::dictation::{DictationError, DictationResult};
 
-/// How much audio may wait for the encoder before chunks are dropped. The thread that feeds the
-/// recorder also decodes speech, so after a busy engine (a cold model load, a slow decode) the
-/// whole backlog arrives at once, much faster than it can be encoded. The queue must hold all of
-/// it; at worst this is about 8 MB mono and 15 MB stereo, and only during such a burst.
+/// Queue bounds: docs/features/desktop-tauri.md, "Local audio".
 const QUEUE_SECONDS: usize = 120;
-/// Upper bound on queued chunks, whatever their size: more than the capture channel can hand over.
 const QUEUE_CHUNKS: usize = 8_192;
 /// Sample-frames per ms, for gap arithmetic.
 const SAMPLES_PER_MS: u64 = SAMPLE_RATE as u64 / 1000;
